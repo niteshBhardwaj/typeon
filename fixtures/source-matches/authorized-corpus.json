@@ -1,0 +1,29 @@
+{
+  "name": "TypeOn authorized test sources",
+  "sources": [
+    {
+      "id": "tidal-field-guide",
+      "rights": "Original synthetic text authorized for TypeOn QA and redistribution in this repository.",
+      "text": "The inlet log records changes through the season. The harbor team reads the tide gauge before opening the western flood gate. A separate shift checks the lamp at the end of the pier.",
+      "item": {
+        "type": "webpage",
+        "title": "A field guide to the tidal station",
+        "author": [{ "family": "Rivera", "given": "Avery" }],
+        "issued": { "date-parts": [[2024, 5, 9]] },
+        "container-title": "Harbor Field Notes",
+        "URL": "https://localhost:43111/source-library/tidal-field-guide"
+      }
+    },
+    {
+      "id": "sandbar-memo",
+      "rights": "Original synthetic text authorized for TypeOn QA and redistribution in this repository.",
+      "text": "A village observer left this memo at the boathouse. Each week the volunteers count the nesting birds before the first ferry crosses the channel. The count sheet stays in the boathouse.",
+      "item": {
+        "type": "webpage",
+        "title": "Sandbar observation memo",
+        "container-title": "Harbor Field Notes",
+        "URL": "https://localhost:43111/source-library/sandbar-memo"
+      }
+    }
+  ]
+}

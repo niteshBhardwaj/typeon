@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../shared/preferences/TypeOn.Preferences.csproj" />
+  </ItemGroup>
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EngineDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../engine'))</EngineDirectory>
+    <EngineTarget>x86_64-pc-windows-msvc</EngineTarget>
+    <EngineBuildDirectory>$(EngineDirectory)/target</EngineBuildDirectory>
+    <EngineLibrary>$(EngineBuildDirectory)/$(EngineTarget)/release/writing_engine.dll</EngineLibrary>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="WritingAssistant.Tests" />
+    <Content Include="$(EngineLibrary)" Link="writing_engine.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(EngineDirectory)/crates/checker/lexicon/scowl-license.txt" Link="scowl-license.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildWritingEngine" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec WorkingDirectory="$(EngineDirectory)" Command="cargo build --locked --release --package checker-ffi --target $(EngineTarget) --target-dir &quot;$(EngineBuildDirectory)&quot;" />
+  </Target>
+</Project>

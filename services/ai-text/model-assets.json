@@ -1,0 +1,9 @@
+{
+  "origin": "https://huggingface.co/Deckard618/textdet/resolve/8b677e1bd3bc6421ae710352cda13ca65502147b",
+  "folder": "ettin-68m",
+  "sha256": {
+    "model.onnx": "d720129864ed3ecb7be5de85acf33d2fd62e5d4f8351de0e4cd1310de03adfe7",
+    "tokenizer.json": "c24b1448c7b6762d0e4bf1c0b7b1e74a360039228f9ecf5a96a5fc789c07f49b",
+    "tokenizer_config.json": "ae259bc5a759227111e5401566f666b000d430048c6bade7317bb25fcce6204a"
+  }
+}

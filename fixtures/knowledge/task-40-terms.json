@@ -1,0 +1,36 @@
+[
+  {
+    "id": "relay-board",
+    "term": "Relay Board",
+    "aliases": ["RB", "handoff board"],
+    "matchCase": false,
+    "definition": "The internal board that records who owns the next handoff.",
+    "list": "Operations starter list",
+    "link": "https://example.org/relay-board",
+    "contact": "Operations desk"
+  },
+  {
+    "id": "cad",
+    "term": "CAD",
+    "aliases": [],
+    "matchCase": true,
+    "definition": "Customer approval desk for this team.",
+    "list": "Operations starter list"
+  },
+  {
+    "id": "dispatch",
+    "term": "Dispatch",
+    "aliases": ["launch desk"],
+    "matchCase": false,
+    "definition": "The team responsible for shipments.",
+    "list": "Operations starter list"
+  },
+  {
+    "id": "release",
+    "term": "Release",
+    "aliases": ["launch desk"],
+    "matchCase": false,
+    "definition": "The team responsible for releases.",
+    "list": "Operations starter list"
+  }
+]

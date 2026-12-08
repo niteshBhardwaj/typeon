@@ -1,0 +1,86 @@
+# Deploy TypeOn on Windows
+
+Publish the self-contained x64 app. Sign the Windows release binaries before creating the manifest so that their final bytes are covered. Ship `Deploy-TypeOn.ps1` with `ReleaseManifest.ps1`, and authenticate both scripts through the distribution channel.
+
+```powershell
+dotnet publish apps/windows/WritingAssistant/WritingAssistant.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -o ./payload
+```
+
+On the signing machine, pass the code-signing certificate with its private key available through the approved signing provider. The script creates an embedded CMS signature in `payload/TypeOn.release.p7m` that binds the release version to the SHA-256 inventory of every payload file.
+
+```powershell
+.\New-TypeOnReleaseManifest.ps1 -Payload .\payload -Version 0.2.0 -SigningCertificate $releaseSigner
+```
+
+Provision `$approvedPublisherSha256` in trusted deployment configuration using the exact certificate’s SHA-256 fingerprint. Obtain that value independently of the downloaded payload. Approve a new fingerprint explicitly when rotating the certificate. Manifest verification uses that fingerprint as its trust anchor. Public distribution also requires Windows-trusted signing for the release. [Windows code-signing options](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
+
+Run the following in 64-bit PowerShell. Use the system context for `-Scope Machine` or the signed-in user’s context for `-Scope User`. Repeat the commands with the scope used for the initial install. Intune Custom detection expects exit code 0 and a line of standard output on detection. Configure a Script Installer application with the same scope and minimum version in Configuration Manager. [Intune Win32 deployment](https://learn.microsoft.com/en-us/intune/app-management/deployment/add-win32) · [Configuration Manager uninstall](https://learn.microsoft.com/en-us/intune/configmgr/apps/deploy-use/uninstall-applications)
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -File .\Deploy-TypeOn.ps1 -Scope Machine -Action Install -Payload .\payload -Version 0.2.0 -PublisherCertificateSha256 $approvedPublisherSha256
+powershell.exe -NoProfile -NonInteractive -File .\Deploy-TypeOn.ps1 -Scope Machine -Action Detect -Version 0.2.0
+powershell.exe -NoProfile -NonInteractive -File .\Deploy-TypeOn.ps1 -Scope Machine -Action Uninstall
+```
+
+Launch `WritingAssistant.exe` in `%ProgramFiles%\TypeOn` for the machine install or `%LOCALAPPDATA%\Programs\TypeOn` for the user install. An optional absolute `-UserProgramsDirectory` lets you exercise the user deployment in an isolated directory. Detection requires the installer marker, the requested version or a later version, and the runtime files.
+
+Schedule upgrades after users exit TypeOn. Installation verifies the staged copy before moving the previous installation. It rejects unsigned packages, unexpected publishers, invalid signatures, missing or changed files, version mismatches, and downgrades. The installer restores the previous directory if moving the verified copy into place fails. Uninstall removes the application tree and preserves user preferences and the centrally provisioned policy. To intentionally recover an older release, uninstall, then install the approved signed package for that version.
+
+Run the isolated update test from this directory in PowerShell 7. It uses ephemeral certificates and exercises Windows PowerShell 5.1 and PowerShell 7 on disposable directories.
+
+```powershell
+.\Test-TypeOnDeployment.ps1 -OutputDirectory .\deployment-test-output
+```
+
+## Set a Windows policy
+
+Use computer policy to deploy these string values in the 64-bit `HKLM\Software\Policies\TypeOn` key. Set `WorkOrigin` before setting `Deployment` to `Managed`. Keep the machine install in the standard Program Files path with its default administrative permissions. Windows Administrative Templates can provision the same registry values. [ADMX-backed policy](https://learn.microsoft.com/windows/client-management/understanding-admx-backed-policies)
+
+| Value | Behavior |
+| --- | --- |
+| `Deployment` | `Available` permits a self-installed client. `Managed` requires the machine-installed application. `Blocked` disables checking. |
+| `WorkOrigin` | HTTPS origin of the TypeOn work account service. When set, signed-out sessions and accounts from other origins cannot check. |
+| `ExcludedApps` | Comma-separated executable names, including `.exe`. These exclusions apply alongside group and personal exclusions. |
+| `ExcludedDomains` | Comma-separated DNS names for browser checking. `private.example` matches only that host. `*.private.example` matches its subdomains at any depth. Add both to cover both cases. |
+| `Redact` | Comma-separated categories such as `Email,Phone,PaymentCard,UsSsn`. The desktop app masks selected values in both the passage and instruction before sending an inference request. |
+
+The desktop app checks its account service at sign-in and refreshes the policy every 15 seconds. The last successful policy remains valid during a connection outage until its original deadline. A managed client requires a fresh authenticated policy after restart or account switch. Use an administrator-managed installation and work origin for offline enforcement across process restarts.
+
+## Assign groups and features
+
+Configure `ManagedPolicy` on the preferences service. Entries in `Accounts` must have an existing access key configured in `AccountKeys`. The app uses those work credentials to obtain the policy. The service reads assignments at startup. Policy lifetime is 30–900 seconds and defaults to 300. When an account has several groups, the strictest installation state applies and the service combines their exclusions and disabled features.
+
+```json
+{
+  "ManagedPolicy": {
+    "LifetimeSeconds": 300,
+    "Groups": {
+      "operations": {
+        "Deployment": "Managed",
+        "ExcludedApps": "notepad.exe",
+        "ExcludedDomains": "private.example,*.private.example",
+        "Redact": "Email,Phone,PaymentCard,UsSsn",
+        "Disabled": "Rewrite,Authorship"
+      },
+      "support": {
+        "Deployment": "Available",
+        "Disabled": "Ai,WorkspaceAgents"
+      }
+    },
+    "Accounts": {
+      "operations-test": "operations",
+      "support-test": "support"
+    }
+  }
+}
+```
+
+`Ai` disables chat and generation. `Rewrite` disables desktop paragraph and sample generation independently of chat. `WorkspaceAgents` disables the local Writing Brief and Document Outline tasks. For managed Word Authorship, set `TYPEON_WORD_MANAGED_ORIGIN` on the managed add-in host to the same service origin before launching the host. This enables the work-policy check for tracking and report publishing. Distribute that add-in URL through the organization’s Office deployment. The management console and organization SSO integration still require an enrolled test environment.
+
+### Browser domains and sensitive text
+
+The desktop combines enrolled-device and account-group domain exclusions and redaction categories. With domain rules active, Chrome and Edge checking requires a verified document host from the accessibility provider. Browser chrome, unsupported document trees, and native Firefox fail closed when the origin is unavailable. The address bar and page title do not supply authority for the focused draft. Deploy equivalent rules to the companion’s [managed storage](../../browser/README.md) when it owns checking for the browser.
+
+Masking uses one block character per UTF-16 unit and treats the original ranges as protected. A paragraph rewrite cannot replace a selection that intersects a protected range. Editing a verified neighboring suggestion preserves the sensitive value. The payment rule masks 13–19 digit sequences with optional spaces or hyphens, the national ID rule covers formatted US SSNs, and the phone rule covers US and international forms with explicit prefixes. These shape-based rules cover the documented categories and formats.
+
+For a disposable local launch, `--exclude-domain=private.example,*.private.example` and `--redact=Email,Phone,PaymentCard,UsSsn` add restrictions to the desktop session.

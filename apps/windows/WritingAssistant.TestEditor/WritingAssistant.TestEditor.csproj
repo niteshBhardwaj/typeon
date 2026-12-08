@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../WritingAssistant.Engine/WritingAssistant.Engine.csproj" />
+    <Content Include="$(AgreementFixture)" Link="agreement.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

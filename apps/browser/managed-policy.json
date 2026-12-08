@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "properties": {
+    "excludedDomains": { "type": "array", "items": { "type": "string" } },
+    "redact": { "type": "array", "items": { "type": "string" } },
+    "block": { "type": "boolean" }
+  }
+}

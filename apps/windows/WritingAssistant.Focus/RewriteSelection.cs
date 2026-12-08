@@ -1,0 +1,221 @@
+using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
+using TypeOn.Inference;
+
+namespace WritingAssistant.Focus;
+
+public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int End, bool CanApply, bool IsSelection)
+{
+    private const string LineBreaks = "\r\n\u2028\u2029";
+    private static readonly Regex NotepadParagraphBreak = new("\r(?!\n)", RegexOptions.CultureInvariant);
+    internal (int Start, int End)? EditorSelection { get; init; }
+    private string? RawCopySelection { get; init; }
+    private string? CopySelectionPreview { get; init; }
+    private string? CapturedParagraph { get; init; }
+    private bool WholeNotepadDocument { get; init; }
+    public bool IsMultiline => !WholeNotepadDocument && CapturedParagraph is not null;
+    public string FocusText => CapturedParagraph ?? Snapshot.Text;
+    public string Passage => CopySelectionPreview ?? Snapshot.Text[Start..End];
+
+    public static RewriteSelection? CaptureWritingSelection(FocusedParagraph snapshot)
+    {
+        if (!NativeEditHost.IsActive(snapshot))
+            return null;
+        var selected = NativeEditHost.IsNotepadEditor(snapshot.Field, snapshot.NativeWindow)
+            ? CaptureReviewedParagraph(snapshot with { NotepadCaret = null })
+            : Capture(snapshot, allowCopyOnly: true, allowMultiline: true);
+        return selected is { IsSelection: true } ? selected : null;
+    }
+
+    public static RewriteSelection? CaptureReviewedParagraph(FocusedParagraph snapshot)
+    {
+        bool notepad = snapshot.NotepadCaret is not null || NativeEditHost.IsNotepadEditor(snapshot.Field, snapshot.NativeWindow);
+        bool focused = notepad ? NativeEditHost.WaitForNotepadEditorFocus(snapshot) : NativeEditHost.WaitForEditorFocus(snapshot);
+        if (!focused) return null;
+        try
+        {
+            if (notepad && snapshot.NotepadCaret is null)
+            {
+                var host = new NativeEditHost(snapshot, allowMultiline: false, notepadDocument: true);
+                if (host.ReadNotepadDocumentSelection() is { } selected &&
+                    CreateNotepadSelection(snapshot, selected.Text, selected.Span) is { } editable)
+                    return editable;
+                return ReadCopySelection(snapshot) is { } text ? CreateCopySelection(snapshot, text, isNotepadEditor: true) : null;
+            }
+            bool canApply = NativeEditHost.Supports(snapshot) && snapshot.Outlook is null;
+            string? current = canApply ? ((IReviewHost)new NativeEditHost(snapshot)).Read() :
+                WindowsFocusSource.FindReviewField(WindowsFocusSource.CreateAutomation(), snapshot)?.PrepareParagraph()?.Read();
+            return current == snapshot.Text && NativeEditHost.IsActive(snapshot)
+                ? Create(snapshot, 0, snapshot.Text.Length, canApply, selected: false)
+                : null;
+        }
+        catch (COMException) { return null; }
+    }
+
+    internal static RewriteSelection? CreateNotepadSelection(FocusedParagraph snapshot, string draft, UnderlineSpan span)
+    {
+        if (snapshot.CopyOnly || draft.Length > NotepadDocument.MaximumLength || span.Start < 0 || span.End <= span.Start ||
+            span.End > draft.Length || !IsBoundary(draft, span.Start) || !IsBoundary(draft, span.End) ||
+            !draft.AsSpan(span.Start, span.End - span.Start).SequenceEqual(span.Original))
+            return null;
+        var source = Create(snapshot with { Text = draft }, span.Start, span.End, canApply: true, selected: true,
+            allowParagraphBreaks: true);
+        return source is null ? null : source with
+        {
+            EditorSelection = (span.Start, span.End), CapturedParagraph = snapshot.Text, WholeNotepadDocument = true,
+        };
+    }
+
+    public static RewriteSelection? Capture(FocusedParagraph snapshot, bool allowCopyOnly, bool allowMultiline = false)
+    {
+        if (!NativeEditHost.IsActive(snapshot))
+            return null;
+        var host = new NativeEditHost(snapshot);
+        if (snapshot.Text.Length is > 0 and <= 4096 && host.ReadSimpleSelection() is { } selection)
+        {
+            if (selection.Start < 0 || selection.End < selection.Start || selection.End > snapshot.Text.Length ||
+                ((IReviewHost)host).Read() != snapshot.Text || host.ReadSimpleSelection() != selection)
+                return null;
+            bool selected = selection.Start != selection.End;
+            var source = Create(snapshot, selected ? selection.Start : 0, selected ? selection.End : snapshot.Text.Length, true, selected);
+            return source is null ? null : source with { EditorSelection = selection };
+        }
+        if (!allowCopyOnly)
+            return null;
+        if (snapshot.Outlook is null && ReadCopySelection(snapshot) is { } selectedText)
+        {
+            bool notepad = NativeEditHost.IsNotepadEditor(snapshot.Field, snapshot.NativeWindow);
+            return (allowMultiline && !notepad ? CaptureMultiline(snapshot, selectedText) : null) ??
+                CreateCopySelection(snapshot, selectedText, notepad);
+        }
+        return snapshot.Text.Length is > 0 and < 4096 &&
+            (snapshot.NotepadCaret is not null || snapshot.Outlook is not null || !NativeEditHost.Supports(snapshot))
+            ? Create(snapshot, 0, snapshot.Text.Length, false, false)
+            : null;
+    }
+
+    private static RewriteSelection? CaptureMultiline(FocusedParagraph snapshot, string selectedText)
+    {
+        if (selectedText.AsSpan().IndexOfAny(LineBreaks) < 0)
+            return null;
+        try
+        {
+            var host = new NativeEditHost(snapshot, allowMultiline: true);
+            if (host.ReadSimpleSelection() is { } range && ((IReviewHost)host).Read() is { } draft &&
+                host.ReadSimpleSelection() == range)
+                return CreateMultiline(snapshot, draft, range, selectedText);
+        }
+        catch (COMException) { }
+        return null;
+    }
+
+    internal static RewriteSelection? CreateMultiline(FocusedParagraph snapshot, string draft,
+        (int Start, int End) range, string selectedText)
+    {
+        var (start, end) = range;
+        if (draft.Length > NativeEditHost.MaxLength || start < 0 || end <= start || end > draft.Length ||
+            end - start > WritingLanguages.SelectionLimit || !IsBoundary(draft, start) || !IsBoundary(draft, end) ||
+            selectedText.AsSpan().IndexOfAny(LineBreaks) < 0 || !draft.AsSpan(start, end - start).SequenceEqual(selectedText))
+            return null;
+        // UI Automation tracks the focused paragraph. Native EDIT offsets address the whole field.
+        return new(snapshot with { Text = draft }, start, end, true, true)
+            { EditorSelection = range, CapturedParagraph = snapshot.Text };
+    }
+
+    private static bool IsBoundary(string text, int index) => index == 0 || index == text.Length ||
+        !(char.IsHighSurrogate(text[index - 1]) && char.IsLowSurrogate(text[index]) ||
+            text[index - 1] == '\r' && text[index] == '\n');
+
+    internal static RewriteSelection CreateCopySelection(FocusedParagraph snapshot, string selection, bool isNotepadEditor)
+    {
+        string preview = selection;
+        if (isNotepadEditor)
+        {
+            // Notepad's text provider uses bare CRs for paragraph breaks and can append a terminal CR.
+            if (preview.EndsWith('\r'))
+                preview = preview[..^1];
+            preview = NotepadParagraphBreak.Replace(preview, "\r\n");
+        }
+        return new(snapshot, 0, 0, false, true) { RawCopySelection = selection, CopySelectionPreview = preview };
+    }
+
+    internal static RewriteSelection? Create(FocusedParagraph snapshot, int start, int end, bool canApply, bool selected,
+        bool allowParagraphBreaks = false)
+    {
+        if (start < 0 || end <= start || end > snapshot.Text.Length)
+            return null;
+        while (start < end && char.IsWhiteSpace(snapshot.Text[start]))
+            start++;
+        while (end > start && char.IsWhiteSpace(snapshot.Text[end - 1]))
+            end--;
+        if (start == end || char.IsLowSurrogate(snapshot.Text[start]) || char.IsHighSurrogate(snapshot.Text[end - 1]) ||
+            !allowParagraphBreaks && snapshot.Text.AsSpan(start, end - start).IndexOfAny(LineBreaks) >= 0)
+            return null;
+        return new(snapshot, start, end, canApply, selected);
+    }
+
+    public bool SelectionStillMatches()
+    {
+        if (RawCopySelection is not null)
+            return ReadCopySelection(Snapshot) == RawCopySelection;
+        if (EditorSelection is not { } previous)
+            return true;
+        try
+        {
+            var host = new NativeEditHost(Snapshot, IsMultiline, WholeNotepadDocument);
+            if (WholeNotepadDocument)
+                return ((IReviewHost)host).HasSelection(previous.Start, previous.End);
+            return host.ReadSimpleSelection() == previous && ((IReviewHost)host).Read() == Snapshot.Text;
+        }
+        catch (COMException) { return false; }
+    }
+
+    public bool WaitForMatchingSelection()
+    {
+        bool notepad = WholeNotepadDocument || NativeEditHost.IsNotepadEditor(Snapshot.Field, Snapshot.NativeWindow);
+        if (!notepad)
+            return NativeEditHost.WaitForEditorFocus(Snapshot) && SelectionStillMatches();
+        if (!NativeEditHost.WaitForNotepadEditorFocus(Snapshot))
+            return false;
+
+        // Notepad can restore the editor before its text provider reports the retained selection.
+        for (int attempt = 0; attempt < 4 && NativeEditHost.IsActive(Snapshot); attempt++)
+        {
+            if (SelectionStillMatches())
+                return true;
+            if (attempt < 3)
+                Thread.Sleep(50);
+        }
+        return false;
+    }
+
+    public IDisposable? Watch(Action changed) => CanApply ? NativeEditHost.Watch(Snapshot, changed, IsMultiline, WholeNotepadDocument) : null;
+
+    public ReviewEdit Replacement(string text)
+    {
+        if (WholeNotepadDocument && EditorSelection is { } selection)
+        {
+            // Keep selected whitespace, including Notepad's paragraph terminator, in the same native edit.
+            string replacement = string.Concat(Snapshot.Text.AsSpan(selection.Start, Start - selection.Start), text,
+                Snapshot.Text.AsSpan(End, selection.End - End));
+            return new(Snapshot, selection.Start, selection.End, Snapshot.Text[selection.Start..selection.End], replacement, selection)
+                { WholeNotepadDocument = true };
+        }
+        return new(Snapshot with { CopyOnly = !CanApply }, Start, End, Passage, text, EditorSelection)
+            { AllowMultiline = IsMultiline };
+    }
+
+    private static string? ReadCopySelection(FocusedParagraph snapshot)
+    {
+        try
+        {
+            var automation = WindowsFocusSource.CreateAutomation();
+            var field = WindowsFocusSource.FindReviewField(automation, snapshot);
+            string? selection = field?.ReadWritingSelection(WritingLanguages.SelectionLimit + 1);
+            return selection is { Length: > 0 } && !string.IsNullOrWhiteSpace(selection) &&
+                NativeEditHost.IsActive(snapshot) && WindowsFocusSource.FindReviewField(automation, snapshot) is not null
+                ? selection : null;
+        }
+        catch (COMException) { return null; }
+    }
+}

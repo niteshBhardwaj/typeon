@@ -1,0 +1,13 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="WritingAssistant/WritingAssistant.csproj" />
+  <Project Path="WritingAssistant.Engine/WritingAssistant.Engine.csproj" />
+  <Project Path="WritingAssistant.Focus/WritingAssistant.Focus.csproj" />
+  <Project Path="WritingAssistant.Badge/WritingAssistant.Badge.csproj" />
+  <Project Path="WritingAssistant.TestEditor/WritingAssistant.TestEditor.csproj" />
+  <Project Path="WritingAssistant.Tests/WritingAssistant.Tests.csproj" />
+  <Project Path="../../shared/preferences/TypeOn.Preferences.csproj" />
+  <Project Path="../../services/preferences-sync/TypeOn.Preferences.Sync.csproj" />
+</Solution>

@@ -1,0 +1,42 @@
+{
+  "messageSample": "Hey, we'll update the table today. I'm still checking the figures. I'll let you know when they're ready. Thanks for sending the notes.",
+  "documentSample": "The inspection confirmed that the equipment met the operating requirements established for the previous review period. Accordingly, the report distinguishes completed inspections from outstanding checks and documents the basis for each conclusion.",
+  "pairs": [
+    {
+      "id": "print-proof",
+      "kind": "message",
+      "original": "I will send Celia a print proof before 10:00 on Friday. I have checked the captions, but the designer has not checked the page margins.",
+      "facts": ["The writer will send Celia the print proof before 10:00 on Friday.", "The writer has checked the captions.", "The designer has not checked the page margins."]
+    },
+    {
+      "id": "collection-time",
+      "kind": "message",
+      "original": "We will bring 4 display stands to Elias on Tuesday. We can leave them overnight only if the coordinator approves.",
+      "facts": ["We will bring 4 display stands to Elias on Tuesday.", "Leaving them overnight requires the coordinator's approval."]
+    },
+    {
+      "id": "access-map",
+      "kind": "message",
+      "original": "I will share the map with Rina at https://example.org/access by 17:45 on Thursday. I cannot confirm that the lift will be working.",
+      "facts": ["The writer will share the map with Rina at the exact link by 17:45 on Thursday.", "The writer cannot confirm that the lift will be working."]
+    },
+    {
+      "id": "confirmed-places",
+      "kind": "document",
+      "original": "We will forward the register to Hamid on Monday. We have reserved 11 places. The total excludes the places withheld for staff.",
+      "facts": ["We will forward the register to Hamid on Monday.", "We have already reserved 11 places.", "Places withheld for staff are excluded from the total."]
+    },
+    {
+      "id": "revised-diagram",
+      "kind": "document",
+      "original": "We will keep the earlier diagram available to Anika through Saturday. We will withdraw it only if Anika requests a replacement.",
+      "facts": ["We will keep the earlier diagram available to Anika through Saturday, inclusive.", "We will withdraw it only if Anika requests a replacement."]
+    },
+    {
+      "id": "survey-tables",
+      "kind": "document",
+      "original": "The final report will include tables for Petra at https://example.org/tables. We have checked the headings, but we have not checked the regional totals.",
+      "facts": ["The final report will include tables for Petra at the exact link.", "We have checked the headings.", "We have not checked the regional totals."]
+    }
+  ]
+}

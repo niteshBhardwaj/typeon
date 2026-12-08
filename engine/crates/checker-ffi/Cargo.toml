@@ -1,0 +1,12 @@
+[package]
+name = "checker-ffi"
+version = "0.1.0"
+edition.workspace = true
+
+[lib]
+name = "writing_engine"
+crate-type = ["cdylib"]
+
+[dependencies]
+checker = { path = "../checker" }
+serde_json.workspace = true

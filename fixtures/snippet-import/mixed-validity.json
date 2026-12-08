@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "snippets": [
+    { "name": "Import welcome", "keyword": "qa-welcome", "template": "Thanks for writing. I’ll review this today." },
+    { "name": "Delivery choice", "keyword": "qa-delivery", "template": "Deliver to {{place|Office|Depot}} on {{date}}. \\{{dispatch}}" },
+    { "name": "Invalid keyword", "keyword": "bad keyword", "template": "Invalid keyword fixture." },
+    { "name": "Repeated welcome", "keyword": "QA-WELCOME", "template": "A second row with the same keyword." },
+    { "name": "Unclosed field", "keyword": "qa-broken", "template": "Missing closing braces {{customer" },
+    { "name": "Existing tag", "keyword": "qa-existing", "template": "Existing note." },
+    { "name": "Replacement blocked", "keyword": "qa-protected", "template": "This import must never replace the original." }
+  ]
+}

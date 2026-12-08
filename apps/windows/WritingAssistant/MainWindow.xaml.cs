@@ -1,0 +1,798 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using TypeOn.Preferences;
+using WritingAssistant.Badge;
+using WritingAssistant.Engine;
+using WritingAssistant.Focus;
+using FocusState = WritingAssistant.Focus.FocusState;
+
+namespace WritingAssistant;
+
+public sealed partial class MainWindow : Window
+{
+    private readonly DispatcherQueueTimer pauseTimer;
+    private readonly CheckingPause pause = new();
+    private readonly AppExclusions exclusionStore;
+    private readonly string[] sessionExclusions;
+    private string[] exclusions;
+    private bool exclusionsLoaded;
+    private readonly FocusMonitor focusMonitor;
+    private readonly ParagraphCheckQueue paragraphChecks;
+    private readonly PassiveBadge? badge;
+    private readonly InlineUnderline? underline;
+    private readonly FocusTrace? trace;
+    private readonly DismissedOccurrences dismissed = new();
+    private FocusedTarget? currentTarget;
+    private FocusedParagraph? currentParagraph;
+    private ReviewCandidate? candidate;
+    private readonly ReviewThread reviewThread;
+    private readonly bool reviewTaskbarForQa;
+    private long reviewRequest;
+    private FocusedParagraph? reviewedParagraph;
+    private ParagraphPointerClick? pendingParagraphPointer;
+    private long paragraphPointerReviewRequest;
+    private bool reviewRequested => reviewedParagraph is not null;
+    private string? lastBadgeEditor;
+    private bool updatingBadgePosition;
+    private TrayIcon? tray;
+    private bool quitting;
+    private bool showingAnalysis;
+    private ulong revision;
+
+    internal MainWindow(AppExclusions exclusionStore, string[] sessionExclusions, string anchorPath, FocusTrace? trace,
+        string preferencesPath, bool checkingEnabled, DomainExclusions sessionDomains, SensitiveData sessionRedaction,
+        bool reviewTaskbarForQa)
+    {
+        this.trace = trace;
+        this.reviewTaskbarForQa = reviewTaskbarForQa;
+        this.exclusionStore = exclusionStore;
+        this.sessionExclusions = sessionExclusions;
+        this.sessionDomains = sessionDomains;
+        this.sessionRedaction = sessionRedaction;
+        inference = new(GetInferencePolicy);
+        chatGpt = new(Path.Combine(preferencesPath, "chatgpt"), trace is null ? null : message => trace.Policy("ChatGptResponse", message));
+        exclusionsLoaded = exclusionStore.TryLoad(out exclusions);
+        InitializeComponent();
+        InitializeDesktop(InitializeFirstUse(preferencesPath));
+        InitializeFloatingWorkspace(preferencesPath);
+        shortcutPreferences = new(Path.Combine(preferencesPath,
+            reviewTaskbarForQa ? "qa-keyboard-shortcuts.json" : "keyboard-shortcuts.json"), reviewTaskbarForQa);
+        InitializeShortcuts();
+        InitializeInlineJumpOption(preferencesPath);
+        CheckingToggle.IsOn = checkingEnabled;
+        pauseTimer = DispatcherQueue.CreateTimer();
+        pauseTimer.IsRepeating = false;
+        pauseTimer.Tick += (_, _) =>
+        {
+            if (pause.IsActive)
+            {
+                SchedulePauseEnd();
+                return;
+            }
+
+            EndPause();
+            UpdateCheckingState();
+        };
+
+        ExcludedApps.Text = string.Join(", ", exclusions);
+        if (!exclusionsLoaded)
+            ExclusionsStatus.Text = "TypeOn couldn’t load your exclusions. Automatic checking is off. Review and save the list to resume.";
+        trace?.Policy(exclusionsLoaded ? "ExclusionsLoaded" : "ExclusionsLoadFailed", exclusions.Length.ToString());
+        DispatcherQueue queue = DispatcherQueue;
+        reviewThread = new ReviewThread(reviewTaskbarForQa);
+        try
+        {
+            badge = new PassiveBadge(anchorPath, trace is null ? null : trace.Badge,
+                field =>
+                {
+                    long input = Stopwatch.GetTimestamp();
+                    queue.TryEnqueue(DispatcherQueuePriority.High,
+                        () => TryOpenReview(badge?.AtEdge == true ? "EdgeTab" : "Badge", field, input));
+                });
+        }
+        catch (Win32Exception) { }
+        try
+        {
+            underline = new InlineUnderline(trace is null ? null : trace.Underline, hit =>
+            {
+                long input = Stopwatch.GetTimestamp();
+                if (!hit.IsDocument)
+                {
+                    var click = new ParagraphPointerClick(hit, input);
+                    Volatile.Write(ref pendingParagraphPointer, click);
+                    trace?.PointerReview("ReviewPointerClick", hit, input);
+                    if (!queue.TryEnqueue(DispatcherQueuePriority.High, () => OpenParagraphPointerReview(click)))
+                        ClearParagraphPointer(click);
+                    return;
+                }
+                Interlocked.Exchange(ref pendingNotepadPointerClick, input);
+                if (!queue.TryEnqueue(DispatcherQueuePriority.High, () => QueueNotepadPointerReview(hit, input)))
+                    Interlocked.CompareExchange(ref pendingNotepadPointerClick, 0, input);
+            }, (field, foreground) => focusMonitor?.BeginNotepadPointerReview(field, foreground) == true);
+        }
+        catch (Win32Exception) { }
+        paragraphChecks = new ParagraphCheckQueue(check => queue.TryEnqueue(() => PresentAnalysis(check)));
+        focusMonitor = new FocusMonitor(observation =>
+        {
+            trace?.Observe(observation);
+            queue.TryEnqueue(() => ObserveFocus(observation));
+            if (observation.Paragraph is { } paragraph)
+            {
+                HostWindow host = paragraph.Field.Window;
+                var settings = Volatile.Read(ref writingSnapshot);
+                paragraphChecks.Schedule(new(CheckerClient.SupportedSchemaVersion,
+                    FormattableString.Invariant($"{host.ProcessId}:{host.Handle}"), paragraph.Field.RuntimeId,
+                    (ulong)paragraph.Revision, settings.Preferences.Locale, paragraph.Text, settings.Version,
+                    settings.Preferences.Options, settings.Preferences.LanguageMode), settings.Account is { } account ?
+                    request => AnalyzeWithGuide(request, account) : null);
+            }
+        }, trace is null ? null : trace.Reading,
+            target => queue.TryEnqueue(() => UpdateBadge(target)), invalidated: keepNotepad =>
+        {
+            paragraphChecks.Invalidate();
+            queue.TryEnqueue(() =>
+            {
+                candidate = null;
+                currentParagraph = null;
+                CancelNotepadUnderlines(keepMarks: keepNotepad);
+                if (!keepNotepad)
+                    badge?.SetAnalysis(null);
+                UpdateFloatingLauncher();
+                if (showingAnalysis && !keepNotepad)
+                    ShowFocusStatus(FocusState.Captured);
+            });
+        }, showUnderlines: underline is null ? null : geometry => queue.TryEnqueue(() => UpdateUnderline(geometry)),
+            canAccess: executable => executable is null ? ManagedCheckingAllowed : ManagedAppAllowed(executable),
+        domainExclusions: () => Volatile.Read(ref workAccess).Domains,
+            diagnoseFields: trace is not null, showSelection: selection => queue.TryEnqueue(() => ShowSelectionTools(selection)));
+        underline?.KeepFrameWhile(focusMonitor.CanKeepNotepadPointerFrame);
+        Activated += (_, _) => UpdateBadgePosition();
+        EdgeToggle.Toggled += (_, _) => RefreshLauncherMode();
+        BadgePosition.SelectionChanged += (_, _) =>
+        {
+            if (!updatingBadgePosition && lastBadgeEditor is { } editor && BadgePosition.SelectedIndex >= 0 &&
+                badge?.SetCorner(editor, (BadgeCorner)BadgePosition.SelectedIndex) == false)
+            {
+                UpdateBadgePosition();
+                FocusStatus.Text = "TypeOn couldn’t save the badge position.";
+            }
+        };
+
+        CheckingToggle.Toggled += (_, _) =>
+        {
+            EndPause();
+            UpdateCheckingState();
+        };
+        Sample.TextChanged += OnDraftChanged;
+        InitializeDraftLibrary(preferencesPath);
+        dismissedDocument = new(Path.Combine(preferencesPath,
+            reviewTaskbarForQa ? "qa-notepad-dismissals.json" : "notepad-dismissals.json"));
+        InitializePreferences(preferencesPath);
+        snippetLibrary = new(preferencesPath);
+        InitializeManagedPolicy();
+        _ = LoadChatGptAccounts(preferenceLifetime.Token);
+        InitializeWorkspace(preferencesPath);
+        InitializeFloatingLauncher(preferencesPath);
+        AppWindow.Closing += OnClosing;
+        Closed += (_, _) =>
+        {
+            workspacePositionTimer?.Stop();
+            pauseTimer.Stop();
+            syncTimer?.Stop();
+            workPolicyTimer?.Stop();
+            workRefresh?.Cancel();
+            contentRevoked.Cancel();
+            inferenceRun?.Cancel();
+            chatGptSignIn?.Cancel();
+            snippetWindow?.Close();
+            rewriteWindow?.Close();
+            draftWindow?.Close();
+            voiceWindow?.Close();
+            chatWindow?.Dispose();
+            guidedWriting?.Close();
+            StopWorkspace();
+            preferenceLifetime.Cancel();
+            CancelNotepadUnderlines();
+            _ = reviewThread.Close();
+            focusMonitor.Dispose();
+            paragraphChecks.Dispose();
+            showingAnalysis = false;
+            floatingLauncher?.Dispose();
+            selectionTools?.Dispose();
+            badge?.Dispose();
+            underline?.Dispose();
+            trace?.Dispose();
+            tray?.Dispose();
+        };
+    }
+
+    public void InitializeTray()
+    {
+        tray = TrayIcon.TryCreate(WinRT.Interop.WindowNative.GetWindowHandle(this),
+            command =>
+            {
+                // The hotkey is dispatched to this UI thread. Keep its foreground request in that message.
+                if (command is TrayCommand.Review or TrayCommand.ReviewDocument or TrayCommand.ReviewAtCaret or TrayCommand.Snippets or TrayCommand.CreateSnippet or
+                    TrayCommand.Rewrite or TrayCommand.ChatAtFocus or TrayCommand.NextIssue or TrayCommand.PreviousIssue or TrayCommand.UndoInlineDismiss)
+                    HandleTrayCommand(command);
+                else
+                    DispatcherQueue.TryEnqueue(() => HandleTrayCommand(command));
+            }, shortcutPreferences, reviewTaskbarForQa);
+        RefreshShortcutEditor();
+        UpdateShortcutHints();
+        UpdateCheckingState();
+        RefreshLauncherMode();
+    }
+
+    private bool CanCheck => CheckingToggle.IsOn && !pause.IsActive && ManagedCheckingAllowed;
+    private bool CanInspectApps => CanCheck && exclusionsLoaded;
+
+    private void UpdateCheckingState()
+    {
+        revision++;
+        InvalidateInference();
+        ResetSampleAnalysis();
+        PauseChecking.IsEnabled = CheckingToggle.IsOn;
+        PauseChecking.Content = pause.IsActive ? "Resume checking" : "Pause for one hour";
+        CheckingStatus.Text = pause.IsActive && pause.Until is { } end ? $"Checking paused until {end.ToLocalTime():t}" :
+            !CanCheck ? "Checking is off" : exclusionsLoaded ? "Checking is on" : "Review app exclusions to resume checking in apps";
+        ConfigureFocus();
+    }
+
+    private void ConfigureFocus()
+    {
+        CloseRewriteIfRestricted();
+        chatWindow?.RecheckContext();
+        if (documentReviewTarget is { } document && !CanInspectTarget(document))
+            CloseReview(restoreEditor: true);
+        focusMonitor.Configure(CanInspectApps, AllowedExclusions());
+        if (!CanInspectApps || currentTarget is { } target && !CanInspectTarget(target))
+        {
+            currentTarget = null;
+            previousSnippetParagraph = null;
+            badge?.Update(null);
+            underline?.Update(null);
+            selectionTools?.UpdateAnchor(null);
+        }
+        UpdateFloatingLauncher();
+    }
+
+    private void TogglePause(object sender, RoutedEventArgs args)
+    {
+        if (pause.IsActive)
+            ResumeChecking();
+        else
+            StartPause();
+    }
+
+    private void StartPause()
+    {
+        if (!CheckingToggle.IsOn)
+            return;
+
+        pause.Start();
+        SchedulePauseEnd();
+        trace?.Policy("PauseStarted", pause.Until?.ToString("O"));
+        UpdateCheckingState();
+    }
+
+    private void SchedulePauseEnd()
+    {
+        pauseTimer.Stop();
+        pauseTimer.Interval = pause.Remaining;
+        pauseTimer.Start();
+    }
+
+    private void EndPause()
+    {
+        if (pause.Until is not null)
+            trace?.Policy("PauseEnded");
+        pause.Resume();
+        pauseTimer.Stop();
+    }
+
+    private void ResumeChecking()
+    {
+        if (!CheckingToggle.IsOn)
+            CheckingToggle.IsOn = true;
+        else
+        {
+            EndPause();
+            UpdateCheckingState();
+        }
+    }
+
+    private void SaveExclusions(object sender, RoutedEventArgs args)
+    {
+        string[] proposed = AppExclusions.Normalize(ExcludedApps.Text.Split(','));
+        if (proposed.Any(name => name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name is "." or ".."))
+        {
+            ExclusionsStatus.Text = "Enter executable names such as notepad.exe. Separate names with commas.";
+            return;
+        }
+
+        SaveExclusions(proposed);
+    }
+
+    private bool SaveExclusions(string[] proposed)
+    {
+        bool saved = exclusionStore.TrySave(proposed);
+        if (saved)
+        {
+            exclusions = proposed;
+            exclusionsLoaded = true;
+            ExcludedApps.Text = string.Join(", ", exclusions);
+        }
+        else
+            exclusions = AppExclusions.Normalize(exclusions.Concat(proposed));
+
+        ExclusionsStatus.Text = saved ? "Exclusions saved." : "TypeOn couldn’t save the list. App blocks remain in effect for this session.";
+        ConfigureFocus();
+        trace?.Policy(saved ? "ExclusionsSaved" : "ExclusionsSaveFailed", exclusions.Length.ToString());
+        return saved;
+    }
+
+    private void UpdateBadge(FocusedTarget? target)
+    {
+        currentTarget = target is { } fieldTarget && CanInspectTarget(fieldTarget) ? target : null;
+        if (currentTarget is { } field && field.Executable != lastBadgeEditor)
+        {
+            lastBadgeEditor = field.Executable;
+            UpdateBadgePosition();
+        }
+        badge?.Update(FloatingLauncherActive ? null : currentTarget);
+        UpdateFloatingLauncher();
+    }
+
+    private void UpdateBadgePosition()
+    {
+        if (badge is null || lastBadgeEditor is not { } editor)
+            return;
+
+        updatingBadgePosition = true;
+        BadgePosition.Header = $"Badge position for {editor}";
+        BadgePosition.IsEnabled = !EdgeToggle.IsOn && !FloatingLauncherActive;
+        BadgePosition.SelectedIndex = (int)badge.GetCorner(editor);
+        updatingBadgePosition = false;
+    }
+
+    private void UpdateUnderline(UnderlineGeometry? geometry)
+    {
+        if (geometry is null || !CanInspectApps)
+            underline?.Update(null, mayKeepFrame: CanInspectApps);
+        else
+        {
+            focusMonitor.UseCurrentRevision(geometry.Revision, () => underline?.Update(geometry));
+            OpenInlineFromShortcut(geometry);
+        }
+    }
+
+    private void ShowFocusStatus(FocusState state)
+    {
+        showingAnalysis = false;
+        FocusStatus.Text = state switch
+        {
+            FocusState.Disabled when pause.IsActive => "Automatic checking is paused.",
+            FocusState.Disabled => "Automatic checking is off.",
+            FocusState.SelfOwned => "TypeOn skips its own fields.",
+            FocusState.Excluded => "Checking is off in the active app.",
+            FocusState.ExcludedDomain => "Checking is off on this site or its domain could not be verified.",
+            FocusState.Delegated => "Open the TypeOn add-in to review in Word.",
+            FocusState.UnsupportedHost => "Automatic checking is unavailable in the active app.",
+            FocusState.Protected => "Checking is off in this protected field.",
+            FocusState.Unavailable => "TypeOn can’t access the active field.",
+            FocusState.Captured or FocusState.Editable => "TypeOn is following the active text field.",
+            _ => "Waiting for an editable field.",
+        };
+    }
+
+    private void ObserveFocus(FocusObservation observation)
+    {
+        UpdateWorkspacePin();
+        FocusedParagraph? literal = null;
+        FocusedParagraph? preceding = null;
+        bool accepted = false;
+        focusMonitor.UseCurrentRevision(observation.Revision, () =>
+        {
+            accepted = true;
+            currentParagraph = observation.Paragraph;
+            if (pendingInlineShortcut is { } shortcut && (observation.Window != shortcut.Window ||
+                observation.State is not (FocusState.Captured or FocusState.Changed)))
+                pendingInlineShortcut = null;
+            if (pendingNotepadIssueJump is { } jump && (observation.Window != jump.Window ||
+                observation.Paragraph is { } navigated && (navigated.NativeWindow != jump.Editor || navigated.NotepadCaret != jump.Caret)))
+                CancelNotepadIssueJump();
+            if (pendingNotepadReview is not null)
+                CancelNotepadReviewOnFocusChange(observation);
+            if (currentParagraph is { } paragraph)
+            {
+                dismissed.Get(paragraph);
+                if (previousSnippetParagraph is { } prior && prior.Field == paragraph.Field &&
+                    paragraph.Text.Length == prior.Text.Length + 1 && paragraph.Text.Contains('\\'))
+                    (literal, preceding) = (paragraph, prior);
+            }
+            previousSnippetParagraph = currentParagraph;
+            if (observation.Paragraph is not { } focused || markedNotepadDocument is not { } marks ||
+                focused.Field != marks.Document.Field || focused.NativeWindow != marks.Document.NativeWindow)
+                ShowFocusStatus(observation.State);
+        });
+        if (literal is not null && preceding is not null)
+            TryOpenLiteralSnippets(literal, preceding);
+        if (accepted)
+        {
+            if (reviewedParagraph is { } reviewed && paragraphPointerReviewRequest == reviewRequest &&
+                observation.State != FocusState.Changed)
+            {
+                if (observation.Paragraph is not { } paragraph || !SameReviewedField(reviewed, paragraph))
+                    CloseReview(restoreEditor: false);
+                else if (reviewed.Text != paragraph.Text)
+                    _ = reviewThread.Run(card => card.CloseChangedParagraph(reviewed));
+            }
+            OpenDocumentFromShortcut(observation);
+            snippetWindow?.CheckDormantDraft(observation);
+            rewriteWindow?.Observe(observation);
+            draftWindow?.Observe(observation);
+        }
+    }
+
+    private void PresentAnalysis(ParagraphCheck check)
+    {
+        if (check.Request.PreferencesVersion != writingSnapshot.Version)
+            return;
+        bool published = false;
+        focusMonitor.UseCurrentRevision((long)check.Request.Revision, () =>
+        {
+            published = paragraphChecks.TryPublish(check, accepted =>
+            {
+                if (currentTarget is { } target && !CanInspectTarget(target) ||
+                    currentParagraph is not { } snapshot || snapshot.Revision != (long)accepted.Request.Revision ||
+                    snapshot.Field.RuntimeId != accepted.Request.ParagraphId)
+                    return;
+
+                var hidden = dismissed.Get(snapshot);
+                var masked = ContentRedaction.Apply(snapshot.Text, Volatile.Read(ref workAccess).Redact);
+                var result = accepted.Result;
+                Suggestion[] suggestions = result?.Suggestions.Where(item => hidden?.Contains(item.OccurrenceId) != true &&
+                    !masked.Intersects(item.Start, item.End)).ToArray() ?? [];
+                ToneFinding[] tones = result?.Tones ?? [];
+                if (result?.Guide?.BrandTone is { } brand)
+                    tones = [.. tones, new($"Brand tone · {brand.Profile}", brand.Describe())];
+                ImpactNote? impact = result?.Impact;
+                candidate = result is null ? null : new(snapshot, suggestions, tones, impact, result.Guide);
+                UpdateFloatingLauncher();
+                if (result is null || currentTarget is not { } badgeTarget || !ChecksNotepadDocument(snapshot, badgeTarget))
+                {
+                    badge?.SetAnalysis(snapshot.Field, suggestions.Length, tones.Length > 0);
+                    TrackParagraphUnderlines(snapshot, suggestions);
+                }
+                if (currentTarget is { } documentTarget && ChecksNotepadDocument(snapshot, documentTarget) && result is not null)
+                    return;
+                showingAnalysis = true;
+                FocusStatus.Text = (accepted.Result is null ? (int?)null : suggestions.Length) switch
+                {
+                    null => "The writing engine is unavailable for the active field.",
+                    0 => "No suggestions in the active field.",
+                    1 => "1 suggestion in the active field.",
+                    int count => $"{count} suggestions in the active field.",
+                };
+                if (tones.Length > 0)
+                    FocusStatus.Text += " Open review for tone details.";
+                if (impact is not null)
+                    FocusStatus.Text += " A delivery note is available in review.";
+                if (LanguageLabel(result?.Language) is { } language)
+                    FocusStatus.Text += $" {language}.";
+                if (result?.Guide is { } guide)
+                    FocusStatus.Text += $" Style guide {guide.Organization}/{guide.Group} · version {guide.Version}.";
+            });
+        });
+        if (published)
+        {
+            trace?.Analysis(check);
+            OpenRefreshedNotepadReview();
+            if ((underline is not null || badge is not null) && check.Result is not null && currentParagraph is { } origin &&
+                origin.Revision == (long)check.Request.Revision && currentTarget is { } target &&
+                ChecksNotepadDocument(origin, target) && CanInspectTarget(target))
+                _ = CheckNotepadUnderlines(origin, target);
+        }
+    }
+
+    private sealed record ParagraphPointerClick(UnderlineClick Hit, long Input);
+
+    private void ClearParagraphPointer(ParagraphPointerClick click) =>
+        Interlocked.CompareExchange(ref pendingParagraphPointer, null, click);
+
+    private void OpenParagraphPointerReview(ParagraphPointerClick click)
+    {
+        if (!ReferenceEquals(Volatile.Read(ref pendingParagraphPointer), click))
+            return;
+        if (!TryOpenReview("Underline", input: click.Input, underlineHit: click.Hit, pointer: click))
+        {
+            trace?.PointerReview("ReviewPointerRejected", click.Hit);
+            ClearParagraphPointer(click);
+        }
+    }
+
+    private bool IsParagraphPointerPending(FieldIdentity field) =>
+        Volatile.Read(ref pendingParagraphPointer)?.Hit.Field == field || underline?.IsPointerClickPending(field, document: false) == true;
+
+    internal static bool SameReviewedField(FocusedParagraph reviewed, FocusedParagraph next) =>
+        reviewed.Field == next.Field && reviewed.NativeWindow == next.NativeWindow && reviewed.CopyOnly == next.CopyOnly;
+
+    private bool TryOpenReview(string trigger, FocusedTarget? clicked = null, long input = 0, UnderlineClick? underlineHit = null,
+        ParagraphPointerClick? pointer = null)
+    {
+        if (input == 0)
+            input = Stopwatch.GetTimestamp();
+        if (pointer is null && reviewedParagraph is { } reviewed)
+        {
+            // A host can reuse the same UI Automation field for another draft.
+            if (trigger != "Underline" && (currentParagraph is not { } active || active.Revision == reviewed.Revision))
+            {
+                if (trigger == "Keyboard")
+                    _ = reviewThread.Run(card => card.CollapseToEdge());
+                return true;
+            }
+
+            trace?.Review("ReviewSuperseded", reviewed);
+            CloseReview(restoreEditor: false);
+        }
+        if (underlineHit is { IsDocument: true } documentHit)
+        {
+            if (markedNotepadDocument is not { Document: { } marked } marks || marked.Field != documentHit.Field ||
+                !marks.Spans.Contains(documentHit.Span) || currentTarget is not { } documentTarget ||
+                documentTarget.Field != marked.Field || !CanInspectTarget(documentTarget))
+                return false;
+            var span = documentHit.Span;
+            if (currentParagraph is not { } origin || origin.Revision != documentHit.Revision || origin.NativeWindow != marked.NativeWindow)
+                return false;
+            bool currentMark = false;
+            focusMonitor.UseCurrentRevision(origin.Revision, () => currentMark = NativeEditHost.IsActive(origin));
+            if (!currentMark) return false;
+            int? offset = CurrentNotepadParagraphStart(origin, marked.Text);
+            if (offset is int start && candidate is { } activeParagraph && activeParagraph.Snapshot.Revision == origin.Revision &&
+                activeParagraph.Suggestions.Any(item => item.Start + start == span.Start && item.End + start == span.End && item.Original == span.Original))
+                underlineHit = documentHit with { Span = span with { Start = span.Start - start, End = span.End - start }, IsDocument = false };
+            else
+            {
+                trace?.Review($"ReviewInputDocument{trigger}", origin, input);
+                _ = OpenDocumentReview(origin, documentTarget, new(marks, span, documentHit.Anchor, Pointer: false));
+                return true;
+            }
+        }
+
+        if (candidate is not { } item || currentTarget is not { } target || !CanInspectTarget(target) ||
+            target.Field != item.Snapshot.Field || (clicked is { } badgeTarget && badgeTarget.Field != target.Field))
+            return false;
+
+        int initialSuggestion = 0;
+        if (underlineHit is { } hit)
+        {
+            if (hit.Field != target.Field || hit.Revision != item.Snapshot.Revision)
+                return false;
+            initialSuggestion = Array.FindIndex(item.Suggestions, suggestion => suggestion.Start == hit.Span.Start &&
+                suggestion.End == hit.Span.End && suggestion.Original == hit.Span.Original);
+            if (initialSuggestion < 0 || dismissed.Get(item.Snapshot)?.Contains(item.Suggestions[initialSuggestion].OccurrenceId) == true)
+                return false;
+        }
+
+        bool current = false;
+        focusMonitor.UseCurrentRevision(item.Snapshot.Revision, () => current = NativeEditHost.IsActive(item.Snapshot));
+        if (!current)
+            return false;
+
+        trace?.Review("ReviewInput" + trigger, item.Snapshot, input);
+        var edge = underlineHit is null ? badge?.EdgeBounds : null;
+        var improve = ImproveAction(item.Snapshot, target);
+        if (clicked is not null && underlineHit is null && item.Suggestions.Length == 0 && item.Tones.Length == 0 && item.Impact is null &&
+            markedNotepadDocument is { Count: > 0, Document: { } checkedDocument } && checkedDocument.Field == item.Snapshot.Field &&
+            checkedDocument.Revision == item.Snapshot.Revision)
+        {
+            _ = OpenDocumentReview(item.Snapshot, target, improve: improve, edge: edge);
+            return true;
+        }
+        DispatcherQueue queue = DispatcherQueue;
+        long request = Interlocked.Increment(ref reviewRequest);
+        if (pointer is not null)
+            paragraphPointerReviewRequest = request;
+        documentReviewTarget = null;
+        int rewriteAccount = accountGeneration;
+        Action? rewrite = CanRewrite(target) ? () => queue.TryEnqueue(() =>
+        {
+            if (rewriteAccount == accountGeneration && NativeEditHost.WaitForEditorFocus(item.Snapshot))
+                OpenRewrite(item.Snapshot, target);
+        }) : null;
+        Action? chat = profiles?.Active is not null && AllowsFeature(ManagedFeature.Ai) ? () => queue.TryEnqueue(() =>
+        {
+            if (rewriteAccount == accountGeneration && NativeEditHost.WaitForEditorFocus(item.Snapshot))
+                OpenChat(item.Snapshot, target);
+        }) : null;
+        reviewedParagraph = item.Snapshot;
+        void FinishRequest() => queue.TryEnqueue(() =>
+        {
+            if (request == reviewRequest)
+                reviewedParagraph = null;
+        });
+        bool CurrentRequest() => request == Interlocked.Read(ref reviewRequest) && ManagedTargetAllowed(target);
+        bool StillActive() => CurrentRequest() && NativeEditHost.IsActive(item.Snapshot) &&
+            (pointer is null || ReferenceEquals(Volatile.Read(ref pendingParagraphPointer), pointer));
+        Func<Task<bool>>? verifyGuide = item.Guide is { } guide && writingSnapshot.Account is { } guideAccount
+            ? () => IsGuideCurrent(guideAccount, guide) : null;
+        Action? recordCorrection = CorrectionRecorder(queue);
+        var afterNotepadAccept = ContinueNotepadReview(item.Snapshot, target, request);
+        var dismissAndContinue = DismissAndContinueNotepadReview(item.Snapshot, target, request);
+        Action? reviewDocument = target.Executable.Equals("notepad", StringComparison.OrdinalIgnoreCase) &&
+            item.Snapshot.NativeWindow != 0 ? () => queue.TryEnqueue(() => _ = OpenDocumentReview(item.Snapshot, target)) : null;
+        _ = reviewThread.Run(card =>
+        {
+            try
+            {
+                if (!StillActive())
+                {
+                    if (pointer is not null)
+                        trace?.PointerReview("ReviewPointerCancelled", pointer.Hit);
+                    FinishRequest();
+                    return;
+                }
+
+                void Prepare() => card.Prepare(item.Snapshot, item.Suggestions, item.Tones, item.Impact, target, edge,
+                    (occurrences, _) => Task.FromResult(queue.TryEnqueue(() => dismissed.AddMany(item.Snapshot, occurrences))),
+                    () => queue.TryEnqueue(() => EdgeToggle.IsOn = true), () => queue.TryEnqueue(StartPause),
+                    () => RunReviewSetting(queue, () => CurrentRequest() &&
+                        SaveExclusions(AppExclusions.Normalize(exclusions.Append(target.Executable + ".exe")))),
+                    word => RunReviewSetting(queue, () => CurrentRequest() && AddReviewWord(word)),
+                    trace is null ? null : kind => trace.Review(kind, item.Snapshot), CurrentRequest, FinishRequest, rewrite, chat,
+                    verifyGuide, recordCorrection, initialSuggestion, reviewDocument, improve: improve, anchor: underlineHit?.Anchor,
+                    afterNotepadAccept: afterNotepadAccept, dismissAndContinue: dismissAndContinue, pointerInline: trigger == "Underline",
+                    pointerWindow: target.Executable.Equals("notepad", StringComparison.OrdinalIgnoreCase) ?
+                        (window, open) => focusMonitor.SetNotepadPointerReviewWindow(target.Field, window, open) : null,
+                    pointerSwitchPending: pointer is not null ? () => IsParagraphPointerPending(target.Field) : null);
+
+                bool retargeted = pointer is not null && card.TryRetargetParagraphPointer(item.Snapshot, Prepare);
+                if (!retargeted)
+                {
+                    if (pointer is not null)
+                        card.CloseCard(restoreEditor: false);
+                    Prepare();
+                }
+                if (!StillActive())
+                {
+                    // A newer click will replace an already-visible card using its own validated snapshot.
+                    if (!retargeted || !CurrentRequest() || !IsParagraphPointerPending(target.Field) || !NativeEditHost.IsActive(item.Snapshot))
+                        card.CloseCard(restoreEditor: false);
+                    return;
+                }
+
+                if (retargeted)
+                {
+                    trace?.PointerReview("ReviewPointerRetargeted", pointer!.Hit);
+                    return;
+                }
+                trace?.Review($"ReviewOpenedFrom{trigger}", item.Snapshot);
+                if (edge is not null)
+                    trace?.Review("ReviewDockedAtEdge", item.Snapshot);
+                card.Open();
+            }
+            finally
+            {
+                if (pointer is not null)
+                    ClearParagraphPointer(pointer);
+            }
+        });
+        return true;
+    }
+
+    private void CloseReviewForPreferences() => CloseReview(restoreEditor: true);
+
+    private void CloseReview(bool restoreEditor)
+    {
+        if (reviewedParagraph is not { } reviewed)
+            return;
+        Interlocked.Increment(ref reviewRequest);
+        reviewedParagraph = null;
+        documentReviewTarget = null;
+        _ = reviewThread.Run(card => card.CloseCard(restoreEditor, reviewed));
+    }
+
+    private static Task<bool> RunReviewSetting(DispatcherQueue queue, Func<bool> action)
+    {
+        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!queue.TryEnqueue(() => result.SetResult(action())))
+            result.SetResult(false);
+        return result.Task;
+    }
+
+    private static string? LanguageLabel(string? tag) => tag switch
+    {
+        null => null,
+        "mixed" => "Mixed languages",
+        "und" => "Language undetermined",
+        _ => PreferenceState.Languages.FirstOrDefault(language => language.Tag == tag).Label
+    };
+
+    private void HandleTrayCommand(TrayCommand command)
+    {
+        switch (command)
+        {
+            case TrayCommand.Open:
+                ShowFloatingWorkspace();
+                break;
+            case TrayCommand.Review:
+                CancelNotepadIssueJump();
+                pendingDocumentShortcut = null;
+                if (!RefreshNotepadReview() && !TryOpenReview("Keyboard"))
+                    Activate();
+                break;
+            case TrayCommand.ReviewDocument:
+                CancelNotepadIssueJump();
+                RequestDocumentShortcut();
+                break;
+            case TrayCommand.ReviewAtCaret:
+                RequestInlineShortcut();
+                break;
+            case TrayCommand.NextIssue:
+            case TrayCommand.PreviousIssue:
+                _ = RequestNotepadIssueJump(command == TrayCommand.NextIssue);
+                break;
+            case TrayCommand.UndoInlineDismiss:
+                _ = RequestNotepadIssueJump(forward: true, undoDismissal: true);
+                break;
+            case TrayCommand.Enable:
+                ResumeChecking();
+                break;
+            case TrayCommand.Pause:
+                StartPause();
+                break;
+            case TrayCommand.Settings:
+                Activate();
+                DesktopNav.SelectedItem = PrivacyDestination;
+                CheckingToggle.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+                break;
+            case TrayCommand.Snippets:
+                OpenSnippets(CaptureSnippetInsertion(), false);
+                break;
+            case TrayCommand.CreateSnippet:
+                OpenSnippets(null, true);
+                break;
+            case TrayCommand.Rewrite:
+                OpenRewriteAtFocus();
+                break;
+            case TrayCommand.ChatAtFocus:
+                OpenChatAtFocus();
+                break;
+            case TrayCommand.Chat:
+                OpenChat();
+                break;
+            case TrayCommand.Workspace:
+                OpenWorkspace();
+                break;
+            case TrayCommand.Quit:
+                QuitFromTray();
+                break;
+        }
+    }
+
+    private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        SaveWorkspacePosition();
+        if (quitting)
+            return;
+        if (tray is { IsRegistered: true })
+        {
+            args.Cancel = true;
+            sender.Hide();
+            workspaceHasFocus = false;
+            floatingLauncher?.SetVisible(FloatingLauncherActive);
+        }
+        else if (HasUnsavedDraft || draftCommandRunning)
+        {
+            args.Cancel = true;
+            DispatcherQueue.TryEnqueue(QuitFromTray);
+        }
+    }
+
+    private sealed record ReviewCandidate(FocusedParagraph Snapshot, Suggestion[] Suggestions, ToneFinding[] Tones,
+        ImpactNote? Impact, GuideFinding? Guide);
+}

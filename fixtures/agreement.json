@@ -1,0 +1,18 @@
+{
+  "request": {
+    "schemaVersion": 1,
+    "editorId": "test-editor",
+    "paragraphId": "p1",
+    "revision": 7,
+    "locale": "en-US",
+    "text": "😀 We was ready. I was ready.",
+    "preferencesVersion": 2
+  },
+  "expected": {
+    "ruleId": "grammar.subject-verb-agreement",
+    "start": 6,
+    "end": 9,
+    "original": "was",
+    "replacement": "were"
+  }
+}

@@ -1,0 +1,817 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using TypeOn.Preferences;
+
+namespace WritingAssistant.Focus;
+
+public enum FocusState
+{
+    Disabled,
+    NoEditableField,
+    SelfOwned,
+    Excluded,
+    ExcludedDomain,
+    Delegated,
+    Protected,
+    Unavailable,
+    Changed,
+    Editable,
+    Captured,
+    UnsupportedHost,
+}
+
+public readonly record struct HostWindow(nint Handle, int ProcessId);
+public readonly record struct FieldIdentity(HostWindow Window, string RuntimeId);
+public readonly record struct FocusedTarget(FieldIdentity Field, string Executable, Rectangle Bounds, string[]? DocumentHosts = null);
+public readonly record struct WritingSelectionAnchor(FieldIdentity Field, long Revision, Rectangle Bounds, Rectangle FirstLine);
+public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string Text, nint NativeWindow = 0,
+    int? NotepadCaret = null)
+{
+    internal string? NotepadReopenIdentity { get; init; }
+    internal OutlookDraft? Outlook { get; init; }
+    public bool CopyOnly { get; init; }
+    public string? OutlookSurface => Outlook?.Surface.ToString();
+}
+public sealed record FocusObservation(long Revision, FocusState State, HostWindow? Window, FocusedParagraph? Paragraph = null)
+{
+    public string? FieldDiagnostic { get; init; }
+}
+
+internal enum FocusChange { Reset, Focus, Selection, Text }
+
+public sealed class FocusMonitor : IDisposable
+{
+    private const int BoundsRefreshMilliseconds = 100;
+    private readonly object gate = new();
+    private readonly AutoResetEvent pending = new(false);
+    private readonly Func<Action<FocusChange>, IFocusSource> openSource;
+    private readonly Action<FocusObservation> observe;
+    private readonly Action<long, FieldIdentity>? reading;
+    private readonly Action<FocusedTarget?>? showTarget;
+    private readonly Action<bool>? invalidated;
+    private readonly Action<UnderlineGeometry?>? showUnderlines;
+    private readonly Action<WritingSelectionAnchor?>? showSelection;
+    private readonly Func<string?, bool>? canAccess;
+    private readonly Func<DomainExclusions>? domainExclusions;
+    private readonly bool diagnoseFields;
+    private readonly int ownProcessId;
+    private Policy policy = new(false, new(StringComparer.OrdinalIgnoreCase));
+    private long revision;
+    private bool stopped;
+    private bool retryNotepadCapture;
+    private TrackedField? tracked;
+    private FocusedTarget? reportedTarget;
+    private WritingSelectionAnchor? reportedSelection;
+    private (FocusedParagraph Snapshot, PreparedParagraph Source)? captured;
+    private UnderlineRequest? underlineRequest;
+    private (FieldIdentity Field, long Started, nint Card)? notepadPointerOpening;
+    private bool verifyRetainedNotepadText;
+    private sealed record UnderlineRequest(long Revision, string ParagraphId, UnderlineSpan[] Spans, string? DocumentText, bool LocateCaret,
+        (FieldIdentity Field, nint Editor)? NotepadEditor);
+
+    public FocusMonitor(Action<FocusObservation> observe, Action<long, FieldIdentity>? reading = null,
+        Action<FocusedTarget?>? showTarget = null, Action<bool>? invalidated = null, Action<UnderlineGeometry?>? showUnderlines = null,
+        Func<string?, bool>? canAccess = null, Func<DomainExclusions>? domainExclusions = null, bool diagnoseFields = false,
+        Action<WritingSelectionAnchor?>? showSelection = null)
+        : this(signal => new WindowsFocusSource(signal), Environment.ProcessId, observe, reading, showTarget, invalidated, showUnderlines,
+            canAccess, domainExclusions, diagnoseFields, showSelection)
+    {
+    }
+
+    internal FocusMonitor(Func<Action, IFocusSource> openSource, int ownProcessId,
+        Action<FocusObservation> observe, Action<long, FieldIdentity>? reading = null,
+        Action<FocusedTarget?>? showTarget = null, Action? invalidated = null, Action<UnderlineGeometry?>? showUnderlines = null,
+        Func<string?, bool>? canAccess = null, Func<DomainExclusions>? domainExclusions = null, bool diagnoseFields = false)
+        : this(signal => openSource(() => signal(FocusChange.Reset)), ownProcessId, observe, reading, showTarget,
+            _ => invalidated?.Invoke(), showUnderlines, canAccess, domainExclusions, diagnoseFields)
+    {
+    }
+
+    internal FocusMonitor(Func<Action<FocusChange>, IFocusSource> openSource, int ownProcessId,
+        Action<FocusObservation> observe, Action<long, FieldIdentity>? reading = null,
+        Action<FocusedTarget?>? showTarget = null, Action<bool>? invalidated = null, Action<UnderlineGeometry?>? showUnderlines = null,
+        Func<string?, bool>? canAccess = null, Func<DomainExclusions>? domainExclusions = null, bool diagnoseFields = false,
+        Action<WritingSelectionAnchor?>? showSelection = null)
+    {
+        this.openSource = openSource;
+        this.ownProcessId = ownProcessId;
+        this.observe = observe;
+        this.reading = reading;
+        this.showTarget = showTarget;
+        this.invalidated = invalidated;
+        this.showUnderlines = showUnderlines;
+        this.showSelection = showSelection;
+        this.canAccess = canAccess;
+        this.domainExclusions = domainExclusions;
+        this.diagnoseFields = diagnoseFields;
+        var worker = new Thread(Run) { IsBackground = true, Name = "TypeOn UI Automation" };
+        worker.SetApartmentState(ApartmentState.MTA);
+        worker.Start();
+    }
+
+    public void Configure(bool enabled, IEnumerable<string> excludedApps)
+    {
+        var exclusions = new HashSet<string>(excludedApps.Select(AppExclusions.ExecutableName)
+            .Where(name => name.Length > 0), StringComparer.OrdinalIgnoreCase);
+
+        lock (gate)
+        {
+            if (stopped || (policy.Enabled == enabled && policy.Exclusions.SetEquals(exclusions)))
+                return;
+
+            policy = new(enabled, exclusions);
+            Invalidate();
+        }
+    }
+
+    public void Invalidate() => Invalidate(FocusChange.Reset);
+
+    public bool BeginNotepadPointerReview(FieldIdentity field, nint? foreground = null)
+    {
+        lock (gate)
+        {
+            if (stopped || underlineRequest?.NotepadEditor is not { } editor || editor.Field != field)
+                return false;
+            nint card = notepadPointerOpening is { } opening && opening.Field == field ? opening.Card : 0;
+            if (foreground is { } active && active != field.Window.Handle && (card == 0 || card != active))
+                return false;
+
+            notepadPointerOpening = (field, Stopwatch.GetTimestamp(), card);
+            return true;
+        }
+    }
+
+    public void SetNotepadPointerReviewWindow(FieldIdentity field, nint window, bool open)
+    {
+        lock (gate)
+        {
+            if (stopped || notepadPointerOpening is not { } opening || opening.Field != field)
+                return;
+            if (open)
+                notepadPointerOpening = (field, opening.Started, window);
+            else if (opening.Card == window)
+                notepadPointerOpening = IsOpeningNotepadPointerReview(field) ? (field, opening.Started, 0) : null;
+        }
+    }
+
+    public bool CanKeepNotepadPointerFrame(FieldIdentity field, nint foreground)
+    {
+        lock (gate)
+            return !stopped && underlineRequest?.NotepadEditor is { } editor && editor.Field == field &&
+                IsNotepadPointerReviewWindow(field, foreground);
+    }
+
+    private bool IsOpeningNotepadPointerReview(FieldIdentity field) => notepadPointerOpening is { } opening &&
+        opening.Field == field && Stopwatch.GetElapsedTime(opening.Started) < TimeSpan.FromMilliseconds(650);
+
+    private bool IsNotepadPointerReviewWindow(FieldIdentity field, nint foreground) => IsOpeningNotepadPointerReview(field) ||
+        (notepadPointerOpening is { Card: not 0 } opening && opening.Field == field && opening.Card == foreground);
+
+    private bool IsNotepadPointerHandoff(HostWindow host)
+    {
+        lock (gate)
+            return host.ProcessId == ownProcessId && underlineRequest?.NotepadEditor is { } editor &&
+                IsNotepadPointerReviewWindow(editor.Field, host.Handle);
+    }
+
+    private void Invalidate(FocusChange change)
+    {
+        lock (gate)
+        {
+            if (stopped)
+                return;
+
+            revision++;
+            ReportSelection(null, revision);
+            // Notepad can send focus or text notifications while moving the caret. Recheck
+            // the editor and the document before replacing its already verified marks.
+            bool keepNotepad = underlineRequest?.NotepadEditor is not null && change != FocusChange.Reset;
+            if (keepNotepad)
+            {
+                underlineRequest = underlineRequest! with { Revision = revision };
+                verifyRetainedNotepadText |= change is FocusChange.Text or FocusChange.Focus;
+            }
+            else
+                ClearUnderlines();
+            invalidated?.Invoke(keepNotepad);
+            pending.Set();
+        }
+    }
+
+    private void Run()
+    {
+        try
+        {
+            using IFocusSource source = openSource(Invalidate);
+            long refreshedRevision = -1;
+            while (true)
+            {
+                pending.WaitOne(tracked is null && !retryNotepadCapture ? Timeout.Infinite : BoundsRefreshMilliseconds);
+                Policy currentPolicy;
+                long currentRevision;
+                lock (gate)
+                {
+                    if (stopped)
+                        break;
+                    pending.WaitOne(0);
+                    currentPolicy = policy;
+                    currentRevision = revision;
+                }
+
+                if (currentRevision != refreshedRevision)
+                {
+                    refreshedRevision = currentRevision;
+                    retryNotepadCapture = false;
+                    Refresh(source, currentPolicy, currentRevision, allowRetry: true);
+                }
+                else if (retryNotepadCapture)
+                {
+                    retryNotepadCapture = false;
+                    Refresh(source, currentPolicy, currentRevision, allowRetry: false);
+                }
+                else
+                    RefreshBounds(source, currentRevision);
+            }
+        }
+        catch (Exception error) when (IsProviderFailure(error))
+        {
+            lock (gate)
+            {
+                if (!stopped)
+                {
+                    ClearUnderlines();
+                    ReportTarget(null, revision);
+                    observe(new(revision, FocusState.Unavailable, null));
+                }
+            }
+        }
+        finally
+        {
+            lock (gate)
+            {
+                stopped = true;
+                pending.Dispose();
+            }
+        }
+    }
+
+    private void Refresh(IFocusSource source, Policy currentPolicy, long currentRevision, bool allowRetry)
+    {
+        HostWindow? window = null;
+        bool isNotepad = false;
+        try
+        {
+            if (!currentPolicy.Enabled || canAccess?.Invoke(null) == false)
+            {
+                Reject(FocusState.Disabled);
+                return;
+            }
+
+            window = source.Foreground;
+            if (window is not { } host)
+            {
+                Reject(FocusState.Unavailable);
+                return;
+            }
+            if (host.ProcessId == ownProcessId)
+            {
+                if (IsNotepadPointerHandoff(host))
+                {
+                    // Windows can briefly focus a TypeOn helper window before the card is shown.
+                    // Keep the verified marks during that handoff without inspecting TypeOn itself.
+                    retryNotepadCapture = true;
+                    return;
+                }
+                Reject(FocusState.SelfOwned);
+                return;
+            }
+            if (source.GetExecutableName(host.ProcessId) is not { } name)
+            {
+                Reject(FocusState.Unavailable);
+                return;
+            }
+            if (currentPolicy.Exclusions.Contains(name) || canAccess?.Invoke(name) == false)
+            {
+                Reject(FocusState.Excluded);
+                return;
+            }
+            if (name.Equals("WINWORD", StringComparison.OrdinalIgnoreCase))
+            {
+                // Word review belongs to the document-bound add-in. Never attach the desktop checker.
+                Reject(FocusState.Delegated);
+                return;
+            }
+            if (name.Equals("olk", StringComparison.OrdinalIgnoreCase))
+            {
+                // New Outlook needs its own compose check before any field can be read.
+                Reject(FocusState.UnsupportedHost);
+                return;
+            }
+
+            IFocusField? field = source.FocusedField;
+            if (field is null || field.ProcessId != host.ProcessId)
+            {
+                Reject(FocusState.Unavailable);
+                return;
+            }
+            bool? protectedField = field.IsProtected;
+            if (protectedField is not false)
+            {
+                Reject(protectedField is true ? FocusState.Protected : FocusState.Unavailable);
+                return;
+            }
+            string[]? documentHosts = null;
+            if (IsBrowser(name) && domainExclusions?.Invoke() is { Active: true } domains)
+            {
+                documentHosts = source.GetBrowserDocumentHosts(host, field, name);
+                if (!domains.Allows(documentHosts))
+                {
+                    Reject(FocusState.ExcludedDomain);
+                    return;
+                }
+            }
+            if (!BrowserFieldAllowsRead(field, host, name))
+            {
+                Reject(FocusState.Protected, FieldDiagnostic("UnverifiedBrowserWritingField", field));
+                return;
+            }
+            if (field.GetIdentity(host) is not { } identity)
+            {
+                Reject(FocusState.NoEditableField, FieldDiagnostic("MissingFocusedIdentity", field));
+                return;
+            }
+            nint nativeWindow = field.NativeWindow;
+            isNotepad = name.Equals("notepad", StringComparison.OrdinalIgnoreCase);
+            UseCurrentRevision(currentRevision, () =>
+            {
+                if (underlineRequest?.NotepadEditor is { } editor && (!isNotepad || editor != (identity, nativeWindow)))
+                    ClearUnderlines();
+            });
+            int? notepadCaret = isNotepad
+                ? NativeEditHost.CaptureNotepadCaret(identity, nativeWindow) : null;
+            bool isOutlook = name.Equals("OUTLOOK", StringComparison.OrdinalIgnoreCase);
+            bool isExcel = name.Equals("EXCEL", StringComparison.OrdinalIgnoreCase);
+            bool isOneNote = name.Equals("ONENOTE", StringComparison.OrdinalIgnoreCase);
+            OutlookDraft? outlook = isOutlook ? OutlookDraft.TryCapture(identity, field) : null;
+            if (isOutlook && outlook is null)
+            {
+                Reject(FocusState.NoEditableField);
+                return;
+            }
+            PreparedParagraph? paragraph = isExcel ? field.PrepareExcelFormulaBar() :
+                isOneNote ? field.PrepareOneNoteOutline() :
+                outlook is null ? field.PrepareParagraph() : outlook.Prepare(field);
+            if (paragraph is null && RetryNotepadParagraph())
+                return;
+            if (paragraph is null && (isExcel || isOneNote || !field.SupportsBoundsOnly))
+            {
+                Reject(FocusState.NoEditableField, FieldDiagnostic("UnsupportedEditablePattern", field));
+                return;
+            }
+
+            if (!StillFocused())
+            {
+                Reject(FocusState.Changed);
+                return;
+            }
+
+            source.Watch(field, identity);
+            if (!StillFocused())
+            {
+                Reject(FocusState.Changed);
+                return;
+            }
+
+            bool? protectedNow = field.IsProtected;
+            if (protectedNow is not false)
+            {
+                Reject(protectedNow is true ? FocusState.Protected : FocusState.Unavailable);
+                return;
+            }
+            if (!IsCurrent(currentRevision))
+                return;
+            if (canAccess?.Invoke(name) == false)
+            {
+                Reject(FocusState.Excluded);
+                return;
+            }
+            if (!BrowserFieldAllowsRead(field, host, name))
+            {
+                Reject(FocusState.Protected);
+                return;
+            }
+
+            if (!isExcel)
+                TrackTarget();
+            if (paragraph is null)
+            {
+                Publish(new(currentRevision, FocusState.Editable, host));
+                return;
+            }
+
+            if (!IsCurrent(currentRevision))
+                return;
+            if (canAccess?.Invoke(name) == false)
+            {
+                Reject(FocusState.Excluded);
+                return;
+            }
+            if (!DocumentCurrent(source, host, field, name, documentHosts))
+            {
+                Reject(FocusState.ExcludedDomain);
+                return;
+            }
+            if (!IsCurrent(currentRevision))
+                return;
+
+            reading?.Invoke(currentRevision, identity);
+            string? text = paragraph.Read();
+            if (isExcel && !ExcelFormulaBar.IsProse(text))
+            {
+                Reject(FocusState.NoEditableField);
+                return;
+            }
+            if (text is not null && canAccess?.Invoke(name) != false && StillFocused() && field.IsProtected is false &&
+                BrowserFieldAllowsRead(field, host, name) &&
+                (outlook is null || outlook.IsCurrent()) &&
+                (notepadCaret is null || NativeEditHost.CaptureNotepadCaret(identity, nativeWindow) == notepadCaret))
+            {
+                if (isExcel)
+                    TrackTarget();
+                var snapshot = new FocusedParagraph(identity, currentRevision, text, nativeWindow, notepadCaret)
+                {
+                    Outlook = outlook,
+                    CopyOnly = isExcel || isOneNote,
+                };
+                captured = (snapshot, paragraph);
+                Publish(new(currentRevision, FocusState.Captured, host, snapshot));
+                RefreshWritingSelection(field, identity, currentRevision);
+                RefreshNotepadUnderlines(field, source, snapshot);
+            }
+            else if (!RetryNotepadParagraph())
+                Reject(FocusState.Changed);
+
+            bool StillFocused() => IsCurrent(currentRevision) && source.Foreground == host &&
+                source.FocusedField is { } latest && latest.ProcessId == host.ProcessId &&
+                latest.GetIdentity(host) == identity && DocumentCurrent(source, host, latest, name, documentHosts) &&
+                IsCurrent(currentRevision);
+
+            bool RetryNotepadParagraph()
+            {
+                if (!allowRetry || !isNotepad || !HasNotepadUnderlines(currentRevision, identity, nativeWindow) ||
+                    source.Foreground != host || source.FocusedField is not { } latest || latest.ProcessId != host.ProcessId ||
+                    latest.NativeWindow != nativeWindow || latest.GetIdentity(host) != identity || latest.IsProtected is not false ||
+                    canAccess?.Invoke(name) == false)
+                    return false;
+
+                // Caret movement can invalidate the paragraph range during a read. A retry
+                // for the same verified editor leaves the document underline request intact.
+                retryNotepadCapture = true;
+                return true;
+            }
+
+            void TrackTarget()
+            {
+                if (showTarget is null && showUnderlines is null)
+                    return;
+                tracked = new(identity, name, documentHosts);
+                ReadBounds(field, tracked, currentRevision);
+            }
+        }
+        catch (Exception error) when (IsProviderFailure(error))
+        {
+            Reject(FocusState.Unavailable);
+        }
+
+        string? FieldDiagnostic(string reason, IFocusField field)
+        {
+            if (!diagnoseFields || !IsCurrent(currentRevision))
+                return null;
+
+            try { return field.DescribeCapabilities() is { } detail ? $"{reason}\t{detail}" : reason; }
+            catch (Exception error) when (IsProviderFailure(error)) { return reason; }
+        }
+
+        void Reject(FocusState reason, string? diagnostic = null)
+        {
+            if (!IsCurrent(currentRevision))
+                return;
+            if (reason is FocusState.Changed or FocusState.Unavailable && window is { } notepad &&
+                source.Foreground == notepad && MayRetryNotepadPointerHandoff(notepad, currentRevision))
+            {
+                retryNotepadCapture = true;
+                return;
+            }
+            // Accept or Undo can invalidate the range during a read. Once the watcher is dropped,
+            // Notepad may leave the same editor focused without another event to restart capture.
+            retryNotepadCapture = allowRetry && isNotepad && reason == FocusState.Changed && IsCurrent(currentRevision);
+            captured = null;
+            UseCurrentRevision(currentRevision, ClearUnderlines);
+            tracked = null;
+            ReportTarget(null, currentRevision);
+            source.Watch(null, null);
+            ReportSelection(null, currentRevision);
+            Publish(new(currentRevision, reason, window) { FieldDiagnostic = diagnostic });
+        }
+    }
+
+    private void RefreshBounds(IFocusSource source, long currentRevision)
+    {
+        if (tracked is not { } active || !IsCurrent(currentRevision) || canAccess?.Invoke(active.Executable) == false)
+            return;
+
+        try
+        {
+            HostWindow window = active.Field.Window;
+            if (source.Foreground is { } foreground && IsNotepadPointerHandoff(foreground))
+                return;
+            if (source.Foreground == window && source.FocusedField is { } field &&
+                field.ProcessId == window.ProcessId && field.GetIdentity(window) == active.Field && field.IsProtected is false &&
+                DocumentCurrent(source, window, field, active.Executable, active.DocumentHosts) &&
+                BrowserFieldAllowsRead(field, window, active.Executable) &&
+                (captured?.Snapshot.Outlook is not { } outlook || outlook.IsCurrent()))
+            {
+                ReadBounds(field, active, currentRevision);
+                if (HasReportedSelection(currentRevision))
+                    RefreshWritingSelection(field, active.Field, currentRevision);
+                MeasureUnderlines(field, source, active, currentRevision);
+                return;
+            }
+        }
+        catch (Exception error) when (IsProviderFailure(error)) { }
+
+        tracked = null;
+        ReportTarget(null, currentRevision);
+        Invalidate(FocusChange.Focus);
+    }
+
+    private void RefreshWritingSelection(IFocusField field, FieldIdentity identity, long value)
+    {
+        if (showSelection is null || !IsCurrent(value))
+            return;
+
+        WritingSelectionAnchor? anchor = null;
+        try
+        {
+            if (field.Bounds is { } viewport && field.WritingSelectionBounds(viewport) is { Length: > 0 } lines)
+                anchor = new(identity, value, lines.Aggregate(Rectangle.Union), lines[0]);
+        }
+        catch (Exception error) when (IsProviderFailure(error)) { }
+        ReportSelection(anchor, value);
+    }
+
+    private void ReportSelection(WritingSelectionAnchor? anchor, long value)
+    {
+        lock (gate)
+        {
+            if (stopped || revision != value || reportedSelection == anchor)
+                return;
+            reportedSelection = anchor;
+            showSelection?.Invoke(anchor);
+        }
+    }
+
+    private bool HasReportedSelection(long value)
+    {
+        lock (gate)
+            return !stopped && revision == value && reportedSelection is not null;
+    }
+
+    private bool HasNotepadUnderlines(long value, FieldIdentity field, nint nativeWindow)
+    {
+        lock (gate)
+            return !stopped && revision == value && underlineRequest?.NotepadEditor == (field, nativeWindow);
+    }
+
+    private bool MayRetryNotepadPointerHandoff(HostWindow window, long value)
+    {
+        lock (gate)
+            return !stopped && revision == value && underlineRequest?.NotepadEditor is { } editor &&
+                editor.Field.Window == window && IsOpeningNotepadPointerReview(editor.Field);
+    }
+
+    public void TrackUnderlines(long value, string paragraphId, UnderlineSpan[] spans, string? documentText = null, bool locateCaret = false,
+        (FieldIdentity Field, nint Editor)? notepadEditor = null)
+    {
+        lock (gate)
+        {
+            if (stopped || revision != value || showUnderlines is null)
+                return;
+            if (spans.Length == 0)
+                ClearUnderlines();
+            else
+            {
+                underlineRequest = new(value, paragraphId, spans, documentText, locateCaret, notepadEditor);
+                // Measure new engine results on the UI Automation worker immediately.
+                pending.Set();
+            }
+        }
+    }
+
+    private void RefreshNotepadUnderlines(IFocusField field, IFocusSource source, FocusedParagraph snapshot)
+    {
+        UnderlineRequest? request;
+        lock (gate)
+            request = underlineRequest;
+        if (request?.NotepadEditor is not { } editor || request.Revision != snapshot.Revision)
+            return;
+        if (editor != (snapshot.Field, snapshot.NativeWindow))
+            UseCurrentRevision(snapshot.Revision, ClearUnderlines);
+        else if (tracked is { } active)
+            MeasureUnderlines(field, source, active, snapshot.Revision);
+    }
+
+    private void MeasureUnderlines(IFocusField field, IFocusSource source, TrackedField active, long value)
+    {
+        var identity = active.Field;
+        UnderlineRequest? request;
+        bool verifyDocument;
+        lock (gate)
+        {
+            request = underlineRequest;
+            verifyDocument = verifyRetainedNotepadText;
+        }
+
+        if (request is not { } wanted || wanted.Revision != value || wanted.ParagraphId != identity.RuntimeId ||
+            captured is not { } current || current.Snapshot.Revision != value || current.Snapshot.Field != identity)
+            return;
+
+        UnderlineGeometry? geometry = null;
+        try
+        {
+            if (IsCurrent(value) && field.Bounds is { Width: > 0, Height: > 0 } bounds)
+            {
+                var prepared = wanted.DocumentText is null ? current.Source : field.PrepareDocument(NotepadDocument.MaximumLength);
+                if (verifyDocument && wanted.DocumentText is { } expected)
+                {
+                    // A caret move can look like an edit. Keep the old paint only while
+                    // the live, policy-checked document still matches.
+                    string? live = prepared?.Read();
+                    lock (gate)
+                    {
+                        if (stopped || revision != value || !ReferenceEquals(underlineRequest, wanted))
+                            return;
+                        if (live is not null && live != expected)
+                        {
+                            ClearUnderlines();
+                            return;
+                        }
+                        verifyRetainedNotepadText = live is null;
+                    }
+                }
+                UnderlineRectangle[] rectangles = prepared?.Measure?.Invoke(wanted.DocumentText ?? current.Snapshot.Text, wanted.Spans) ?? [];
+                if (rectangles.Length > 0 && source.Foreground == identity.Window &&
+                    source.FocusedField is { } focused && focused.ProcessId == identity.Window.ProcessId &&
+                    focused.GetIdentity(identity.Window) == identity && focused.IsProtected is false &&
+                    BrowserFieldAllowsRead(focused, identity.Window, active.Executable) &&
+                    DocumentCurrent(source, identity.Window, focused, active.Executable, active.DocumentHosts))
+                {
+                    int? offset = null;
+                    if (wanted.LocateCaret)
+                    {
+                        try
+                        {
+                            offset = wanted.DocumentText is null ? prepared?.LocateCaret?.Invoke(current.Snapshot.Text) :
+                                current.Snapshot.NotepadCaret;
+                        }
+                        catch (Exception error) when (IsProviderFailure(error)) { }
+                    }
+                    geometry = new(identity, value, bounds, rectangles, wanted.DocumentText is not null, offset);
+                }
+            }
+        }
+        catch (Exception error) when (IsProviderFailure(error)) { }
+        if (geometry is null && source.Foreground is { } foreground && IsNotepadPointerHandoff(foreground))
+            return;
+        ReportUnderlines(geometry, value, wanted);
+    }
+
+    private void ReportUnderlines(UnderlineGeometry? geometry, long value, UnderlineRequest? expected = null)
+    {
+        lock (gate)
+        {
+            if (!stopped && revision == value && underlineRequest is not null &&
+                (expected is null || ReferenceEquals(expected, underlineRequest)))
+                showUnderlines?.Invoke(geometry);
+        }
+    }
+
+    private void ClearUnderlines()
+    {
+        notepadPointerOpening = null;
+        verifyRetainedNotepadText = false;
+        if (underlineRequest is null)
+            return;
+        underlineRequest = null;
+        showUnderlines?.Invoke(null);
+    }
+
+    private void ReadBounds(IFocusField field, TrackedField active, long currentRevision)
+    {
+        Rectangle? bounds;
+        try { bounds = field.Bounds; }
+        catch (Exception error) when (IsProviderFailure(error)) { bounds = null; }
+
+        ReportTarget(bounds is { Width: > 0, Height: > 0 } rect ? new(active.Field, active.Executable, rect, active.DocumentHosts) : null,
+            currentRevision);
+    }
+
+    public static bool IsBrowser(string name) => name.Equals("chrome", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("msedge", StringComparison.OrdinalIgnoreCase) || name.Equals("firefox", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool BrowserFieldAllowsRead(IFocusField field, HostWindow host, string executable) =>
+        !IsBrowser(executable) || field.AllowsBrowserCapture(host, executable);
+
+    private bool DocumentCurrent(IFocusSource source, HostWindow host, IFocusField field, string executable, string[]? capturedHosts)
+    {
+        if (!IsBrowser(executable) || domainExclusions?.Invoke() is not { Active: true } domains)
+            return true;
+        if (!domains.Allows(capturedHosts))
+            return false;
+        return source.GetBrowserDocumentHosts(host, field, executable) is { } fresh &&
+            domains.Allows(fresh) && fresh.SequenceEqual(capturedHosts!);
+    }
+
+    private void ReportTarget(FocusedTarget? target, long currentRevision)
+    {
+        lock (gate)
+        {
+            if (stopped || revision != currentRevision || reportedTarget == target)
+                return;
+
+            reportedTarget = target;
+            showTarget?.Invoke(target);
+        }
+    }
+
+    private bool IsCurrent(long value)
+    {
+        lock (gate)
+            return !stopped && revision == value;
+    }
+
+    public void UseCurrentRevision(long value, Action use)
+    {
+        lock (gate)
+        {
+            if (!stopped && revision == value)
+                use();
+        }
+    }
+
+    private void Publish(FocusObservation observation)
+    {
+        lock (gate)
+        {
+            if (!stopped && revision == observation.Revision)
+                observe(observation);
+        }
+    }
+
+    private static bool IsProviderFailure(Exception error) => OutlookDraft.IsProviderFailure(error) ||
+        error is Win32Exception or InvalidOperationException or UnauthorizedAccessException or ArgumentException;
+
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            if (stopped)
+                return;
+            stopped = true;
+            pending.Set();
+        }
+    }
+
+    private sealed record Policy(bool Enabled, HashSet<string> Exclusions);
+    private sealed record TrackedField(FieldIdentity Field, string Executable, string[]? DocumentHosts);
+}
+
+internal interface IFocusSource : IDisposable
+{
+    HostWindow? Foreground { get; }
+    string? GetExecutableName(int processId);
+    IFocusField? FocusedField { get; }
+    string[]? GetBrowserDocumentHosts(HostWindow window, IFocusField field, string executable) => null;
+    void Watch(IFocusField? field, FieldIdentity? identity);
+}
+
+internal interface IFocusField
+{
+    nint NativeWindow => 0;
+    OutlookFieldKind? OutlookKind => null;
+    string? ReadOutlookSubject() => null;
+    int ProcessId { get; }
+    bool? IsProtected { get; }
+    bool AllowsBrowserCapture(HostWindow host, string executable) => false;
+    Rectangle? Bounds { get; }
+    bool SupportsBoundsOnly { get; }
+    FieldIdentity? GetIdentity(HostWindow host);
+    PreparedParagraph? PrepareParagraph();
+    PreparedParagraph? PrepareDocument(int limit) => null;
+    string? DescribeCapabilities() => null;
+    string? ReadWritingSelection(int limit) => null;
+    Rectangle[] WritingSelectionBounds(Rectangle viewport) => [];
+    PreparedParagraph? PrepareExcelFormulaBar() => null;
+    PreparedParagraph? PrepareOneNoteOutline() => null;
+}

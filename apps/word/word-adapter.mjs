@@ -1,0 +1,431 @@
+export const PARAGRAPHS_EACH_SIDE = 2;
+export const MAX_PARAGRAPH_UNITS = 4096;
+export const MAX_DOCUMENT_PARAGRAPHS = 40;
+const MAX_DOCUMENT_UNITS = 32_768;
+const MAX_ANNOTATIONS = 24;
+const WEB_READ_BATCH = 8;
+
+function wholeParagraphDeletion(text, revisions) {
+  if (revisions?.items.length !== 2) return null;
+  const added = revisions.items.find(change => change.type === "Added")?.text;
+  const deleted = revisions.items.find(change => change.type === "Deleted")?.text;
+  if (!added || !deleted) return null;
+  if (text === added + deleted) return { start: added.length, end: text.length };
+  if (text === deleted + added) return { start: 0, end: deleted.length };
+  return null;
+}
+
+export class WordAdapter {
+  constructor(word, annotationsSupported, trackedChangesSupported = false, authorship = null, sensitivity = null, web = null) {
+    this.word = word;
+    this.annotationsSupported = !web && annotationsSupported;
+    this.trackedChangesSupported = trackedChangesSupported;
+    this.authorship = authorship;
+    this.sensitivity = sensitivity;
+    this.web = web;
+  }
+
+  guard(current) {
+    const signal = this.sensitivity?.signal;
+    return () => current() && (!this.web || this.web.isCurrent()) &&
+      (!this.sensitivity || this.sensitivity.current(signal));
+  }
+
+  readParagraph(range) {
+    const read = range.getReviewedText("Current");
+    const revisions = this.trackedChangesSupported ? range.getTrackedChanges() : null;
+    revisions?.load("items/type,items/text");
+    return { read, revisions };
+  }
+
+  async capture(isCurrent, mode = "cursor", offset = 0) {
+    isCurrent = this.guard(isCurrent);
+    if (!isCurrent()) return null;
+    return this.word.run(async context => {
+      if (mode === "document") return this.web ? this.captureWebSection(context, isCurrent, offset) :
+        this.captureDocument(context, isCurrent);
+      const current = context.document.getSelection().paragraphs.getFirstOrNullObject();
+      current.load("isNullObject");
+      await context.sync();
+      if (current.isNullObject || !isCurrent()) return null;
+
+      current.parentBody.load("type");
+      await context.sync();
+      if (current.parentBody.type !== "MainDoc" || !isCurrent()) return null;
+
+      const currentRange = current.getRange("Content");
+      const before = [];
+      const after = [];
+      let previous = current;
+      let next = current;
+      for (let index = 0; index < PARAGRAPHS_EACH_SIDE; index++) {
+        previous = previous?.getPreviousOrNullObject();
+        next = next?.getNextOrNullObject();
+        if (!previous && !next) break;
+        previous?.load("isNullObject");
+        next?.load("isNullObject");
+        await context.sync();
+        if (!isCurrent()) return null;
+        if (previous?.isNullObject) previous = null;
+        if (next?.isNullObject) next = null;
+        if (previous) before.unshift(previous);
+        if (next) after.push(next);
+      }
+
+      const paragraphs = [...before, current, ...after].map((paragraph, index) => {
+        const range = paragraph === current ? currentRange : paragraph.getRange("Content");
+        return { id: String(index), paragraph, ...this.readParagraph(range) };
+      });
+      await context.sync();
+      if (!isCurrent()) return null;
+
+      const bounded = paragraphs.filter(item => item.read.value.length <= MAX_PARAGRAPH_UNITS);
+      for (const { paragraph } of bounded) paragraph.track();
+      await context.sync();
+      return {
+        mode,
+        paragraphs: bounded.map(({ id, paragraph, read, revisions }) => ({ id, paragraph, text: read.value,
+          deleted: wholeParagraphDeletion(read.value, revisions) })),
+        skipped: paragraphs.length - bounded.length,
+        annotations: new Map(),
+      };
+    });
+  }
+
+  async captureWebSection(context, isCurrent, start) {
+    if (!Number.isSafeInteger(start) || start < 0) return null;
+    const collection = context.document.body.paragraphs;
+    // Load paragraph handles first so paging and the lookahead do not request body text.
+    collection.load({ styleBuiltIn: true, $skip: start, $top: MAX_DOCUMENT_PARAGRAPHS + 1 });
+    await context.sync();
+    if (!isCurrent()) return null;
+    if (collection.items.length > MAX_DOCUMENT_PARAGRAPHS + 1)
+      throw new Error("Word did not limit the paragraph collection");
+
+    const candidates = collection.items.slice(0, MAX_DOCUMENT_PARAGRAPHS);
+    const paragraphs = [];
+    let scanned = 0;
+    let skipped = 0;
+    let units = 0;
+    for (let index = 0; index < candidates.length && scanned === index; index += WEB_READ_BATCH) {
+      const batch = candidates.slice(index, index + WEB_READ_BATCH).map(paragraph => ({
+        paragraph, ...this.readParagraph(paragraph.getRange("Content")),
+      }));
+      await context.sync();
+      if (!isCurrent()) return null;
+      for (const { paragraph, read, revisions } of batch) {
+        const text = read.value;
+        if (text.length > MAX_PARAGRAPH_UNITS) {
+          skipped++;
+          scanned++;
+          continue;
+        }
+        const cost = text.length + (paragraphs.length ? 1 : 0);
+        if (units + cost > MAX_DOCUMENT_UNITS) break;
+        paragraphs.push({ id: String(start + scanned), paragraph, text, deleted: wholeParagraphDeletion(text, revisions) });
+        units += cost;
+        scanned++;
+      }
+    }
+    const next = scanned < collection.items.length ? start + scanned : null;
+    if (paragraphs.length) {
+      collection.track();
+      for (const { paragraph } of paragraphs) paragraph.track();
+      await context.sync();
+    }
+    return { mode: "document", paragraphs, skipped, scanned, truncated: next !== null,
+      page: { start, next }, collection: paragraphs.length ? collection : null, annotations: new Map() };
+  }
+
+  async captureBodySnapshot(isCurrent) {
+    isCurrent = this.guard(isCurrent);
+    if (!isCurrent()) return null;
+    return this.word.run(context => this.captureDocument(context, isCurrent, false));
+  }
+
+  async captureDocument(context, isCurrent, track = true) {
+    let paragraph = context.document.body.paragraphs.getFirstOrNullObject();
+    const paragraphs = [];
+    let reviewedUnits = 0;
+    let skipped = 0;
+    let scanned = 0;
+    let truncated = false;
+    while (isCurrent()) {
+      paragraph.load("isNullObject");
+      await context.sync();
+      if (!isCurrent()) return null;
+      if (paragraph.isNullObject) break;
+      if (scanned === MAX_DOCUMENT_PARAGRAPHS) {
+        truncated = true;
+        break;
+      }
+      const { read, revisions } = this.readParagraph(paragraph.getRange("Content"));
+      await context.sync();
+      if (!isCurrent()) return null;
+      const text = read.value;
+      if (text.length > MAX_PARAGRAPH_UNITS) {
+        skipped++;
+      } else {
+        if (reviewedUnits + text.length + (paragraphs.length ? 1 : 0) > MAX_DOCUMENT_UNITS) {
+          truncated = true;
+          break;
+        }
+        reviewedUnits += text.length + (paragraphs.length ? 1 : 0);
+        paragraphs.push({ id: String(scanned), paragraph, text, deleted: wholeParagraphDeletion(text, revisions) });
+      }
+      scanned++;
+      paragraph = paragraph.getNextOrNullObject();
+    }
+    if (!isCurrent()) return null;
+    if (!track) {
+      // Keep the original snapshot offsets while excluding verified deleted runs.
+      return { paragraphs: paragraphs.map(({ id, text, deleted }) => ({ id, text, deleted })),
+        skipped, scanned, truncated };
+    }
+    for (const item of paragraphs) item.paragraph.track();
+    await context.sync();
+    return { mode: "document", paragraphs, skipped, scanned, truncated, annotations: new Map() };
+  }
+
+  async edit(item, isCurrent, action = "replace") {
+    return this.apply([item], isCurrent, action, [{ paragraph: item.paragraph, text: item.text }]);
+  }
+
+  async editGroup(items, scope, isCurrent) {
+    return this.apply(items, isCurrent, "replace", scope.paragraphs);
+  }
+
+  async applyGenerated(item, isCurrent) {
+    if (!Number.isInteger(item.start) || !Number.isInteger(item.end) || item.start < 0 || item.end <= item.start ||
+        typeof item.text !== "string" || item.end > item.text.length || item.text.slice(item.start, item.end) !== item.original ||
+        typeof item.replacement !== "string" || !item.replacement || item.replacement === item.original ||
+        /[\r\n]/.test(item.replacement)) return "unavailable";
+    return this.apply([item], isCurrent, "replace", [{ paragraph: item.paragraph, text: item.text }], "generative");
+  }
+
+  async apply(items, isCurrent, action, snapshots, origin = "proofreading") {
+    isCurrent = this.guard(isCurrent);
+    if (!isCurrent()) return "stale";
+    const wouldWrite = action === "replace";
+    if (wouldWrite && this.web && !this.web.canWrite()) return "readonly";
+    if (wouldWrite && this.web && items.some(item => /[\r\n\u0007]/.test(item.replacement))) return "unavailable";
+    let dispatched = false;
+    let record;
+    let ranges;
+    try {
+      const outcome = await this.word.run(snapshots.map(item => item.paragraph), async context => {
+        if (!isCurrent()) return "stale";
+        const paragraphs = new Map(snapshots.map(({ paragraph, text }) => [paragraph, {
+          range: paragraph.getRange("Content"), expected: text,
+        }]));
+        const currentText = () => Array.from(paragraphs.values(), ({ range, expected }) =>
+          ({ read: range.getReviewedText("Current"), expected }));
+        const unchanged = reads => reads.every(({ read, expected }) => read.value === expected);
+        const initial = currentText();
+        await context.sync();
+        if (!isCurrent() || !unchanged(initial)) return "stale";
+
+        const searches = items.map(item => {
+          const { range } = paragraphs.get(item.paragraph);
+          // Word uses carets in literal search strings for control sequences.
+          const matches = range.search(item.original.replaceAll("^", "^^"), { matchCase: true });
+          matches.load("items");
+          return { item, matches, start: range.getRange("Start") };
+        });
+        await context.sync();
+        if (!isCurrent()) return "stale";
+        for (const search of searches) {
+          search.candidates = search.matches.items.map(range => ({
+            range, original: range.getReviewedText("Current"),
+            prefix: search.start.expandTo(range.getRange("End")).getReviewedText("Current"),
+          }));
+        }
+        await context.sync();
+        if (!isCurrent()) return "stale";
+
+        const targets = [];
+        for (const { item, start, candidates } of searches) {
+          const expected = item.text.slice(0, item.end);
+          const exact = candidates.filter(({ prefix, original }) => original.value === item.original && prefix.value === expected);
+          if (exact.length !== 1) return "unavailable";
+          const target = exact[0].range;
+          targets.push({ item, target, expected, original: target.getReviewedText("Current"),
+            prefix: start.expandTo(target.getRange("End")).getReviewedText("Current") });
+        }
+        const final = currentText();
+        const protectedRanges = wouldWrite && this.web ? targets.flatMap(({ target, item }) => [
+          target.parentContentControlOrNullObject,
+          target.contentControls.getFirstOrNullObject(),
+          paragraphs.get(item.paragraph).range.fields.getFirstOrNullObject(),
+        ]) : [];
+        for (const range of protectedRanges) range.load("isNullObject");
+        if (action === "replace") {
+          record = this.authorship?.beginOperation(origin);
+          if (record) new Set(items.map(item => item.paragraph)).forEach(paragraph => paragraph.load("uniqueLocalId"));
+        }
+        await context.sync();
+        if (!isCurrent() || !unchanged(final) || targets.some(({ prefix, original, expected, item }) =>
+          prefix.value !== expected || original.value !== item.original)) return "stale";
+
+        if (wouldWrite && this.web && !this.web.canWrite()) return "readonly";
+        if (protectedRanges.some(range => !range.isNullObject)) return "structured";
+        if (action === "select") {
+          targets[0].target.select("Select");
+          await context.sync();
+          return "selected";
+        }
+
+        // Only resolved, non-overlapping ranges are replaced. Work right to left in each paragraph.
+        if (record) ranges = items.map(item => ({ paragraph: item.paragraph.uniqueLocalId,
+          start: item.start, end: item.end, inserted: item.replacement.length }));
+        const changed = new Map();
+        for (const { item, target } of targets.sort((a, b) => b.item.start - a.item.start)) {
+          const current = paragraphs.get(item.paragraph);
+          current.expected = current.expected.slice(0, item.start) + item.replacement + current.expected.slice(item.end);
+          const inserted = target.insertText(item.replacement, "Replace");
+          changed.set(item.paragraph, item.start === 0 && item.end === item.text.length
+            ? { inserted, original: item.original } : null);
+        }
+        dispatched = true;
+        await context.sync();
+        const confirmed = [...changed].map(([paragraph, whole]) => {
+          const updated = whole ? whole.inserted.paragraphs.getFirst() : paragraph;
+          const range = updated.getRange("Content");
+          return { range, read: range.getReviewedText("Current"), expected: paragraphs.get(paragraph).expected,
+            insertion: whole?.inserted.getReviewedText("Current"), original: whole?.original };
+        });
+        await context.sync();
+        const mismatches = confirmed.filter(({ read, expected }) => read.value !== expected);
+        if (!mismatches.length) return "applied";
+        // Some Word builds include the pending deleted run in a whole-paragraph Current read.
+        // Require both the exact inserted text and a tracked deletion of the original text.
+        if (!this.trackedChangesSupported || mismatches.some(({ read, expected, insertion, original }) =>
+          insertion?.value !== expected || (read.value !== expected + original && read.value !== original + expected))) {
+          return "unconfirmed";
+        }
+        const tracked = mismatches.map(({ range, original }) => {
+          const changes = range.getTrackedChanges();
+          changes.load("items/type,items/text");
+          return { changes, original };
+        });
+        await context.sync();
+        return tracked.every(({ changes, original }) => changes.items.some(change =>
+          change.type === "Deleted" && change.text === original)) ? "applied" : "unconfirmed";
+      });
+      if (outcome === "applied") record?.(ranges);
+      return outcome;
+    } catch {
+      return dispatched ? "unconfirmed" : "unavailable";
+    }
+  }
+
+  async annotate(scope, items, isCurrent) {
+    isCurrent = this.guard(isCurrent);
+    if (!isCurrent()) return "unavailable";
+    if (!this.annotationsSupported) return "unavailable";
+    if (!items.length) return "available";
+    try {
+      for (const { paragraph } of scope.paragraphs) {
+        const group = items.filter(item => item.paragraph === paragraph).slice(0, MAX_ANNOTATIONS - scope.annotations.size);
+        if (!group.length || !isCurrent()) continue;
+        await this.word.run(paragraph, async context => {
+          const range = paragraph.getRange("Content");
+          range.load("text");
+          const reviewed = range.getReviewedText("Current");
+          await context.sync();
+          // The inline offsets are only safe when the displayed and backing text agree.
+          if (!isCurrent() || range.text !== group[0].text || reviewed.value !== group[0].text) return;
+
+          const result = paragraph.insertAnnotations({ critiques: group.map(item => ({
+            colorScheme: this.word.CritiqueColorScheme.red,
+            start: item.start,
+            length: item.end - item.start,
+          })) });
+          await context.sync();
+          const ids = Array.isArray(result.value) ? result.value : [];
+          ids.forEach((id, index) => scope.annotations.set(id, group[index]));
+          if (ids.length !== group.length) throw new Error("Word didn’t confirm all annotations");
+        });
+      }
+      return scope.annotations.size === items.length ? "available" : "partial";
+    } catch {
+      this.annotationsSupported = false;
+      await this.removeAnnotations(scope);
+      return "unavailable";
+    }
+  }
+
+  async removeAnnotations(scope, selected) {
+    const targets = [...scope.annotations].filter(([, item]) => !selected || item === selected);
+    if (!targets.length) return;
+
+    for (const [id, item] of targets) {
+      try {
+        await this.word.run(item.paragraph, async context => {
+          const annotations = item.paragraph.getAnnotations();
+          annotations.load("items/id");
+          await context.sync();
+          const found = annotations.items.find(annotation => annotation.id === id);
+          if (found) {
+            found.delete();
+            await context.sync();
+          }
+        });
+      } catch {
+        // Word may have removed the paragraph or ended the document session.
+      } finally {
+        scope.annotations.delete(id);
+      }
+    }
+  }
+
+  async release(scope) {
+    await this.removeAnnotations(scope);
+    if (!scope.paragraphs.length) return;
+    try {
+      await this.word.run(scope.paragraphs[0].paragraph, async context => {
+        for (const { paragraph } of scope.paragraphs) paragraph.untrack();
+        scope.collection?.untrack();
+        await context.sync();
+      });
+    } catch {
+      // A closed document has already reclaimed its tracked objects.
+    }
+  }
+
+  async listen({ changed, clicked, removed, contentChanged }) {
+    const office = globalThis.Office;
+    office.context.document.addHandlerAsync(office.EventType.DocumentSelectionChanged, changed);
+    if (contentChanged && this.trackedChangesSupported) {
+      try { await this.listenForParagraphChanges(contentChanged); }
+      catch { /* Exact range and paragraph checks still guard each action. */ }
+    }
+    if (!this.annotationsSupported) return;
+    try {
+      await this.word.run(async context => {
+        context.document.onAnnotationClicked.add(({ id }) => clicked(id));
+        context.document.onAnnotationRemoved.add(({ ids }) => removed(ids));
+        await context.sync();
+      });
+    } catch {
+      this.annotationsSupported = false;
+    }
+  }
+
+  async listenForAuthorship() {
+    if (!this.authorship) return;
+    await this.listenForParagraphChanges((kind, { source, uniqueLocalIds }) =>
+      this.authorship.observeWord(kind, source, uniqueLocalIds));
+  }
+
+  async listenForParagraphChanges(callback) {
+    await this.word.run(async context => {
+      const doc = context.document;
+      for (const [kind, event] of [["added", doc.onParagraphAdded], ["changed", doc.onParagraphChanged],
+        ["deleted", doc.onParagraphDeleted]]) {
+        event.add(args => callback(kind, args));
+      }
+      await context.sync();
+    });
+  }
+}

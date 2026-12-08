@@ -1,0 +1,162 @@
+using System.Drawing;
+using System.Text;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using WritingAssistant.Badge;
+using WritingAssistant.Focus;
+
+namespace WritingAssistant.Tests;
+
+[TestClass]
+public sealed class UnderlineTests
+{
+    [TestMethod]
+    public void Utf16EndpointsMatchTheFullPrefixWhenProviderUsesUnicodeScalars()
+    {
+        const string paragraph = "😀 We was ready. We was ready.";
+        string[] units = paragraph.EnumerateRunes().Select(rune => rune.ToString()).ToArray();
+        int second = paragraph.LastIndexOf("was", StringComparison.Ordinal);
+        Assert.AreEqual(second - 1, UnderlineRanges.FindCharacterUnits(paragraph[..second], Read));
+        Assert.AreEqual(second + 2, UnderlineRanges.FindCharacterUnits(paragraph[..(second + 3)], Read));
+        Assert.AreEqual(-1, UnderlineRanges.FindCharacterUnits("😀 I was", Read));
+
+        string Read(int count) => string.Concat(units.Take(count));
+    }
+
+    [TestMethod]
+    public void WrappedRangesKeepBothVisibleRowsAndHideTheScrolledOutRow()
+    {
+        Rectangle[] glyphs = [new(110, 100, 40, 20), new(115, 125, 30, 20)];
+        var field = new Rectangle(100, 95, 160, 100);
+        var display = new Rectangle(0, 0, 1024, 768);
+        CollectionAssert.AreEqual(new[] { new Rectangle(110, 117, 40, 3), new Rectangle(115, 142, 30, 3) },
+            Clip(glyphs, field, display, [display]));
+        var visible = new Rectangle(100, 130, 160, 100);
+        CollectionAssert.AreEqual(new[] { new Rectangle(115, 142, 30, 3) },
+            Clip(glyphs, visible, display, [display]));
+        Assert.IsEmpty(Clip(glyphs, new(100, 160, 160, 100), display, [display]));
+        Assert.IsEmpty(Clip([], field, display, [display]));
+    }
+
+    [TestMethod]
+    public void ZoomedPixelsStayAlignedAcrossDisplayOriginsAndTheirSeam()
+    {
+        var primary = new Rectangle(0, 0, 1600, 900);
+        var secondary = new Rectangle(-1200, -100, 1200, 800);
+        Rectangle[] displays = [primary, secondary];
+        var viewport = new Rectangle(-1100, 100, 2600, 500);
+        Rectangle[] original = Clip([new(150, 150, 50, 21)], viewport, viewport, displays);
+        Rectangle[] moved = Clip([new(-800, 150, 75, 33)], viewport, viewport, displays);
+        Rectangle[] seam = Clip([new(-15, 150, 38, 28)], viewport, viewport, displays);
+        CollectionAssert.AreEqual(new[] { new Rectangle(150, 168, 50, 3) }, original);
+        CollectionAssert.AreEqual(new[] { new Rectangle(-800, 179, 75, 4) }, moved);
+        CollectionAssert.AreEqual(new[] { new Rectangle(0, 174, 23, 4), new Rectangle(-15, 174, 15, 4) }, seam);
+    }
+
+    [TestMethod]
+    public void ClicksKeepRepeatedOccurrencesAndWrappedRowsDistinct()
+    {
+        var first = new UnderlineSpan(3, 6, "was");
+        var second = new UnderlineSpan(17, 20, "was");
+        var area = new Rectangle(0, 0, 240, 100);
+        var strips = UnderlineLayout.Clip([new(first, new(10, 10, 25, 20)), new(second, new(60, 10, 14, 20)),
+            new(second, new(10, 35, 11, 20))], area, area, [area]);
+        var targets = UnderlineLayout.Clickable(strips);
+
+        Assert.AreEqual(new UnderlineRectangle(first, new(10, 27, 25, 3)), UnderlineLayout.Hit(targets, new(15, 28)));
+        Assert.AreEqual(new UnderlineRectangle(second, new(60, 27, 14, 3)), UnderlineLayout.Hit(targets, new(62, 28)));
+        Assert.AreEqual(new UnderlineRectangle(second, new(10, 52, 11, 3)), UnderlineLayout.Hit(targets, new(16, 53)));
+        Assert.IsNull(UnderlineLayout.Hit(targets, new(48, 28)));
+        Assert.IsNull(UnderlineLayout.Hit(targets, new(15, 22)));
+    }
+
+    [TestMethod]
+    public void CaretUsesTheExactOccurrenceAndKeepsAdjacentIssuesDistinct()
+    {
+        var first = new UnderlineRectangle(new(3, 6, "was"), new(10, 20, 20, 3));
+        var second = new UnderlineRectangle(new(17, 20, "was"), new(50, 21, 25, 3));
+        var adjacent = new UnderlineRectangle(new(20, 21, ","), new(75, 21, 4, 3));
+        UnderlineRectangle[] strips = [first, second, adjacent];
+
+        Assert.AreEqual(first, UnderlineLayout.AtCaret(strips, 6));
+        Assert.AreEqual(second, UnderlineLayout.AtCaret(strips, 18));
+        Assert.AreEqual(adjacent, UnderlineLayout.AtCaret(strips, 20));
+        Assert.IsNull(UnderlineLayout.AtCaret(strips, 7));
+        var overlap = new UnderlineRectangle(new(17, 22, "was,a"), new(10, 46, 30, 3));
+        Assert.IsNull(UnderlineLayout.AtCaret([second, overlap], 18));
+    }
+
+    [TestMethod]
+    public void PointerTargetsIncludeWordsAndPhrasesAndStayWithinTheVisibleEditor()
+    {
+        var word = new UnderlineSpan(3, 6, "was");
+        var phrase = new UnderlineSpan(17, 28, "in order to");
+        var display = new Rectangle(0, 0, 240, 100);
+        var editor = new Rectangle(0, 15, 240, 85);
+        var targets = UnderlineLayout.Clickable(UnderlineLayout.Clip([new(word, new(10, 10, 25, 20)),
+            new(phrase, new(60, 10, 70, 20))], editor, display, [display], includeTextHitArea: true));
+
+        Assert.AreEqual(word, UnderlineLayout.Hit(targets, new(15, 21))?.Span);
+        Assert.IsNull(UnderlineLayout.Hit(targets, new(15, 14)));
+        Assert.IsNull(UnderlineLayout.Hit(targets, new(35, 21)));
+        Assert.AreEqual(phrase, UnderlineLayout.Hit(targets, new(80, 21))?.Span);
+        Assert.AreEqual(phrase, UnderlineLayout.Hit(targets, new(80, 28))?.Span);
+    }
+
+    [TestMethod]
+    public void WrappedWritingSuggestionCanBeClickedOnTheTextOfEitherRow()
+    {
+        var sentence = new UnderlineSpan(22, 65, "In order to begin, open the project folder.", "clarity");
+        var viewport = new Rectangle(0, 10, 240, 90);
+        UnderlineRectangle[] words = [new(sentence, new(20, 6, 190, 20)), new(sentence, new(10, 32, 80, 20))];
+        var targets = UnderlineLayout.Clickable(UnderlineLayout.Clip(words, viewport, viewport, [viewport], includeTextHitArea: true));
+
+        Assert.AreEqual(sentence, UnderlineLayout.Hit(targets, new(185, 17))?.Span);
+        Assert.AreEqual(sentence, UnderlineLayout.Hit(targets, new(35, 38))?.Span);
+        Assert.IsNull(UnderlineLayout.Hit(targets, new(35, 8)));
+        Assert.IsNull(UnderlineLayout.Hit(targets, new(95, 38)));
+    }
+
+    [TestMethod]
+    public void NotepadJumpsToTheNearestIssueAcrossParagraphsWithoutWrapping()
+    {
+        var first = new UnderlineSpan(3, 6, "was");
+        var second = new UnderlineSpan(48, 51, "teh");
+        var third = new UnderlineSpan(91, 102, "in order to");
+        UnderlineSpan[] spans = [third, first, second];
+
+        Assert.AreEqual(first, NotepadDocument.FindAdjacentIssue(spans, 0, forward: true));
+        Assert.AreEqual(second, NotepadDocument.FindAdjacentIssue(spans, 4, forward: true));
+        Assert.AreEqual(third, NotepadDocument.FindAdjacentIssue(spans, 48, forward: true));
+        Assert.AreEqual(second, NotepadDocument.FindAdjacentIssue(spans, 48, forward: true, includeCaret: true));
+        Assert.AreEqual(second, NotepadDocument.FindAdjacentIssue(spans, 92, forward: false));
+        Assert.AreEqual(first, NotepadDocument.FindAdjacentIssue(spans, 51, forward: false));
+        Assert.IsNull(NotepadDocument.FindAdjacentIssue(spans, 3, forward: false));
+        Assert.IsNull(NotepadDocument.FindAdjacentIssue(spans, 91, forward: true));
+    }
+
+    [TestMethod]
+    public void OverlappingProviderRectanglesStayPassiveWhenTheOccurrenceIsAmbiguous()
+    {
+        var first = new UnderlineSpan(3, 6, "was");
+        var second = new UnderlineSpan(17, 20, "was");
+        var shared = new Rectangle(10, 20, 20, 3);
+        var independent = new Rectangle(50, 20, 20, 3);
+        var targets = UnderlineLayout.Clickable([new(first, shared), new(second, shared), new(second, independent)]);
+
+        Assert.IsNull(UnderlineLayout.Hit(targets, new(18, 21)));
+        Assert.AreEqual(new UnderlineRectangle(second, independent), UnderlineLayout.Hit(targets, new(51, 21)));
+    }
+
+    private static Rectangle[] Clip(Rectangle[] glyphs, Rectangle field, Rectangle host, Rectangle[] displays) =>
+        UnderlineLayout.Clip(glyphs.Select(glyph => new UnderlineRectangle(new(0, 3, "was"), glyph)), field, host, displays)
+            .Select(segment => segment.Bounds).ToArray();
+
+    [TestMethod]
+    public void MalformedProviderRectanglesAreDiscarded()
+    {
+        var measured = UnderlineRanges.ParseRectangles([double.NaN, 2, 10, 12, -20.5, 5.2, 12.2, 15.2,
+            35, 24, 0, 8, 400, 2, double.PositiveInfinity, 20]).ToArray();
+        CollectionAssert.AreEqual(new[] { Rectangle.FromLTRB(-21, 5, -8, 21) }, measured);
+        Assert.IsEmpty(UnderlineRanges.ParseRectangles([0, 1, 2]).ToArray());
+    }
+}

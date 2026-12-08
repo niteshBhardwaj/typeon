@@ -1,0 +1,156 @@
+{"id":"sp-01","group":"error","text":"The inspector will recieve the revised plans tomorrow.","expected":[{"category":"spelling","original":"recieve","replacement":"receive"}]}
+{"id":"sp-02","group":"error","text":"Please seperate the two invoices before filing them.","expected":[{"category":"spelling","original":"seperate","replacement":"separate"}]}
+{"id":"sp-03","group":"error","text":"They arranged the accomodation well in advance.","expected":[{"category":"spelling","original":"accomodation","replacement":"accommodation"}]}
+{"id":"sp-04","group":"error","text":"The bus will definately stop near the museum.","expected":[{"category":"spelling","original":"definately","replacement":"definitely"}]}
+{"id":"sp-05","group":"error","text":"The receipt is neccessary for reimbursement.","expected":[{"category":"spelling","original":"neccessary","replacement":"necessary"}]}
+{"id":"sp-06","group":"error","text":"He gave a detailed explaination of the process.","expected":[{"category":"spelling","original":"explaination","replacement":"explanation"}]}
+{"id":"sp-07","group":"error","text":"The council reached an agrement by noon.","expected":[{"category":"spelling","original":"agrement","replacement":"agreement"}]}
+{"id":"sp-08","group":"error","text":"We confirmed the sucess of the backup.","expected":[{"category":"spelling","original":"sucess","replacement":"success"}]}
+{"id":"sp-09","group":"error","text":"The committee can recomend a specialist.","expected":[{"category":"spelling","original":"recomend","replacement":"recommend"}]}
+{"id":"sp-10","group":"error","text":"Her message was unexpectedly freindly.","expected":[{"category":"spelling","original":"freindly","replacement":"friendly"}]}
+{"id":"sp-11","group":"error","text":"The trail ran parrallel to the river.","expected":[{"category":"spelling","original":"parrallel","replacement":"parallel"}]}
+{"id":"sp-12","group":"error","text":"His insight was especialy valuable during the discussion.","expected":[{"category":"spelling","original":"especialy","replacement":"especially"}]}
+{"id":"sp-13","group":"error","text":"The project has its own buget.","expected":[{"category":"spelling","original":"buget","replacement":"budget"}]}
+{"id":"sp-14","group":"error","text":"Take the second exit at teh roundabout.","expected":[{"category":"spelling","original":"teh","replacement":"the"}]}
+{"id":"sp-15","group":"error","text":"I need to check the adress before we leave.","expected":[{"category":"spelling","original":"adress","replacement":"address"}]}
+{"id":"sp-16","group":"error","text":"Can we borrow an umbrela from reception?","expected":[{"category":"spelling","original":"umbrela","replacement":"umbrella"}]}
+{"id":"sp-17","group":"error","text":"The longest chapter took alot of revision.","expected":[{"category":"spelling","original":"alot","replacement":"a lot"}]}
+{"id":"sp-18","group":"error","text":"Maintanance starts at midnight.","expected":[{"category":"spelling","original":"Maintanance","replacement":"Maintenance"}]}
+{"id":"sp-19","group":"error","text":"He filled out the questionaire after lunch.","expected":[{"category":"spelling","original":"questionaire","replacement":"questionnaire"}]}
+{"id":"sp-20","group":"error","text":"The rehearsal is on the calender.","expected":[{"category":"spelling","original":"calender","replacement":"calendar"}]}
+{"id":"sp-21","group":"error","text":"All the recipts are in the blue folder.","expected":[{"category":"spelling","original":"recipts","replacement":"receipts"}]}
+{"id":"sp-22","group":"error","text":"She noticed a mispelled word on the sign.","expected":[{"category":"spelling","original":"mispelled","replacement":"misspelled"}]}
+{"id":"sp-23","group":"error","text":"The tram arrived eariler than expected.","expected":[{"category":"spelling","original":"eariler","replacement":"earlier"}]}
+{"id":"sp-24","group":"error","text":"Without any hesistation, she stepped forward.","expected":[{"category":"spelling","original":"hesistation","replacement":"hesitation"}]}
+{"id":"sp-25","group":"error","text":"The manager recieved both applications.","expected":[{"category":"spelling","original":"recieved","replacement":"received"}]}
+{"id":"sp-26","group":"error","text":"We can finaly pack the equipment.","expected":[{"category":"spelling","original":"finaly","replacement":"finally"}]}
+{"id":"sp-27","group":"error","text":"The journal needs a longer bibliograpy.","expected":[{"category":"spelling","original":"bibliograpy","replacement":"bibliography"}]}
+{"id":"sp-28","group":"error","text":"The laptop has a detatchable keyboard.","expected":[{"category":"spelling","original":"detatchable","replacement":"detachable"}]}
+{"id":"sp-29","group":"error","text":"The children played in the playgrond.","expected":[{"category":"spelling","original":"playgrond","replacement":"playground"}]}
+{"id":"sp-30","group":"error","text":"This policy applies to every employe.","expected":[{"category":"spelling","original":"employe","replacement":"employee"}]}
+{"id":"gr-01","group":"error","text":"We was the first group through the gate.","expected":[{"category":"grammar","original":"was","replacement":"were"}]}
+{"id":"gr-02","group":"error","text":"The guide said they is on their way.","expected":[{"category":"grammar","original":"is","replacement":"are"}]}
+{"id":"gr-03","group":"error","text":"She have a spare key for the back door.","expected":[{"category":"grammar","original":"have","replacement":"has"}]}
+{"id":"gr-04","group":"error","text":"He do the accounts on Fridays.","expected":[{"category":"grammar","original":"do","replacement":"does"}]}
+{"id":"gr-05","group":"error","text":"You was outside when I called.","expected":[{"category":"grammar","original":"was","replacement":"were"}]}
+{"id":"gr-06","group":"error","text":"I are ready to sign the form.","expected":[{"category":"grammar","original":"are","replacement":"am"}]}
+{"id":"gr-07","group":"error","text":"It were dark by the time the train arrived.","expected":[{"category":"grammar","original":"were","replacement":"was"}]}
+{"id":"gr-08","group":"error","text":"The coach said we has another chance.","expected":[{"category":"grammar","original":"has","replacement":"have"}]}
+{"id":"gr-09","group":"error","text":"The older child wanted a orange before lunch.","expected":[{"category":"grammar","original":"a","replacement":"an","tokenOccurrence":1}]}
+{"id":"gr-10","group":"error","text":"They brought an wooden ladder to the shed.","expected":[{"category":"grammar","original":"an","replacement":"a","tokenOccurrence":1}]}
+{"id":"gr-11","group":"error","text":"We waited for a hour in the hall.","expected":[{"category":"grammar","original":"a","replacement":"an","tokenOccurrence":1}]}
+{"id":"gr-12","group":"error","text":"She wore an uniform at the ceremony.","expected":[{"category":"grammar","original":"an","replacement":"a","tokenOccurrence":1}]}
+{"id":"gr-13","group":"error","text":"A honest answer would help us all.","expected":[{"category":"grammar","original":"A","replacement":"An"}]}
+{"id":"gr-14","group":"error","text":"An European delegation will visit in May.","expected":[{"category":"grammar","original":"An","replacement":"A"}]}
+{"id":"gr-15","group":"error","text":"The report was stored in the the top drawer.","expected":[{"category":"grammar","original":"the the","replacement":"the"}]}
+{"id":"gr-16","group":"error","text":"She could of stayed until the end.","expected":[{"category":"grammar","original":"of","replacement":"have","tokenOccurrence":1}]}
+{"id":"gr-17","group":"error","text":"We should of sent the notice earlier.","expected":[{"category":"grammar","original":"of","replacement":"have","tokenOccurrence":1}]}
+{"id":"gr-18","group":"error","text":"I turned on on the porch light.","expected":[{"category":"grammar","original":"on on","replacement":"on"}]}
+{"id":"gr-19","group":"error","text":"Her friends was waiting outside.","expected":[{"category":"grammar","original":"was","replacement":"were"}]}
+{"id":"gr-20","group":"error","text":"The shelves holds our reference books.","expected":[{"category":"grammar","original":"holds","replacement":"hold"}]}
+{"id":"gr-21","group":"error","text":"Those receipts belongs to the theatre.","expected":[{"category":"grammar","original":"belongs","replacement":"belong"}]}
+{"id":"gr-22","group":"error","text":"Neither proposal are ready for publication.","expected":[{"category":"grammar","original":"are","replacement":"is"}]}
+{"id":"gr-23","group":"error","text":"I'm looking forward to see you.","expected":[{"category":"grammar","original":"see","replacement":"seeing"}]}
+{"id":"gr-24","group":"error","text":"Their going to close the hall early.","expected":[{"category":"grammar","original":"Their","replacement":"They're"}]}
+{"id":"gr-25","group":"error","text":"I have went there before.","expected":[{"category":"grammar","original":"went","replacement":"gone"}]}
+{"id":"gr-26","group":"error","text":"There is several options on the form.","expected":[{"category":"grammar","original":"is","replacement":"are","tokenOccurrence":1}]}
+{"id":"gr-27","group":"error","text":"If she were to ask, we could of helped.","expected":[{"category":"grammar","original":"of","replacement":"have","tokenOccurrence":1}]}
+{"id":"gr-28","group":"error","text":"They are leaving for for the library.","expected":[{"category":"grammar","original":"for for","replacement":"for"}]}
+{"id":"gr-29","group":"error","text":"An apple and a egg were left on the table.","expected":[{"category":"grammar","original":"a","replacement":"an","tokenOccurrence":1}]}
+{"id":"gr-30","group":"error","text":"😀 We was delayed. He have the details.","expected":[{"category":"grammar","original":"was","replacement":"were"},{"category":"grammar","original":"have","replacement":"has"}]}
+{"id":"pu-01","group":"error","text":"If you need help,ask at the desk.","expected":[{"category":"punctuation","original":",","replacement":", "}]}
+{"id":"pu-02","group":"error","text":"When it rains,we move indoors.","expected":[{"category":"punctuation","original":",","replacement":", "}]}
+{"id":"pu-03","group":"error","text":"The tide turned , but the boat stayed close.","expected":[{"category":"punctuation","original":" ,","replacement":","}]}
+{"id":"pu-04","group":"error","text":"The station is closed ; try the bus stop.","expected":[{"category":"punctuation","original":" ;","replacement":";"}]}
+{"id":"pu-05","group":"error","text":"Please bring a notebook : the session is interactive.","expected":[{"category":"punctuation","original":" :","replacement":":"}]}
+{"id":"pu-06","group":"error","text":"Did you send the revised plan ?","expected":[{"category":"punctuation","original":" ?","replacement":"?"}]}
+{"id":"pu-07","group":"error","text":"That was close !","expected":[{"category":"punctuation","original":" !","replacement":"!"}]}
+{"id":"pu-08","group":"error","text":"We packed the supplies,, then caught the bus.","expected":[{"category":"punctuation","original":",,","replacement":","}]}
+{"id":"pu-09","group":"error","text":"Read the note;; the second page has the deadline.","expected":[{"category":"punctuation","original":";;","replacement":";"}]}
+{"id":"pu-10","group":"error","text":"Tonight i will finish the draft.","expected":[{"category":"punctuation","original":"i","replacement":"I","tokenOccurrence":1}]}
+{"id":"pu-11","group":"error","text":"Yesterday i saw the announcement.","expected":[{"category":"punctuation","original":"i","replacement":"I","tokenOccurrence":1}]}
+{"id":"pu-12","group":"error","text":"If i've understood correctly, the meeting starts at nine.","expected":[{"category":"punctuation","original":"i've","replacement":"I've"}]}
+{"id":"pu-13","group":"error","text":"We checked the latch. then we walked away.","expected":[{"category":"punctuation","original":"then","replacement":"Then"}]}
+{"id":"pu-14","group":"error","text":"Did the courier call? please check again.","expected":[{"category":"punctuation","original":"please","replacement":"Please"}]}
+{"id":"pu-15","group":"error","text":"The weather was clear! we took the ferry.","expected":[{"category":"punctuation","original":"we","replacement":"We","tokenOccurrence":1}]}
+{"id":"pu-16","group":"error","text":"The lights went out.  then the alarm sounded.","expected":[{"category":"punctuation","original":"then","replacement":"Then"}]}
+{"id":"pu-17","group":"error","text":"I bought bread,milk and oranges.","expected":[{"category":"punctuation","original":",","replacement":", "}]}
+{"id":"pu-18","group":"error","text":"The verdict was simple,we needed more time.","expected":[{"category":"punctuation","original":",","replacement":", "}]}
+{"id":"pu-19","group":"error","text":"The front door was locked .","expected":[{"category":"punctuation","original":" .","replacement":"."}]}
+{"id":"pu-20","group":"error","text":"That was exactly what i wanted.","expected":[{"category":"punctuation","original":"i","replacement":"I","tokenOccurrence":1}]}
+{"id":"pu-21","group":"error","text":"Before we leave can you lock the door?","expected":[{"category":"punctuation","original":"leave","replacement":"leave,"}]}
+{"id":"pu-22","group":"error","text":"Lets meet at noon.","expected":[{"category":"punctuation","original":"Lets","replacement":"Let's"}]}
+{"id":"pu-23","group":"error","text":"She asked “Will they come?”","expected":[{"category":"punctuation","original":"asked","replacement":"asked,"}]}
+{"id":"pu-24","group":"error","text":"No wait for the second bell.","expected":[{"category":"punctuation","original":"No","replacement":"No,"}]}
+{"id":"pu-25","group":"error","text":"It's late;please leave quietly.","expected":[{"category":"punctuation","original":";","replacement":"; "}]}
+{"id":"pu-26","group":"error","text":"We are ready. lets get started.","expected":[{"category":"punctuation","original":"lets","replacement":"Lets"}]}
+{"id":"pu-27","group":"error","text":"He asked where are you going.","expected":[{"category":"punctuation","original":"asked","replacement":"asked,"}]}
+{"id":"pu-28","group":"error","text":"😀 The train left ,and the station was quiet.","expected":[{"category":"punctuation","original":" ,","replacement":", "}]}
+{"id":"clean-01","group":"clean","text":"I was ready, and we were on time.","expected":[]}
+{"id":"clean-02","group":"clean","text":"She has the notes, but he does the filing.","expected":[]}
+{"id":"clean-03","group":"clean","text":"They do their own repairs. We have the original parts.","expected":[]}
+{"id":"clean-04","group":"clean","text":"He was the first to notice that they were missing.","expected":[]}
+{"id":"clean-05","group":"clean","text":"If I were you, I would wait for a clearer forecast.","expected":[]}
+{"id":"clean-06","group":"clean","text":"I wish he were here to see it.","expected":[]}
+{"id":"clean-07","group":"clean","text":"The sign reads ‘You was right,’ which is quoted verbatim.","expected":[]}
+{"id":"clean-08","group":"clean","text":"Her colleagues said that that solution would work.","expected":[]}
+{"id":"clean-09","group":"clean","text":"They had had enough time to check both doors.","expected":[]}
+{"id":"clean-10","group":"clean","text":"She could of course offer an alternative.","expected":[]}
+{"id":"clean-11","group":"clean","text":"We need a university library, an hour of quiet, and a useful map.","expected":[]}
+{"id":"clean-12","group":"clean","text":"He found a one-way ticket and a European guidebook.","expected":[]}
+{"id":"clean-13","group":"clean","text":"An heir and an honest broker were named in the report.","expected":[]}
+{"id":"clean-14","group":"clean","text":"The new host opened the window and handed us an umbrella.","expected":[]}
+{"id":"clean-15","group":"clean","text":"The panel requested a higher-resolution image.","expected":[]}
+{"id":"clean-16","group":"clean","text":"The machine was idle... or so I thought.","expected":[]}
+{"id":"clean-17","group":"clean","text":"Will we really get there on time?!","expected":[]}
+{"id":"clean-18","group":"clean","text":"The catalogue includes aluminium tools and colour samples.","expected":[]}
+{"id":"clean-19","group":"clean","text":"She began to organise the theatre programme.","expected":[]}
+{"id":"clean-20","group":"clean","text":"The cafe provided comfortable seating in the courtyard.","expected":[]}
+{"id":"clean-21","group":"clean","text":"The early morning sun cast shadows across the wet pavement.","expected":[]}
+{"id":"clean-22","group":"clean","text":"A handwritten note was tucked inside the empty drawer.","expected":[]}
+{"id":"clean-23","group":"clean","text":"In spring, the courtyard fills with the scent of jasmine.","expected":[]}
+{"id":"clean-24","group":"clean","text":"They catalogued historical documents and photographs.","expected":[]}
+{"id":"clean-25","group":"clean","text":"The thesis discusses subtle patterns in bicameral legislatures.","expected":[]}
+{"id":"clean-26","group":"clean","text":"The biologist confirmed that the fern contains chlorophyll.","expected":[]}
+{"id":"clean-27","group":"clean","text":"Her embroidery uses an intricate geometric pattern.","expected":[]}
+{"id":"clean-28","group":"clean","text":"We added capers and artichokes to the salad.","expected":[]}
+{"id":"proper-names-01","group":"proper_names","text":"Priyanka and Nitesh walked through the market in Bengaluru.","expected":[]}
+{"id":"proper-names-02","group":"proper_names","text":"Saoirse Ronan and Cillian Murphy appeared in the festival programme.","expected":[]}
+{"id":"proper-names-03","group":"proper_names","text":"Raghav sent a postcard from Bhubaneswar.","expected":[]}
+{"id":"proper-names-04","group":"proper_names","text":"Ncuti Gatwa spoke with Siobhán McSweeney after the show.","expected":[]}
+{"id":"proper-names-05","group":"proper_names","text":"José Álvarez and Chloë Zhao travelled to Montréal.","expected":[]}
+{"id":"proper-names-06","group":"proper_names","text":"Đạt Nguyễn met Mx. Shah at the library.","expected":[]}
+{"id":"proper-names-07","group":"proper_names","text":"Ahmed Al-Khatib moved to Reykjavík in February.","expected":[]}
+{"id":"proper-names-08","group":"proper_names","text":"The report cites O’Connor and D’Angelo.","expected":[]}
+{"id":"proper-names-09","group":"proper_names","text":"Chimamanda Ngozi Adichie joined the afternoon panel.","expected":[]}
+{"id":"proper-names-10","group":"proper_names","text":"Visit Tbilisi before travelling to Yerevan.","expected":[]}
+{"id":"proper-names-11","group":"proper_names","text":"Søren and Łukasz reviewed the map.","expected":[]}
+{"id":"proper-names-12","group":"proper_names","text":"Submit the GitHub report to Akanksha in Thiruvananthapuram.","expected":[]}
+{"id":"proper-names-13","group":"proper_names","text":"Elon bought an iPhone from eBay.","expected":[]}
+{"id":"proper-names-14","group":"proper_names","text":"Qeqertarsuaq is a town on Disko Island.","expected":[]}
+{"id":"proper-names-15","group":"proper_names","text":"I met Xiomara and Kwame yesterday.","expected":[]}
+{"id":"proper-names-16","group":"proper_names","text":"On Monday, Quenby arrived with Azra.","expected":[]}
+{"id":"proper-names-17","group":"proper_names","text":"Szczecin is a city in Poland.","expected":[]}
+{"id":"proper-names-18","group":"proper_names","text":"Restless Renée met Dr. Ríos in Oaxaca.","expected":[]}
+{"id":"proper-names-19","group":"proper_names","text":"Mwangi is finishing a project with Tendai.","expected":[]}
+{"id":"proper-names-20","group":"proper_names","text":"Tejas and Thandiwe met Orquídea in São Paulo.","expected":[]}
+{"id":"proper-names-21","group":"proper_names","text":"Phạm and Đặng welcomed Jón to the studio.","expected":[]}
+{"id":"proper-names-22","group":"proper_names","text":"Thane and Orla put the samples in an IKEA bag.","expected":[]}
+{"id":"structured-01","group":"structured","text":"See https://example.org/a,b?q=teh and www.example.net before you start.","expected":[]}
+{"id":"structured-02","group":"structured","text":"Email test.person@example.com, or call the number on the invoice.","expected":[]}
+{"id":"structured-03","group":"structured","text":"The price was 1,234.56, and the exchange rate was 0.92.","expected":[]}
+{"id":"structured-04","group":"structured","text":"The update is version 2.4.7. Restart the program.","expected":[]}
+{"id":"structured-05","group":"structured","text":"Run `teh command` and copy column_A before exiting.","expected":[]}
+{"id":"structured-06","group":"structured","text":"Use renderDocument() instead of get_file_name().","expected":[]}
+{"id":"structured-07","group":"structured","text":"Ask @nitesh and use #ProjectUpdate in the draft.","expected":[]}
+{"id":"structured-08","group":"structured","text":"The U.S. office is closed during the holiday.","expected":[]}
+{"id":"structured-09","group":"structured","text":"Dr. Patel and Prof. Green will chair the meeting.","expected":[]}
+{"id":"structured-10","group":"structured","text":"The manual contains an MRI example and a 3D diagram.","expected":[]}
+{"id":"structured-11","group":"structured","text":"The project uses UTF-16 offsets, U.S. English and JSON.","expected":[]}
+{"id":"structured-12","group":"structured","text":"Enter 10:30 in the form. Do not add a space inside the time.","expected":[]}
+{"id":"structured-13","group":"structured","text":"Coordinates 12.97,77.59 refer to Bengaluru.","expected":[]}
+{"id":"structured-14","group":"structured","text":"The error value was NaN, and the connection timed out.","expected":[]}
+{"id":"structured-15","group":"structured","text":"A question follows an ellipsis ... or does it?","expected":[]}
+{"id":"structured-16","group":"structured","text":"Read page 4.2, then turn to the appendix.","expected":[]}
+{"id":"structured-17","group":"structured","text":"Send the README.md link after the meeting.","expected":[]}
+{"id":"structured-18","group":"structured","text":"Meet at 9 a.m. on Friday morning.","expected":[]}

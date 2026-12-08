@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="TaskPaneApp">
+  <Id>32150785-6b40-45ab-b242-46b5ce87745d</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>TypeOn</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="TypeOn Review"/>
+  <Description DefaultValue="Review writing around the cursor or check consistency across the document body."/>
+  <IconUrl DefaultValue="https://localhost:43111/icon.png"/>
+  <Hosts><Host Name="Document"/></Hosts>
+  <Requirements><Sets DefaultMinVersion="1.4"><Set Name="WordApi"/></Sets></Requirements>
+  <DefaultSettings><SourceLocation DefaultValue="https://localhost:43111/taskpane.html"/></DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+</OfficeApp>

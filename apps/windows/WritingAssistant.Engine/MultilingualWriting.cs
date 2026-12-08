@@ -1,0 +1,182 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using TypeOn.Inference;
+using TypeOn.Preferences;
+
+namespace WritingAssistant.Engine;
+
+public sealed record WritingRequest(RewriteStyle Style, string? Instruction, string? SourceLocale,
+    string? TargetLocale, string Glossary);
+
+public sealed record WritingParagraph(int Number, string Original, string? SourceLocale, string[] Alternatives,
+    string? Failure = null, string? Explanation = null);
+
+public sealed record WritingPreview(WritingParagraph[] Paragraphs, string? WholeSelection = null, string? Failure = null,
+    VoiceSelection? Voice = null)
+{
+    public static WritingPreview Failed(string code) => new([], Failure: code);
+}
+
+public sealed class MultilingualWriting(InferenceClient inference)
+{
+    public const int ParagraphLimit = 4000;
+    public const int SelectionLimit = WritingLanguages.SelectionLimit;
+    public const int ParagraphCountLimit = 16;
+    public const int GlossaryLimit = 600;
+    private static readonly Regex Paragraphs = new(@"[^\r\n\u2028\u2029]+", RegexOptions.CultureInvariant);
+    private static readonly Regex ListPrefix = new(@"\A(?:[-*•]|\p{Nd}+[.)])[ \t]+", RegexOptions.CultureInvariant);
+
+    public Task<WritingPreview> Preview(PreferenceAccount account, string key, string selection, ulong revision,
+        string preferredLocale, IEnumerable<string> personalWords, WritingRequest options, CancellationToken token) =>
+        Preview(selection, revision, preferredLocale, personalWords, options,
+            (input, cancel) => inference.Preview(account, key, input, cancel), token);
+
+    public static async Task<WritingPreview> Preview(string selection, ulong revision, string preferredLocale, IEnumerable<string> personalWords,
+        WritingRequest options, Func<InferenceRequest, CancellationToken, Task<InferenceAttempt>> send, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (selection.Length > SelectionLimit)
+            return WritingPreview.Failed("selection_too_long");
+        if (selection.Contains('\ufffc'))
+            return WritingPreview.Failed("embedded_object");
+        if (ValidateOptions(options, out var glossary) is { } optionFailure)
+            return WritingPreview.Failed(optionFailure);
+
+        var parts = ParagraphBodies(selection);
+        if (parts.Length == 0)
+            return WritingPreview.Failed("empty_selection");
+        if (parts.Length > ParagraphCountLimit)
+            return WritingPreview.Failed("too_many_paragraphs");
+        bool proofreading = options.TargetLocale is null && options.Style == RewriteStyle.Proofread;
+
+        using var checker = new CheckerClient();
+        var terms = glossary.Concat(personalWords).Distinct(StringComparer.Ordinal).ToArray();
+        var results = new List<WritingParagraph>(parts.Length);
+        var complete = new StringBuilder(selection.Length);
+        int next = 0;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var (start, length) = parts[i];
+            string original = selection.Substring(start, length);
+            string? detected = options.SourceLocale is null && length <= ParagraphLimit ? Detect(original) : null;
+            var (locale, failure) = SourceLanguage(detected, preferredLocale, options);
+            string[] alternatives = [];
+            if (length > ParagraphLimit)
+                failure = "paragraph_too_long";
+
+            if (failure is null && locale is not null)
+            {
+                string[] protectedTerms = terms.Where(term => ParagraphRewrite.TermCount(original, term) > 0).ToArray();
+                string instruction = options.TargetLocale is { } to
+                    ? $"Translate this paragraph from {WritingLanguages.Label(locale)} ({locale}) into {WritingLanguages.Label(to)} ({to}). Preserve meaning, names, numbers and links exactly. Return only translated prose. "
+                    : ParagraphRewrite.Instruction(options.Style, options.Instruction) +
+                        $" Keep the paragraph in {WritingLanguages.Label(locale)} ({locale}). Return only the rewritten prose. ";
+                if (protectedTerms.Length != 0)
+                    instruction += "Keep these exact terms unchanged: " + JsonSerializer.Serialize(protectedTerms, FidelityJson) + ".";
+                if (instruction.Length > 1024)
+                    failure = "glossary_too_long";
+                else
+                {
+                    var request = new InferenceRequest(InferenceRequest.Version, Guid.NewGuid(), Guid.NewGuid(), revision,
+                        options.TargetLocale is not null ? "translate" : proofreading ? "correct" : "rewrite", locale, original, instruction,
+                        TargetLocale: options.TargetLocale);
+                    var outcome = await send(request, token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    failure = outcome.Failure;
+                    if (outcome.PassageRedacted)
+                        failure = "sensitive_passage";
+                    else if (outcome.Preview is { } response)
+                    {
+                        string outputLanguage = WritingLanguages.Base(options.TargetLocale ?? locale);
+                        bool protectEnglishNames = options.TargetLocale is null && outputLanguage == "en";
+                        alternatives = ParagraphRewrite.Filter(original, response.Alternatives, protectedTerms, protectEnglishNames)
+                            .Where(candidate =>
+                            {
+                                string? language = Detect(candidate);
+                                return language is null or "und" || language == outputLanguage;
+                            }).ToArray();
+                        if (alternatives.Length == 0)
+                            failure = proofreading && response.Alternatives.All(text => text.Trim() == original)
+                                ? "no_corrections" : "details_changed";
+                    }
+                }
+            }
+
+            complete.Append(selection, next, start - next);
+            complete.Append(alternatives.FirstOrDefault() ?? original);
+            next = start + length;
+            if (parts.Length == 1 && alternatives.Length != 0)
+                alternatives = alternatives.Select(text => selection[..start] + text + selection[next..]).ToArray();
+            results.Add(new(i + 1, original, locale, alternatives, failure));
+            if (failure is "daily_limit" or "rate_limit" or "chatgpt_limit" or "chatgpt_sign_in" or "chatgpt_luna_unavailable" or
+                "context_limit" or "policy_changed" or "sensitive_passage" or "forbidden")
+            {
+                for (int skipped = i + 1; skipped < parts.Length; skipped++)
+                    results.Add(new(skipped + 1, selection.Substring(parts[skipped].Start, parts[skipped].Length),
+                        options.SourceLocale, [], "not_sent"));
+                break;
+            }
+        }
+
+        complete.Append(selection, next, selection.Length - next);
+        return new([.. results], results.Any(part => part.Alternatives.Length != 0) &&
+            results.All(part => part.Alternatives.Length != 0 || part.Failure == "no_corrections") ? complete.ToString() : null);
+
+        string? Detect(string text) => DetectLanguage(checker, text, revision, preferredLocale);
+    }
+
+    internal static string? ValidateOptions(WritingRequest options, out string[] glossary)
+    {
+        glossary = [];
+        if (options.Glossary.Length > GlossaryLimit)
+            return "glossary_too_long";
+        glossary = options.Glossary.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (glossary.Length > 20 || glossary.Any(term => term.Length > 64 || term.Any(char.IsControl)))
+            return "invalid_glossary";
+        if (options.TargetLocale is { } target && !WritingLanguages.CanTranslate(target) ||
+            options.SourceLocale is { } source && !WritingLanguages.CanChooseSource(source, options.TargetLocale is not null))
+            return "unsupported_language";
+        return null;
+    }
+
+    internal static (string? Locale, string? Failure) SourceLanguage(string? detected, string preferredLocale, WritingRequest options)
+    {
+        string? locale = options.SourceLocale ?? WritingLanguages.Resolve(detected, preferredLocale, options.TargetLocale is not null);
+        if (locale is null)
+            return (null, detected is null or "und" or "mixed" ? "source_uncertain" : "unsupported_language");
+        if (options.TargetLocale is { } destination)
+        {
+            if (options.SourceLocale is null && WritingLanguages.Base(destination) == WritingLanguages.Base(locale))
+                return (locale, "source_region_required");
+            if (destination == locale)
+                return (locale, "same_language");
+        }
+        else if (!WritingLanguages.CanRewrite(locale))
+            return (locale, "unsupported_rewrite_language");
+        return (locale, null);
+    }
+
+    internal static string? DetectLanguage(CheckerClient checker, string text, ulong revision, string preferredLocale) =>
+        checker.Analyze(new(CheckerClient.SupportedSchemaVersion, "writing-preview", "paragraph", revision,
+            preferredLocale, text, 1, new(false, false, false, [], false), "auto")).Language;
+
+    private static readonly JsonSerializerOptions FidelityJson = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    internal static (int Start, int Length)[] ParagraphBodies(string selection) => Paragraphs.Matches(selection)
+        .Select(match => Body(selection, match)).Where(span => span.Length > 0).ToArray();
+
+    private static (int Start, int Length) Body(string selection, Match line)
+    {
+        int start = line.Index;
+        int end = start + line.Length;
+        while (start < end && char.IsWhiteSpace(selection[start])) start++;
+        while (end > start && char.IsWhiteSpace(selection[end - 1])) end--;
+        Match prefix = ListPrefix.Match(selection[start..end]);
+        return (start + prefix.Length, end - start - prefix.Length);
+    }
+}

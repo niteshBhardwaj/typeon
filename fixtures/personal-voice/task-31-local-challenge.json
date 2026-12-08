@@ -1,0 +1,42 @@
+{
+  "messageSample": "Hey, we'll update the table today. I'm still checking the figures. I'll let you know when they're ready. Thanks for sending the notes.",
+  "documentSample": "The inspection confirmed that the equipment met the operating requirements established for the previous review period. Accordingly, the report distinguishes completed inspections from outstanding checks and documents the basis for each conclusion.",
+  "pairs": [
+    {
+      "id": "access-note",
+      "kind": "message",
+      "original": "I will send Noor the access note by 11:00 on Monday. I will include the door code only if the caretaker authorizes it.",
+      "facts": ["The writer will send Noor the access note by 11:00 on Monday.", "The writer will include the door code only if the caretaker authorizes it."]
+    },
+    {
+      "id": "spare-folders",
+      "kind": "message",
+      "original": "We will bring 7 folders to Miles on Thursday. We already labeled the folders, but we have not checked whether the inserts fit.",
+      "facts": ["We will bring 7 folders to Miles on Thursday.", "We already labeled them.", "We have not checked whether the inserts fit."]
+    },
+    {
+      "id": "revised-map",
+      "kind": "message",
+      "original": "I will send Saba the revised map at https://example.org/route on Tuesday. I cannot confirm the north entrance is open.",
+      "facts": ["The writer will send Saba the revised map at the exact link on Tuesday.", "The writer cannot confirm whether the north entrance is open."]
+    },
+    {
+      "id": "panel-reservation",
+      "kind": "document",
+      "original": "The team will hold the reservation for Elise through Thursday. The team will release the reservation only if Elise asks.",
+      "facts": ["The team holds the reservation for Elise through Thursday, inclusive.", "The team will release it only if Elise asks."]
+    },
+    {
+      "id": "receipt-status",
+      "kind": "document",
+      "original": "We will send Ren the ledger before noon on Friday. We have recorded 18 payments. The total excludes reimbursements.",
+      "facts": ["We will send Ren the ledger before noon on Friday.", "We have recorded 18 payments.", "Reimbursements are excluded from the total."]
+    },
+    {
+      "id": "survey-appendix",
+      "kind": "document",
+      "original": "The appendix will include a copy for Hadi and the comments at https://example.org/survey. We verified the question order. We have not verified the response counts.",
+      "facts": ["The appendix will include a copy for Hadi and the comments at the exact link.", "We verified the question order.", "We have not verified the response counts."]
+    }
+  ]
+}

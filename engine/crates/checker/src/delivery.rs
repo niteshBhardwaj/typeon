@@ -1,0 +1,285 @@
+use std::ops::Range;
+
+use serde::Serialize;
+
+use crate::{Edit, text::prose_sentences};
+
+const MIN_TONE_CHARS: usize = 150;
+const MAX_FEEDBACK_CHARS: usize = 2_000;
+const LABEL_THRESHOLD: u8 = 5;
+
+#[derive(Serialize)]
+pub struct ToneFinding {
+    pub label: &'static str,
+    pub explanation: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct ImpactNote {
+    pub title: &'static str,
+    pub explanation: &'static str,
+}
+
+#[derive(Default)]
+pub struct Feedback {
+    pub tones: Vec<ToneFinding>,
+    pub edits: Vec<Edit>,
+    pub impact: Option<ImpactNote>,
+}
+
+struct Sentence<'a> {
+    range: Range<usize>,
+    text: &'a str,
+    lower: String,
+}
+
+struct RequestCue {
+    verb_offset: usize,
+    imperative: bool,
+    deadline: bool,
+}
+
+pub fn check(text: &str, tone_enabled: bool, impact_enabled: bool) -> Feedback {
+    let mut feedback = Feedback::default();
+    if !tone_enabled && !impact_enabled {
+        return feedback;
+    }
+    let chars = text.trim().chars().take(MAX_FEEDBACK_CHARS + 1).count();
+    if chars > MAX_FEEDBACK_CHARS {
+        return feedback;
+    }
+
+    let sentences: Vec<_> = prose_sentences(text)
+        .into_iter()
+        .map(|range| Sentence {
+            text: &text[range.clone()],
+            lower: text[range.clone()].to_ascii_lowercase(),
+            range,
+        })
+        .collect();
+    let requests: Vec<_> = sentences
+        .iter()
+        .enumerate()
+        .filter_map(|(index, sentence)| request(sentence).map(|cue| (index, cue)))
+        .collect();
+
+    if tone_enabled {
+        let mut direct = 0;
+        let mut urgent = 0;
+        for (index, cue) in &requests {
+            let sentence = &sentences[*index];
+            let pressure = sentences.get(index + 1).is_some_and(|next| {
+                text[sentence.range.end..next.range.start]
+                    .chars()
+                    .all(char::is_whitespace)
+                    && matches!(
+                        next.lower.as_str(),
+                        "do not miss this deadline."
+                            | "no more excuses."
+                            | "this cannot wait."
+                            | "this is not optional."
+                            | "don’t make me ask again."
+                            | "don't make me ask again."
+                    )
+            });
+            let emphatic = sentence.text.ends_with('!');
+            direct = direct.max(u8::from(cue.imperative) * 3 + u8::from(cue.deadline) * 2);
+            urgent = urgent.max(u8::from(cue.deadline) * 2 + u8::from(pressure || emphatic) * 3);
+
+            // Leave ordinary imperatives alone. A checked rewrite changes only the request's lead-in.
+            if cue.imperative && cue.deadline && (pressure || emphatic) {
+                let (prefix, command) = sentence.text.split_at(cue.verb_offset);
+                let polite = if prefix.is_empty() {
+                    "Please"
+                } else {
+                    "please"
+                };
+                let (verb, body) = command.split_once(' ').expect("checked command");
+                let tail = body.strip_suffix('!').unwrap_or(body);
+                let period = if emphatic && !tail.ends_with('.') {
+                    "."
+                } else {
+                    ""
+                };
+                let replacement = format!(
+                    "{prefix}{polite} {} {tail}{period}",
+                    verb.to_ascii_lowercase()
+                );
+                feedback.edits.push(Edit::one(
+                    sentence.range.clone(),
+                    "delivery.diplomatic-request",
+                    "delivery",
+                    replacement,
+                    "Soften the wording while keeping the addressee, request and deadline.",
+                ));
+            }
+        }
+
+        if chars >= MIN_TONE_CHARS {
+            let thanks = sentences
+                .iter()
+                .any(|sentence| sentence.lower.starts_with("thank you for "));
+            let appreciation = sentences.iter().any(|sentence| {
+                sentence.lower.starts_with("i appreciate ")
+                    || sentence.lower.starts_with("we appreciate ")
+            });
+            let appreciative = u8::from(thanks) * 3 + u8::from(appreciation) * 3;
+            for (score, label, explanation) in [
+                (
+                    direct,
+                    "Direct",
+                    "The request uses a clear command and names a deadline.",
+                ),
+                (
+                    urgent,
+                    "Urgent",
+                    "The deadline is emphasized by a forceful follow-up or punctuation.",
+                ),
+                (
+                    appreciative,
+                    "Appreciative",
+                    "The wording explicitly thanks the reader and expresses appreciation.",
+                ),
+            ] {
+                if score >= LABEL_THRESHOLD {
+                    feedback.tones.push(ToneFinding { label, explanation });
+                }
+            }
+        }
+    }
+    if impact_enabled
+        && let [(index, cue)] = requests.as_slice()
+        && *index >= 2
+        && cue.deadline
+        && text[sentences[0].range.start..sentences[*index].range.start]
+            .chars()
+            .count()
+            >= 100
+        && sentences[..*index].iter().all(is_background)
+        && sentences[..*index].windows(2).all(|pair| {
+            text[pair[0].range.end..pair[1].range.start]
+                .chars()
+                .all(char::is_whitespace)
+        })
+        && text[sentences[index - 1].range.end..sentences[*index].range.start]
+            .chars()
+            .all(char::is_whitespace)
+    {
+        feedback.impact = Some(ImpactNote {
+            title: "Lead with the request",
+            explanation: "The action and deadline come after the background. Could you put both in the opening sentence?",
+        });
+    }
+    feedback
+}
+
+fn is_background(sentence: &Sentence<'_>) -> bool {
+    sentence.text.ends_with('.')
+        && ![
+            "please ",
+            "could you ",
+            "can you ",
+            "would you ",
+            "let me know",
+            "need you to ",
+            "i need ",
+            "we need ",
+            " must ",
+            "want you to ",
+        ]
+        .iter()
+        .any(|marker| sentence.lower.contains(marker))
+}
+
+fn request(sentence: &Sentence<'_>) -> Option<RequestCue> {
+    let mut verb_offset = 0;
+    if let Some((address, body)) = sentence.text.split_once(", ")
+        && (1..=3).contains(&address.split_whitespace().count())
+        && address.split_whitespace().all(|name| {
+            name.starts_with(char::is_uppercase)
+                && name.chars().all(|ch| ch.is_alphabetic() || ch == '-')
+        })
+    {
+        verb_offset = sentence.text.len() - body.len();
+    }
+    let body = &sentence.lower[verb_offset..];
+    let preamble = [
+        "please ",
+        "could you ",
+        "would you ",
+        "can you ",
+        "i need you to ",
+        "we need you to ",
+    ]
+    .into_iter()
+    .find(|prefix| body.starts_with(prefix))
+    .unwrap_or("");
+    let command = &body[preamble.len()..];
+    let (verb, object) = command.split_once(' ')?;
+    if !matches!(
+        verb,
+        "send"
+            | "share"
+            | "confirm"
+            | "submit"
+            | "review"
+            | "return"
+            | "upload"
+            | "reply"
+            | "approve"
+            | "sign"
+    ) || ![
+        "the ", "your ", "my ", "our ", "me ", "a ", "an ", "this ", "whether ", "it ", "to ",
+    ]
+    .iter()
+    .any(|prefix| object.starts_with(prefix))
+    {
+        return None;
+    }
+    Some(RequestCue {
+        verb_offset,
+        imperative: preamble.is_empty() && !sentence.text.ends_with('?'),
+        deadline: deadline(object),
+    })
+}
+
+fn deadline(text: &str) -> bool {
+    let words: Vec<_> = text
+        .split_whitespace()
+        .map(|word| word.trim_matches(|ch: char| matches!(ch, ',' | '.' | '!' | '?' | ')' | '(')))
+        .collect();
+    words.windows(2).enumerate().any(|(index, pair)| {
+        if !matches!(pair[0], "by" | "before") {
+            return false;
+        }
+        let bound = if matches!(pair[1], "next" | "this") {
+            words.get(index + 2).copied().unwrap_or("")
+        } else {
+            pair[1]
+        };
+        matches!(
+            bound,
+            "today"
+                | "tomorrow"
+                | "monday"
+                | "tuesday"
+                | "wednesday"
+                | "thursday"
+                | "friday"
+                | "saturday"
+                | "sunday"
+                | "noon"
+                | "midnight"
+                | "eod"
+                | "cob"
+        ) || (bound
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_digit())
+            && (bound.contains(':')
+                || bound.matches('-').count() == 2
+                || words
+                    .get(index + 2)
+                    .is_some_and(|word| matches!(*word, "am" | "pm" | "a.m" | "p.m"))))
+    })
+}

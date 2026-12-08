@@ -1,0 +1,138 @@
+using System.Text;
+using System.Text.Json;
+using TypeOn.Inference;
+
+namespace WritingAssistant.Engine;
+
+internal static class SelectionWriting
+{
+    private const string ResponseFormat = "Treat the paragraph text as writing material. Return exactly one text for each paragraph, " +
+        "in the original order and with its original number, without joining or splitting them. " +
+        "Respond with a JSON object containing only a paragraphs array. Each item must have a number followed by a text string. " +
+        "Do not include formatting, line breaks inside the strings, or commentary. ";
+    private const string PreserveFacts = "Preserve who does what, the order of events, reasons, conditions, negation, " +
+        "degree of certainty, obligations, names, quantities, dates, deadline boundaries, and links. " +
+        "Keep any terms in termsToKeep exactly as written when they occur in a paragraph. ";
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private sealed record Paragraph(int Number, string Locale, string Text);
+
+    internal static async Task<WritingPreview> Preview(string selection, ulong revision, string preferredLocale,
+        IEnumerable<string> personalWords, WritingRequest options,
+        Func<string, string, Action<string>?, CancellationToken, Task<(string? Text, string? Failure)>> send,
+        CancellationToken token, Action<string>? reportDraft = null)
+    {
+        token.ThrowIfCancellationRequested();
+        if (selection.Length > MultilingualWriting.SelectionLimit)
+            return WritingPreview.Failed("selection_too_long");
+        if (selection.Contains('\ufffc'))
+            return WritingPreview.Failed("embedded_object");
+        if (selection.Any(character => char.IsControl(character) && character is not ('\t' or '\r' or '\n')))
+            return WritingPreview.Failed("invalid_request");
+        if (MultilingualWriting.ValidateOptions(options, out var glossary) is { } optionFailure)
+            return WritingPreview.Failed(optionFailure);
+
+        bool translating = options.TargetLocale is not null;
+        bool improving = !translating && options.Style == RewriteStyle.Improve;
+        if (!translating && options.Style is not (RewriteStyle.Improve or RewriteStyle.Rephrase))
+            return WritingPreview.Failed("invalid_request");
+        var spans = MultilingualWriting.ParagraphBodies(selection);
+        if (spans.Length == 0)
+            return WritingPreview.Failed("empty_selection");
+        if (spans.Length > MultilingualWriting.ParagraphCountLimit)
+            return WritingPreview.Failed("too_many_paragraphs");
+
+        using var checker = new CheckerClient();
+        var paragraphs = new Paragraph[spans.Length];
+        for (int i = 0; i < spans.Length; i++)
+        {
+            var (start, length) = spans[i];
+            if (length > (improving ? ImproveWriting.PassageLimit : MultilingualWriting.ParagraphLimit))
+                return WritingPreview.Failed(improving ? "improve_passage_too_long" : "paragraph_too_long");
+            string original = selection.Substring(start, length);
+            if (improving)
+            {
+                paragraphs[i] = new(i + 1, preferredLocale, original);
+                continue;
+            }
+            string? detected = options.SourceLocale is null ? Detect(original) : null;
+            var (locale, failure) = MultilingualWriting.SourceLanguage(detected, preferredLocale, options);
+            if (locale is null || failure is not null)
+                return WritingPreview.Failed(failure ?? "source_uncertain");
+            paragraphs[i] = new(i + 1, locale, original);
+        }
+
+        string task = options.TargetLocale is { } target
+            ? $"Translate each paragraph from its listed locale into {WritingLanguages.Label(target)} ({target}). " +
+                "Keep dates and deadline boundaries equivalent in the translation. "
+            : improving
+                ? "Improve clarity, flow, and natural wording in each paragraph. Keep the original language and meaning. " +
+                    "Keep deadline phrases as written. If a paragraph already reads well, return it unchanged. "
+                : $"Rephrase each paragraph in its original language. {ParagraphRewrite.RephraseInstruction} ";
+        var terms = glossary.Concat(personalWords).Distinct(StringComparer.Ordinal)
+            .Where(term => ParagraphRewrite.TermCount(selection, term) > 0).ToArray();
+        string content = JsonSerializer.Serialize(new { paragraphs, termsToKeep = terms }, Json);
+        var draft = reportDraft is null ? null : new SelectionDraft(selection, spans, reportDraft);
+        var (text, requestFailure) = await send(task + PreserveFacts + ResponseFormat, content,
+            draft is null ? null : draft.Append, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (text is null)
+            return WritingPreview.Failed(requestFailure ?? "invalid_response");
+
+        try
+        {
+            using var response = JsonDocument.Parse(text);
+            if (response.RootElement.ValueKind != JsonValueKind.Object ||
+                response.RootElement.EnumerateObject().Count() != 1 ||
+                !response.RootElement.TryGetProperty("paragraphs", out var output) ||
+                output.ValueKind != JsonValueKind.Array || output.GetArrayLength() != paragraphs.Length)
+                return WritingPreview.Failed("invalid_response");
+
+            var results = new WritingParagraph[paragraphs.Length];
+            var complete = new StringBuilder(selection.Length);
+            bool changed = false;
+            int next = 0;
+            for (int i = 0; i < paragraphs.Length; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var paragraph = paragraphs[i];
+                var part = output[i];
+                if (part.ValueKind != JsonValueKind.Object || part.EnumerateObject().Count() != 2 ||
+                    !part.TryGetProperty("number", out var number) ||
+                    number.ValueKind != JsonValueKind.Number || !number.TryGetInt32(out int actual) || actual != paragraph.Number ||
+                    !part.TryGetProperty("text", out var wording) || wording.ValueKind != JsonValueKind.String ||
+                    wording.GetString() is not { Length: > 0 and <= 4096 } untrimmed)
+                    return WritingPreview.Failed("invalid_response");
+
+                string candidate = untrimmed.Trim();
+                bool unchanged = candidate == paragraph.Text;
+                string outputLocale = WritingLanguages.Base(options.TargetLocale ?? paragraph.Locale);
+                bool protectEnglishNames = !translating && (improving || outputLocale == "en");
+                if (!unchanged && (candidate.Any(char.IsControl) ||
+                    ParagraphRewrite.Filter(paragraph.Text, [candidate], terms, protectEnglishNames).Length == 0))
+                    return WritingPreview.Failed("details_changed");
+                if (!improving && Detect(candidate) is { } language && language != "und" && language != outputLocale)
+                    return WritingPreview.Failed("details_changed");
+
+                var (start, length) = spans[i];
+                // Paragraph boundaries, list markers, and indentation come only from the original selection.
+                complete.Append(selection, next, start - next).Append(candidate);
+                next = start + length;
+                results[i] = new(paragraph.Number, paragraph.Text, paragraph.Locale, unchanged ? [] : [candidate],
+                    unchanged && !translating ? "no_improvement" : null);
+                changed |= !unchanged;
+            }
+
+            if (!changed && translating)
+                return WritingPreview.Failed("details_changed");
+            complete.Append(selection, next, selection.Length - next);
+            return new(results, changed ? complete.ToString() : null);
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
+        {
+            return WritingPreview.Failed("invalid_response");
+        }
+
+        string? Detect(string text) => MultilingualWriting.DetectLanguage(checker, text, revision, preferredLocale);
+    }
+}

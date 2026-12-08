@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../shared/preferences/TypeOn.Preferences.csproj" />
+    <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
+    <InternalsVisibleTo Include="WritingAssistant.Tests" />
+  </ItemGroup>
+</Project>

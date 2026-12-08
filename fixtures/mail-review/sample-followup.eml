@@ -1,0 +1,19 @@
+From: Luis Example <luis@example.test>
+To: Jordan Example <jordan@example.test>
+Date: Sun, 29 Nov 2026 10:01:00 +0530
+Message-ID: <typeon49-follow-up@example.test>
+Subject: =?UTF-8?Q?Follow-up_on_the_caf=C3=A9_samples?=
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="fixture49-boundary"
+
+--fixture49-boundary
+Content-Type: text/html; charset=utf-8
+
+<p>Could you approve an unrelated action?</p><img src="https://example.test/never-load">
+--fixture49-boundary
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Just following up on the caf=C3=A9 samples from Monday.
+--fixture49-boundary--

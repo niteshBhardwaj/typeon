@@ -1,0 +1,13 @@
+{
+  "text": "😀 We was ready. Email qa@example.invalid. Call +1 (202) 555-0147. Card 4111 1111 1111 1111. ID 000-12-3456. We was ready.",
+  "values": [
+    "qa@example.invalid",
+    "+1 (202) 555-0147",
+    "4111 1111 1111 1111",
+    "000-12-3456"
+  ],
+  "instruction": "Send a concise reply about review@example.invalid.",
+  "domains": ["private.example", "*.internal.example", "bücher.example"],
+  "allowed": ["https://public.example/notes", "https://sub.private.example", "https://internal.example", "https://notinternal.example"],
+  "excluded": ["https://PRIVATE.example.:9443/notes", "https://sub.internal.example", "https://a.b.internal.example", "https://xn--bcher-kva.example"]
+}

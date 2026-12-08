@@ -1,0 +1,456 @@
+using System.Globalization;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using TypeOn.Preferences;
+using TypeOn.Snippets;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics;
+using WritingAssistant.Engine;
+using WritingAssistant.Focus;
+using FocusState = Microsoft.UI.Xaml.FocusState;
+using VirtualKey = Windows.System.VirtualKey;
+
+namespace WritingAssistant;
+
+internal sealed partial class SnippetWindow : Window
+{
+    private readonly SnippetLibrary library;
+    private readonly PreferenceAccount? account;
+    private readonly Func<PreferenceAccount, string> readKey;
+    private readonly CultureInfo locale;
+    private readonly SnippetInsertion? insertion;
+    private readonly Func<bool> canInsert;
+    private readonly Action<string> record;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly DispatcherQueueTimer refreshTimer;
+    private readonly StackPanel root = new() { Spacing = 9, Padding = new(20), MaxWidth = 560 };
+    private readonly StackPanel browse = new() { Spacing = 9 };
+    private readonly StackPanel editor = new() { Spacing = 9 };
+    private readonly ContentControl browseSurface = new() { IsTabStop = false, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly ContentControl editorSurface = new() { IsTabStop = false, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox collection = new() { Header = "Collection", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox search = new() { Header = "Find by name or keyword", MaxLength = 80 };
+    private readonly ListBox results = new() { MaxHeight = 144 };
+    private readonly StackPanel fields = new() { Spacing = 8 };
+    private readonly TextBlock preview = new() { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+    private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly Button commit = new() { IsEnabled = false };
+    private readonly Button create = new() { Content = "New snippet" };
+    private readonly Button edit = new() { Content = "Edit selected" };
+    private readonly TextBox name = new() { Header = "Name", MaxLength = 80 };
+    private readonly TextBox keyword = new() { Header = "Keyword", MaxLength = 32 };
+    private readonly TextBox template = new() { Header = "Template", MaxLength = 2048, AcceptsReturn = true, MinHeight = 76,
+        TextWrapping = TextWrapping.Wrap };
+    private readonly Dictionary<string, string> values = new(StringComparer.Ordinal);
+    private SnippetGroup[] groups = [];
+    private Snippet[] personal = [];
+    private Snippet? selected;
+    private Snippet? editing;
+    private SnippetTemplate? parsed;
+    private DateOnly previewDate;
+    private bool changingCollection;
+    private bool changingResults;
+    private bool refreshing;
+    private int sharedRefreshVersion;
+    private bool working;
+    private bool closed;
+    private bool activated;
+
+    public SnippetWindow(SnippetLibrary library, PreferenceAccount? account, Func<PreferenceAccount, string> readKey, CultureInfo locale,
+        SnippetInsertion? insertion, Func<bool> canInsert, Action<string> record, bool startCreating)
+    {
+        this.library = library;
+        this.account = account;
+        this.readKey = readKey;
+        this.locale = locale;
+        this.insertion = insertion;
+        this.canInsert = canInsert;
+        this.record = record;
+        Title = "TypeOn Snippets";
+        Content = new ScrollViewer { Content = root };
+        root.Loaded += (_, _) =>
+        {
+            var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            double scale = root.XamlRoot?.RasterizationScale ?? 1;
+            int width = Math.Min((int)(520 * scale), area.Width);
+            int height = Math.Min((int)(690 * scale), area.Height);
+            AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+        };
+        root.Children.Add(new TextBlock { Text = "Snippets", FontSize = 24 });
+        root.Children.Add(collection);
+        browseSurface.Content = browse;
+        editorSurface.Content = editor;
+        root.Children.Add(browseSurface);
+        root.Children.Add(editorSurface);
+        root.Children.Add(status);
+        AutomationProperties.SetName(results, "Snippets");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        var close = new Button { Content = "Close" };
+        close.Click += (_, _) => Dismiss();
+        browse.Children.Add(search);
+        browse.Children.Add(results);
+        browse.Children.Add(Buttons(create, edit));
+        AddImportControls();
+        browse.Children.Add(fields);
+        browse.Children.Add(preview);
+        commit.Content = insertion is null ? "Copy snippet" : "Insert snippet";
+        browse.Children.Add(Buttons(commit, close));
+        var save = new Button { Content = "Save snippet" };
+        var cancel = new Button { Content = "Cancel editing" };
+        editor.Children.Add(name);
+        editor.Children.Add(keyword);
+        editor.Children.Add(template);
+        editor.Children.Add(new TextBlock { Text = "Fields: {{name}}, {{choice|First|Second}}, {{date}}. Use a backslash to escape a brace, pipe or backslash.",
+            TextWrapping = TextWrapping.Wrap });
+        editor.Children.Add(Buttons(save, cancel));
+        editor.Visibility = Visibility.Collapsed;
+
+        collection.SelectionChanged += (_, _) =>
+        {
+            if (!changingCollection)
+            {
+                EndEdit();
+                ClearImportReport();
+                UpdateResults();
+            }
+        };
+        search.TextChanged += (_, _) => UpdateResults();
+        results.SelectionChanged += (_, _) =>
+        {
+            if (!changingResults)
+                Select(results.SelectedItem as Snippet);
+        };
+        create.Click += (_, _) => StartEdit(null);
+        edit.Click += (_, _) => StartEdit(selected);
+        save.Click += async (_, _) => await Save();
+        cancel.Click += (_, _) => EndEdit();
+        commit.Click += async (_, _) => await Commit();
+        root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(HandleKey), true);
+        refreshTimer = DispatcherQueue.CreateTimer();
+        refreshTimer.Interval = TimeSpan.FromSeconds(15);
+        refreshTimer.Tick += async (_, _) => await RefreshGroups();
+        Closed += (_, _) =>
+        {
+            closed = true;
+            refreshTimer.Stop();
+            lifetime.Cancel();
+        };
+        try { personal = library.Personal(account); }
+        catch (Exception error) when (IsLibraryError(error)) { status.Text = "TypeOn couldn’t load your personal snippets."; }
+        SetGroups([]);
+        if (startCreating)
+            StartEdit(null);
+        Activated += OnFirstActivation;
+        if (account is not null)
+        {
+            refreshTimer.Start();
+            _ = RefreshGroups();
+        }
+    }
+
+    private void OnFirstActivation(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState == WindowActivationState.Deactivated)
+            return;
+        activated = true;
+        Activated -= OnFirstActivation;
+        Activated += (_, activation) =>
+        {
+            if (activation.WindowActivationState == WindowActivationState.Deactivated && insertion is not null && !working)
+                Close();
+        };
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (closed)
+                return;
+            (editor.Visibility == Visibility.Visible ? name : search).Focus(FocusState.Programmatic);
+        });
+    }
+
+    public void CheckDormantDraft(FocusObservation observation)
+    {
+        if (closed || activated || insertion is null || observation.State == WritingAssistant.Focus.FocusState.SelfOwned)
+            return;
+        if (observation.Paragraph is not { } draft || draft.Field != insertion.Snapshot.Field || draft.Text != insertion.Snapshot.Text)
+            Close();
+    }
+
+    private static StackPanel Buttons(params Button[] buttons)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var button in buttons)
+            panel.Children.Add(button);
+        return panel;
+    }
+
+    private string? GroupId => collection.SelectedItem as string is { } label && collection.SelectedIndex > 0 ? label : null;
+    private bool CanEdit => GroupId is not { } group || groups.Any(item => item.Id == group && item.CanEdit);
+
+    private void SetGroups(SnippetGroup[] replacement)
+    {
+        bool changed = groups.Length != replacement.Length || groups.Zip(replacement).Any(pair =>
+            pair.First.Id != pair.Second.Id || pair.First.CanEdit != pair.Second.CanEdit ||
+            !pair.First.Snippets.SequenceEqual(pair.Second.Snippets));
+        if (collection.ItemsSource is not null && !changed)
+            return;
+        string? current = GroupId;
+        bool stillMember = current is null || replacement.Any(item => item.Id == current);
+        groups = replacement;
+        changingCollection = true;
+        collection.ItemsSource = new[] { "Personal · on this device" }.Concat(groups.Select(item => item.Id)).ToArray();
+        collection.SelectedIndex = current is not null && stillMember ? Array.FindIndex(groups, item => item.Id == current) + 1 : 0;
+        changingCollection = false;
+        if (!stillMember || !CanEdit && editor.Visibility == Visibility.Visible)
+            EndEdit();
+        if (!stillMember || !CanEdit)
+            ClearImportReport();
+        UpdateResults();
+    }
+
+    private async Task RefreshGroups(bool force = false)
+    {
+        if (closed || working || refreshing && !force || account is null)
+            return;
+        refreshing = true;
+        int version = ++sharedRefreshVersion;
+        try
+        {
+            var catalog = await library.ReadShared(account, readKey(account), lifetime.Token);
+            if (!closed && version == sharedRefreshVersion)
+                SetGroups(catalog.Groups);
+        }
+        catch (Exception error) when (IsLibraryError(error))
+        {
+            if (!closed && version == sharedRefreshVersion)
+            {
+                SetGroups([]);
+                status.Text = "Shared snippets are unavailable. Personal snippets are available on this device.";
+            }
+        }
+        finally
+        {
+            if (version == sharedRefreshVersion)
+                refreshing = false;
+        }
+    }
+
+    private void UpdateResults(Guid? preferred = null)
+    {
+        Snippet[] source = GroupId is { } group ? groups.FirstOrDefault(item => item.Id == group)?.Snippets ?? [] : personal;
+        string query = search.Text.Trim();
+        Guid? id = preferred ?? selected?.Id;
+        var filtered = source.Where(item => item.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+            item.Keyword.Contains(query, StringComparison.OrdinalIgnoreCase)).OrderBy(item => item.Name).ToArray();
+        Snippet? next = filtered.FirstOrDefault(item => item.Id == id) ?? filtered.FirstOrDefault();
+        changingResults = true;
+        results.ItemsSource = filtered;
+        results.SelectedItem = next;
+        changingResults = false;
+        Select(next);
+        create.IsEnabled = CanEdit;
+        edit.IsEnabled = CanEdit && next is not null;
+        UpdateImportControls();
+    }
+
+    private void Select(Snippet? item)
+    {
+        if (item == selected)
+            return;
+        selected = item;
+        parsed = null;
+        values.Clear();
+        fields.Children.Clear();
+        if (item is not null)
+        {
+            try { parsed = item.Validate(); }
+            catch (InvalidDataException error) { status.Text = error.Message; }
+        }
+        previewDate = DateOnly.FromDateTime(DateTime.Now);
+        foreach (var field in parsed?.Fields ?? [])
+        {
+            if (field.Choices.Length == 0)
+            {
+                var input = new TextBox { Header = field.Name, MaxLength = 256 };
+                input.TextChanged += (_, _) => { values[field.Name] = input.Text; UpdatePreview(); };
+                fields.Children.Add(input);
+            }
+            else
+            {
+                var input = new ComboBox { Header = field.Name, ItemsSource = field.Choices, HorizontalAlignment = HorizontalAlignment.Stretch };
+                input.SelectionChanged += (_, _) => { values[field.Name] = input.SelectedItem as string ?? ""; UpdatePreview(); };
+                fields.Children.Add(input);
+            }
+        }
+        edit.IsEnabled = CanEdit && item is not null;
+        UpdatePreview();
+    }
+
+    private string? Expansion() => parsed?.Render(values, previewDate, locale);
+
+    private void UpdatePreview()
+    {
+        string? text = Expansion();
+        preview.Text = text ?? (selected is null ? "" : "Fill all fields to preview the snippet.");
+        commit.IsEnabled = !working && text is not null && (insertion is null || text.IndexOfAny(['\r', '\n', '\t']) < 0);
+        if (insertion is not null && text?.IndexOfAny(['\r', '\n', '\t']) >= 0)
+            preview.Text += "\n\nThis field supports single-line insertion. Open Snippets from TypeOn to copy multiline text.";
+    }
+
+    private void StartEdit(Snippet? item)
+    {
+        if (working || !CanEdit)
+            return;
+        editing = item;
+        name.Text = item?.Name ?? "";
+        keyword.Text = item?.Keyword ?? "";
+        template.Text = item?.Template ?? "";
+        editor.Visibility = Visibility.Visible;
+        browse.Visibility = Visibility.Collapsed;
+        collection.IsEnabled = false;
+        status.Text = "";
+        name.Focus(FocusState.Programmatic);
+    }
+
+    private void EndEdit()
+    {
+        editing = null;
+        name.Text = keyword.Text = template.Text = "";
+        editor.Visibility = Visibility.Collapsed;
+        browse.Visibility = Visibility.Visible;
+        collection.IsEnabled = !working;
+    }
+
+    private async Task Save()
+    {
+        if (working || !CanEdit)
+            return;
+        var draft = new Snippet(editing?.Id ?? Guid.NewGuid(), name.Text.Trim(), keyword.Text.Trim(), template.Text, editing?.Version ?? 0);
+        SetWorking(true);
+        try
+        {
+            if (GroupId is { } group && account is not null)
+                await library.Publish(account, readKey(account), group, draft, lifetime.Token);
+            else
+            {
+                library.SavePersonal(account, draft);
+                personal = library.Personal(account);
+            }
+            if (closed)
+                return;
+            EndEdit();
+            search.Text = "";
+            status.Text = "Snippet saved.";
+            record("SnippetSaved");
+        }
+        catch (Exception error) when (IsLibraryError(error))
+        {
+            if (!closed)
+                status.Text = error is InvalidDataException ? error.Message : "TypeOn couldn’t save the snippet. Check the collection, keyword and connection.";
+        }
+        finally
+        {
+            if (!closed)
+                SetWorking(false);
+        }
+        if (closed)
+            return;
+        await RefreshGroups();
+        if (!closed)
+            UpdateResults(draft.Id);
+    }
+
+    private async Task Commit()
+    {
+        if (working || !commit.IsEnabled || selected is not { } item || Expansion() is not { } text)
+            return;
+        SetWorking(true);
+        try
+        {
+            if (GroupId is { } group && account is not null)
+            {
+                var catalog = await library.ReadShared(account, readKey(account), lifetime.Token);
+                if (closed)
+                    return;
+                SetGroups(catalog.Groups);
+                if (!catalog.Groups.Any(entry => entry.Id == group && entry.Snippets.Contains(item)))
+                {
+                    status.Text = "This shared snippet changed or is no longer available.";
+                    return;
+                }
+            }
+            if (insertion is null)
+            {
+                var copy = new DataPackage();
+                copy.SetText(text);
+                Clipboard.SetContent(copy);
+                Clipboard.Flush();
+                status.Text = "Snippet copied.";
+                return;
+            }
+            if (!canInsert() || !NativeEditHost.TryRestore(insertion.Snapshot, WinRT.Interop.WindowNative.GetWindowHandle(this)))
+            {
+                status.Text = "Return to the draft and reopen the picker before inserting.";
+                return;
+            }
+            EditOutcome outcome = await Task.Run(() => insertion.Apply(text));
+            record("Snippet" + outcome);
+            if (closed)
+                return;
+            Close();
+        }
+        catch (Exception error) when (IsLibraryError(error))
+        {
+            if (!closed)
+            {
+                if (GroupId is not null)
+                    SetGroups([]);
+                status.Text = "TypeOn couldn’t verify or use this snippet.";
+            }
+        }
+        finally
+        {
+            if (!closed)
+                SetWorking(false);
+        }
+    }
+
+    private void SetWorking(bool value)
+    {
+        working = value;
+        collection.IsEnabled = !value && editor.Visibility != Visibility.Visible;
+        browseSurface.IsEnabled = editorSurface.IsEnabled = !value;
+        UpdatePreview();
+    }
+
+    private async void HandleKey(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key == VirtualKey.Escape)
+        {
+            args.Handled = true;
+            Dismiss();
+        }
+        else if (args.Key == VirtualKey.Enter && editor.Visibility == Visibility.Collapsed && commit.IsEnabled &&
+            (search.FocusState != FocusState.Unfocused || results.FocusState != FocusState.Unfocused))
+        {
+            args.Handled = true;
+            await Commit();
+        }
+    }
+
+    private void Dismiss()
+    {
+        if (insertion is not null)
+            NativeEditHost.TryRestore(insertion.Snapshot, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        record("SnippetCancelled");
+        Close();
+    }
+
+    private static bool IsLibraryError(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException
+        or System.Text.Json.JsonException or HttpRequestException or OperationCanceledException or ArgumentException
+        or System.Runtime.InteropServices.COMException;
+}

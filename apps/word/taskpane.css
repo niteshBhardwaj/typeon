@@ -1,0 +1,54 @@
+:root {
+  color-scheme: light dark;
+  font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+  background: Canvas;
+  color: CanvasText;
+}
+
+body { margin: 0; }
+main { padding: 20px; max-width: 42rem; margin: auto; }
+h1 { font-size: 1.6rem; font-weight: 650; margin: 0 0 14px; }
+header button { margin: 0 4px 4px 0; }
+p { margin: 12px 0; }
+#status:empty { display: none; }
+#scope { color: GrayText; }
+ol { list-style: none; margin: 18px 0 0; padding: 0; }
+li { padding: 14px 0; border-top: 1px solid ButtonBorder; overflow-wrap: anywhere; }
+li strong { font-size: 1.1rem; }
+.context { color: GrayText; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions[hidden] { display: none; }
+li select { display: block; max-width: 100%; margin-top: 4px; font: inherit; }
+li details { margin: 10px 0; }
+summary { cursor: pointer; }
+button { font: inherit; padding: 6px 10px; cursor: pointer; border: 1px solid ButtonBorder; border-radius: 4px; }
+button:disabled { cursor: default; }
+button:focus-visible, li:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+#review, .accept { color: HighlightText; background: Highlight; border-color: Highlight; }
+#authorship, .report-panel { border-block: 1px solid ButtonBorder; margin-top: 12px; padding: 9px 0; }
+#authorship summary, .report-panel summary { font-weight: 650; }
+#authorship small { color: GrayText; display: block; }
+#authorship li { padding: 8px 0; }
+#authorship li strong { font-size: 1rem; }
+.report-panel fieldset { margin: 16px 0; border: 1px solid ButtonBorder; }
+.report-panel label, #recipient-auth label { display: block; margin: 8px 0; }
+.report-panel input:not([type=checkbox]), #recipient-auth input, .report-panel select {
+  display: block; width: 100%; box-sizing: border-box; font: inherit;
+}
+.report-panel a { overflow-wrap: anywhere; }
+.report-panel ul, #received-report ul { padding-inline-start: 20px; }
+.report-panel ul li, #received-report ul li { padding: 2px 0; border: 0; }
+#ai-text [role=status]:empty { display: none; }
+#source-matches { border-block: 1px solid ButtonBorder; margin-top: 12px; padding: 9px 0; }
+#source-matches > summary { font-weight: 650; }
+#source-matches blockquote { margin: 8px 0; padding-inline-start: 10px; border-inline-start: 2px solid ButtonBorder; }
+#source-matches label { display: block; margin: 8px 0; }
+#source-matches textarea { width: 100%; box-sizing: border-box; font: inherit; }
+#source-matches [role=status]:empty { display: none; }
+.knowledge-term {
+  border-bottom: 2px dotted currentColor;
+}
+
+@media (forced-colors: active) {
+  .knowledge-term { border-bottom-color: ButtonText; }
+}

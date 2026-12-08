@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TypeOn Authorship report</title>
+  <link rel="stylesheet" href="/taskpane.css">
+  <script type="module" src="/report-recipient.mjs"></script>
+</head>
+<body>
+  <main>
+    <h1>Authorship report</h1>
+    <form id="recipient-auth" method="post">
+      <p>Use the TypeOn account the author shared this report with.</p>
+      <label>Account ID <input name="account" autocomplete="username"></label>
+      <label>Access key <input name="key" type="password" autocomplete="current-password"></label>
+      <button type="submit">Open report</button>
+    </form>
+    <button type="button" id="report-sign-out" hidden>Sign out</button>
+    <p id="recipient-status" role="status"></p>
+    <section id="received-report" aria-label="Shared Authorship report"></section>
+  </main>
+</body>
+</html>

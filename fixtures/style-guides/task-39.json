@@ -1,0 +1,25 @@
+{
+  "draft": "Send the color report to Maya by Friday. The onboarding package contains the draft schedule and the labels for the receiving team. They need the report before they can confirm the final checklist for the review.",
+  "appreciation": "Thank you for gathering the notes and walking us through each step of the handoff. I appreciate the extra care you took to make the checklist clear to the whole team before we begin the review.",
+  "neutral": "The notes describe the handoff and list the files in the folder. The draft schedule shows the planned steps for the team. The checklist also includes the details that appeared in the previous report.",
+  "alpha": {
+    "rules": [
+      { "id": "kit", "term": "onboarding package", "replacement": "welcome kit", "locale": "en", "matchCase": false, "priority": 90, "explanation": "Use welcome kit in Northwind’s employee materials." },
+      { "id": "packet", "term": "package", "replacement": "packet", "locale": "en", "matchCase": false, "priority": 10, "explanation": "Use packet for other groups of documents." },
+      { "id": "colour", "term": "color", "replacement": "colour", "locale": "en-US", "matchCase": false, "priority": 70, "explanation": "Northwind uses colour in its printed guides." }
+    ],
+    "brand": { "name": "Operations handoff", "preferred": ["Direct"], "discouraged": ["Urgent"] }
+  },
+  "alphaNext": {
+    "rules": [
+      { "id": "kit", "term": "onboarding package", "replacement": "welcome folder", "locale": "en", "matchCase": false, "priority": 90, "explanation": "Use the new Northwind welcome folder label." }
+    ],
+    "brand": { "name": "Operations handoff", "preferred": ["Direct"], "discouraged": ["Urgent"] }
+  },
+  "beta": {
+    "rules": [
+      { "id": "packet", "term": "onboarding package", "replacement": "starter pack", "locale": "en", "matchCase": false, "priority": 90, "explanation": "Use starter pack in Harbour’s customer materials." }
+    ],
+    "brand": { "name": "Customer welcome", "preferred": ["Appreciative"], "discouraged": ["Direct"] }
+  }
+}

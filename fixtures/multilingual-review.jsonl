@@ -1,0 +1,66 @@
+{"id":"en-spelling","language":"en","check":"correctness","text":"I left teh receipt in the blue folder.","edits":[["spelling","teh","the"]]}
+{"id":"en-grammar","language":"en","check":"correctness","text":"They was waiting for Amara at the station.","edits":[["grammar","was","were"]]}
+{"id":"en-punctuation","language":"en","check":"correctness","text":"We called Sam,then we went home.","edits":[["punctuation",",",", "]]}
+{"id":"en-clean","language":"en","check":"correctness","text":"We met Saoirse and Ncuti at the gallery.","edits":[]}
+{"id":"en-decimal","language":"en","check":"correctness","text":"There were 1,234.50 units in the stock ledger.","edits":[]}
+{"id":"en-clarity-deadline","language":"en","check":"clarity","text":"In the event that Amara approves, send 12 kits by Friday.","edits":[["clarity","In the event that Amara approves, send 12 kits by Friday.","If Amara approves, send 12 kits by Friday."]]}
+{"id":"en-clarity-purpose","language":"en","check":"clarity","text":"We left early in order to catch the train.","edits":[["clarity","We left early in order to catch the train.","We left early to catch the train."]]}
+{"id":"en-incomplete","language":"en","check":"clarity","text":"We left early in order to catch the","edits":[]}
+{"id":"en-clarity-clean","language":"en","check":"clarity","text":"We left early to catch the train with Áine.","edits":[]}
+{"id":"fr-spelling","language":"fr","check":"correctness","text":"Nous avons trouvé la lettre parmis les formulaires.","edits":[["spelling","parmis","parmi"]]}
+{"id":"fr-grammar","language":"fr","check":"correctness","text":"Nous somme prêts à partir avec Chloé.","edits":[["grammar","somme","sommes"]]}
+{"id":"fr-punctuation","language":"fr","check":"correctness","text":"Elle ouvre la porte,puis le chien sort.","edits":[["punctuation",",",", "]]}
+{"id":"fr-clean","language":"fr","check":"correctness","text":"Élodie et Maël sont arrivés à Québec avec une heure d’avance.","edits":[]}
+{"id":"fr-decimal","language":"fr","check":"correctness","text":"Nous avons payé 12,50 euros pour le billet.","edits":[]}
+{"id":"fr-clarity-purpose","language":"fr","check":"clarity","text":"Dans le but de confirmer la réservation, appelez Maël avant 17 h.","edits":[["clarity","Dans le but de confirmer la réservation, appelez Maël avant 17 h.","Pour confirmer la réservation, appelez Maël avant 17 h."]]}
+{"id":"fr-clarity-redundancy","language":"fr","check":"clarity","text":"Au jour d’aujourd’hui, nous avons reçu 14 réponses.","edits":[["clarity","Au jour d’aujourd’hui, nous avons reçu 14 réponses.","Aujourd’hui, nous avons reçu 14 réponses."]]}
+{"id":"fr-incomplete","language":"fr","check":"clarity","text":"Dans le but de confirmer la réservation, appelez","edits":[]}
+{"id":"fr-clarity-clean","language":"fr","check":"clarity","text":"Pour confirmer la réservation, appelez Maël avant 17 h.","edits":[]}
+{"id":"fr-quote","language":"fr","check":"clarity","text":"Nous lisons « Dans le but de confirmer la réservation, appelez Maël. »","edits":[]}
+{"id":"es-spelling","language":"es","check":"correctness","text":"Ellos tambien traerán un cuaderno mañana.","edits":[["spelling","tambien","también"]]}
+{"id":"es-grammar","language":"es","check":"correctness","text":"Hubieron muchas personas en la sala y en el pasillo.","edits":[["grammar","Hubieron","Hubo"]]}
+{"id":"es-punctuation","language":"es","check":"correctness","text":"Dónde está la sala para la reunión?","edits":[["punctuation","Dónde","¿Dónde"]]}
+{"id":"es-clean","language":"es","check":"correctness","text":"¿Dónde están Íñigo y Nuria? Ellos ya llegaron para la reunión.","edits":[]}
+{"id":"es-decimal","language":"es","check":"correctness","text":"El cuaderno cuesta 1,50 y la carpeta cuesta 3,75.","edits":[]}
+{"id":"es-clarity-purpose","language":"es","check":"clarity","text":"Con la finalidad de reservar el aula, llama a Lucía antes del martes.","edits":[["clarity","Con la finalidad de reservar el aula, llama a Lucía antes del martes.","Para reservar el aula, llama a Lucía antes del martes."]]}
+{"id":"es-clarity-date","language":"es","check":"clarity","text":"En el día de hoy, Paula enviará los 12 libros para la escuela.","edits":[["clarity","En el día de hoy, Paula enviará los 12 libros para la escuela.","Hoy, Paula enviará los 12 libros para la escuela."]]}
+{"id":"es-clarity-condition","language":"es","check":"clarity","text":"En el caso de que Paula apruebe el cambio, envía los 12 libros mañana.","edits":[]}
+{"id":"es-incomplete","language":"es","check":"clarity","text":"Con la finalidad de reservar el aula, llama a","edits":[]}
+{"id":"es-clarity-clean","language":"es","check":"clarity","text":"Para reservar el aula, llama a Lucía antes del martes.","edits":[]}
+{"id":"es-quote","language":"es","check":"clarity","text":"Ellos leyeron «Con la finalidad de reservar el aula, llama a Lucía».","edits":[]}
+{"id":"ja-spelling","language":"ja","check":"correctness","text":"午後にシュミレーションの結果を読みます。","edits":[["spelling","シュミレーション","シミュレーション"]]}
+{"id":"ja-grammar","language":"ja","check":"correctness","text":"6月15日までに資料をを確認します。","edits":[["grammar","をを","を"]]}
+{"id":"ja-punctuation","language":"ja","check":"correctness","text":"玲奈さんは明日来ます.","edits":[["punctuation",".","。"]]}
+{"id":"ja-clean","language":"ja","check":"correctness","text":"佐々木葵さんと山﨑さんは新宿駅で会いました。","edits":[]}
+{"id":"ja-particle-boundary","language":"ja","check":"correctness","text":"この子ががんばっています。","edits":[]}
+{"id":"ja-decimal","language":"ja","check":"correctness","text":"明日の会議は9時です。差は1.25センチです。","edits":[]}
+{"id":"ja-clarity-deadline","language":"ja","check":"clarity","text":"葵さんは6月15日まで資料を確認することができます。","edits":[["clarity","葵さんは6月15日まで資料を確認することができます。","葵さんは6月15日まで資料を確認できます。"]]}
+{"id":"ja-clarity-action","language":"ja","check":"clarity","text":"明日の午前9時に、田中さんが確認を行います。","edits":[["clarity","明日の午前9時に、田中さんが確認を行います。","明日の午前9時に、田中さんが確認します。"]]}
+{"id":"ja-incomplete","language":"ja","check":"clarity","text":"葵さんは6月15日まで資料を確認することができます","edits":[]}
+{"id":"ja-clarity-negative","language":"ja","check":"clarity","text":"葵さんは6月15日まで資料を確認することができません。","edits":[]}
+{"id":"ja-quote","language":"ja","check":"clarity","text":"葵さんは「資料を確認することができます。」と言いました。","edits":[]}
+{"id":"zh-spelling","language":"zh-Hans","check":"correctness","text":"大家辛苦了，我们下周应该再接再历。","edits":[["spelling","再接再历","再接再厉"]]}
+{"id":"zh-grammar","language":"zh-Hans","check":"correctness","text":"我们俩个已经把材料准备好了。","edits":[["grammar","我们俩个","我们俩"]]}
+{"id":"zh-punctuation","language":"zh-Hans","check":"correctness","text":"这份报告我们已经准备好了.","edits":[["punctuation",".","。"]]}
+{"id":"zh-clean","language":"zh-Hans","check":"correctness","text":"欧阳娜和司马晨已经在上海见过面了。","edits":[]}
+{"id":"zh-word-boundary","language":"zh-Hans","check":"correctness","text":"她说我们俩个子都很高。","edits":[]}
+{"id":"zh-decimal","language":"zh-Hans","check":"correctness","text":"我们测量了两次，平均值是1.25米。","edits":[]}
+{"id":"zh-clarity-unsupported","language":"zh-Hans","check":"clarity","text":"为了达到提高效率的目的，我们会重新安排流程。","edits":[]}
+{"id":"zh-incomplete","language":"zh-Hans","check":"clarity","text":"为了达到提高效率的目的，我们会重新安排","edits":[]}
+{"id":"zh-clarity-clean","language":"zh-Hans","check":"clarity","text":"为了提高效率，我们会重新安排流程。","edits":[]}
+{"id":"mixed-one-line","language":"mixed","check":"routing","text":"😀 We was ready. Nous somme prêts. Ellos tambien llegarán. 資料をを確認します。我们应该再接再历。","edits":[["grammar","was","were"],["grammar","somme","sommes"],["spelling","tambien","también"],["grammar","をを","を"],["spelling","再接再历","再接再厉"]]}
+{"id":"mixed-repeated","language":"mixed","check":"routing","text":"😀 Nous avons choisi parmis les livres.\nWe was ready.\nPuis nous avons choisi parmis les cartes.","edits":[["spelling","parmis","parmi"],["grammar","was","were"],["spelling","parmis","parmi"]]}
+{"id":"override-short","language":"fr","mode":"fr","check":"routing","text":"parmis","edits":[["spelling","parmis","parmi"]]}
+{"id":"und-short","language":"und","check":"routing","text":"parmis","edits":[]}
+{"id":"und-traditional-chinese","language":"und","check":"routing","text":"我們已經把這份報告準備好了。","edits":[]}
+{"id":"und-kanji-title","language":"und","check":"routing","text":"東京大学図書館","edits":[]}
+{"id":"detect-german","language":"de","check":"routing","text":"Wir haben den Entwurf gestern in Berlin gründlich geprüft.","edits":[]}
+{"id":"detect-korean","language":"ko","check":"routing","text":"이 문서를 내일까지 검토해 주세요.","edits":[]}
+{"id":"und-code-fence","language":"und","check":"routing","text":"```\nNous somme prêts.\n資料をを確認します。\n```","edits":[]}
+{"id":"mixed-markdown-heading","language":"und","check":"routing","text":"# Please check the release. Nous somme prêts.","edits":[]}
+{"id":"mixed-markdown-quote","language":"und","check":"routing","text":"> Please check the release. Nous somme prêts.","edits":[]}
+{"id":"tilde-code-fence-auto","language":"en","check":"routing","text":"~~~~text\nNous somme prêts.\n~~~\nEllos tambien llegarán.\n~~~~\n😀 We was ready.","edits":[["grammar","was","were"]]}
+{"id":"tilde-code-fence-override","language":"fr","mode":"fr","check":"routing","text":"~~~text\nNous somme prêts.\n~~~info\nNous somme prêts.\n~~~\nNous avons choisi parmis les livres.","edits":[["spelling","parmis","parmi"]]}
+{"id":"en-dialect-in-auto","language":"en","locale":"en-GB","preferences":{},"check":"routing","text":"We will use the color chart.","edits":[["spelling","color","colour"]]}
+{"id":"fr-toggle","language":"fr","preferences":{"grammar":false},"check":"routing","text":"Nous somme prêts à partir avec Chloé.","edits":[]}
+{"id":"fr-personal-word","language":"fr","preferences":{"personalWords":["Parmis"]},"check":"routing","text":"Nous avons trouvé la lettre parmis les formulaires.","edits":[]}

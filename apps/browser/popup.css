@@ -1,0 +1,8 @@
+body { margin: 0; color: #152134; background: #f6f8fb; font: 14px system-ui; }
+main { width: 260px; padding: 16px; }
+h1 { margin: 0 0 10px; font-size: 18px; }
+p { overflow-wrap: anywhere; }
+label { display: flex; align-items: flex-start; gap: 5px; margin: 12px 0; }
+input { margin: 3px 0 0; }
+button { margin: 0 4px 4px 0; padding: 6px 9px; }
+#status { min-height: 20px; margin-bottom: 0; }

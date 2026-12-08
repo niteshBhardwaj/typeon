@@ -1,0 +1,42 @@
+{
+  "messageSample": "Hey, we'll update the table today. I'm still checking the figures. I'll let you know when they're ready. Thanks for sending the notes.",
+  "documentSample": "The inspection confirmed that the equipment met the operating requirements established for the previous review period. Accordingly, the report distinguishes completed inspections from outstanding checks and documents the basis for each conclusion.",
+  "pairs": [
+    {
+      "id": "inventory-handoff",
+      "kind": "message",
+      "original": "I will send Priya the updated inventory notes on Thursday. I am waiting for the workshop lead to confirm the room before I share them.",
+      "facts": ["The writer will send Priya the updated inventory notes on Thursday.", "The workshop lead must confirm the room before sharing."]
+    },
+    {
+      "id": "samples-and-feedback",
+      "kind": "message",
+      "original": "We are bringing 8 sample boards to Nila on Monday. We will collect feedback during the afternoon session, and we cannot promise a delivery date until we hear from the supplier.",
+      "facts": ["We are bringing 8 sample boards to Nila on Monday.", "Feedback will be collected during the afternoon session.", "A delivery date cannot be promised until the supplier responds."]
+    },
+    {
+      "id": "interview-outline",
+      "kind": "message",
+      "original": "I will send Mateo the revised outline by 16:30 on Friday. I have notes from the first interview, but I have not reviewed the second interview yet.",
+      "facts": ["The writer will send Mateo the revised outline by 16:30 on Friday.", "The writer has notes from the first interview and has not reviewed the second."]
+    },
+    {
+      "id": "schedule-approval",
+      "kind": "document",
+      "original": "We are keeping the old schedule available to Lena through Wednesday. We will replace it only after she has approved the revised version.",
+      "facts": ["The old schedule remains available to Lena through Wednesday, inclusive.", "We will replace it only after Lena approves the revised version."]
+    },
+    {
+      "id": "return-count",
+      "kind": "document",
+      "original": "We will report the number of returned kits to Amina on Tuesday. We have logged 14 returns so far, and that total does not include damaged parts.",
+      "facts": ["We will report the number of returned kits to Amina on Tuesday.", "The current count is 14 and excludes damaged parts."]
+    },
+    {
+      "id": "provisional-measurements",
+      "kind": "document",
+      "original": "The report will include a summary for Theo and a copy of the notes at https://example.org/atlas. We are still checking the measurements, so the report will describe the figures as provisional.",
+      "facts": ["The report will contain a summary for Theo and a copy of the notes at the exact link.", "The measurements are still being checked.", "The figures will be described as provisional."]
+    }
+  ]
+}

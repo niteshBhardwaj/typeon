@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "TypeOn Companion",
+  "version": "0.1.0",
+  "description": "Checks the focused paragraph locally on sites you enable.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "storage": { "managed_schema": "managed-policy.json" },
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "action": { "default_popup": "popup.html", "default_title": "TypeOn Companion" },
+  "background": { "service_worker": "background.mjs", "type": "module" },
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" }
+}

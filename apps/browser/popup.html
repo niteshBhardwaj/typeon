@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeOn Companion</title>
+<link rel="stylesheet" href="popup.css">
+<main>
+  <h1>TypeOn Companion</h1>
+  <p id="origin"></p>
+  <label><input id="desktop" type="checkbox"> This browser is excluded in TypeOn for Windows</label>
+  <button id="enable" disabled>Enable this site</button>
+  <button id="exclude" disabled>Exclude this site</button>
+  <p id="status" role="status"></p>
+</main>
+<script src="policy.js"></script>
+<script type="module" src="popup.mjs"></script>

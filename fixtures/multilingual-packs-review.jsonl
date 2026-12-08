@@ -1,0 +1,292 @@
+{"id":"de-pack-spelling","language":"de","check":"correctness","text":"Wir haben den Entwurf warscheinlich morgen für die Sitzung bereit.","edits":[["spelling","warscheinlich","wahrscheinlich"]]}
+{"id":"de-pack-grammar","language":"de","check":"correctness","text":"Wir ist mit dem Entwurf für die Sitzung fertig.","edits":[["grammar","Wir ist","Wir sind"]]}
+{"id":"de-pack-punctuation","language":"de","check":"correctness","text":"Wir haben den Entwurf,aber wir prüfen ihn heute noch.","edits":[["punctuation",",",", "]]}
+{"id":"de-pack-corrected-spelling","language":"de","check":"correctness","text":"Wir haben den Entwurf wahrscheinlich morgen für die Sitzung bereit.","edits":[]}
+{"id":"de-pack-corrected-grammar","language":"de","check":"correctness","text":"Wir sind mit dem Entwurf für die Sitzung fertig.","edits":[]}
+{"id":"de-pack-corrected-comma","language":"de","check":"correctness","text":"Wir haben den Entwurf, aber wir prüfen ihn heute noch.","edits":[]}
+{"id":"de-pack-clarity-one","language":"de","check":"clarity","text":"Zum jetzigen Zeitpunkt haben wir 12 Dateien für Lea.","edits":[["clarity","Zum jetzigen Zeitpunkt haben wir 12 Dateien für Lea.","Jetzt haben wir 12 Dateien für Lea."]]}
+{"id":"de-pack-clarity-two","language":"de","check":"clarity","text":"Aus diesem Grund prüfen wir den Entwurf vor 17 Uhr noch einmal.","edits":[["clarity","Aus diesem Grund prüfen wir den Entwurf vor 17 Uhr noch einmal.","Deshalb prüfen wir den Entwurf vor 17 Uhr noch einmal."]]}
+{"id":"de-pack-finished-control","language":"de","check":"clarity","text":"Jetzt haben wir 12 Dateien für Lea.","edits":[]}
+{"id":"de-pack-unfinished","language":"de","check":"clarity","text":"Aus diesem Grund prüfen wir den Entwurf vor 17 Uhr noch einmal","edits":[]}
+{"id":"de-pack-quoted","language":"de","check":"clarity","text":"“Zum jetzigen Zeitpunkt haben wir 12 Dateien für Lea.”","edits":[]}
+{"id":"de-pack-explicit-mode","language":"de","check":"routing","text":"warscheinlich","edits":[["spelling","warscheinlich","wahrscheinlich"]],"mode":"de"}
+{"id":"it-pack-spelling","language":"it","check":"correctness","text":"Siamo rimasti a casa perchè la riunione è stata rinviata a domani.","edits":[["spelling","perchè","perché"]]}
+{"id":"it-pack-grammar","language":"it","check":"correctness","text":"Noi è pronti e possiamo inviare il documento.","edits":[["grammar","Noi è","Noi siamo"]]}
+{"id":"it-pack-punctuation","language":"it","check":"correctness","text":"Abbiamo preparato il documento,ma possiamo controllarlo ancora.","edits":[["punctuation",",",", "]]}
+{"id":"it-pack-corrected-spelling","language":"it","check":"correctness","text":"Siamo rimasti a casa perché la riunione è stata rinviata a domani.","edits":[]}
+{"id":"it-pack-corrected-grammar","language":"it","check":"correctness","text":"Noi siamo pronti e possiamo inviare il documento.","edits":[]}
+{"id":"it-pack-corrected-comma","language":"it","check":"correctness","text":"Abbiamo preparato il documento, ma possiamo controllarlo ancora.","edits":[]}
+{"id":"it-pack-clarity-one","language":"it","check":"clarity","text":"Al fine di preparare la riunione, dobbiamo inviare 12 copie a Giulia.","edits":[["clarity","Al fine di preparare la riunione, dobbiamo inviare 12 copie a Giulia.","Per preparare la riunione, dobbiamo inviare 12 copie a Giulia."]]}
+{"id":"it-pack-clarity-two","language":"it","check":"clarity","text":"Nel momento attuale abbiamo 12 copie di questo documento.","edits":[["clarity","Nel momento attuale abbiamo 12 copie di questo documento.","Ora abbiamo 12 copie di questo documento."]]}
+{"id":"it-pack-finished-control","language":"it","check":"clarity","text":"Per preparare la riunione, dobbiamo inviare 12 copie a Giulia.","edits":[]}
+{"id":"it-pack-unfinished","language":"it","check":"clarity","text":"Nel momento attuale abbiamo 12 copie di questo documento","edits":[]}
+{"id":"it-pack-quoted","language":"it","check":"clarity","text":"“Al fine di preparare la riunione, dobbiamo inviare 12 copie a Giulia.”","edits":[]}
+{"id":"it-pack-explicit-mode","language":"it","check":"routing","text":"perchè","edits":[["spelling","perchè","perché"]],"mode":"it"}
+{"id":"pt-pack-spelling","language":"pt","check":"correctness","text":"Nós estamos aguardando a resposta sobre a excessão antes da reunião.","edits":[["spelling","excessão","exceção"]]}
+{"id":"pt-pack-grammar","language":"pt","check":"correctness","text":"Nós está com o documento pronto e vamos enviá-lo amanhã.","edits":[["grammar","Nós está","Nós estamos"]]}
+{"id":"pt-pack-punctuation","language":"pt","check":"correctness","text":"Nós temos o documento,mas ainda precisamos confirmar a reunião.","edits":[["punctuation",",",", "]]}
+{"id":"pt-pack-corrected-spelling","language":"pt","check":"correctness","text":"Nós estamos aguardando a resposta sobre a exceção antes da reunião.","edits":[]}
+{"id":"pt-pack-corrected-grammar","language":"pt","check":"correctness","text":"Nós estamos com o documento pronto e vamos enviá-lo amanhã.","edits":[]}
+{"id":"pt-pack-corrected-comma","language":"pt","check":"correctness","text":"Nós temos o documento, mas ainda precisamos confirmar a reunião.","edits":[]}
+{"id":"pt-pack-clarity-one","language":"pt","check":"clarity","text":"Com a finalidade de preparar a reunião, precisamos enviar 12 cópias para Ana.","edits":[["clarity","Com a finalidade de preparar a reunião, precisamos enviar 12 cópias para Ana.","Para preparar a reunião, precisamos enviar 12 cópias para Ana."]]}
+{"id":"pt-pack-clarity-two","language":"pt","check":"clarity","text":"No dia de hoje iremos enviar o documento para Luís antes das 17 horas.","edits":[["clarity","No dia de hoje iremos enviar o documento para Luís antes das 17 horas.","Hoje iremos enviar o documento para Luís antes das 17 horas."]]}
+{"id":"pt-pack-finished-control","language":"pt","check":"clarity","text":"Para preparar a reunião, precisamos enviar 12 cópias para Ana.","edits":[]}
+{"id":"pt-pack-unfinished","language":"pt","check":"clarity","text":"No dia de hoje iremos enviar o documento para Luís antes das 17 horas","edits":[]}
+{"id":"pt-pack-quoted","language":"pt","check":"clarity","text":"“Com a finalidade de preparar a reunião, precisamos enviar 12 cópias para Ana.”","edits":[]}
+{"id":"pt-pack-explicit-mode","language":"pt","check":"routing","text":"excessão","edits":[["spelling","excessão","exceção"]],"mode":"pt"}
+{"id":"tr-pack-spelling","language":"tr","check":"correctness","text":"Biz yarınki toplantı için yanlız bir rapor hazırladık.","edits":[["spelling","yanlız","yalnız"]]}
+{"id":"tr-pack-grammar","language":"tr","check":"correctness","text":"Biz hazırdır, raporu yarın göndereceğiz.","edits":[["grammar","Biz hazırdır","Biz hazırız"]]}
+{"id":"tr-pack-punctuation","language":"tr","check":"correctness","text":"Toplantı bugün,ama biz raporu yarın göndereceğiz.","edits":[["punctuation",",",", "]]}
+{"id":"tr-pack-corrected-spelling","language":"tr","check":"correctness","text":"Biz yarınki toplantı için yalnız bir rapor hazırladık.","edits":[]}
+{"id":"tr-pack-corrected-grammar","language":"tr","check":"correctness","text":"Biz hazırız, raporu yarın göndereceğiz.","edits":[]}
+{"id":"tr-pack-corrected-comma","language":"tr","check":"correctness","text":"Toplantı bugün, ama biz raporu yarın göndereceğiz.","edits":[]}
+{"id":"tr-pack-clarity-one","language":"tr","check":"clarity","text":"Şu an itibarıyla raporu göndermek için 12 dosyamız hazır.","edits":[["clarity","Şu an itibarıyla raporu göndermek için 12 dosyamız hazır.","Şu anda raporu göndermek için 12 dosyamız hazır."]]}
+{"id":"tr-pack-clarity-two","language":"tr","check":"clarity","text":"Bu sebepten dolayı raporu yarın saat 15.00'te göndereceğiz.","edits":[["clarity","Bu sebepten dolayı raporu yarın saat 15.00'te göndereceğiz.","Bu nedenle raporu yarın saat 15.00'te göndereceğiz."]]}
+{"id":"tr-pack-finished-control","language":"tr","check":"clarity","text":"Şu anda raporu göndermek için 12 dosyamız hazır.","edits":[]}
+{"id":"tr-pack-unfinished","language":"tr","check":"clarity","text":"Bu sebepten dolayı raporu yarın saat 15.00'te göndereceğiz","edits":[]}
+{"id":"tr-pack-quoted","language":"tr","check":"clarity","text":"“Şu an itibarıyla raporu göndermek için 12 dosyamız hazır.”","edits":[]}
+{"id":"tr-pack-explicit-mode","language":"tr","check":"routing","text":"yanlız","edits":[["spelling","yanlız","yalnız"]],"mode":"tr"}
+{"id":"pl-pack-spelling","language":"pl","check":"correctness","text":"Proszę sprawdzić, czy ten dokument jest napewno gotowy.","edits":[["spelling","napewno","na pewno"]]}
+{"id":"pl-pack-grammar","language":"pl","check":"correctness","text":"My jest gotowi, żeby wysłać ten dokument jutro.","edits":[["grammar","My jest","My jesteśmy"]]}
+{"id":"pl-pack-punctuation","language":"pl","check":"correctness","text":"Mamy gotowy dokument,ale musimy go jeszcze sprawdzić.","edits":[["punctuation",",",", "]]}
+{"id":"pl-pack-corrected-spelling","language":"pl","check":"correctness","text":"Proszę sprawdzić, czy ten dokument jest na pewno gotowy.","edits":[]}
+{"id":"pl-pack-corrected-grammar","language":"pl","check":"correctness","text":"My jesteśmy gotowi, żeby wysłać ten dokument jutro.","edits":[]}
+{"id":"pl-pack-corrected-comma","language":"pl","check":"correctness","text":"Mamy gotowy dokument, ale musimy go jeszcze sprawdzić.","edits":[]}
+{"id":"pl-pack-clarity-one","language":"pl","check":"clarity","text":"W chwili obecnej mamy 12 kopii dokumentu dla Anny.","edits":[["clarity","W chwili obecnej mamy 12 kopii dokumentu dla Anny.","Obecnie mamy 12 kopii dokumentu dla Anny."]]}
+{"id":"pl-pack-clarity-two","language":"pl","check":"clarity","text":"W dniu dzisiejszym wyślemy dokument do Anny przed końcem dnia.","edits":[["clarity","W dniu dzisiejszym wyślemy dokument do Anny przed końcem dnia.","Dzisiaj wyślemy dokument do Anny przed końcem dnia."]]}
+{"id":"pl-pack-finished-control","language":"pl","check":"clarity","text":"Obecnie mamy 12 kopii dokumentu dla Anny.","edits":[]}
+{"id":"pl-pack-unfinished","language":"pl","check":"clarity","text":"W dniu dzisiejszym wyślemy dokument do Anny przed końcem dnia","edits":[]}
+{"id":"pl-pack-quoted","language":"pl","check":"clarity","text":"“W chwili obecnej mamy 12 kopii dokumentu dla Anny.”","edits":[]}
+{"id":"pl-pack-explicit-mode","language":"pl","check":"routing","text":"napewno","edits":[["spelling","napewno","na pewno"]],"mode":"pl"}
+{"id":"nl-pack-spelling","language":"nl","check":"correctness","text":"Wij hebben vandaag mischien tijd om het verslag te controleren.","edits":[["spelling","mischien","misschien"]]}
+{"id":"nl-pack-grammar","language":"nl","check":"correctness","text":"Wij is klaar met het verslag en kunnen het morgen sturen.","edits":[["grammar","Wij is","Wij zijn"]]}
+{"id":"nl-pack-punctuation","language":"nl","check":"correctness","text":"Wij hebben het verslag,maar we moeten het nog controleren.","edits":[["punctuation",",",", "]]}
+{"id":"nl-pack-corrected-spelling","language":"nl","check":"correctness","text":"Wij hebben vandaag misschien tijd om het verslag te controleren.","edits":[]}
+{"id":"nl-pack-corrected-grammar","language":"nl","check":"correctness","text":"Wij zijn klaar met het verslag en kunnen het morgen sturen.","edits":[]}
+{"id":"nl-pack-corrected-comma","language":"nl","check":"correctness","text":"Wij hebben het verslag, maar we moeten het nog controleren.","edits":[]}
+{"id":"nl-pack-clarity-one","language":"nl","check":"clarity","text":"Op dit moment hebben wij 12 bestanden voor Noor.","edits":[["clarity","Op dit moment hebben wij 12 bestanden voor Noor.","Nu hebben wij 12 bestanden voor Noor."]]}
+{"id":"nl-pack-clarity-two","language":"nl","check":"clarity","text":"Met als doel om dit verslag morgen te sturen, controleren wij het vandaag.","edits":[["clarity","Met als doel om dit verslag morgen te sturen, controleren wij het vandaag.","Om dit verslag morgen te sturen, controleren wij het vandaag."]]}
+{"id":"nl-pack-finished-control","language":"nl","check":"clarity","text":"Nu hebben wij 12 bestanden voor Noor.","edits":[]}
+{"id":"nl-pack-unfinished","language":"nl","check":"clarity","text":"Met als doel om dit verslag morgen te sturen, controleren wij het vandaag","edits":[]}
+{"id":"nl-pack-quoted","language":"nl","check":"clarity","text":"“Op dit moment hebben wij 12 bestanden voor Noor.”","edits":[]}
+{"id":"nl-pack-explicit-mode","language":"nl","check":"routing","text":"mischien","edits":[["spelling","mischien","misschien"]],"mode":"nl"}
+{"id":"cs-pack-spelling","language":"cs","check":"correctness","text":"Prosím, pošleme zítra zprávu, pokud nebude potřeba žádná vyjímka.","edits":[["spelling","vyjímka","výjimka"]]}
+{"id":"cs-pack-grammar","language":"cs","check":"correctness","text":"My jsem připraveni a zítra pošleme zprávu.","edits":[["grammar","My jsem","My jsme"]]}
+{"id":"cs-pack-punctuation","language":"cs","check":"correctness","text":"Zpráva je připravená,ale můžeme ji ještě dnes zkontrolovat.","edits":[["punctuation",",",", "]]}
+{"id":"cs-pack-corrected-spelling","language":"cs","check":"correctness","text":"Prosím, pošleme zítra zprávu, pokud nebude potřeba žádná výjimka.","edits":[]}
+{"id":"cs-pack-corrected-grammar","language":"cs","check":"correctness","text":"My jsme připraveni a zítra pošleme zprávu.","edits":[]}
+{"id":"cs-pack-corrected-comma","language":"cs","check":"correctness","text":"Zpráva je připravená, ale můžeme ji ještě dnes zkontrolovat.","edits":[]}
+{"id":"cs-pack-clarity-one","language":"cs","check":"clarity","text":"V současné době máme 12 kopií zprávy pro Evu.","edits":[["clarity","V současné době máme 12 kopií zprávy pro Evu.","Nyní máme 12 kopií zprávy pro Evu."]]}
+{"id":"cs-pack-clarity-two","language":"cs","check":"clarity","text":"Z tohoto důvodu pošleme Janě zprávu zítra do 17 hodin.","edits":[["clarity","Z tohoto důvodu pošleme Janě zprávu zítra do 17 hodin.","Proto pošleme Janě zprávu zítra do 17 hodin."]]}
+{"id":"cs-pack-finished-control","language":"cs","check":"clarity","text":"Nyní máme 12 kopií zprávy pro Evu.","edits":[]}
+{"id":"cs-pack-unfinished","language":"cs","check":"clarity","text":"Z tohoto důvodu pošleme Janě zprávu zítra do 17 hodin","edits":[]}
+{"id":"cs-pack-quoted","language":"cs","check":"clarity","text":"“V současné době máme 12 kopií zprávy pro Evu.”","edits":[]}
+{"id":"cs-pack-explicit-mode","language":"cs","check":"routing","text":"vyjímka","edits":[["spelling","vyjímka","výjimka"]],"mode":"cs"}
+{"id":"uk-pack-spelling","language":"uk","check":"correctness","text":"Ми вже готові, будьласка, надішліть звіт сьогодні.","edits":[["spelling","будьласка","будь ласка"]]}
+{"id":"uk-pack-grammar","language":"uk","check":"correctness","text":"Ми працює над звітом і можемо надіслати його завтра.","edits":[["grammar","Ми працює","Ми працюємо"]]}
+{"id":"uk-pack-punctuation","language":"uk","check":"correctness","text":"Ми вже підготували звіт,але можемо ще раз його перевірити.","edits":[["punctuation",",",", "]]}
+{"id":"uk-pack-corrected-spelling","language":"uk","check":"correctness","text":"Ми вже готові, будь ласка, надішліть звіт сьогодні.","edits":[]}
+{"id":"uk-pack-corrected-grammar","language":"uk","check":"correctness","text":"Ми працюємо над звітом і можемо надіслати його завтра.","edits":[]}
+{"id":"uk-pack-corrected-comma","language":"uk","check":"correctness","text":"Ми вже підготували звіт, але можемо ще раз його перевірити.","edits":[]}
+{"id":"uk-pack-clarity-one","language":"uk","check":"clarity","text":"На даний момент ми вже маємо 12 копій звіту для Ірини.","edits":[["clarity","На даний момент ми вже маємо 12 копій звіту для Ірини.","Зараз ми вже маємо 12 копій звіту для Ірини."]]}
+{"id":"uk-pack-clarity-two","language":"uk","check":"clarity","text":"У разі необхідності ми надішлемо Олені документ завтра.","edits":[["clarity","У разі необхідності ми надішлемо Олені документ завтра.","За потреби ми надішлемо Олені документ завтра."]]}
+{"id":"uk-pack-finished-control","language":"uk","check":"clarity","text":"Зараз ми вже маємо 12 копій звіту для Ірини.","edits":[]}
+{"id":"uk-pack-unfinished","language":"uk","check":"clarity","text":"У разі необхідності ми надішлемо Олені документ завтра","edits":[]}
+{"id":"uk-pack-quoted","language":"uk","check":"clarity","text":"“На даний момент ми вже маємо 12 копій звіту для Ірини.”","edits":[]}
+{"id":"uk-pack-explicit-mode","language":"uk","check":"routing","text":"будьласка","edits":[["spelling","будьласка","будь ласка"]],"mode":"uk"}
+{"id":"vi-pack-spelling","language":"vi","check":"correctness","text":"Chúng tôi đã chuẩn bị sẳn tài liệu để gửi cho bạn.","edits":[["spelling","sẳn","sẵn"]]}
+{"id":"vi-pack-grammar","language":"vi","check":"correctness","text":"Chúng tôi đã đã gửi báo cáo vào hôm qua.","edits":[["grammar","đã đã gửi","đã gửi"]]}
+{"id":"vi-pack-punctuation","language":"vi","check":"correctness","text":"Chúng tôi đã chuẩn bị tài liệu,nhưng cần kiểm tra lại.","edits":[["punctuation",",",", "]]}
+{"id":"vi-pack-corrected-spelling","language":"vi","check":"correctness","text":"Chúng tôi đã chuẩn bị sẵn tài liệu để gửi cho bạn.","edits":[]}
+{"id":"vi-pack-corrected-grammar","language":"vi","check":"correctness","text":"Chúng tôi đã gửi báo cáo vào hôm qua.","edits":[]}
+{"id":"vi-pack-corrected-comma","language":"vi","check":"correctness","text":"Chúng tôi đã chuẩn bị tài liệu, nhưng cần kiểm tra lại.","edits":[]}
+{"id":"vi-pack-clarity-one","language":"vi","check":"clarity","text":"Vào thời điểm hiện tại, chúng tôi có 12 bản sao cho Linh.","edits":[["clarity","Vào thời điểm hiện tại, chúng tôi có 12 bản sao cho Linh.","Hiện tại, chúng tôi có 12 bản sao cho Linh."]]}
+{"id":"vi-pack-clarity-two","language":"vi","check":"clarity","text":"Vào ngày hôm nay, chúng tôi sẽ gửi tài liệu cho Linh trước 17 giờ.","edits":[["clarity","Vào ngày hôm nay, chúng tôi sẽ gửi tài liệu cho Linh trước 17 giờ.","Hôm nay, chúng tôi sẽ gửi tài liệu cho Linh trước 17 giờ."]]}
+{"id":"vi-pack-finished-control","language":"vi","check":"clarity","text":"Hiện tại, chúng tôi có 12 bản sao cho Linh.","edits":[]}
+{"id":"vi-pack-unfinished","language":"vi","check":"clarity","text":"Vào ngày hôm nay, chúng tôi sẽ gửi tài liệu cho Linh trước 17 giờ","edits":[]}
+{"id":"vi-pack-quoted","language":"vi","check":"clarity","text":"“Vào thời điểm hiện tại, chúng tôi có 12 bản sao cho Linh.”","edits":[]}
+{"id":"vi-pack-explicit-mode","language":"vi","check":"routing","text":"sẳn","edits":[["spelling","sẳn","sẵn"]],"mode":"vi"}
+{"id":"hu-pack-spelling","language":"hu","check":"correctness","text":"Holnap muszály elküldenünk a jelentést, mert lejár a határidő.","edits":[["spelling","muszály","muszáj"]]}
+{"id":"hu-pack-grammar","language":"hu","check":"correctness","text":"Mi készen van, ezért hamarosan küldjük a jelentést.","edits":[["grammar","Mi készen van","Mi készen vagyunk"]]}
+{"id":"hu-pack-punctuation","language":"hu","check":"correctness","text":"Ma küldjük a jelentést,de előtte még ellenőrizzük.","edits":[["punctuation",",",", "]]}
+{"id":"hu-pack-corrected-spelling","language":"hu","check":"correctness","text":"Holnap muszáj elküldenünk a jelentést, mert lejár a határidő.","edits":[]}
+{"id":"hu-pack-corrected-grammar","language":"hu","check":"correctness","text":"Mi készen vagyunk, ezért hamarosan küldjük a jelentést.","edits":[]}
+{"id":"hu-pack-corrected-comma","language":"hu","check":"correctness","text":"Ma küldjük a jelentést, de előtte még ellenőrizzük.","edits":[]}
+{"id":"hu-pack-clarity-one","language":"hu","check":"clarity","text":"A jelenlegi pillanatban 12 példányunk van a jelentésből Réka számára.","edits":[["clarity","A jelenlegi pillanatban 12 példányunk van a jelentésből Réka számára.","Most 12 példányunk van a jelentésből Réka számára."]]}
+{"id":"hu-pack-clarity-two","language":"hu","check":"clarity","text":"A mai napon elküldjük a jelentést Rékának 17 óráig.","edits":[["clarity","A mai napon elküldjük a jelentést Rékának 17 óráig.","Ma elküldjük a jelentést Rékának 17 óráig."]]}
+{"id":"hu-pack-finished-control","language":"hu","check":"clarity","text":"Most 12 példányunk van a jelentésből Réka számára.","edits":[]}
+{"id":"hu-pack-unfinished","language":"hu","check":"clarity","text":"A mai napon elküldjük a jelentést Rékának 17 óráig","edits":[]}
+{"id":"hu-pack-quoted","language":"hu","check":"clarity","text":"“A jelenlegi pillanatban 12 példányunk van a jelentésből Réka számára.”","edits":[]}
+{"id":"hu-pack-explicit-mode","language":"hu","check":"routing","text":"muszály","edits":[["spelling","muszály","muszáj"]],"mode":"hu"}
+{"id":"sv-pack-spelling","language":"sv","check":"correctness","text":"Vi behöver igentligen inte skicka rapporten förrän imorgon.","edits":[["spelling","igentligen","egentligen"]]}
+{"id":"sv-pack-grammar","language":"sv","check":"correctness","text":"Vi ska skriva ett rapport och sedan skicka filen till Linnea imorgon.","edits":[["grammar","ett rapport","en rapport"]]}
+{"id":"sv-pack-punctuation","language":"sv","check":"correctness","text":"Rapporten är färdig,men vi ska kontrollera dokumentet igen.","edits":[["punctuation",",",", "]]}
+{"id":"sv-pack-corrected-spelling","language":"sv","check":"correctness","text":"Vi behöver egentligen inte skicka rapporten förrän imorgon.","edits":[]}
+{"id":"sv-pack-corrected-grammar","language":"sv","check":"correctness","text":"Vi ska skriva en rapport och sedan skicka filen till Linnea imorgon.","edits":[]}
+{"id":"sv-pack-corrected-comma","language":"sv","check":"correctness","text":"Rapporten är färdig, men vi ska kontrollera dokumentet igen.","edits":[]}
+{"id":"sv-pack-clarity-one","language":"sv","check":"clarity","text":"För närvarande har vi 12 kopior av rapporten till Linnea.","edits":[["clarity","För närvarande har vi 12 kopior av rapporten till Linnea.","Just nu har vi 12 kopior av rapporten till Linnea."]]}
+{"id":"sv-pack-clarity-two","language":"sv","check":"clarity","text":"I syfte att ordna mötet ska vi skicka rapporten till Linnea före klockan 17.","edits":[["clarity","I syfte att ordna mötet ska vi skicka rapporten till Linnea före klockan 17.","För att ordna mötet ska vi skicka rapporten till Linnea före klockan 17."]]}
+{"id":"sv-pack-finished-control","language":"sv","check":"clarity","text":"Just nu har vi 12 kopior av rapporten till Linnea.","edits":[]}
+{"id":"sv-pack-unfinished","language":"sv","check":"clarity","text":"I syfte att ordna mötet ska vi skicka rapporten till Linnea före klockan 17","edits":[]}
+{"id":"sv-pack-quoted","language":"sv","check":"clarity","text":"“För närvarande har vi 12 kopior av rapporten till Linnea.”","edits":[]}
+{"id":"sv-pack-explicit-mode","language":"sv","check":"routing","text":"igentligen","edits":[["spelling","igentligen","egentligen"]],"mode":"sv"}
+{"id":"ro-pack-spelling","language":"ro","check":"correctness","text":"Noi suntem pregătiți, dar defapt documentul trebuie verificat.","edits":[["spelling","defapt","de fapt"]]}
+{"id":"ro-pack-grammar","language":"ro","check":"correctness","text":"Noi este pregătiți să trimitem documentul azi.","edits":[["grammar","Noi este pregătiți","Noi suntem pregătiți"]]}
+{"id":"ro-pack-punctuation","language":"ro","check":"correctness","text":"Trimitem raportul mâine,dar documentul este pregătit acum.","edits":[["punctuation",",",", "]]}
+{"id":"ro-pack-corrected-spelling","language":"ro","check":"correctness","text":"Noi suntem pregătiți, dar de fapt documentul trebuie verificat.","edits":[]}
+{"id":"ro-pack-corrected-grammar","language":"ro","check":"correctness","text":"Noi suntem pregătiți să trimitem documentul azi.","edits":[]}
+{"id":"ro-pack-corrected-comma","language":"ro","check":"correctness","text":"Trimitem raportul mâine, dar documentul este pregătit acum.","edits":[]}
+{"id":"ro-pack-clarity-one","language":"ro","check":"clarity","text":"La momentul actual avem 12 copii ale raportului pentru Irina.","edits":[["clarity","La momentul actual avem 12 copii ale raportului pentru Irina.","În prezent avem 12 copii ale raportului pentru Irina."]]}
+{"id":"ro-pack-clarity-two","language":"ro","check":"clarity","text":"Cu scopul de a pregăti ședința, trimitem raportul către Irina înainte de ora 17.","edits":[["clarity","Cu scopul de a pregăti ședința, trimitem raportul către Irina înainte de ora 17.","Pentru a pregăti ședința, trimitem raportul către Irina înainte de ora 17."]]}
+{"id":"ro-pack-finished-control","language":"ro","check":"clarity","text":"În prezent avem 12 copii ale raportului pentru Irina.","edits":[]}
+{"id":"ro-pack-unfinished","language":"ro","check":"clarity","text":"Cu scopul de a pregăti ședința, trimitem raportul către Irina înainte de ora 17","edits":[]}
+{"id":"ro-pack-quoted","language":"ro","check":"clarity","text":"“La momentul actual avem 12 copii ale raportului pentru Irina.”","edits":[]}
+{"id":"ro-pack-explicit-mode","language":"ro","check":"routing","text":"defapt","edits":[["spelling","defapt","de fapt"]],"mode":"ro"}
+{"id":"id-pack-spelling","language":"id","check":"correctness","text":"Kami sudah menilai resiko sebelum rapat, tetapi laporan belum selesai.","edits":[["spelling","resiko","risiko"]]}
+{"id":"id-pack-grammar","language":"id","check":"correctness","text":"Dokumen ini sudah di kirim kepada Rina sebelum rapat.","edits":[["grammar","di kirim","dikirim"]]}
+{"id":"id-pack-punctuation","language":"id","check":"correctness","text":"Kami sudah menyiapkan laporan,tetapi dokumen belum siap dikirim.","edits":[["punctuation",",",", "]]}
+{"id":"id-pack-corrected-spelling","language":"id","check":"correctness","text":"Kami sudah menilai risiko sebelum rapat, tetapi laporan belum selesai.","edits":[]}
+{"id":"id-pack-corrected-grammar","language":"id","check":"correctness","text":"Dokumen ini sudah dikirim kepada Rina sebelum rapat.","edits":[]}
+{"id":"id-pack-corrected-comma","language":"id","check":"correctness","text":"Kami sudah menyiapkan laporan, tetapi dokumen belum siap dikirim.","edits":[]}
+{"id":"id-pack-clarity-one","language":"id","check":"clarity","text":"Pada saat ini kami memiliki 12 salinan laporan untuk Rina.","edits":[["clarity","Pada saat ini kami memiliki 12 salinan laporan untuk Rina.","Saat ini kami memiliki 12 salinan laporan untuk Rina."]]}
+{"id":"id-pack-clarity-two","language":"id","check":"clarity","text":"Dengan tujuan untuk membantu Rina, kami akan mengirim laporan sebelum pukul 17.","edits":[["clarity","Dengan tujuan untuk membantu Rina, kami akan mengirim laporan sebelum pukul 17.","Untuk membantu Rina, kami akan mengirim laporan sebelum pukul 17."]]}
+{"id":"id-pack-finished-control","language":"id","check":"clarity","text":"Saat ini kami memiliki 12 salinan laporan untuk Rina.","edits":[]}
+{"id":"id-pack-unfinished","language":"id","check":"clarity","text":"Dengan tujuan untuk membantu Rina, kami akan mengirim laporan sebelum pukul 17","edits":[]}
+{"id":"id-pack-quoted","language":"id","check":"clarity","text":"“Pada saat ini kami memiliki 12 salinan laporan untuk Rina.”","edits":[]}
+{"id":"id-pack-explicit-mode","language":"id","check":"routing","text":"resiko","edits":[["spelling","resiko","risiko"]],"mode":"id"}
+{"id":"sk-pack-spelling","language":"sk","check":"correctness","text":"Prosím, pošleme zajtra správu, ak nebude potrebná žiadna vynimka.","edits":[["spelling","vynimka","výnimka"]]}
+{"id":"sk-pack-grammar","language":"sk","check":"correctness","text":"My som pripravení a zajtra pošleme správu.","edits":[["grammar","My som","My sme"]]}
+{"id":"sk-pack-punctuation","language":"sk","check":"correctness","text":"Správu pošleme dnes,ale ešte ju potrebujeme skontrolovať.","edits":[["punctuation",",",", "]]}
+{"id":"sk-pack-corrected-spelling","language":"sk","check":"correctness","text":"Prosím, pošleme zajtra správu, ak nebude potrebná žiadna výnimka.","edits":[]}
+{"id":"sk-pack-corrected-grammar","language":"sk","check":"correctness","text":"My sme pripravení a zajtra pošleme správu.","edits":[]}
+{"id":"sk-pack-corrected-comma","language":"sk","check":"correctness","text":"Správu pošleme dnes, ale ešte ju potrebujeme skontrolovať.","edits":[]}
+{"id":"sk-pack-clarity-one","language":"sk","check":"clarity","text":"V súčasnej dobe máme 12 kópií správy pre Evu.","edits":[["clarity","V súčasnej dobe máme 12 kópií správy pre Evu.","Teraz máme 12 kópií správy pre Evu."]]}
+{"id":"sk-pack-clarity-two","language":"sk","check":"clarity","text":"Z tohto dôvodu pošleme správu Zuzane zajtra do 17 hodín.","edits":[["clarity","Z tohto dôvodu pošleme správu Zuzane zajtra do 17 hodín.","Preto pošleme správu Zuzane zajtra do 17 hodín."]]}
+{"id":"sk-pack-finished-control","language":"sk","check":"clarity","text":"Teraz máme 12 kópií správy pre Evu.","edits":[]}
+{"id":"sk-pack-unfinished","language":"sk","check":"clarity","text":"Z tohto dôvodu pošleme správu Zuzane zajtra do 17 hodín","edits":[]}
+{"id":"sk-pack-quoted","language":"sk","check":"clarity","text":"“V súčasnej dobe máme 12 kópií správy pre Evu.”","edits":[]}
+{"id":"sk-pack-explicit-mode","language":"sk","check":"routing","text":"vynimka","edits":[["spelling","vynimka","výnimka"]],"mode":"sk"}
+{"id":"da-pack-spelling","language":"da","check":"correctness","text":"Vi skal aligevel gennemgå rapporten på vores møde i eftermiddag.","edits":[["spelling","aligevel","alligevel"]]}
+{"id":"da-pack-grammar","language":"da","check":"correctness","text":"Vi skal mødes om et uge og gennemgå rapporten.","edits":[["grammar","et uge","en uge"]]}
+{"id":"da-pack-punctuation","language":"da","check":"correctness","text":"Rapporten er klar,men vi skal læse den før vores møde.","edits":[["punctuation",",",", "]]}
+{"id":"da-pack-corrected-spelling","language":"da","check":"correctness","text":"Vi skal alligevel gennemgå rapporten på vores møde i eftermiddag.","edits":[]}
+{"id":"da-pack-corrected-grammar","language":"da","check":"correctness","text":"Vi skal mødes om en uge og gennemgå rapporten.","edits":[]}
+{"id":"da-pack-corrected-comma","language":"da","check":"correctness","text":"Rapporten er klar, men vi skal læse den før vores møde.","edits":[]}
+{"id":"da-pack-clarity-one","language":"da","check":"clarity","text":"På nuværende tidspunkt har vi 12 kopier af rapporten til Freja.","edits":[["clarity","På nuværende tidspunkt har vi 12 kopier af rapporten til Freja.","Nu har vi 12 kopier af rapporten til Freja."]]}
+{"id":"da-pack-clarity-two","language":"da","check":"clarity","text":"Med henblik på at forberede vores møde skal vi sende rapporten til Freja inden klokken 17.","edits":[["clarity","Med henblik på at forberede vores møde skal vi sende rapporten til Freja inden klokken 17.","For at forberede vores møde skal vi sende rapporten til Freja inden klokken 17."]]}
+{"id":"da-pack-finished-control","language":"da","check":"clarity","text":"Nu har vi 12 kopier af rapporten til Freja.","edits":[]}
+{"id":"da-pack-unfinished","language":"da","check":"clarity","text":"Med henblik på at forberede vores møde skal vi sende rapporten til Freja inden klokken 17","edits":[]}
+{"id":"da-pack-quoted","language":"da","check":"clarity","text":"“På nuværende tidspunkt har vi 12 kopier af rapporten til Freja.”","edits":[]}
+{"id":"da-pack-explicit-mode","language":"da","check":"routing","text":"aligevel","edits":[["spelling","aligevel","alligevel"]],"mode":"da"}
+{"id":"fi-pack-spelling","language":"fi","check":"correctness","text":"Me emme tarkotuksella lähettäneet tätä tiedostoa tänään.","edits":[["spelling","tarkotuksella","tarkoituksella"]]}
+{"id":"fi-pack-grammar","language":"fi","check":"correctness","text":"Me on valmiita lähettämään raportti tänään.","edits":[["grammar","Me on valmiita","Me olemme valmiita"]]}
+{"id":"fi-pack-punctuation","language":"fi","check":"correctness","text":"Raportti on valmis,mutta voimme tarkistaa tämän tiedoston vielä tänään.","edits":[["punctuation",",",", "]]}
+{"id":"fi-pack-corrected-spelling","language":"fi","check":"correctness","text":"Me emme tarkoituksella lähettäneet tätä tiedostoa tänään.","edits":[]}
+{"id":"fi-pack-corrected-grammar","language":"fi","check":"correctness","text":"Me olemme valmiita lähettämään raportti tänään.","edits":[]}
+{"id":"fi-pack-corrected-comma","language":"fi","check":"correctness","text":"Raportti on valmis, mutta voimme tarkistaa tämän tiedoston vielä tänään.","edits":[]}
+{"id":"fi-pack-clarity-one","language":"fi","check":"clarity","text":"Tällä ajanhetkellä meillä on 12 kopiota raportista Ainolle.","edits":[["clarity","Tällä ajanhetkellä meillä on 12 kopiota raportista Ainolle.","Nyt meillä on 12 kopiota raportista Ainolle."]]}
+{"id":"fi-pack-clarity-two","language":"fi","check":"clarity","text":"Tämän päivän aikana lähetämme raportin Ainolle ennen kello 17.","edits":[["clarity","Tämän päivän aikana lähetämme raportin Ainolle ennen kello 17.","Tänään lähetämme raportin Ainolle ennen kello 17."]]}
+{"id":"fi-pack-finished-control","language":"fi","check":"clarity","text":"Nyt meillä on 12 kopiota raportista Ainolle.","edits":[]}
+{"id":"fi-pack-unfinished","language":"fi","check":"clarity","text":"Tämän päivän aikana lähetämme raportin Ainolle ennen kello 17","edits":[]}
+{"id":"fi-pack-quoted","language":"fi","check":"clarity","text":"“Tällä ajanhetkellä meillä on 12 kopiota raportista Ainolle.”","edits":[]}
+{"id":"fi-pack-explicit-mode","language":"fi","check":"routing","text":"tarkotuksella","edits":[["spelling","tarkotuksella","tarkoituksella"]],"mode":"fi"}
+{"id":"nb-pack-spelling","language":"nb","check":"correctness","text":"Vi skal alikevel ta opp rapporten på møtet vårt i morgen.","edits":[["spelling","alikevel","allikevel"]]}
+{"id":"nb-pack-grammar","language":"nb","check":"correctness","text":"Vi skal vente et uke før vi sender rapporten.","edits":[["grammar","et uke","en uke"]]}
+{"id":"nb-pack-punctuation","language":"nb","check":"correctness","text":"Rapporten er klar,men vi trenger mer tid før vi sender den.","edits":[["punctuation",",",", "]]}
+{"id":"nb-pack-corrected-spelling","language":"nb","check":"correctness","text":"Vi skal allikevel ta opp rapporten på møtet vårt i morgen.","edits":[]}
+{"id":"nb-pack-corrected-grammar","language":"nb","check":"correctness","text":"Vi skal vente en uke før vi sender rapporten.","edits":[]}
+{"id":"nb-pack-corrected-comma","language":"nb","check":"correctness","text":"Rapporten er klar, men vi trenger mer tid før vi sender den.","edits":[]}
+{"id":"nb-pack-clarity-one","language":"nb","check":"clarity","text":"På nåværende tidspunkt har vi 12 kopier av rapporten til Ingrid.","edits":[["clarity","På nåværende tidspunkt har vi 12 kopier av rapporten til Ingrid.","Nå har vi 12 kopier av rapporten til Ingrid."]]}
+{"id":"nb-pack-clarity-two","language":"nb","check":"clarity","text":"Med det formål å hjelpe Ingrid sender vi rapporten innen klokken 17.","edits":[["clarity","Med det formål å hjelpe Ingrid sender vi rapporten innen klokken 17.","For å hjelpe Ingrid sender vi rapporten innen klokken 17."]]}
+{"id":"nb-pack-finished-control","language":"nb","check":"clarity","text":"Nå har vi 12 kopier av rapporten til Ingrid.","edits":[]}
+{"id":"nb-pack-unfinished","language":"nb","check":"clarity","text":"Med det formål å hjelpe Ingrid sender vi rapporten innen klokken 17","edits":[]}
+{"id":"nb-pack-quoted","language":"nb","check":"clarity","text":"“På nåværende tidspunkt har vi 12 kopier av rapporten til Ingrid.”","edits":[]}
+{"id":"nb-pack-explicit-mode","language":"nb","check":"routing","text":"alikevel","edits":[["spelling","alikevel","allikevel"]],"mode":"nb"}
+{"id":"tl-pack-spelling","language":"tl","check":"correctness","text":"Kailngan naming ipadala ang ulat bukas para sa pulong.","edits":[["spelling","Kailngan","Kailangan"]]}
+{"id":"tl-pack-grammar","language":"tl","check":"correctness","text":"Ang ang ulat ay ipapadala namin bukas para sa pulong.","edits":[["grammar","Ang ang ulat","Ang ulat"]]}
+{"id":"tl-pack-punctuation","language":"tl","check":"correctness","text":"Handa na ang ulat,ngunit kailangan namin itong suriin.","edits":[["punctuation",",",", "]]}
+{"id":"tl-pack-corrected-spelling","language":"tl","check":"correctness","text":"Kailangan naming ipadala ang ulat bukas para sa pulong.","edits":[]}
+{"id":"tl-pack-corrected-grammar","language":"tl","check":"correctness","text":"Ang ulat ay ipapadala namin bukas para sa pulong.","edits":[]}
+{"id":"tl-pack-corrected-comma","language":"tl","check":"correctness","text":"Handa na ang ulat, ngunit kailangan namin itong suriin.","edits":[]}
+{"id":"tl-pack-clarity-one","language":"tl","check":"clarity","text":"Sa kasalukuyang panahon, mayroon kaming 12 kopya ng ulat para kay Liza.","edits":[["clarity","Sa kasalukuyang panahon, mayroon kaming 12 kopya ng ulat para kay Liza.","Sa ngayon, mayroon kaming 12 kopya ng ulat para kay Liza."]]}
+{"id":"tl-pack-clarity-two","language":"tl","check":"clarity","text":"Sa araw na ito, ipadadala namin ang ulat kay Liza bago mag-alas singko.","edits":[["clarity","Sa araw na ito, ipadadala namin ang ulat kay Liza bago mag-alas singko.","Ngayong araw, ipadadala namin ang ulat kay Liza bago mag-alas singko."]]}
+{"id":"tl-pack-finished-control","language":"tl","check":"clarity","text":"Sa ngayon, mayroon kaming 12 kopya ng ulat para kay Liza.","edits":[]}
+{"id":"tl-pack-unfinished","language":"tl","check":"clarity","text":"Sa araw na ito, ipadadala namin ang ulat kay Liza bago mag-alas singko","edits":[]}
+{"id":"tl-pack-quoted","language":"tl","check":"clarity","text":"“Sa kasalukuyang panahon, mayroon kaming 12 kopya ng ulat para kay Liza.”","edits":[]}
+{"id":"tl-pack-explicit-mode","language":"tl","check":"routing","text":"Kailngan","edits":[["spelling","Kailngan","Kailangan"]],"mode":"tl"}
+{"id":"ko-pack-spelling","language":"ko","check":"correctness","text":"회의 자료의 준비가 모두 됬습니다.","edits":[["spelling","됬습니다","됐습니다"]]}
+{"id":"ko-pack-grammar","language":"ko","check":"correctness","text":"저희는 오늘 오후에 그 자료를 확인할수 있습니다.","edits":[["grammar","확인할수 있습니다","확인할 수 있습니다"]]}
+{"id":"ko-pack-punctuation","language":"ko","check":"correctness","text":"자료는 준비됐지만,보고서는 내일까지 완성하겠습니다.","edits":[["punctuation",",",", "]]}
+{"id":"ko-pack-corrected-spelling","language":"ko","check":"correctness","text":"회의 자료의 준비가 모두 됐습니다.","edits":[]}
+{"id":"ko-pack-corrected-grammar","language":"ko","check":"correctness","text":"저희는 오늘 오후에 그 자료를 확인할 수 있습니다.","edits":[]}
+{"id":"ko-pack-corrected-comma","language":"ko","check":"correctness","text":"자료는 준비됐지만, 보고서는 내일까지 완성하겠습니다.","edits":[]}
+{"id":"ko-pack-clarity-one","language":"ko","check":"clarity","text":"이와 같은 이유로 오늘 민지에게 자료 12부를 보냅니다.","edits":[["clarity","이와 같은 이유로 오늘 민지에게 자료 12부를 보냅니다.","이 때문에 오늘 민지에게 자료 12부를 보냅니다."]]}
+{"id":"ko-pack-clarity-two","language":"ko","check":"clarity","text":"현 시점에서는 민지에게 보낼 수 있는 사본이 12부 있습니다.","edits":[["clarity","현 시점에서는 민지에게 보낼 수 있는 사본이 12부 있습니다.","지금은 민지에게 보낼 수 있는 사본이 12부 있습니다."]]}
+{"id":"ko-pack-finished-control","language":"ko","check":"clarity","text":"이 때문에 오늘 민지에게 자료 12부를 보냅니다.","edits":[]}
+{"id":"ko-pack-unfinished","language":"ko","check":"clarity","text":"현 시점에서는 민지에게 보낼 수 있는 사본이 12부 있습니다","edits":[]}
+{"id":"ko-pack-quoted","language":"ko","check":"clarity","text":"“이와 같은 이유로 오늘 민지에게 자료 12부를 보냅니다.”","edits":[]}
+{"id":"ko-pack-explicit-mode","language":"ko","check":"routing","text":"됬습니다","edits":[["spelling","됬습니다","됐습니다"]],"mode":"ko"}
+{"id":"hi-pack-spelling","language":"hi","check":"correctness","text":"कृप्या यह रिपोर्ट आज मीरा को भेजें।","edits":[["spelling","कृप्या","कृपया"]]}
+{"id":"hi-pack-grammar","language":"hi","check":"correctness","text":"हम तैयार है और सुबह रिपोर्ट भेजेंगे।","edits":[["grammar","हम तैयार है","हम तैयार हैं"]]}
+{"id":"hi-pack-punctuation","language":"hi","check":"correctness","text":"रिपोर्ट तैयार है,लेकिन हम उसे कल भेजेंगे।","edits":[["punctuation",",",", "]]}
+{"id":"hi-pack-corrected-spelling","language":"hi","check":"correctness","text":"कृपया यह रिपोर्ट आज मीरा को भेजें।","edits":[]}
+{"id":"hi-pack-corrected-grammar","language":"hi","check":"correctness","text":"हम तैयार हैं और सुबह रिपोर्ट भेजेंगे।","edits":[]}
+{"id":"hi-pack-corrected-comma","language":"hi","check":"correctness","text":"रिपोर्ट तैयार है, लेकिन हम उसे कल भेजेंगे।","edits":[]}
+{"id":"hi-pack-clarity-one","language":"hi","check":"clarity","text":"वर्तमान समय में मीरा के लिए रिपोर्ट की 12 प्रतियाँ उपलब्ध हैं।","edits":[["clarity","वर्तमान समय में मीरा के लिए रिपोर्ट की 12 प्रतियाँ उपलब्ध हैं।","इस समय मीरा के लिए रिपोर्ट की 12 प्रतियाँ उपलब्ध हैं।"]]}
+{"id":"hi-pack-clarity-two","language":"hi","check":"clarity","text":"इस कारण से हम रिपोर्ट मीरा को कल शाम 5 बजे तक भेजेंगे।","edits":[["clarity","इस कारण से हम रिपोर्ट मीरा को कल शाम 5 बजे तक भेजेंगे।","इस कारण हम रिपोर्ट मीरा को कल शाम 5 बजे तक भेजेंगे।"]]}
+{"id":"hi-pack-finished-control","language":"hi","check":"clarity","text":"इस समय मीरा के लिए रिपोर्ट की 12 प्रतियाँ उपलब्ध हैं।","edits":[]}
+{"id":"hi-pack-unfinished","language":"hi","check":"clarity","text":"इस कारण से हम रिपोर्ट मीरा को कल शाम 5 बजे तक भेजेंगे","edits":[]}
+{"id":"hi-pack-quoted","language":"hi","check":"clarity","text":"“वर्तमान समय में मीरा के लिए रिपोर्ट की 12 प्रतियाँ उपलब्ध हैं।”","edits":[]}
+{"id":"hi-pack-explicit-mode","language":"hi","check":"routing","text":"कृप्या","edits":[["spelling","कृप्या","कृपया"]],"mode":"hi"}
+{"id":"packs-mixed-utf16","language":"mixed","check":"routing","text":"😀 We was ready. Wir haben den Entwurf vieleicht morgen für die Sitzung bereit. कृप्या यह रिपोर्ट आज मीरा को भेजें। 회의 자료의 준비가 모두 됬습니다.","edits":[["grammar","was","were"],["spelling","vieleicht","vielleicht"],["spelling","कृप्या","कृपया"],["spelling","됬습니다","됐습니다"]]}
+{"id":"packs-nb-da-ambiguous","language":"und","check":"routing","text":"Vi skal sende rapporten.","edits":[]}
+{"id":"packs-unsupported-russian","language":"und","check":"routing","text":"Мы отправим этот отчёт завтра до начала совещания.","edits":[]}
+{"id":"packs-unsupported-marathi","language":"und","check":"routing","text":"मी आज अहवाल माझ्या सहकाऱ्याला पाठवणार आहे.","edits":[]}
+{"id":"packs-no-alias","language":"nb","mode":"no-NO","check":"routing","text":"alikevel","edits":[["spelling","alikevel","allikevel"]]}
+{"id":"packs-fil-alias","language":"tl","mode":"fil-PH","check":"routing","text":"maaari","edits":[]}
+{"id":"packs-dictionary","language":"de","check":"routing","text":"Wir haben den Entwurf warscheinlich morgen für die Sitzung bereit.","preferences":{"personalWords":["warscheinlich"]},"edits":[]}
+{"id":"packs-grammar-off","language":"hi","check":"routing","text":"हम तैयार है और सुबह रिपोर्ट भेजेंगे।","preferences":{"grammar":false},"edits":[]}
+{"id":"packs-punctuation-off","language":"ko","check":"routing","text":"자료는 준비됐지만,보고서는 내일까지 완성하겠습니다.","preferences":{"punctuation":false},"edits":[]}
+{"id":"packs-correctness-before-clarity","language":"de","check":"routing","text":"Zum jetzigen Zeitpunkt haben wir den Entwurf warscheinlich fast fertig.","edits":[["spelling","warscheinlich","wahrscheinlich"]]}
+{"id":"packs-numeric-comma","language":"de","check":"correctness","text":"Wir können den Wert von 1,25 Euro für den Bericht verwenden.","edits":[]}
+{"id":"de-pack-extra-spelling","language":"de","check":"correctness","text":"Wir haben den Bericht vieleicht schon vor der Sitzung fertig.","edits":[["spelling","vieleicht","vielleicht"]]}
+{"id":"de-pack-clean-prose","language":"de","check":"correctness","text":"Wir schicken Hannah den Bericht vor 18 Uhr und warten auf ihre Antwort.","edits":[]}
+{"id":"it-pack-extra-spelling","language":"it","check":"correctness","text":"Siamo pronti e oggi dobbiamo inviare sopratutto la prima relazione.","edits":[["spelling","sopratutto","soprattutto"]]}
+{"id":"it-pack-clean-prose","language":"it","check":"correctness","text":"Oggi inviamo il documento a Luca prima della riunione.","edits":[]}
+{"id":"pt-pack-extra-spelling","language":"pt","check":"correctness","text":"O Rui está ancioso porque a reunião é amanhã.","edits":[["spelling","ancioso","ansioso"]]}
+{"id":"pt-pack-clean-prose","language":"pt","check":"correctness","text":"Nós enviamos o relatório para João antes da reunião.","edits":[]}
+{"id":"tr-pack-extra-spelling","language":"tr","check":"correctness","text":"Herkez raporu yarın okuyabilir.","edits":[["spelling","Herkez","Herkes"]]}
+{"id":"tr-pack-clean-prose","language":"tr","check":"correctness","text":"Biz raporu yarın saat 17.00'de Elif'e göndereceğiz.","edits":[]}
+{"id":"pl-pack-extra-spelling","language":"pl","check":"correctness","text":"Proszę wziąść dokument, żeby wysłać go jutro.","edits":[["spelling","wziąść","wziąć"]]}
+{"id":"pl-pack-clean-prose","language":"pl","check":"correctness","text":"Jutro możemy wysłać dokument do Zofii przed 18:00.","edits":[]}
+{"id":"nl-pack-extra-spelling","language":"nl","check":"correctness","text":"Wij kunnen het verslag onmiddelijk naar Noor sturen.","edits":[["spelling","onmiddelijk","onmiddellijk"]]}
+{"id":"nl-pack-clean-prose","language":"nl","check":"correctness","text":"Morgen sturen wij het verslag naar Omar voor de vergadering.","edits":[]}
+{"id":"cs-pack-extra-spelling","language":"cs","check":"correctness","text":"My samozdřejmě pošleme zprávu ještě dnes.","edits":[["spelling","samozdřejmě","samozřejmě"]]}
+{"id":"cs-pack-clean-prose","language":"cs","check":"correctness","text":"Zítra pošleme Aleně zprávu, jakmile bude soubor připravený.","edits":[]}
+{"id":"uk-pack-extra-spelling","language":"uk","check":"correctness","text":"Нажаль, ми вже не можемо надіслати звіт сьогодні.","edits":[["spelling","Нажаль","На жаль"]]}
+{"id":"uk-pack-clean-prose","language":"uk","check":"correctness","text":"Ми надішлемо Олені 12 копій звіту завтра до обіду.","edits":[]}
+{"id":"vi-pack-extra-spelling","language":"vi","check":"correctness","text":"Chúng tôi chẵng thể gửi tài liệu vì bạn chưa kiểm tra.","edits":[["spelling","chẵng","chẳng"]]}
+{"id":"vi-pack-clean-prose","language":"vi","check":"correctness","text":"Ngày mai chúng tôi sẽ gửi cho Thảo 12 bản sao tài liệu.","edits":[]}
+{"id":"hu-pack-extra-spelling","language":"hu","check":"correctness","text":"Holnap ellenőrizzük a jelentést, mert most nem vagyunk eggyütt.","edits":[["spelling","eggyütt","együtt"]]}
+{"id":"hu-pack-clean-prose","language":"hu","check":"correctness","text":"Ma még átnézzük a jelentést, holnap pedig elküldjük Eszternek.","edits":[]}
+{"id":"sv-pack-extra-spelling","language":"sv","check":"correctness","text":"Vi behöver ytterliggare 12 kopior före mötet.","edits":[["spelling","ytterliggare","ytterligare"]]}
+{"id":"sv-pack-clean-prose","language":"sv","check":"correctness","text":"Vi ska skicka dokumentet till Bo före klockan 17.","edits":[]}
+{"id":"ro-pack-extra-spelling","language":"ro","check":"correctness","text":"Noi suntem pregătiți și vă multumesc pentru ajutor.","edits":[["spelling","multumesc","mulțumesc"]]}
+{"id":"ro-pack-clean-prose","language":"ro","check":"correctness","text":"Noi trimitem documentul către Ioana mâine înainte de ora 17.","edits":[]}
+{"id":"ro-pack-prepositional-pronoun","language":"ro","check":"correctness","text":"La noi este pregătită încăperea pentru Ioana.","edits":[]}
+{"id":"id-pack-extra-spelling","language":"id","check":"correctness","text":"Kami belum menerima ijin untuk mengirim laporan itu.","edits":[["spelling","ijin","izin"]]}
+{"id":"id-pack-clean-prose","language":"id","check":"correctness","text":"Kami akan mengirim dokumen kepada Dewi besok sebelum rapat.","edits":[]}
+{"id":"sk-pack-extra-spelling","language":"sk","check":"correctness","text":"Samozrejmne správu pošleme zajtra pred obedom.","edits":[["spelling","Samozrejmne","Samozrejme"]]}
+{"id":"sk-pack-clean-prose","language":"sk","check":"correctness","text":"Zajtra pošleme Zuzane správu, pretože dnes ešte kontrolujeme súbor.","edits":[]}
+{"id":"da-pack-extra-spelling","language":"da","check":"correctness","text":"Vi skal selvfølig sende rapporten til Freja efter vores møde.","edits":[["spelling","selvfølig","selvfølgelig"]]}
+{"id":"da-pack-clean-prose","language":"da","check":"correctness","text":"Vi sender rapporten til Mette inden klokken 17 efter vores møde.","edits":[]}
+{"id":"fi-pack-extra-spelling","language":"fi","check":"correctness","text":"Me emme enään voi lähettää tiedostoa tänään.","edits":[["spelling","enään","enää"]]}
+{"id":"fi-pack-clean-prose","language":"fi","check":"correctness","text":"Lähetämme tiedoston Marjalle huomenna ennen kello 17.","edits":[]}
+{"id":"nb-pack-extra-spelling","language":"nb","check":"correctness","text":"Vi kan desverre ikke sende rapporten før møtet vårt.","edits":[["spelling","desverre","dessverre"]]}
+{"id":"nb-pack-clean-prose","language":"nb","check":"correctness","text":"Vi sender rapporten til Sigrid innen klokken 17 etter møtet vårt.","edits":[]}
+{"id":"tl-pack-extra-spelling","language":"tl","check":"correctness","text":"Maari bang ipadala ang ulat kay Liza bukas?","edits":[["spelling","Maari","Maaari"]]}
+{"id":"tl-pack-clean-prose","language":"tl","check":"correctness","text":"Bukas ipapadala namin ang ulat kay Rosa bago magsimula ang pulong.","edits":[]}
+{"id":"ko-pack-extra-spelling","language":"ko","check":"correctness","text":"제안이 왜 거절됐는지 몰라서 정말 어의없다.","edits":[["spelling","어의없다","어이없다"]]}
+{"id":"ko-pack-clean-prose","language":"ko","check":"correctness","text":"내일 오후 다섯 시까지 수진에게 보고서 12부를 보내겠습니다.","edits":[]}
+{"id":"hi-pack-extra-spelling","language":"hi","check":"correctness","text":"हमने रिपोर्ट में अत्याधिक बदलाव नहीं किए हैं।","edits":[["spelling","अत्याधिक","अत्यधिक"]]}
+{"id":"hi-pack-clean-prose","language":"hi","check":"correctness","text":"हम कल शाम 5 बजे तक नेहा को रिपोर्ट की 12 प्रतियाँ भेजेंगे।","edits":[]}

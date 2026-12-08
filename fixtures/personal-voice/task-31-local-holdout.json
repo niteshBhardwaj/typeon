@@ -1,0 +1,42 @@
+{
+  "messageSample": "Hey, we'll update the table today. I'm still checking the figures. I'll let you know when they're ready. Thanks for sending the notes.",
+  "documentSample": "The inspection confirmed that the equipment met the operating requirements established for the previous review period. Accordingly, the report distinguishes completed inspections from outstanding checks and documents the basis for each conclusion.",
+  "pairs": [
+    {
+      "id": "intake-form",
+      "kind": "message",
+      "original": "I will send Farah the intake form before noon on Wednesday. I have attached the floor plan, but I do not have the final measurements.",
+      "facts": ["The writer will send Farah the intake form before noon on Wednesday.", "The floor plan is already attached.", "The writer does not have the final measurements."]
+    },
+    {
+      "id": "library-handoff",
+      "kind": "message",
+      "original": "We are meeting Daniel at the library on Saturday. We will bring 6 binders, but we cannot stay after 15:00.",
+      "facts": ["We are meeting Daniel at the library on Saturday.", "We will bring 6 binders.", "We cannot stay after 15:00."]
+    },
+    {
+      "id": "workshop-agenda",
+      "kind": "message",
+      "original": "I will send Imani the workshop agenda on Thursday. I am waiting for confirmation from the host before I include the start time.",
+      "facts": ["The writer will send Imani the workshop agenda on Thursday.", "The writer will include the start time only after the host confirms it."]
+    },
+    {
+      "id": "open-checklist-items",
+      "kind": "document",
+      "original": "We will share the final checklist with Owen on Monday. We have recorded 9 open items. The count does not include items that were closed last week.",
+      "facts": ["We will share the final checklist with Owen on Monday.", "We recorded 9 items that are open.", "The count excludes items closed last week."]
+    },
+    {
+      "id": "venue-schedule",
+      "kind": "document",
+      "original": "We will leave the backup schedule in place for Luisa through Friday. We will change it only if the venue confirms the new opening time.",
+      "facts": ["We will keep the backup schedule for Luisa through Friday, inclusive.", "A change requires confirmation of the new opening time from the venue."]
+    },
+    {
+      "id": "appendix-check",
+      "kind": "document",
+      "original": "The appendix will contain notes for Zoya at https://example.org/fieldwork. We have checked the dates, but we have not verified the figures.",
+      "facts": ["The appendix will contain notes for Zoya at the exact link.", "The dates have been checked.", "The figures have not been verified."]
+    }
+  ]
+}

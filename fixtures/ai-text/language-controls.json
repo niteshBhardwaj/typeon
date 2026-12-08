@@ -1,0 +1,30 @@
+[
+  {
+    "id": "french-library",
+    "group": "language-controls",
+    "genre": "French narrative",
+    "expected": "unsupported",
+    "paragraphs": ["Samedi matin, la bibliothécaire a ouvert les fenêtres avant de préparer la salle pour les lecteurs. La pluie avait cessé pendant la nuit, mais le vent poussait encore de petites feuilles contre la porte. Elle a placé les romans rendus la veille sur un chariot, puis elle a déplacé une table pour laisser passer les poussettes. Un garçon est arrivé avec son grand père et lui a demandé où se trouvaient les livres sur les oiseaux. Au fond de la salle, deux étudiantes attendaient une prise électrique libre pour terminer leur travail. Avant midi, la bibliothécaire a noté sur un carnet les réparations nécessaires, puis elle a remis la clé du placard à sa collègue."]
+  },
+  {
+    "id": "spanish-train",
+    "group": "language-controls",
+    "genre": "Spanish narrative",
+    "expected": "unsupported",
+    "paragraphs": ["El sábado por la mañana, Elena bajó al andén con tiempo de sobra porque quería comprar un periódico antes de que llegara el tren. La máquina de billetes estaba apagada y un empleado explicaba a los viajeros que podían pagar al conductor. Cerca del reloj, una niña recogía las monedas que se le habían caído a su abuela. Elena guardó el billete viejo en el bolsillo del abrigo para recordar de qué estación había salido. Cuando el tren apareció detrás del puente, mandó un mensaje a su hermano para decirle que no debía esperarla en la entrada principal. Habían instalado unas vallas frente a la plaza y sería más fácil encontrarse junto a la panadería."]
+  },
+  {
+    "id": "german-workshop",
+    "group": "language-controls",
+    "genre": "German narrative",
+    "expected": "unsupported",
+    "paragraphs": ["Am Dienstag öffnete Anna die Werkstatt etwas früher als sonst. Vor der Tür stand ein Fahrrad mit einem Zettel am Lenker. Darauf hatte der Besitzer geschrieben, dass die hintere Bremse beim Fahren auf nasser Straße quietschte. Anna stellte das Rad auf den Ständer und prüfte zuerst die Bremsbeläge. Während sie arbeitete, kam ihre Nachbarin vorbei und brachte einen Becher Kaffee mit. Sie erzählte, dass am Nachmittag eine Lieferung über den Hof kommen würde. Deshalb schob Anna die fertigen Fahrräder an die Wand und ließ den Eingang frei. Kurz vor zwölf rief sie den Besitzer an und vereinbarte mit ihm, dass er das Fahrrad nach der Arbeit am Seitentor abholen konnte."]
+  },
+  {
+    "id": "short-revised-message",
+    "group": "language-controls",
+    "genre": "short English message",
+    "expected": "insufficient",
+    "paragraphs": ["I moved the Thursday rehearsal to Friday because the hall is booked. Please bring the blue folder and arrive ten minutes early."]
+  }
+]

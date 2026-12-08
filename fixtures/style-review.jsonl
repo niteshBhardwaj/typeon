@@ -1,0 +1,34 @@
+{"id":"C01","corpus":"clarity","text":"In the event that Amina approves, ship 12 kits by Friday in order to meet the cutoff.","expected":"If Amina approves, ship 12 kits by Friday to meet the cutoff.","check":"Condition, person, quantity, deadline and purpose remain."}
+{"id":"C02","corpus":"clarity","text":"Do not open the gate until such time as Luis calls.","expected":"Do not open the gate until Luis calls.","check":"Negation and Luis's call remain."}
+{"id":"C03","corpus":"clarity","text":"At this point in time, Priya can reserve a room for $85.","expected":"Now, Priya can reserve a room for $85.","check":"Time, permission, person and price remain."}
+{"id":"C04","corpus":"clarity","text":"In spite of the fact that Mei was late, the panel waited for her.","expected":"Although Mei was late, the panel waited for her.","check":"Contrast, subject and action remain."}
+{"id":"C05","corpus":"clarity","text":"Could you leave the box in close proximity to Omar's desk?","expected":"Could you leave the box near Omar's desk?","check":"Question, location and possessive name remain."}
+{"id":"C06","corpus":"clarity","text":"The board can revisit the proposal at a later date.","expected":"The board can revisit the proposal later.","check":"Preserves option and timing."}
+{"id":"C07","corpus":"clarity","text":"Please send the file by noon.","expected":null,"check":"Concise request is already clear."}
+{"id":"C08","corpus":"clarity","text":"Nora wrote “In the event that the station closes, call me.”","expected":null,"check":"Quoted wording is protected."}
+{"id":"C09","corpus":"clarity","text":"For the reason that Arun has not signed, the permit remains pending.","expected":"Because Arun has not signed, the permit remains pending.","check":"Causal clause and negation remain."}
+{"id":"C10","corpus":"clarity","text":"If Tara calls, leave the note at https://example.com in order to confirm.","expected":null,"check":"Sentence with link is kept out of the full-sentence rewrite path."}
+{"id":"V01","corpus":"vocabulary","text":"You may utilize the template for the June report.","expected":"You may use the template for the June report.","check":"Permission and purpose remain."}
+{"id":"V02","corpus":"vocabulary","text":"Ellis can obtain a copy before 4 p.m.","expected":"Ellis can get a copy before 4 p.m.","check":"Person, ability and deadline remain."}
+{"id":"V03","corpus":"vocabulary","text":"I may purchase a ticket for Sam tomorrow.","expected":"I may buy a ticket for Sam tomorrow.","check":"Uncertainty and recipient remain."}
+{"id":"V04","corpus":"vocabulary","text":"Commence the meeting when Noor arrives.","expected":"Start the meeting when Noor arrives.","check":"Command and timing remain."}
+{"id":"V05","corpus":"vocabulary","text":"These bacteria utilize sunlight as an energy source.","expected":null,"check":"Scientific wording is outside the contextual rule."}
+{"id":"V06","corpus":"vocabulary","text":"I saw a production titled Commence the Meeting.","expected":null,"check":"A title stays unchanged."}
+{"id":"V07","corpus":"vocabulary","text":"Please ascertain the location of the spare key.","expected":"Please find out where the spare key is.","check":"Request and referent remain."}
+{"id":"V08","corpus":"vocabulary","text":"Can I buy a ticket for Ali?","expected":null,"check":"Existing plain wording needs no alternative."}
+{"id":"F01","corpus":"fluency","text":"We should discuss about the findings with Fatima.","expected":"We should discuss the findings with Fatima.","check":"Modal, topic and person remain."}
+{"id":"F02","corpus":"fluency","text":"May I participate to the workshop on Monday?","expected":"May I participate in the workshop on Monday?","check":"Question, event and weekday remain."}
+{"id":"F03","corpus":"fluency","text":"The board made a decision to reopen the center.","expected":"The board decided to reopen the center.","check":"Actor, decision and action remain."}
+{"id":"F04","corpus":"fluency","text":"Ana returned back to the depot late.","expected":"Ana returned to the depot late.","check":"Person, place and time remain."}
+{"id":"F05","corpus":"fluency","text":"We discussed the problem with Jia.","expected":null,"check":"Valid direct object."}
+{"id":"F06","corpus":"fluency","text":"Please let me know when the meeting will take place.","expected":null,"check":"Natural phrasing."}
+{"id":"F07","corpus":"fluency","text":"We look forward to meet the organizers on Monday.","expected":"We look forward to meeting the organizers on Monday.","check":"Expectation and timing remain."}
+{"id":"F08","corpus":"fluency","text":"They didn't participate in the call.","expected":null,"check":"Correct preposition and negation."}
+{"id":"I01","corpus":"inclusive","text":"The staffing plan lists manpower requirements for each shift.","expected":"The staffing plan lists staffing requirements for each shift.","check":"The requirements and their scope remain."}
+{"id":"I02","corpus":"inclusive","text":"The lighthouse was manned by a crew of six until 1980.","expected":"The lighthouse was staffed by a crew of six until 1980.","check":"Function, crew size and endpoint remain."}
+{"id":"I03","corpus":"inclusive","text":"The station is manned by a crew from the local fire department.","expected":"The station is staffed by a crew from the local fire department.","check":"Staffing and agency remain."}
+{"id":"I04","corpus":"inclusive","text":"The historical notice said “manpower requirements” in blue ink.","expected":null,"check":"Preserves a historical quotation."}
+{"id":"I05","corpus":"inclusive","text":"Maya is the elected chairwoman of the local board.","expected":null,"check":"Preserves a named person's title."}
+{"id":"I06","corpus":"inclusive","text":"The team fielded three firemen for the drill.","expected":"The team fielded three firefighters for the drill.","check":"Role, number and purpose remain."}
+{"id":"I07","corpus":"inclusive","text":"The work needs two technicians and an editor.","expected":null,"check":"Already gender-neutral."}
+{"id":"I08","corpus":"inclusive","text":"The Manpower Requirements Report is filed under that exact title.","expected":null,"check":"Preserves the formal title."}

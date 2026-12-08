@@ -1,0 +1,42 @@
+{
+  "messageSample": "Hey, we'll update the table today. I'm still checking the figures. I'll let you know when they're ready. Thanks for sending the notes.",
+  "documentSample": "The inspection confirmed that the equipment met the operating requirements established for the previous review period. Accordingly, the report distinguishes completed inspections from outstanding checks and documents the basis for each conclusion.",
+  "pairs": [
+    {
+      "id": "caption-proof",
+      "kind": "message",
+      "original": "I'll send Mara the proof before 09:30 on Tuesday. I've checked the captions, yet Uma hasn't approved the layout.",
+      "facts": ["The writer will send Mara the proof before 09:30 on Tuesday.", "The writer checked the captions.", "Uma has not approved the layout."]
+    },
+    {
+      "id": "crate-storage",
+      "kind": "message",
+      "original": "We will bring 3 crates to Gianna on Tuesday. We can leave them overnight only if Elias approves.",
+      "facts": ["We will bring 3 crates to Gianna on Tuesday.", "We can leave them overnight only if Elias approves."]
+    },
+    {
+      "id": "agenda-room",
+      "kind": "message",
+      "original": "I will send Tomas the revised agenda by 17:40 on Wednesday. I am waiting for confirmation from Dina before I add the room number.",
+      "facts": ["The writer will send Tomas the revised agenda by 17:40 on Wednesday.", "The writer is waiting for Dina’s confirmation before adding the room number."]
+    },
+    {
+      "id": "signed-log",
+      "kind": "document",
+      "original": "We will submit the log to Asha on Thursday. We have recorded 21 entries. The total excludes canceled entries.",
+      "facts": ["We will submit the log to Asha on Thursday.", "We have already recorded 21 entries.", "The total excludes canceled entries."]
+    },
+    {
+      "id": "desk-reservation",
+      "kind": "document",
+      "original": "The team will hold the reservation for Mei through Monday. The team will release it only if Mei requests a different desk.",
+      "facts": ["The team will hold the reservation for Mei through Monday, inclusive.", "The team will release it only if Mei requests a different desk."]
+    },
+    {
+      "id": "briefing-figures",
+      "kind": "document",
+      "original": "The briefing will include notes for Tarek at https://example.org/briefing. We have checked the labels, but Ayla has not checked the figures.",
+      "facts": ["The briefing will include notes for Tarek at the exact link.", "We have checked the labels.", "Ayla has not checked the figures."]
+    }
+  ]
+}

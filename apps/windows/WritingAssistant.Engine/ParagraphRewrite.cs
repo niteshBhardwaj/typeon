@@ -1,0 +1,154 @@
+using System.Text.RegularExpressions;
+using TypeOn.Inference;
+using TypeOn.Preferences;
+
+namespace WritingAssistant.Engine;
+
+public enum RewriteStyle { Improve, Rephrase, Shorter, Formal, Friendly, Custom, PersonalMessage, PersonalDocument, Proofread }
+
+public sealed record ParagraphRewriteResult(string[] Alternatives, string? Failure = null, VoiceSelection? Voice = null);
+
+public sealed class ParagraphRewrite(InferenceClient inference)
+{
+    public const int CustomLimit = 800;
+    private const string Preserve = "Rewrite one paragraph. Preserve the meaning and keep every name and number exactly as written. ";
+    private static readonly Regex Numbers = new(
+        @"[+\-\u2212]?(?:\p{Sc}[\u00a0\u202f ]?)?\p{N}+(?:(?:[.,:/\-\u2010\u2011]|\u00a0|\u202f)\p{N}+| (?=\p{Nd}{3}(?!\p{Nd}))\p{Nd}{3})*(?:[\u00a0\u202f ]?[%‰])?",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex Words = new(@"\p{L}[\p{L}\p{M}\p{N}]*(?:['’\-\u2010\u2011][\p{L}\p{M}\p{N}]+)*",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex Links = new(@"https?://[^\s<>""\[\]]+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    private static readonly Regex PronounContractions = new(
+        @"\A(?:I['’](?:m|ll|ve|d)|(?:we|you|they)['’](?:re|ll|ve|d)|(?:he|she|it|that|there|who)['’](?:s|ll|d))\z",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    private static readonly HashSet<string> CommonOpeners = new(StringComparer.Ordinal)
+    {
+        "A", "After", "An", "And", "As", "At", "But", "Could", "For", "From", "He", "Here", "Hi", "Hello", "I", "If", "In",
+        "It", "On", "Our", "Please", "She", "That", "The", "Their", "There", "These", "They", "This", "To", "We",
+        "What", "When", "Where", "Which", "Who", "With", "Would", "You", "Your",
+    };
+
+    public async Task<ParagraphRewriteResult> Preview(PreferenceAccount account, string key, string passage,
+        ulong revision, string locale, RewriteStyle style, string? custom, CancellationToken token, VoiceSelection? voice = null)
+    {
+        if (style is RewriteStyle.PersonalMessage or RewriteStyle.PersonalDocument)
+        {
+            var audience = style == RewriteStyle.PersonalMessage ? VoiceAudience.Message : VoiceAudience.Document;
+            if (voice?.Audience != audience) return new([], "voice_unavailable");
+        }
+        else if (voice is not null) return new([], "invalid_request");
+        var input = new InferenceRequest(InferenceRequest.Version, Guid.NewGuid(), Guid.NewGuid(), revision,
+            style == RewriteStyle.Proofread ? "correct" : "rewrite",
+            locale, passage, voice is null ? Instruction(style, custom) : "", voice);
+        InferenceAttempt outcome = await inference.Preview(account, key, input, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (outcome.Preview is not { } preview)
+            return new([], outcome.Failure);
+        if (outcome.PassageRedacted)
+            return new([], "sensitive_passage");
+        if (style == RewriteStyle.Proofread && preview.Alternatives.All(text => text.Trim() == passage.Trim()))
+            return new([], "no_corrections");
+        string[] accepted = Filter(passage, preview.Alternatives);
+        token.ThrowIfCancellationRequested();
+        return accepted.Length == 0 ? new([], "details_changed") : new(accepted, Voice: voice);
+    }
+
+    internal const string ProofreadInstruction = "Correct only spelling, grammar, punctuation and capitalization. Preserve wording wherever possible, plus meaning, voice, actors, roles, conditions, deadlines, names, amounts and links. If there is no error, return the original.";
+    internal const string RephraseInstruction = "Use different phrasing while retaining the original detail, responsibilities, and strength of obligations. " +
+        "Keep deadline phrases exactly as written, including words such as before, by, or after.";
+
+    internal static string Instruction(RewriteStyle style, string? custom) => style == RewriteStyle.Proofread ? ProofreadInstruction : Preserve + (style switch
+    {
+        RewriteStyle.Improve => "Make the writing clearer and easier to read.",
+        RewriteStyle.Rephrase => RephraseInstruction,
+        RewriteStyle.Shorter => "Make it shorter while retaining the essential detail.",
+        RewriteStyle.Formal => "Use a formal, professional tone.",
+        RewriteStyle.Friendly => "Use a friendly, natural tone.",
+        RewriteStyle.Custom when !string.IsNullOrWhiteSpace(custom) && custom.Trim().Length <= CustomLimit => custom.Trim(),
+        _ => throw new ArgumentException("Enter a custom instruction up to 800 characters.", nameof(custom)),
+    });
+
+    internal static string[] Filter(string source, IEnumerable<string> alternatives,
+        IEnumerable<string>? protectedTerms = null, bool checkCapitalizedNames = true)
+    {
+        string[] numbers = Numbers.Matches(source).Select(match => match.Value).ToArray();
+        string[] names = checkCapitalizedNames ? ProtectedNames(source) : [];
+        string[] links = LinkValues(source);
+        var terms = protectedTerms?.Select(term => (Term: term, Count: TermCount(source, term))).ToArray() ?? [];
+        return alternatives.Select(text => text.Trim())
+            .Where(text => text.Length is > 0 and <= 4096 && text != source &&
+                text.IndexOfAny(['\r', '\n', '\t', '\u2028', '\u2029']) < 0 &&
+                Numbers.Matches(text).Select(match => match.Value).SequenceEqual(numbers, StringComparer.Ordinal) &&
+                LinkValues(text).SequenceEqual(links, StringComparer.Ordinal) &&
+                NamesRemain(names, text) &&
+                terms.All(term => TermCount(text, term.Term) == term.Count))
+            .Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    internal static int TermCount(string text, string term)
+    {
+        if (string.IsNullOrEmpty(term)) return 0;
+        const string word = @"[\p{L}\p{M}\p{N}_]";
+        return Regex.Matches(text, $"(?<!{word}){Regex.Escape(term)}(?!{word})",
+            RegexOptions.CultureInvariant).Count;
+    }
+
+    private static string[] LinkValues(string text) =>
+        Links.Matches(text).Select(link => link.Value.TrimEnd('.', ',', ';', '!', '?')).ToArray();
+
+    private static string[] ProtectedNames(string text)
+    {
+        var names = new List<string>();
+        Match? previous = null;
+        foreach (Match word in Words.Matches(text))
+        {
+            string token = word.Value;
+            if (!token.Any(char.IsUpper) || CommonOpeners.Contains(token) || PronounContractions.IsMatch(token))
+            {
+                previous = null;
+                continue;
+            }
+            if (previous is { } before && text.AsSpan(before.Index + before.Length, word.Index - before.Index - before.Length)
+                    .Trim().IsEmpty)
+                names[^1] = names[^1] + " " + token;
+            else
+                names.Add(token);
+            previous = word;
+        }
+        return [.. names];
+    }
+
+    private static bool NamesRemain(string[] names, string text)
+    {
+        var words = Words.Matches(text);
+        int next = 0;
+        foreach (string name in names)
+        {
+            string[] parts = name.Split(' ');
+            while (next <= words.Count - parts.Length && !MatchesAt(next, parts))
+                next++;
+            if (next > words.Count - parts.Length)
+                return false;
+            next += parts.Length;
+        }
+        return true;
+
+        bool MatchesAt(int start, string[] parts)
+        {
+            for (int i = 0; i < parts.Length; i++)
+            {
+                Match part = words[start + i];
+                if (part.Value != parts[i])
+                    return false;
+                if (i > 0)
+                {
+                    Match previous = words[start + i - 1];
+                    int end = previous.Index + previous.Length;
+                    if (!text.AsSpan(end, part.Index - end).Trim().IsEmpty)
+                        return false;
+                }
+            }
+            return true;
+        }
+    }
+}

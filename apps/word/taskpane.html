@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TypeOn Review</title>
+  <link rel="stylesheet" href="taskpane.css">
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script type="module" src="taskpane.mjs"></script>
+</head>
+<body>
+  <p id="sensitivity-status" role="status" hidden></p>
+  <main id="review-pane" hidden>
+    <header>
+      <h1>Review writing</h1>
+      <button type="button" id="review" disabled>Review at cursor</button>
+      <button type="button" id="review-document" disabled>Review document</button>
+    </header>
+    <p id="web-review-access" role="status" hidden></p>
+    <nav id="document-sections" class="actions" aria-label="Document review sections" hidden>
+      <button type="button" id="previous-section" disabled>Previous section</button>
+      <button type="button" id="refresh-section" disabled>Refresh section</button>
+      <button type="button" id="next-section" disabled>Next section</button>
+    </nav>
+    <details class="report-panel" id="organization-guide" hidden>
+      <summary>Organization style guide</summary>
+      <form method="post">
+        <label>TypeOn account ID <input name="account" autocomplete="username" required></label>
+        <label>Access key <input name="key" type="password" autocomplete="current-password" required></label>
+        <div class="actions">
+          <button type="submit">Use guide</button>
+          <button type="button" data-disconnect hidden>Disconnect guide</button>
+        </div>
+      </form>
+      <p role="status"></p>
+    </details>
+    <details class="report-panel" id="knowledge" hidden>
+      <summary>Knowledge Share</summary>
+      <form method="post">
+        <label>TypeOn account ID <input name="account" autocomplete="username" required></label>
+        <label>Access key <input name="key" type="password" autocomplete="current-password" required></label>
+        <div class="actions">
+          <button type="submit">Connect and find terms</button>
+          <button type="button" data-scan hidden>Find terms again</button>
+          <button type="button" data-disconnect hidden>Disconnect</button>
+        </div>
+      </form>
+      <p role="status"></p>
+      <ol aria-label="Company terms found in this document"></ol>
+      <section data-definition aria-label="Company definition" aria-live="polite" hidden></section>
+    </details>
+    <details id="source-matches">
+      <summary>Source matches and citations</summary>
+      <p>Compare this document’s text with an authorized source library. Matching runs here in Word.</p>
+      <div class="actions">
+        <button type="button" data-scan disabled>Scan document</button>
+        <button type="button" data-cancel disabled>Cancel scan</button>
+      </div>
+      <p role="status"></p>
+      <ol aria-label="Source matches"></ol>
+      <small>citeproc-js implements the <a href="https://citationstyles.org/" target="_blank" rel="noopener noreferrer">Citation Style Language</a>. © Frank Bennett.</small>
+    </details>
+    <details class="report-panel" id="ai-text">
+      <summary>AI-text estimate</summary>
+      <p>This preview estimates patterns in English prose. Human writing can be flagged, and AI-generated writing can be missed. Use it to review your own drafts.</p>
+      <form hidden method="post">
+        <p>For provisioned individual or organization accounts. The local Word service analyzes the captured text when you choose Estimate.</p>
+        <label>TypeOn account ID <input name="account" autocomplete="username" required></label>
+        <label>Access key <input name="key" type="password" autocomplete="current-password" required></label>
+        <div class="actions">
+          <button type="submit" data-estimate>Estimate</button>
+          <button type="button" data-cancel disabled>Cancel</button>
+        </div>
+      </form>
+      <p role="status">Checking availability…</p>
+      <section aria-label="AI-text estimate result" aria-live="polite" data-result hidden>
+        <h2 data-verdict></h2>
+        <p data-coverage></p>
+        <p data-signals></p>
+        <p data-omissions></p>
+        <p>A signal is evidence of a text pattern only. The estimate cannot establish who wrote the text.</p>
+      </section>
+    </details>
+    <details id="authorship">
+      <summary>Authorship<span id="authorship-phase"></span></summary>
+      <form id="authorship-work-account" method="post" hidden>
+        <label>Work account ID <input name="account" autocomplete="username"></label>
+        <label>Access key <input name="key" type="password" autocomplete="current-password"></label>
+        <button type="submit">Connect work account</button>
+        <button type="button" data-disconnect hidden>Disconnect</button>
+        <p role="status"></p>
+      </form>
+      <p>Track changes in this document while the pane is open. Word change notices leave the origin unknown, including external pastes. TypeOn verifies the edits it applies and leaves the clipboard unread.</p>
+      <p id="authorship-status" role="status"></p>
+      <div class="actions">
+        <button type="button" data-action="start" data-phase="stopped" hidden>Start tracking</button>
+        <button type="button" data-action="pause" data-phase="active" hidden>Pause</button>
+        <button type="button" data-action="resume" data-phase="paused" hidden>Resume</button>
+        <button type="button" data-action="stop" data-phase="active" hidden>Stop</button>
+        <button type="button" data-action="stop" data-phase="paused" hidden>Stop</button>
+        <button type="button" data-action="delete" data-phase="stopped" hidden>Delete history</button>
+      </div>
+      <div id="confirm-authorship-deletion" hidden>
+        <p>Delete the Authorship history saved in this document?</p>
+        <button type="button" data-confirm>Delete history</button>
+        <button type="button" data-cancel>Cancel</button>
+      </div>
+      <ol aria-label="Authorship history"></ol>
+    </details>
+    <details class="report-panel" id="authorship-report" hidden>
+      <summary>Authorship report</summary>
+      <form id="report-form" method="post">
+        <label>History scope
+          <select name="scope"><option value="200">All retained events</option><option value="50">Most recent 50</option>
+            <option value="25">Most recent 25</option></select>
+        </label>
+        <label class="inline-option"><input type="checkbox" name="replay"> Include event replay</label>
+        <button type="submit" value="preview">Preview report</button>
+        <section id="report-preview" aria-label="What the recipient will see"></section>
+        <fieldset>
+          <legend>Share with one TypeOn account</legend>
+          <label>Author account ID <input name="account" autocomplete="username"></label>
+          <label>Access key <input name="key" type="password" autocomplete="current-password"></label>
+          <label>Recipient account ID <input name="recipient"></label>
+          <label>Link expires in <select name="expires"><option value="1">1 day</option><option value="7" selected>7 days</option>
+            <option value="30">30 days</option></select></label>
+          <div class="actions"><button type="submit" value="share" disabled>Share preview</button><button type="submit" value="manage" disabled>Manage links</button></div>
+        </fieldset>
+      </form>
+      <p id="report-status" role="status"></p>
+      <section id="canvas-handoff" aria-label="Share report link" hidden>
+        <p></p>
+        <a target="_blank" rel="noopener noreferrer" hidden></a>
+        <label>Report link <input readonly></label>
+        <button type="button">Copy link</button>
+      </section>
+      <ol id="report-links" aria-label="Links owned by this account"></ol>
+    </details>
+    <p id="scope" aria-live="polite">Place the cursor in the document body to review up to five nearby paragraphs.</p>
+    <p id="status" role="status"></p>
+    <ol id="brand-tone" aria-label="Organization brand tone"></ol>
+    <ol id="suggestions" aria-label="Writing suggestions"></ol>
+    <ol id="consistency" aria-label="Document consistency"></ol>
+  </main>
+</body>
+</html>

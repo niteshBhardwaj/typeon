@@ -1,0 +1,560 @@
+<Window
+    x:Class="WritingAssistant.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="TypeOn Writing Assistant">
+    <Grid x:Name="WorkspaceRoot" RequestedTheme="Light">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="TypeOnCanvas" Color="#F2F5FA" />
+                        <SolidColorBrush x:Key="TypeOnSurface" Color="#FFFFFF" />
+                        <SolidColorBrush x:Key="TypeOnInset" Color="#F4F7FC" />
+                        <SolidColorBrush x:Key="TypeOnBrand" Color="#235AD4" />
+                        <SolidColorBrush x:Key="TypeOnStroke" Color="#E1E7F0" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="Default">
+                        <SolidColorBrush x:Key="TypeOnCanvas" Color="#151A24" />
+                        <SolidColorBrush x:Key="TypeOnSurface" Color="#1E2633" />
+                        <SolidColorBrush x:Key="TypeOnInset" Color="#262F40" />
+                        <SolidColorBrush x:Key="TypeOnBrand" Color="#A9C2FF" />
+                        <SolidColorBrush x:Key="TypeOnStroke" Color="#364154" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="HighContrast">
+                        <SolidColorBrush x:Key="TypeOnCanvas" Color="{ThemeResource SystemColorWindowColor}" />
+                        <SolidColorBrush x:Key="TypeOnSurface" Color="{ThemeResource SystemColorWindowColor}" />
+                        <SolidColorBrush x:Key="TypeOnInset" Color="{ThemeResource SystemColorWindowColor}" />
+                        <SolidColorBrush x:Key="TypeOnBrand" Color="{ThemeResource SystemColorWindowTextColor}" />
+                        <SolidColorBrush x:Key="TypeOnStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+                <Style x:Key="WorkspaceCardStyle" TargetType="Border">
+                    <Setter Property="CornerRadius" Value="18" />
+                    <Setter Property="BorderThickness" Value="1" />
+                    <Setter Property="Padding" Value="22" />
+                    <Setter Property="Background" Value="{ThemeResource TypeOnSurface}" />
+                    <Setter Property="BorderBrush" Value="{ThemeResource TypeOnStroke}" />
+                </Style>
+                <Style x:Key="SuggestionCardStyle" TargetType="Border" BasedOn="{StaticResource WorkspaceCardStyle}">
+                    <Setter Property="CornerRadius" Value="12" />
+                    <Setter Property="Padding" Value="14" />
+                    <Setter Property="Background" Value="{ThemeResource TypeOnInset}" />
+                </Style>
+                <Style x:Key="PageHeadingStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
+                    <Setter Property="FontSize" Value="34" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                    <Setter Property="TextWrapping" Value="Wrap" />
+                </Style>
+                <Style x:Key="SectionHeadingStyle" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
+                    <Setter Property="FontSize" Value="22" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                    <Setter Property="TextWrapping" Value="Wrap" />
+                </Style>
+                <Style x:Key="SupportingTextStyle" TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap" />
+                    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Style>
+            </ResourceDictionary>
+        </Grid.Resources>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Border Background="{ThemeResource TypeOnCanvas}" BorderBrush="{ThemeResource TypeOnStroke}"
+                BorderThickness="0,0,0,1" Padding="12,6">
+            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6">
+                <ToggleButton x:Name="KeepWorkspaceOnTop" IsChecked="True" Click="ToggleWorkspaceOnTop" AutomationProperties.Name="Always on top"
+                              ToolTipService.ToolTip="Keep this window above other apps">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE718;" FontSize="14" />
+                        <TextBlock Text="Always on top" />
+                    </StackPanel>
+                </ToggleButton>
+                <Button x:Name="FitWorkspaceHeightButton" Click="ToggleWorkspaceHeight"
+                        ToolTipService.ToolTip="Fit to the full usable height of this display">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE74A;" FontSize="14" />
+                        <TextBlock x:Name="FitWorkspaceHeightLabel" Text="Fit height" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Border>
+        <NavigationView x:Name="DesktopNav" Grid.Row="1" RequestedTheme="Light" Background="{ThemeResource TypeOnCanvas}"
+                        IsBackButtonVisible="Collapsed" IsSettingsVisible="False"
+                        OpenPaneLength="224" CompactPaneLength="56" ExpandedModeThresholdWidth="1080"
+                        CompactModeThresholdWidth="610" SelectionChanged="NavigateDesktop">
+            <NavigationView.PaneHeader>
+                <StackPanel Orientation="Horizontal" Spacing="10" Margin="12,2,0,2" VerticalAlignment="Center">
+                    <Border Width="30" Height="30" CornerRadius="9" Background="{ThemeResource TypeOnBrand}">
+                        <TextBlock Text="T" Foreground="White" FontSize="18" FontWeight="Bold"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="TypeOn" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                </StackPanel>
+            </NavigationView.PaneHeader>
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="FirstUseDestination" Content="Get started">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE82D;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="ProofreadDestination" Content="Proofread" Tag="proofread">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE70F;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="ToolsDestination" Content="Writing tools" Tag="tools">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A5;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="PreferencesDestination" Content="Preferences" Tag="preferences">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="PrivacyDestination" Content="Privacy and apps" Tag="privacy">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE72E;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="ConnectionsDestination" Content="Connections" Tag="connections">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE71B;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+            <Grid Background="{ThemeResource TypeOnCanvas}">
+                <ScrollViewer x:Name="FirstUsePage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <Grid x:Name="FirstUseLayout" MaxWidth="1080" HorizontalAlignment="Center" Padding="32,28,32,32"
+                          RowSpacing="16" ColumnSpacing="16" SizeChanged="LayoutFirstUse">
+                        <Grid.ChildrenTransitions>
+                            <TransitionCollection>
+                                <EntranceThemeTransition IsStaggeringEnabled="True" />
+                            </TransitionCollection>
+                        </Grid.ChildrenTransitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition x:Name="FirstUseSecondColumn" Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.ColumnSpan="2" Spacing="7">
+                            <TextBlock Text="Get started with TypeOn" Style="{StaticResource PageHeadingStyle}" AutomationProperties.HeadingLevel="Level1" />
+                            <TextBlock Text="Try a sample, then review your own writing." Style="{StaticResource SupportingTextStyle}" />
+                        </StackPanel>
+                        <Border Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource WorkspaceCardStyle}">
+                            <StackPanel Spacing="14">
+                                    <TextBlock FontSize="36" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}">
+                                        <Run Text="Please attach " />
+                                        <Underline><Run Text="teh" Foreground="{ThemeResource SystemFillColorCriticalBrush}" /></Underline>
+                                        <Run Text=" invoice." />
+                                    </TextBlock>
+                                    <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Left">
+                                    <Border Style="{StaticResource SuggestionCardStyle}" Padding="12,8">
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <TextBlock Text="teh" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                            <FontIcon Glyph="&#xE72A;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Text="the" Foreground="{ThemeResource TypeOnBrand}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Button x:Name="FirstUseSampleButton" Content="Try a sample" Click="TryFirstUseSample"
+                                            Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="FirstUseNotepadCard" Grid.Row="2" Style="{StaticResource WorkspaceCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE8A5;" FontSize="20" Foreground="{ThemeResource TypeOnBrand}" VerticalAlignment="Top" Margin="0,4,0,0" />
+                                <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+                                    <TextBlock Text="Review in Notepad" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                    <TextBlock x:Name="FirstUseNotepadHint" Style="{StaticResource SupportingTextStyle}"
+                                               Text="Open a sample draft and review a correction in the editor." />
+                                    <TextBlock x:Name="FirstUseNotepadStatus" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                                <Button Grid.Column="2" Content="Open Notepad sample" Click="OpenFirstUseNotepad" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <Border x:Name="FirstUseChatGptCard" Grid.Row="2" Grid.Column="1" Style="{StaticResource WorkspaceCardStyle}">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE71B;" FontSize="20" Foreground="{ThemeResource TypeOnBrand}" VerticalAlignment="Top" Margin="0,4,0,0" />
+                                <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="Connect ChatGPT" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                        <TextBlock Text="Optional" Style="{StaticResource SupportingTextStyle}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Text="Sign in in your browser to use your ChatGPT plan for chat and online proofreading. No API key is needed." Style="{StaticResource SupportingTextStyle}" />
+                                    <TextBlock x:Name="FirstUseChatGptStatus" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="FirstUseCopyChatGptLink" Content="Copy sign-in link" Visibility="Collapsed" Click="CopyChatGptSignInLink" />
+                                        <Button x:Name="FirstUseCancelChatGpt" Content="Cancel sign-in" Visibility="Collapsed" Click="CancelChatGptSignIn" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button x:Name="FirstUseChatGptButton" Grid.Column="2" Content="Continue with ChatGPT" IsEnabled="False"
+                                        Click="ConnectFirstUseChatGpt" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <HyperlinkButton Grid.Row="4" Grid.ColumnSpan="2" Content="Go to Proofread" Click="FinishFirstUse"
+                                         HorizontalAlignment="Left" />
+                    </Grid>
+                </ScrollViewer>
+                <ScrollViewer x:Name="ProofreadPage" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="1320" Padding="32,26,32,32" Spacing="20">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Proofread" Style="{StaticResource PageHeadingStyle}" AutomationProperties.HeadingLevel="Level1" />
+                            <TextBlock x:Name="TrayStatus" Style="{StaticResource SupportingTextStyle}" />
+                            <TextBlock x:Name="CheckingStatus" AutomationProperties.LiveSetting="Polite"
+                                       FontWeight="SemiBold" Foreground="{ThemeResource TypeOnBrand}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Grid x:Name="ProofreadLayout" RowSpacing="16" ColumnSpacing="20" SizeChanged="LayoutProofreading">
+                            <Grid.ChildrenTransitions>
+                                <TransitionCollection>
+                                    <RepositionThemeTransition />
+                                </TransitionCollection>
+                            </Grid.ChildrenTransitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition x:Name="SuggestionsColumn" Width="0" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Border Style="{StaticResource WorkspaceCardStyle}" VerticalAlignment="Top">
+                                <StackPanel Spacing="14">
+                                    <TextBlock Text="Your draft" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="SaveDraftButton" Content="Save draft" Click="SaveDraft" />
+                                        <DropDownButton x:Name="DraftOptions" Content="Draft options">
+                                            <DropDownButton.Flyout>
+                                                <MenuFlyout>
+                                                    <MenuFlyoutItem Text="New blank draft" Click="NewDraft" />
+                                                    <MenuFlyoutItem Text="Start from template" Click="StartDraftFromTemplate" />
+                                                    <MenuFlyoutItem Text="Open saved draft" Click="OpenSavedDraft" />
+                                                    <MenuFlyoutItem x:Name="CopyDraftMenu" Text="Save a copy" Click="SaveCopyOfDraft" />
+                                                    <MenuFlyoutItem x:Name="DraftVersions" Text="Version history" Click="OpenDraftVersions" />
+                                                    <MenuFlyoutSeparator />
+                                                    <MenuFlyoutItem Text="Import text file" Click="ImportDraft" />
+                                                    <MenuFlyoutItem x:Name="ExportDraftMenu" Text="Export text file" Click="ExportDraft" />
+                                                    <MenuFlyoutSeparator />
+                                                    <MenuFlyoutItem x:Name="ShareDraftMenu" Text="Publish shared copy" Click="PublishSharedDraft" />
+                                                    <MenuFlyoutItem x:Name="OpenSharedMenu" Text="Open shared draft" Click="OpenSharedDraft" />
+                                                    <MenuFlyoutItem x:Name="RefreshSharedMenu" Text="Refresh shared draft" Click="RefreshSharedDraft" />
+                                                    <MenuFlyoutItem x:Name="CommentMenu" Text="Comments" Click="OpenDraftComments" />
+                                                    <MenuFlyoutItem x:Name="ManageSharesMenu" Text="Manage access" Click="ManageSharedDraft" />
+                                                </MenuFlyout>
+                                            </DropDownButton.Flyout>
+                                        </DropDownButton>
+                                    </StackPanel>
+                                    <TextBlock x:Name="DraftName" Text="Untitled draft" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <Grid MinHeight="306" MaxHeight="520">
+                                        <TextBox x:Name="Sample" AutomationProperties.Name="Your draft" PlaceholderText="Write or paste your text here…"
+                                                 AcceptsReturn="True" TextWrapping="Wrap" FontSize="17" Padding="18,16" MinHeight="306" MaxHeight="520"
+                                                 Background="{ThemeResource TypeOnSurface}" BorderBrush="{ThemeResource TypeOnStroke}"
+                                                 BorderThickness="1" CornerRadius="12" />
+                                        <RichTextBlock x:Name="SampleDecorationOverlay" IsHitTestVisible="False" IsTextSelectionEnabled="False"
+                                                       TextWrapping="Wrap" FontSize="17" Padding="18,16" Visibility="Collapsed"
+                                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                    </Grid>
+                                    <TextBlock x:Name="DocumentMetrics" Style="{StaticResource SupportingTextStyle}" />
+                                    <TextBlock x:Name="DocumentStatus" Style="{StaticResource SupportingTextStyle}" AutomationProperties.LiveSetting="Polite" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="CheckButton" Content="Check locally" Click="CheckSample" Style="{StaticResource AccentButtonStyle}" />
+                                        <Button x:Name="LoadSampleButton" Content="Try a sample" Click="LoadSample" />
+                                    </StackPanel>
+                                    <StackPanel Spacing="8">
+                                        <Button x:Name="PreviewChatGpt" Content="Proofread with ChatGPT" Click="RunInference" IsEnabled="False" />
+                                        <Button x:Name="PreviewInference" Content="Proofread with TypeOn service" Click="RunInference"
+                                                IsEnabled="False" Visibility="Collapsed" />
+                                        <Button x:Name="CancelInferenceButton" Content="Cancel online check" Click="CancelInferencePreview" Visibility="Collapsed" />
+                                        <TextBlock x:Name="OnlineHint" Style="{StaticResource SupportingTextStyle}" />
+                                        <HyperlinkButton x:Name="ConnectFromDraft" Content="Open Connections" Click="OpenConnections" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="SuggestionsPane" Grid.Row="1" Style="{StaticResource WorkspaceCardStyle}" VerticalAlignment="Top">
+                                <StackPanel Spacing="14">
+                                    <FontIcon Glyph="&#xE9D9;" HorizontalAlignment="Left" FontSize="21" Foreground="{ThemeResource TypeOnBrand}" />
+                                    <TextBlock Text="Suggestions" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                    <StackPanel x:Name="OnlineResult" Visibility="Collapsed" Spacing="8">
+                                        <TextBlock x:Name="InferenceStatus" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
+                                        <Border x:Name="OnlineProposal" Style="{StaticResource SuggestionCardStyle}" Visibility="Collapsed">
+                                            <StackPanel Spacing="10">
+                                                <ComboBox x:Name="InferenceChoices" Header="Correction version" HorizontalAlignment="Stretch"
+                                                          Visibility="Collapsed" SelectionChanged="ChangeInferenceChoice" />
+                                                <TextBlock Text="Suggested draft" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level3" />
+                                                <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
+                                                    <TextBlock x:Name="InferenceText" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                                </ScrollViewer>
+                                                <Expander x:Name="InferenceComparison" Header="Compare with original" HorizontalAlignment="Stretch">
+                                                    <StackPanel Spacing="8">
+                                                        <TextBlock Text="Original draft" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level3" />
+                                                        <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
+                                                            <TextBlock x:Name="InferenceOriginal" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                                        </ScrollViewer>
+                                                        <TextBlock Text="Removed text is crossed out. Added text is underlined in the suggested draft."
+                                                                   Style="{StaticResource SupportingTextStyle}" />
+                                                    </StackPanel>
+                                                </Expander>
+                                                <TextBlock x:Name="InferenceRedacted" Text="Protected values were masked. You can copy this preview."
+                                                           Style="{StaticResource SupportingTextStyle}" Visibility="Collapsed" />
+                                                <Button x:Name="ApplyInferenceButton" Content="Accept correction" Click="ApplyInferencePreview" Style="{StaticResource AccentButtonStyle}" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <Button Content="Dismiss" Click="DismissInferencePreview" />
+                                                    <Button Content="Copy preview" Click="CopyInferencePreview" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock x:Name="Result" Style="{StaticResource SupportingTextStyle}" AutomationProperties.LiveSetting="Polite" />
+                                    <StackPanel x:Name="SuggestionFilters" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
+                                        <ToggleButton x:Name="FilterAllSuggestions" Tag="all" Content="All" IsChecked="True" Click="FilterSampleSuggestions" />
+                                        <ToggleButton x:Name="FilterSpellingSuggestions" Tag="spelling" Content="Spelling" Click="FilterSampleSuggestions" />
+                                        <ToggleButton x:Name="FilterGrammarSuggestions" Tag="grammar" Content="Grammar" Click="FilterSampleSuggestions" />
+                                        <ToggleButton x:Name="FilterPunctuationSuggestions" Tag="punctuation" Content="Punctuation" Click="FilterSampleSuggestions" />
+                                    </StackPanel>
+                                    <ComboBox x:Name="SampleSuggestionPicker" Header="Choose a suggestion" Visibility="Collapsed"
+                                              HorizontalAlignment="Stretch" SelectionChanged="SelectSampleSuggestion" />
+                                    <StackPanel x:Name="SampleSuggestions" Visibility="Collapsed">
+                                        <StackPanel.ChildrenTransitions>
+                                            <TransitionCollection>
+                                                <EntranceThemeTransition IsStaggeringEnabled="True" />
+                                            </TransitionCollection>
+                                        </StackPanel.ChildrenTransitions>
+                                    </StackPanel>
+                                    <Button x:Name="AcceptAllSampleSuggestions" Content="Accept all" Visibility="Collapsed"
+                                            HorizontalAlignment="Stretch" Click="AcceptAllSampleSuggestionsClick" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+                <ScrollViewer x:Name="ToolsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" SizeChanged="LayoutToolsViewport">
+                    <Grid>
+                    <StackPanel x:Name="ToolsContent" MaxWidth="1080" HorizontalAlignment="Center" Padding="32,28,32,32" Spacing="20">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Writing tools" Style="{StaticResource PageHeadingStyle}" AutomationProperties.HeadingLevel="Level1" />
+                            <TextBlock Text="Small, focused tools for the way you work." Style="{StaticResource SupportingTextStyle}" />
+                        </StackPanel>
+                        <Grid x:Name="ToolsGrid" RowSpacing="14" ColumnSpacing="14" SizeChanged="LayoutTools">
+                            <Grid.ChildrenTransitions>
+                                <TransitionCollection>
+                                    <EntranceThemeTransition IsStaggeringEnabled="True" />
+                                    <RepositionThemeTransition />
+                                </TransitionCollection>
+                            </Grid.ChildrenTransitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition x:Name="ToolsSecondColumn" Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Border x:Name="SnippetToolCard" Grid.Row="0" Grid.Column="0" Style="{StaticResource WorkspaceCardStyle}">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="Snippets" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                    <TextBlock Text="Keep useful phrases close and insert them when you need them." Style="{StaticResource SupportingTextStyle}" />
+                                    <Button x:Name="SnippetTool" Content="Manage snippets" Click="OpenSnippetManager" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="VoiceToolCard" Grid.Row="0" Grid.Column="1" Style="{StaticResource WorkspaceCardStyle}">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="Personal voice" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                    <TextBlock Text="Shape rewrites around the voice and style you choose." Style="{StaticResource SupportingTextStyle}" />
+                                    <Button Content="Set up your voice" Click="OpenPersonalVoice" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="ChatToolCard" Grid.Row="1" Grid.Column="0" Style="{StaticResource WorkspaceCardStyle}">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="TypeOn Chat" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                    <TextBlock Text="Ask about a passage you choose. Nothing is attached until you select it." Style="{StaticResource SupportingTextStyle}" />
+                                    <Button x:Name="ChatTool" Content="Open chat" Click="OpenChatButton" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="RubricToolCard" Grid.Row="1" Grid.Column="1" Style="{StaticResource WorkspaceCardStyle}">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="Rubric feedback" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                    <TextBlock Text="Review a draft against criteria you provide." Style="{StaticResource SupportingTextStyle}" />
+                                    <Button Content="Review with a rubric" Click="OpenRubricFeedback" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="CoverLetterToolCard" Grid.Row="2" Grid.Column="0" Style="{StaticResource WorkspaceCardStyle}">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="Cover letter" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                    <TextBlock Text="Draft or refine a letter while keeping your details in view." Style="{StaticResource SupportingTextStyle}" />
+                                    <Button Content="Open cover letter" Click="OpenCoverLetter" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        <StackPanel Spacing="6">
+                            <TextBlock x:Name="RewriteShortcutHint" TextWrapping="Wrap" Style="{StaticResource SupportingTextStyle}" />
+                            <TextBlock x:Name="GuidedWritingStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        </StackPanel>
+                        <Border Style="{StaticResource WorkspaceCardStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="Workspace" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                <TextBlock Text="Your drafts, company guidance, and writing progress." Style="{StaticResource SupportingTextStyle}" />
+                                <Button Content="Open workspace" Click="OpenWorkspaceButton" HorizontalAlignment="Left" />
+                                <TextBlock x:Name="ManagedStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Name="WorkspaceStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <Expander Header="Company terms" HorizontalAlignment="Stretch">
+                                    <StackPanel Padding="0,8" Spacing="8">
+                                        <TextBox x:Name="TermQuery" Header="Term or passage" MaxLength="4096" TextWrapping="Wrap" />
+                                        <Button x:Name="FindCompanyTerms" Content="Look up company terms" Click="LookupCompanyTerms" IsEnabled="False" />
+                                        <TextBlock x:Name="KnowledgeStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                        <StackPanel x:Name="CompanyTerms" Spacing="10" />
+                                    </StackPanel>
+                                </Expander>
+                                <Expander Header="Writing progress" HorizontalAlignment="Stretch">
+                                    <StackPanel Padding="0,8" Spacing="8">
+                                        <TextBlock Text="Count accepted corrections for your account. Team managers can see totals when at least two opted-in members contribute. Draft text stays private."
+                                                   TextWrapping="Wrap" />
+                                        <Button x:Name="RefreshProgress" Content="Refresh progress" Click="RefreshAccountProgress" IsEnabled="False" />
+                                        <Button x:Name="ChangeProgress" Content="Opt in" Click="ChangeAccountProgress" IsEnabled="False" />
+                                        <TextBlock x:Name="ProgressStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                        <TextBlock x:Name="ProgressSummary" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+                <ScrollViewer x:Name="PreferencesPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="760" HorizontalAlignment="Left" Padding="28,24,28,28" Spacing="18">
+                        <TextBlock Text="Preferences" Style="{StaticResource PageHeadingStyle}" AutomationProperties.HeadingLevel="Level1" />
+                        <Border Style="{StaticResource WorkspaceCardStyle}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="Floating launcher" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                <ToggleSwitch x:Name="FloatingLauncherToggle" Header="Show floating icon" HorizontalAlignment="Left" />
+                                <TextBlock Text="Drag the icon to move it. It appears when the screen-edge tab is off."
+                                           Style="{StaticResource SupportingTextStyle}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource WorkspaceCardStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Keyboard shortcuts" Style="{StaticResource SectionHeadingStyle}"
+                                           AutomationProperties.HeadingLevel="Level2" />
+                                <CheckBox x:Name="OpenInlineAfterJump" Content="Open replacements after jumping in Notepad"
+                                          Click="SaveInlineJumpOption" />
+                                <CheckBox x:Name="ContinueAfterAccept" Content="Open the next issue after accepting a fix in Notepad"
+                                          Click="SaveInlineJumpOption" />
+                                <TextBlock Text="In Notepad review, Alt+D dismisses the suggestion and opens the next one."
+                                           Style="{StaticResource SupportingTextStyle}" />
+                                <ComboBox x:Name="ShortcutCommand" Header="Action" HorizontalAlignment="Stretch"
+                                          SelectionChanged="OnShortcutActionChanged" />
+                                <TextBlock x:Name="CurrentShortcut" Style="{StaticResource SupportingTextStyle}" />
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="ShortcutModifierChoice" Header="Modifiers" HorizontalAlignment="Stretch" />
+                                    <TextBox x:Name="ShortcutKey" Grid.Column="1" Header="Key" PlaceholderText="e.g. F7"
+                                             MaxLength="3" AutomationProperties.HelpText="Use A to Z, 0 to 9, or F1 to F11." />
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="SaveShortcutButton" Content="Save shortcut" Click="SaveShortcut" />
+                                    <Button x:Name="RestoreShortcutButton" Content="Restore default" Click="RestoreShortcut" />
+                                </StackPanel>
+                                <TextBlock x:Name="ShortcutStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource WorkspaceCardStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="Language and suggestions" Style="{StaticResource SectionHeadingStyle}" />
+                                <ComboBox x:Name="ProofreadingLanguage" Header="Proofreading language" HorizontalAlignment="Stretch" />
+                                <ComboBox x:Name="Dialect" Header="English dialect" HorizontalAlignment="Stretch" />
+                                <CheckBox x:Name="Spelling" Content="Spelling" />
+                                <CheckBox x:Name="Grammar" Content="Grammar" />
+                                <CheckBox x:Name="Punctuation" Content="Punctuation" />
+                                <CheckBox x:Name="ToneFeedback" Content="Tone and delivery feedback"
+                                          AutomationProperties.HelpText="Available in English." />
+                                <CheckBox x:Name="ImpactFeedback" Content="Feedback on buried requests"
+                                          AutomationProperties.HelpText="Available in United States English." />
+                                <Button Content="Save writing preferences" Click="SaveWritingPreferences" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource WorkspaceCardStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="Personal dictionary" Style="{StaticResource SectionHeadingStyle}" />
+                                <TextBox x:Name="DictionaryTerm" Header="Word to add" PlaceholderText="Enter one word" MaxLength="64" />
+                                <Button Content="Add word" Click="AddDictionaryWord" />
+                                <ComboBox x:Name="DictionaryWords" Header="Saved words" HorizontalAlignment="Stretch" />
+                                <Button Content="Remove selected word" Click="RemoveDictionaryWord" />
+                                <TextBlock x:Name="WritingStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+                <ScrollViewer x:Name="PrivacyPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="760" HorizontalAlignment="Left" Padding="28,24,28,28" Spacing="18">
+                        <TextBlock Text="Privacy and apps" Style="{StaticResource PageHeadingStyle}" AutomationProperties.HeadingLevel="Level1" />
+                        <Border Style="{StaticResource WorkspaceCardStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="Checking and exclusions" Style="{StaticResource SectionHeadingStyle}" />
+                                <ToggleSwitch x:Name="CheckingToggle" Header="Enable checking" HorizontalAlignment="Left" IsOn="True" />
+                                <Button x:Name="PauseChecking" Content="Pause for one hour" Click="TogglePause" />
+                                <TextBox x:Name="ExcludedApps" Header="Excluded apps" PlaceholderText="notepad.exe, another-app.exe"
+                                         AutomationProperties.HelpText="Enter executable names separated by commas. Save to apply." />
+                                <Button Content="Save exclusions" Click="SaveExclusions" />
+                                <TextBlock x:Name="ExclusionsStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource WorkspaceCardStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="Badge and screen-edge tab" Style="{StaticResource SectionHeadingStyle}" />
+                                <ToggleSwitch x:Name="EdgeToggle" Header="Screen-edge tab" HorizontalAlignment="Left" />
+                                <ComboBox x:Name="BadgePosition" Header="Badge position" PlaceholderText="Focus an editor first"
+                                          IsEnabled="False" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="Top right" />
+                                    <ComboBoxItem Content="Top left" />
+                                    <ComboBoxItem Content="Bottom right" />
+                                    <ComboBoxItem Content="Bottom left" />
+                                </ComboBox>
+                                <TextBlock x:Name="FocusStatus" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+                <ScrollViewer x:Name="ConnectionsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="760" HorizontalAlignment="Left" Padding="28,24,28,28" Spacing="18">
+                        <TextBlock Text="Connections" Style="{StaticResource PageHeadingStyle}" AutomationProperties.HeadingLevel="Level1" />
+                        <Border Style="{StaticResource WorkspaceCardStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="ChatGPT" Style="{StaticResource SectionHeadingStyle}" />
+                                <ComboBox x:Name="ChatGptAccounts" Header="ChatGPT account" IsEnabled="False" Visibility="Collapsed"
+                                          HorizontalAlignment="Stretch" SelectionChanged="ChatGptAccountChanged" />
+                                <Button x:Name="ConnectChatGpt" Content="Continue with ChatGPT" Click="SignInChatGpt" IsEnabled="False" />
+                                <Button x:Name="AddChatGpt" Content="Connect another ChatGPT account" Click="SignInChatGpt" Visibility="Collapsed" />
+                                <Button x:Name="DisconnectChatGpt" Content="Sign out of ChatGPT in TypeOn" Click="SignOutChatGpt" Visibility="Collapsed" />
+                                <Button x:Name="CopyChatGptLink" Content="Copy sign-in link" Click="CopyChatGptSignInLink" Visibility="Collapsed" />
+                                <Button x:Name="CancelChatGpt" Content="Cancel sign-in" Click="CancelChatGptSignIn" Visibility="Collapsed" />
+                                <TextBlock x:Name="ChatGptStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <HyperlinkButton x:Name="ManageChatGptUsage" Content="Manage ChatGPT usage" NavigateUri="https://chatgpt.com/settings/usage"
+                                                 Visibility="Collapsed" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource WorkspaceCardStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="TypeOn service" Style="{StaticResource SectionHeadingStyle}" />
+                                <TextBlock x:Name="ActiveAccount" TextWrapping="Wrap" />
+                                <ComboBox x:Name="SavedAccounts" Header="Saved accounts" HorizontalAlignment="Stretch" />
+                                <Button Content="Switch account" Click="SwitchPreferenceAccount" />
+                                <TextBox x:Name="SyncAddress" Header="TypeOn service address" PlaceholderText="https://sync.example.com" />
+                                <TextBox x:Name="AccountId" Header="Account ID" MaxLength="64" />
+                                <PasswordBox x:Name="AccessKey" Header="TypeOn access key" MaxLength="128"
+                                             AutomationProperties.HelpText="Enter the TypeOn gateway access key. The provider key is configured in the service." />
+                                <Button Content="Connect account" Click="ConnectPreferenceAccount" />
+                                <Button Content="Sync now" Click="SyncPreferencesNow" />
+                                <Button Content="Sign out" Click="SignOutPreferences" />
+                                <TextBlock x:Name="SyncStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+                <ContentControl x:Name="ChatPageHost" Visibility="Collapsed" Background="{ThemeResource TypeOnCanvas}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+            </Grid>
+        </NavigationView>
+    </Grid>
+</Window>

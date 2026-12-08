@@ -1,0 +1,254 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using TypeOn.Inference;
+using WritingAssistant.Engine;
+using WritingAssistant.Focus;
+
+namespace WritingAssistant.Tests;
+
+[TestClass]
+public sealed class RewriteTests
+{
+    [TestMethod]
+    public void GuardRejectsChangedCompoundNamesAmountsDuplicatesAndAddedNumbers()
+    {
+        const string source = "Élodie Martin told Ana-María to send 2 of ID-42 and 2 of ID-43 at 09:30 for €420,50.";
+        const string good = "Élodie Martin asked Ana-María to send 2 of ID-42 and 2 of ID-43 at 09:30 for €420,50.";
+        string[] alternates = [
+            good,
+            good.Replace("Élodie Martin", "Élodie, Martin"),
+            good.Replace("Ana-María", "Ana-Maria"),
+            good.Replace("2 of ID-43", "1 of ID-43"),
+            good.Replace("09:30", "09:35"),
+            good.Replace("€420,50", "£420,50"),
+            good + " Reference 8.",
+            good,
+            source,
+        ];
+        CollectionAssert.AreEqual(new[] { good }, ParagraphRewrite.Filter(source, alternates));
+    }
+
+    [TestMethod]
+    public void RewriteCanChangeATemporalOpenerButMustKeepTheScheduledDay()
+    {
+        const string source = "After we got the numbers, we decided to move the review to Friday.";
+        const string rewrite = "Once we received the numbers, we decided to move the review to Friday.";
+
+        CollectionAssert.AreEqual(new[] { rewrite }, ParagraphRewrite.Filter(source,
+            [rewrite, rewrite.Replace("Friday", "Thursday", StringComparison.Ordinal)]));
+    }
+
+    [TestMethod]
+    public void GuardAllowsPronounExpansionAndStillProtectsApostrophesInNames()
+    {
+        const string source = "I’ll send O’Connor the proof before 09:30. We’ve checked the captions.";
+        const string expanded = "I will send O’Connor the proof before 09:30. We have checked the captions.";
+        CollectionAssert.AreEqual(new[] { expanded }, ParagraphRewrite.Filter(source, [
+            expanded, expanded.Replace("O’Connor", "O’Connell"), expanded.Replace("09:30", "09:35"),
+        ]));
+        CollectionAssert.AreEqual(new[] { source }, ParagraphRewrite.Filter(expanded, [source]));
+    }
+
+    [TestMethod]
+    public void SelectedRewriteTouchesOnlyItsSpanAndRejectsChangedTextSelectionOrField()
+    {
+        const string passage = "Maya Chen plans to file 2 invoices.";
+        const string replacement = "Maya Chen will file 2 invoices.";
+        var draft = new FocusedParagraph(new(new(11, 23), "draft"), 29, $"😀 Prefix. {passage} Suffix.");
+        int start = draft.Text.IndexOf(passage, StringComparison.Ordinal);
+        var selection = (start, start + passage.Length);
+        var target = RewriteSelection.Create(draft, selection.start, selection.Item2, true, true)!
+            with { EditorSelection = selection };
+        Assert.AreEqual(passage, target.Passage);
+        var editor = new Editor(draft.Text, selection);
+        var edit = target.Replacement(replacement);
+        Assert.AreEqual(EditOutcome.Applied, edit.Apply(editor));
+        Assert.AreEqual($"😀 Prefix. {replacement} Suffix.", editor.Text);
+        Assert.AreEqual(EditOutcome.AlreadyUsed, edit.Apply(editor));
+        Assert.AreEqual(1, editor.Writes);
+
+        Editor[] changed = [
+            new(draft.Text.Replace("2 invoices", "4 invoices"), selection),
+            new(draft.Text, (0, 0)),
+            new(draft.Text, selection) { IsCurrent = false },
+        ];
+        foreach (var other in changed)
+        {
+            Assert.AreEqual(EditOutcome.Stale, target.Replacement(replacement).Apply(other));
+            Assert.AreEqual(0, other.Writes);
+        }
+    }
+
+    [TestMethod]
+    public void RewriteTargetsOneParagraphAndKeepsOuterWhitespaceAndSurrogatePairsOutsideTheEdit()
+    {
+        var draft = new FocusedParagraph(new(new(11, 23), "draft"), 29, "  😀 Note.  ");
+        var whole = RewriteSelection.Create(draft, 0, draft.Text.Length, true, false);
+        Assert.AreEqual("😀 Note.", whole!.Passage);
+        Assert.IsNull(RewriteSelection.Create(draft, 3, draft.Text.Length, true, true));
+        Assert.IsNull(RewriteSelection.Create(draft with { Text = "Note.\nOther paragraph." }, 0, 22, true, false));
+        var copy = whole with { CanApply = false };
+        var editor = new Editor(draft.Text, (0, 0));
+        Assert.AreEqual(EditOutcome.Unavailable, copy.Replacement("New note.").Apply(editor));
+        Assert.AreEqual(0, editor.Writes);
+    }
+
+    [TestMethod]
+    public async Task NotepadSingleLineCorrectionPreviewDropsTheProviderCarriageReturn()
+    {
+        const string source = "This is an test.";
+        const string corrected = "This is a test.";
+        var draft = new FocusedParagraph(new(new(11, 23), "draft"), 29, source + "\r");
+        var selection = RewriteSelection.CreateCopySelection(draft, source + "\r", isNotepadEditor: true);
+
+        var result = await MultilingualWriting.Preview(selection.Passage, (ulong)draft.Revision, "en-US", [],
+            new(RewriteStyle.Proofread, null, "en-US", null, ""), (request, _) =>
+            {
+                Assert.AreEqual(source, request.Passage);
+                return Task.FromResult(new InferenceAttempt(new InferencePreview(request.SchemaVersion,
+                    request.ContextId, request.RequestId, request.Revision, [corrected]), null));
+            }, CancellationToken.None);
+
+        Assert.IsFalse(selection.CanApply);
+        CollectionAssert.AreEqual(new[] { corrected }, result.Paragraphs.Single().Alternatives);
+        Assert.AreEqual(corrected, result.WholeSelection);
+    }
+
+    [TestMethod]
+    [DataRow(true, "First.\rSecond.\r", "First.\r\nSecond.")]
+    [DataRow(true, "First.\r\rSecond.\r", "First.\r\n\r\nSecond.")]
+    [DataRow(true, "First.\r\n", "First.\r\n")]
+    [DataRow(true, "First.\r\n\r\nSecond.\nThird.\r", "First.\r\n\r\nSecond.\nThird.")]
+    [DataRow(false, "First.\rSecond.\r", "First.\rSecond.\r")]
+    public void CopySelectionsNormalizeOnlyNotepadProviderCarriageReturns(bool notepad, string text, string expected)
+    {
+        var draft = new FocusedParagraph(new(new(11, 23), "draft"), 29, text);
+        var selection = RewriteSelection.CreateCopySelection(draft, text, notepad);
+        Assert.AreEqual(expected, selection.Passage);
+    }
+
+    [TestMethod]
+    public async Task NotepadWholeSelectionCorrectionKeepsBlankLineWithoutAddingATerminalBreak()
+    {
+        const string raw = "This is an test.\r\rWe was ready.\r";
+        var draft = new FocusedParagraph(new(new(11, 23), "draft"), 29, raw);
+        var selection = RewriteSelection.CreateCopySelection(draft, raw, isNotepadEditor: true);
+
+        var result = await MultilingualWriting.Preview(selection.Passage, (ulong)draft.Revision, "en-US", [],
+            new(RewriteStyle.Proofread, null, "en-US", null, ""), (request, _) =>
+            {
+                string correction = request.Passage switch
+                {
+                    "This is an test." => "This is a test.",
+                    "We was ready." => "We were ready.",
+                    _ => throw new InvalidOperationException("The correction request included unexpected text."),
+                };
+                return Task.FromResult(new InferenceAttempt(new InferencePreview(request.SchemaVersion,
+                    request.ContextId, request.RequestId, request.Revision, [correction]), null));
+            }, CancellationToken.None);
+
+        Assert.HasCount(2, result.Paragraphs);
+        Assert.AreEqual("This is a test.\r\n\r\nWe were ready.", result.WholeSelection);
+    }
+
+    [TestMethod]
+    public async Task NativeMultilineProofreadingReplacesOnlyTheVerifiedSelectionInOneEdit()
+    {
+        const string before = "Keep thsi prefix. ";
+        const string after = " Keep thsi suffix.";
+        const string raw = "This is an test.\r\n\r\nWe was ready.";
+        var snapshot = new FocusedParagraph(new(new(11, 23), "draft"), 29, before + "This is an test.\r\n");
+        string draft = before + raw + after;
+        var range = (before.Length, before.Length + raw.Length);
+        var selection = RewriteSelection.CreateMultiline(snapshot, draft, range, raw)!;
+        var preview = await MultilingualWriting.Preview(selection.Passage, (ulong)snapshot.Revision, "en-US", [],
+            new(RewriteStyle.Proofread, null, "en-US", null, ""), (request, _) =>
+            {
+                string correction = request.Passage switch
+                {
+                    "This is an test." => "This is a test.",
+                    "We was ready." => "We were ready.",
+                    _ => throw new InvalidOperationException("The correction request included unexpected text."),
+                };
+                return Task.FromResult(new InferenceAttempt(new InferencePreview(request.SchemaVersion,
+                    request.ContextId, request.RequestId, request.Revision, [correction]), null));
+            }, CancellationToken.None);
+
+        Assert.IsTrue(selection.CanApply);
+        Assert.AreEqual(snapshot.Text, selection.FocusText);
+        Assert.AreEqual(draft, selection.Snapshot.Text);
+        const string corrected = "This is a test.\r\n\r\nWe were ready.";
+        Assert.AreEqual(corrected, preview.WholeSelection);
+
+        var changedDraft = new Editor(draft + "!", range);
+        var changedSelection = new Editor(draft, (range.Item1 + 1, range.Item2));
+        foreach (var changed in new[] { changedDraft, changedSelection })
+        {
+            Assert.AreEqual(EditOutcome.Stale, selection.Replacement(corrected).Apply(changed));
+            Assert.AreEqual(0, changed.Writes);
+        }
+
+        var editor = new Editor(draft, range);
+        var action = selection.Replacement(corrected);
+        Assert.AreEqual(EditOutcome.Applied, action.Apply(editor));
+        Assert.AreEqual(EditOutcome.AlreadyUsed, action.Apply(editor));
+        Assert.AreEqual(before + corrected + after, editor.Text);
+        Assert.AreEqual(1, editor.Writes);
+    }
+
+    [TestMethod]
+    public void NativeMultilineSelectionRejectsDifferentProviderTextAndSplitBoundaries()
+    {
+        const string draft = "😀 First.\r\nSecond.\r\nThird.";
+        var snapshot = new FocusedParagraph(new(new(11, 23), "draft"), 29, "😀 First.\r\n");
+        Assert.IsNull(RewriteSelection.CreateMultiline(snapshot, draft, (0, draft.Length), draft.Replace("Second", "Changed")));
+        Assert.IsNull(RewriteSelection.CreateMultiline(snapshot, draft, (1, draft.Length), draft[1..]));
+        int split = draft.IndexOf('\n');
+        Assert.IsNull(RewriteSelection.CreateMultiline(snapshot, draft, (0, split), draft[..split]));
+        Assert.IsNull(RewriteSelection.CreateMultiline(snapshot, draft, (split, draft.Length), draft[split..]));
+    }
+
+    [TestMethod]
+    public void LongRewriteIsRejectedAfterSwitchingDraftsWithIdenticalText()
+    {
+        const string greeting = "Hi Maya Chen. ";
+        const string signature = " Signed by Ana Silva.";
+        string original = "We plan to deliver 12 crates by 09:30. " +
+            string.Concat(Enumerable.Repeat("The depot crew will check the shipment before storing it in the receiving bay. ", 25)).TrimEnd();
+        string revision = original.Replace("plan to deliver", "will deliver", StringComparison.Ordinal)
+            .Replace("check the shipment", "inspect the shipment", StringComparison.Ordinal);
+        var draft = new FocusedParagraph(new(new(11, 23), "draft-a"), 29, greeting + original + signature);
+        var selected = (greeting.Length, greeting.Length + original.Length);
+        var rewrite = RewriteSelection.Create(draft, selected.Item1, selected.Item2, true, true)!
+            with { EditorSelection = selected };
+        Assert.IsGreaterThan(1800, rewrite.Passage.Length);
+        CollectionAssert.AreEqual(new[] { revision }, ParagraphRewrite.Filter(original, [revision, revision.Replace("12", "13")]));
+
+        var secondDraft = new Editor(draft.Text, selected) { IsCurrent = false };
+        Assert.AreEqual(EditOutcome.Stale, rewrite.Replacement(revision).Apply(secondDraft));
+        Assert.AreEqual(draft.Text, secondDraft.Text);
+        Assert.AreEqual(0, secondDraft.Writes);
+
+        var originalDraft = new Editor(draft.Text, selected);
+        var edit = rewrite.Replacement(revision);
+        Assert.AreEqual(EditOutcome.Applied, edit.Apply(originalDraft));
+        Assert.AreEqual(EditOutcome.AlreadyUsed, edit.Apply(originalDraft));
+        Assert.AreEqual(greeting + revision + signature, originalDraft.Text);
+        Assert.AreEqual(1, originalDraft.Writes);
+    }
+
+    private sealed class Editor(string text, (int, int) selection) : IReviewHost
+    {
+        public bool IsCurrent { get; init; } = true;
+        public string Text { get; private set; } = text;
+        public int Writes { get; private set; }
+
+        public string Read() => Text;
+        public bool Select(int start, int end) { selection = (start, end); return true; }
+        public bool HasSelection(int start, int end) => selection == (start, end);
+        public void Replace(string replacement)
+        {
+            Writes++;
+            Text = Text[..selection.Item1] + replacement + Text[selection.Item2..];
+        }
+    }
+}

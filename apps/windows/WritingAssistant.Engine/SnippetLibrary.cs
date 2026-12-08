@@ -1,0 +1,139 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using TypeOn.Preferences;
+using TypeOn.Snippets;
+
+namespace WritingAssistant.Engine;
+
+public sealed class SnippetLibrary(string directory)
+{
+    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromSeconds(5),
+        MaxResponseContentBufferSize = 8 * 1024 * 1024,
+    };
+
+    public Snippet[] Personal(PreferenceAccount? account) => WithPersonal(account, (_, collection) => collection.Snippets);
+
+    public void SavePersonal(PreferenceAccount? account, Snippet snippet)
+    {
+        snippet.Validate();
+        WithPersonal(account, (path, collection) =>
+        {
+            Snippet[] saved = collection.Snippets;
+            int index = Array.FindIndex(saved, item => item.Id == snippet.Id);
+            if ((index < 0 && saved.Length >= SnippetCollection.Capacity) ||
+                saved.Any(item => item.Id != snippet.Id && item.Keyword.Equals(snippet.Keyword, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Use a unique keyword and keep up to 100 snippets in a collection.");
+            if (index < 0)
+                saved = [.. saved, snippet];
+            else
+                saved[index] = snippet;
+            (collection with { Snippets = saved }).Save(path);
+            return saved;
+        });
+    }
+
+    public SnippetImportResult ImportPersonal(PreferenceAccount? account, SnippetImport import) =>
+        WithPersonal(account, (path, collection) =>
+        {
+            var (replacement, result) = import.Apply(collection, null);
+            if (!ReferenceEquals(replacement, collection))
+                replacement.Save(path);
+            return result;
+        });
+
+    public bool UndoPersonalImport(PreferenceAccount? account, Guid receipt) =>
+        WithPersonal(account, (path, collection) =>
+        {
+            if (collection.UndoImport(receipt, null) is not { } replacement)
+                return false;
+            replacement.Save(path);
+            return true;
+        });
+
+    public async Task<SnippetCatalog> ReadShared(PreferenceAccount account, string key, CancellationToken cancellationToken)
+    {
+        var catalog = await ReadResponse<SnippetCatalog>(account, key, HttpMethod.Get, "", null, cancellationToken).ConfigureAwait(false);
+        if (catalog.Account != account.Id || catalog.Groups is null)
+            throw new InvalidDataException("The service returned a different account.");
+        foreach (var group in catalog.Groups)
+        {
+            if (!PreferenceAccount.ValidId(group.Id) || group.Snippets is null)
+                throw new InvalidDataException("The service returned an invalid group.");
+            foreach (var snippet in group.Snippets)
+                snippet.Validate();
+        }
+        return catalog;
+    }
+
+    public Task<Snippet> Publish(PreferenceAccount account, string key, string group, Snippet snippet, CancellationToken cancellationToken)
+    {
+        snippet.Validate();
+        return ReadResponse<Snippet>(account, key, HttpMethod.Put, GroupPath(group) + $"/{snippet.Id}",
+            JsonContent.Create(snippet, options: PreferenceFiles.Json), cancellationToken);
+    }
+
+    public Task<SnippetImportResult> ImportShared(PreferenceAccount account, string key, string group, SnippetImport import,
+        CancellationToken cancellationToken)
+    {
+        string path = GroupPath(group) + "/imports";
+        var body = new ReadOnlyMemoryContent(import.FileBytes);
+        body.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return ReadResponse<SnippetImportResult>(account, key, HttpMethod.Post, path, body, cancellationToken);
+    }
+
+    public async Task<bool> UndoSharedImport(PreferenceAccount account, string key, string group, Guid receipt,
+        CancellationToken cancellationToken)
+    {
+        using var response = await Send(account, key, HttpMethod.Post, GroupPath(group) + $"/imports/{receipt}/undo",
+            null, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            return false;
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
+
+    private T WithPersonal<T>(PreferenceAccount? account, Func<string, SnippetCollection, T> action)
+    {
+        string profile = account is null ? "local" : PreferenceProfiles.ProfileId(account);
+        string path = Path.GetFullPath(Path.Combine(directory, "snippets", profile + ".json"));
+        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant())));
+        using var gate = new Mutex(false, @"Local\TypeOn.Snippets." + hash);
+        try
+        {
+            if (!gate.WaitOne(TimeSpan.FromSeconds(5)))
+                throw new IOException("The snippet collection is busy. Try again.");
+        }
+        catch (AbandonedMutexException) { }
+        try { return action(path, SnippetCollection.Read(path)); }
+        finally { gate.ReleaseMutex(); }
+    }
+
+    private static string GroupPath(string group) => PreferenceAccount.ValidId(group) ? "/" + group :
+        throw new ArgumentException("Invalid snippet group.", nameof(group));
+
+    private static async Task<T> ReadResponse<T>(PreferenceAccount account, string key, HttpMethod method, string path,
+        HttpContent? body, CancellationToken cancellationToken)
+    {
+        using var response = await Send(account, key, method, path, body, cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<T>(PreferenceFiles.Json, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidDataException("The service returned an empty response.");
+    }
+
+    private static async Task<HttpResponseMessage> Send(PreferenceAccount account, string key, HttpMethod method, string path,
+        HttpContent? body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage { Method = method, Content = body };
+        account = PreferenceAccount.Create(account.Endpoint, account.Id);
+        if (!PreferenceAccount.ValidAccessKey(key))
+            throw new ArgumentException("The access key has the wrong format.");
+        request.RequestUri = new Uri(new Uri(account.Endpoint), $"v1/snippets/{account.Id}{path}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        return await Http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+}
