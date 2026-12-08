@@ -1,15 +1,30 @@
 **/bin/
 **/obj/
+**/node_modules/
 .vs/
+*.user
+*.suo
 engine/target/
 TestResults/
+/artifacts/
+/tmp/
 apps/word/dist/
 apps/browser/dist/
 apps/google-docs/dist/
 apps/google-docs/dist-native/
-services/source-matches/node_modules/
-services/ai-text/node_modules/
 services/ai-text/model/
+
+# Local recordings, traces, and test profiles
+/evidence/
+
+# Local credentials and signing material
+.env
+.env.*
+!.env.example
+*.dpapi
+*.pfx
+*.p12
+*.pvk
 
 # BEGIN AI-DLC:gitignore
 # AI-DLC: local working files
