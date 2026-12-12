@@ -4,6 +4,25 @@ use crate::{
     text::{Word, horizontal, preserve_case, sentence_boundary},
 };
 
+// The same auxiliary governs the base form in "she won't go" and
+// "won't she go?". A missing apostrophe can be fixed independently.
+fn negative_auxiliary(word: &str) -> bool {
+    matches!(
+        word,
+        "didn't" | "didnt"
+            | "doesn't" | "doesnt"
+            | "don't" | "dont"
+            | "can't" | "cant"
+            | "couldn't" | "couldnt"
+            | "wouldn't" | "wouldnt"
+            | "won't" | "wont"
+            | "shouldn't" | "shouldnt"
+            | "mustn't" | "mustnt"
+            | "mightn't" | "mightnt"
+            | "needn't" | "neednt"
+    )
+}
+
 pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<Edit>) {
     let mut possible_subjunctive = false;
     for (index, pair) in words.windows(2).enumerate() {
@@ -70,6 +89,7 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
             )
         });
         let dependent = mandative
+            || prior.is_some_and(|p| negative_auxiliary(&p.lower))
             || prior.is_some_and(|p| {
                 matches!(
                     p.lower.as_str(),
@@ -88,22 +108,6 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
                         | "may"
                         | "might"
                         | "must"
-                        | "couldnt"
-                        | "wouldnt"
-                        | "shouldnt"
-                        | "wont"
-                        | "didnt"
-                        | "doesnt"
-                        | "dont"
-                        | "cant"
-                        | "didn't"
-                        | "doesn't"
-                        | "don't"
-                        | "can't"
-                        | "couldn't"
-                        | "won't"
-                        | "wouldn't"
-                        | "shouldn't"
                         | "let"
                 )
             });
@@ -135,30 +139,11 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
             // In "what I did went wrong", did ends the preceding clause.
             && (!matches!(right, "did" | "does") || direct || prior.is_none_or(|p|
                 matches!(p.lower.as_str(), "and" | "but" | "because" | "when" | "if" | "then" | "so")))
-            && matches!(
-                right,
-                "did"
-                    | "didnt" | "doesnt" | "dont" | "cant"
-                    | "couldnt" | "wouldnt" | "shouldnt" | "wont"
-                    | "mustnt" | "mightnt" | "neednt"
-                    | "mustn't" | "mightn't" | "needn't"
-                    | "didn't"
-                    | "does"
-                    | "doesn't"
-                    | "don't"
-                    | "can"
-                    | "can't"
-                    | "could"
-                    | "couldn't"
-                    | "would"
-                    | "wouldn't"
-                    | "will"
-                    | "won't"
-                    | "should"
-                    | "shouldn't"
-                    | "must"
-                    | "might"
-            )
+            && (negative_auxiliary(right)
+                || matches!(
+                    right,
+                    "did" | "does" | "can" | "could" | "would" | "will" | "should" | "must" | "might"
+                ))
         {
             check_base_verb(text, second, second.end, &words[index + 2..], edits);
         }
@@ -174,26 +159,12 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
         }
 
         // A reordered modal may still need a separate base verb correction.
-        if matches!(
-            left,
-            "did"
-                | "didnt"
-                | "doesnt"
-                | "dont"
-                | "cant"
-                | "didn't"
-                | "does"
-                | "doesn't"
-                | "do"
-                | "don't"
-                | "can"
-                | "can't"
-                | "could"
-                | "couldn't"
-                | "will"
-                | "would"
-                | "should"
-        ) && matches!(right, "he" | "she" | "it" | "we" | "i" | "they" | "you")
+        if (negative_auxiliary(left)
+            || matches!(
+                left,
+                "did" | "does" | "do" | "can" | "could" | "will" | "would" | "should" | "must" | "might"
+            ))
+            && matches!(right, "he" | "she" | "it" | "we" | "i" | "they" | "you")
             && (inverted
                 || direct
                 || prior.is_some_and(|p| {

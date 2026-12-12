@@ -199,3 +199,32 @@ Continued from `a7e258c` with a clean working tree. The commands for the isolate
 Rust, Cargo, the release Wasm and the .NET SDK remain unavailable in this checkout. No tools or packages were downloaded. Run Rust tests and formatting, rebuild the native and Wasm checker and companion packages, then repeat parity, accuracy, latency and packaged checks in an equipped offline checkout. There is no new correction score or engine timing. The citation service tests also need their local dependencies.
 
 The Windows build and integrated tests, UI automation, local QA server and deployment remain on hold. The managed checker boundary and new Windows test methods still need the full build. Rendering, motion, keyboard and screen reader behavior, live editing and Undo, installed add-ins and account flows remain unverified. No live document, editor or account was used.
+
+## Launcher timing, checker responses and Word cleanup on 13 December 2026
+
+Continued from a clean working tree at `d0b783b`. The commands for this pass are in `apps/qa/README.md`. The earlier entries describe their own revisions.
+
+### Implemented
+
+- Separated the Windows launcher's animation timing from drawing. With motion disabled, a check that ends within 320 ms now retires the busy indicator immediately. The typing deadline and the later idle deadline are scheduled separately. With motion enabled, the accessible name follows the busy state even during the last frames of the animation. The launcher stops requesting frames while idle.
+- A narrow Windows review pane gives the suggestion picker its own row and places the arrows and position count below it. It recalculates the layout when text scale or available width changes.
+- The managed checker parser rejects ambiguous ranges, repeated occurrence IDs, incomplete metadata and mismatched guide responses before review. New field snapshots, focus invalidation and shutdown cancel obsolete guide lookups. A failed cancellation callback no longer stops subsequent work. Automatic checks of the built-in draft still use the local engine only.
+- Word groups annotation cleanup by paragraph, rechecks ownership after the host read and falls back to individual paragraphs if a batch fails. Unconfirmed IDs cannot trigger deletion of unrelated marks. Annotation creation indexes each paragraph's findings once and keeps the existing 24-mark limit.
+- Rust uses the same negative auxiliaries in statements and inverted questions. This protects the base form in questions such as “Mustn’t she have a key?” and allows a correction in “Why won't he goes home?” Added a combined agreement and apostrophe rule for a sentence-leading pronoun, with grammar, punctuation and personal dictionary controls. Added 17 everyday cases, including seven unchanged controls. The English evaluation labels are unchanged.
+
+### Verified offline
+
+Each of three consecutive runs on Node 24.13.0 and PowerShell 7.7.0 passed the following checks.
+
+- **175 isolated JavaScript tests**. With 24 marks spread over 1, 2, 4, 8 or 24 paragraphs, simulated Word cleanup fell from 48 host syncs to two in every layout. Missing paragraphs, removed marks, ownership changes and ambiguous ID lists were exercised separately. This counts calls in the simulated host. Live Word latency remains unknown.
+- **598 draft and document assertions** and **242 managed parser and queue assertions**. The parser initially accepted ten malformed cases. The revised checks also cover 100 cancellations, shutdown, transport failures and a throwing cancellation callback. The production managed parser and worker ran in memory with synthetic data and injected analysis callbacks.
+- **594 synthetic replies** built from 236 English and 358 multilingual examples. JavaScript supplied the labeled ranges and expected text. Both Windows editing models reproduced that text from the parsed replies, including when the edits were presented in reverse order. This checks UTF-16 offsets, serialization and edit application independently of engine detection.
+- **39,214 layout, placement and timing assertions**. The production calculations ran against widths from 160 to 2,000 effective pixels at seven text scales, four simulated work areas at five display scales, and synthetic clock values for reduced motion, typing, hover reversal and hiding.
+
+The separate source audit parsed 193 C# files, 26 PowerShell scripts, 12 Windows XML documents, 87 JavaScript files and five stylesheet combinations. It checked 124 Windows labels, 88 handler references, six headings, six live statuses, ten Windows contrast pairs and 30 companion color pairs. All 167 everyday input rows are distinct and 58 are unchanged controls. The seven new combined-rule mappings agree with the expected examples in the source. These are static checks.
+
+### Remaining verification
+
+Rust, Cargo, rustfmt, the release Wasm, the .NET SDK and the citation service dependency were unavailable locally. No dependencies were downloaded. The new Rust rules and tests have not been compiled or run. In an equipped offline checkout, run Rust formatting and tests, rebuild the native and Wasm checker and companion packages, then run parity, packaged examples, accuracy and latency evaluations. There is no new accuracy score or measured Rust speedup.
+
+The Windows application build, integrated test suite, UI automation, local QA server and deployment remain on hold. Native interop, actual rendering and animation, screen reader output, keyboard navigation, live editing and Undo, installed add-ins, real accounts and guide transport still need verification. The isolated runs used no network, live editor or user document.

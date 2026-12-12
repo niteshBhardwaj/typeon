@@ -22,15 +22,21 @@ node --import ./apps/qa/offline-guard.mjs --test --test-reporter=spec --test-ski
 
 The filter uses test names. Recheck the selection when adding or renaming tests that need a host, server or compiled assets. The preloaded guard throws on unmocked global fetch, TCP connection and listener calls. Its protection is limited to these APIs in the test processes.
 
-## Check the draft and document models in memory
+## Check the Windows models in memory
 
-Use a fresh PowerShell 7.5 or later process. The script uses the bundled Roslyn compiler to run the production draft and document types with the suggestion record in memory. It checks edit ordering, stale text, UTF-16 boundaries, previews and dismissal history. It leaves the Windows project, native checker and installed editors untouched.
+Use a fresh PowerShell 7.5 or later process for each script. The scripts use the bundled Roslyn compiler to run selected production types in memory. They leave the Windows project, native checker and installed editors untouched.
+
+- The draft check covers edit ordering, stale text, UTF-16 boundaries, previews and dismissal history.
+- The checker script exercises the managed response parser and the paragraph queue with injected callbacks. The native client is replaced by a stub that fails on use. Node 24 prepares synthetic replies from the English and multilingual labels. The script compares JavaScript substitution with Windows draft and document edits. Measuring correction accuracy still requires a built engine.
+- The layout check supplies synthetic times, text scales and display dimensions to the production launcher timing, placement and sizing code. It covers motion changes and timer deadlines without rendering any controls.
 
 ```powershell
 $env:POWERSHELL_TELEMETRY_OPTOUT = '1'
 $env:POWERSHELL_UPDATECHECK = 'Off'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 pwsh -NoLogo -NoProfile -NonInteractive -File ./apps/qa/verify-draft-model.ps1
+pwsh -NoLogo -NoProfile -NonInteractive -File ./apps/qa/verify-checker-model.ps1
+pwsh -NoLogo -NoProfile -NonInteractive -File ./apps/qa/verify-layout-model.ps1
 ```
 
 Run the full Windows build and test suite separately when the required SDK and testing permissions are available.
@@ -39,7 +45,7 @@ Run the full Windows build and test suite separately when the required SDK and t
 
 From the repository root run `./apps/qa/verify-workspace-source.ps1` in PowerShell. It reads the launcher XAML and C# files without starting the app or requesting a build. It checks control labels, handler references, headings, live status attributes and theme colors. The project checks for at least 3 to 1 contrast for the editor outline and 4.5 to 1 for brand text.
 
-For the live review pass, change Windows text size while Proofread is open. At the same window width, the editor and suggestions should stack when both no longer fit. Repeat with the shortcut fields in Preferences. Check that neither page scrolls horizontally. In a contrast theme, focus the editor, move to a suggestion and confirm the draft is drawn only once. With animations off, check that the status remains readable without a moving progress bar.
+For the live review pass, change Windows text size while Proofread is open. At the same window width, the editor and suggestions should stack when both no longer fit. On a narrow pane, check that the suggestion picker spans the row, the arrows appear below it and the position updates as you navigate. Repeat the resize check with the shortcut fields in Preferences. Check that neither page scrolls horizontally. In a contrast theme, focus the editor, move to a suggestion and confirm the draft is drawn only once. With animations off, confirm that the status remains readable without a moving progress bar and the launcher stops announcing analysis after a quick check.
 
 ## Verify packaged files offline
 

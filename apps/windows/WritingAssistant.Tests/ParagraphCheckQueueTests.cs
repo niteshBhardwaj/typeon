@@ -141,6 +141,25 @@ public sealed class ParagraphCheckQueueTests
         Assert.IsTrue(checks.TryPublish(await Next(posted), check => Assert.IsNotNull(check.Result)));
     }
 
+    [TestMethod]
+    public async Task NewSnapshotCancelsInFlightGuideWithoutWaitingForItsTimeout()
+    {
+        var posted = Channel.CreateUnbounded<ParagraphCheck>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var checks = new ParagraphCheckQueue(check => posted.Writer.TryWrite(check), ReplyFor, TimeSpan.Zero);
+        checks.ScheduleWithGuide(Request(1), async (snapshot, token) =>
+        {
+            entered.SetResult();
+            await Task.Delay(Timeout.Infinite, token);
+            return ReplyFor(snapshot);
+        });
+        await entered.Task.WaitAsync(WaitLimit);
+        checks.Schedule(Request(2));
+        var next = await Next(posted);
+        Assert.AreEqual(2ul, next.Request.Revision);
+        Assert.IsTrue(checks.TryPublish(next, accepted => Assert.IsNotNull(accepted.Result)));
+    }
+
     private static AnalysisRequest Request(ulong revision) =>
         new(CheckerClient.SupportedSchemaVersion, "editor", "draft-a", revision, "en-US", "We was ready.", 1);
 

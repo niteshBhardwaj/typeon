@@ -37,6 +37,20 @@ pub(super) fn check(
             .filter(|_| word.lower != "ive" || word.is_lowercase() || prev.is_empty())
             .or_else(|| negative_contraction(prev, word.text));
         let (rule, category, replacement, explanation) = match (prev, word.lower.as_str(), next) {
+            // Only combine agreement and punctuation for a sentence-leading
+            // pronoun. A conjunction or an "if" clause can change agreement.
+            _ if options.grammar
+                && options.punctuation
+                && let Some(correct) = negative_agreement(prev, word.text)
+                && leading_subject(text, words, i) =>
+            {
+                (
+                    "grammar.negative-agreement",
+                    "grammar",
+                    correct,
+                    "Match the negative verb to the subject and add its apostrophe.",
+                )
+            }
             _ if let Some(short) = contraction => (
                 "punctuation.contraction",
                 "punctuation",
@@ -568,6 +582,29 @@ fn scheduled_trip(text: &str, words: &[Word<'_>], i: usize) -> bool {
         && phrase
             .windows(2)
             .all(|p| horizontal(&text[p[0].end..p[1].start]))
+}
+
+fn leading_subject(text: &str, words: &[Word<'_>], verb: usize) -> bool {
+    let Some(index) = verb.checked_sub(1) else {
+        return false;
+    };
+    let start = words[index].start;
+    let before = if index == 0 { 0 } else { words[index - 1].end };
+    let gap = text[before..start].trim_end_matches([' ', '\t']);
+    (index == 0 && gap.is_empty()) || gap.ends_with(['.', '?', '!', '\n', '\r'])
+}
+
+pub(super) fn negative_agreement(subject: &str, word: &str) -> Option<&'static str> {
+    match (subject, word) {
+        ("we" | "you" | "they", "isnt") => Some("aren't"),
+        ("he" | "she" | "it", "arent") => Some("isn't"),
+        ("we" | "you" | "they", "wasnt") => Some("weren't"),
+        ("he" | "she" | "it" | "i", "werent") => Some("wasn't"),
+        ("we" | "you" | "they" | "i", "hasnt") => Some("haven't"),
+        ("he" | "she" | "it", "havent") => Some("hasn't"),
+        ("we" | "you" | "they" | "i", "doesnt") => Some("don't"),
+        _ => None,
+    }
 }
 
 // Require a directly connected subject. "Wont" is a valid noun in

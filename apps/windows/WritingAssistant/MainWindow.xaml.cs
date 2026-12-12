@@ -115,11 +115,14 @@ public sealed partial class MainWindow : Window
             {
                 HostWindow host = paragraph.Field.Window;
                 var settings = Volatile.Read(ref writingSnapshot);
-                paragraphChecks.Schedule(new(CheckerClient.SupportedSchemaVersion,
+                var request = new AnalysisRequest(CheckerClient.SupportedSchemaVersion,
                     FormattableString.Invariant($"{host.ProcessId}:{host.Handle}"), paragraph.Field.RuntimeId,
                     (ulong)paragraph.Revision, settings.Preferences.Locale, paragraph.Text, settings.Version,
-                    settings.Preferences.Options, settings.Preferences.LanguageMode), settings.Account is { } account ?
-                    request => AnalyzeWithGuide(request, account) : null);
+                    settings.Preferences.Options, settings.Preferences.LanguageMode);
+                if (settings.Account is { } account)
+                    paragraphChecks.ScheduleWithGuide(request, (snapshot, token) => AnalyzeWithGuide(snapshot, account, token));
+                else
+                    paragraphChecks.Schedule(request);
             }
         }, trace is null ? null : trace.Reading,
             target => queue.TryEnqueue(() => UpdateTarget(target)), invalidated: keepNotepad =>
@@ -223,6 +226,7 @@ public sealed partial class MainWindow : Window
                     return;
                 ArrangeProofreading(ProofreadLayout.ActualWidth);
                 ArrangeShortcutFields(ShortcutFields.ActualWidth);
+                ArrangeSuggestionNavigation(SuggestionNavigation.ActualWidth);
             });
 
         void SystemColorsChanged(Windows.UI.ViewManagement.UISettings sender, object args) =>

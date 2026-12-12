@@ -402,6 +402,7 @@ fn detect(text: &str) -> Option<Language> {
                         && crate::context::invitation_verb(&b.lower))
                     || crate::context::missing_im(&a.lower, b.text)
                     || crate::context::negative_contraction(&a.lower, b.text).is_some()
+                    || crate::context::negative_agreement(&a.lower, b.text).is_some()
                     || crate::context::missing_contraction(&a.lower, b.text).is_some()
                     || (a.lower == "its"
                         && matches!(b.text, "raining" | "snowing" | "been" | "not" | "a" | "an")))

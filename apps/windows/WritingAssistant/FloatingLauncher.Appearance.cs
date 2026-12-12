@@ -120,13 +120,9 @@ internal sealed partial class FloatingLauncher
         private readonly LauncherActivity activity = new();
         private bool pressed;
         private bool analyzing;
-        private bool showingCard;
-        private bool showingAnalysis;
         private int? count;
-        private long revealStarted;
-        private long analysisStarted;
+        private float? analysisPhase;
         private double revealAmount;
-        private double revealFrom;
 
         internal LauncherIcon(bool taskbarForQa) : base("TypeOn Floating Launcher", 0, taskbarForQa)
         {
@@ -184,10 +180,7 @@ internal sealed partial class FloatingLauncher
             count = nextCount;
             analyzing = pending;
             if (reset)
-            {
                 activity.Reset();
-                analysisStarted = 0;
-            }
             if (textChanged)
                 activity.ObserveEdit(Stopwatch.GetElapsedTime(0));
             Animate();
@@ -208,49 +201,22 @@ internal sealed partial class FloatingLauncher
 
         private void Animate(bool immediate = false)
         {
-            bool animate = Visible && MotionEnabled;
-            var now = Stopwatch.GetElapsedTime(0);
-            var remaining = activity.Remaining(now);
-            if (Visible && (analyzing || activity.IsTyping(now)))
-            {
-                if (analysisStarted == 0)
-                    analysisStarted = Stopwatch.GetTimestamp();
-            }
-            else if (!Visible || analysisStarted != 0 && Stopwatch.GetElapsedTime(analysisStarted).TotalMilliseconds >= 320)
-                analysisStarted = 0;
-
-            showingAnalysis = analysisStarted != 0;
-            string label = showingAnalysis ? $"{Text}, analyzing text" : count is int total ? $"{Text}, {SuggestionCount(total)}" : Text;
+            var frame = activity.Frame(Stopwatch.GetElapsedTime(0), Visible, Revealed || count is not null,
+                analyzing, MotionEnabled, immediate);
+            analysisPhase = frame.AnalysisPhase;
+            string label = frame.Busy ? $"{Text}, analyzing text" : count is int total ? $"{Text}, {SuggestionCount(total)}" : Text;
             if (AccessibleName != label)
                 AccessibleName = label;
-            bool show = Visible && (Revealed || count is not null || showingAnalysis || remaining > TimeSpan.Zero);
-            if (show != showingCard)
+            if (frame.Reveal != revealAmount)
             {
-                showingCard = show;
-                revealFrom = revealAmount;
-                revealStarted = Stopwatch.GetTimestamp();
-            }
-            double progress = revealStarted != 0 && animate && !immediate
-                ? Math.Min(1, Stopwatch.GetElapsedTime(revealStarted).TotalMilliseconds / (show ? 220 : 180)) : 1;
-            double target = show ? 1 : 0;
-            double next = progress == 1 ? target : revealFrom + (target - revealFrom) * (1 - Math.Pow(1 - progress, 3));
-            if (next != revealAmount)
-            {
-                revealAmount = next;
+                revealAmount = frame.Reveal;
                 UpdateSurfaceRegion();
             }
-            if (progress == 1)
-                revealStarted = 0;
-
-            bool animating = animate && (revealStarted != 0 || showingAnalysis);
-            motion.Interval = animating ? 15 :
-                Math.Max(15, (int)Math.Ceiling(remaining.TotalMilliseconds));
-            motion.Enabled = Visible && (animating || remaining > TimeSpan.Zero);
+            if (frame.NextUpdate > TimeSpan.Zero)
+                motion.Interval = Math.Max(15, (int)Math.Ceiling(frame.NextUpdate.TotalMilliseconds));
+            motion.Enabled = frame.NextUpdate > TimeSpan.Zero;
             Invalidate();
         }
-
-        private float AnalysisPhase => analysisStarted != 0 && MotionEnabled
-            ? (float)(Stopwatch.GetElapsedTime(analysisStarted).TotalMilliseconds / 680 % 1) : 0;
 
         protected override void OnPaint(PaintEventArgs args)
         {
@@ -274,7 +240,7 @@ internal sealed partial class FloatingLauncher
             if (tile > 0)
             {
                 var mark = new Rectangle((iconWidth - tile) / 2, (iconRowHeight - tile) / 2, tile, tile);
-                DrawMark(g, mark, ScaleDip(8), Colors, analysisStarted != 0 ? AnalysisPhase : null);
+                DrawMark(g, mark, ScaleDip(8), Colors, analysisPhase);
             }
             int detailsHeight = Math.Min(Height, ScaleDip(RevealedHeightDip)) - iconRowHeight;
             int labelHeight = Math.Min(detailsHeight, ScaleDip(54));

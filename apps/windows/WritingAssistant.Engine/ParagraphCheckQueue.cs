@@ -19,6 +19,8 @@ public sealed class ParagraphCheckQueue : IDisposable
     private readonly TimeSpan debounce;
     private Work? current;
     private ParagraphCheck? completed;
+    private CancellationTokenSource? runningGuide;
+    private Task guideCancellation = Task.CompletedTask;
     private bool disposed;
 
     public ParagraphCheckQueue(Action<ParagraphCheck> ready)
@@ -35,13 +37,22 @@ public sealed class ParagraphCheckQueue : IDisposable
         _ = Task.Run(RunAsync);
     }
 
-    public void Schedule(AnalysisRequest request, Func<AnalysisRequest, Task<AnalysisResult>>? analyzeWithGuide = null)
+    public void Schedule(AnalysisRequest request, Func<AnalysisRequest, Task<AnalysisResult>>? analyzeWithGuide = null) =>
+        Enqueue(request, analyzeWithGuide is null ? null : (snapshot, _) => analyzeWithGuide(snapshot));
+
+    public void ScheduleWithGuide(AnalysisRequest request,
+        Func<AnalysisRequest, CancellationToken, Task<AnalysisResult>> analyzeWithGuide) =>
+        Enqueue(request, analyzeWithGuide);
+
+    private void Enqueue(AnalysisRequest request,
+        Func<AnalysisRequest, CancellationToken, Task<AnalysisResult>>? analyzeWithGuide)
     {
         lock (gate)
         {
             if (disposed)
                 return;
 
+            CancelGuide();
             current = new Work(request, Stopwatch.GetTimestamp(), analyzeWithGuide);
             completed = null;
             pending.Writer.TryWrite(current);
@@ -84,21 +95,47 @@ public sealed class ParagraphCheckQueue : IDisposable
             if (delay > TimeSpan.Zero)
                 await Task.Delay(delay).ConfigureAwait(false);
 
-            if (!IsCurrent(work))
-                continue;
+            CancellationTokenSource? guide = null;
+            lock (gate)
+            {
+                if (!ReferenceEquals(work, current))
+                    continue;
+                if (work.AnalyzeWithGuide is not null)
+                    runningGuide = guide = new();
+            }
 
             AnalysisResult? result;
             long started = Stopwatch.GetTimestamp();
             try
             {
                 result = work.AnalyzeWithGuide is { } withGuide
-                    ? await withGuide(work.Request).ConfigureAwait(false) : analyze(work.Request);
+                    ? await withGuide(work.Request, guide!.Token).ConfigureAwait(false) : analyze(work.Request);
             }
             catch (Exception error) when (error is InvalidOperationException or InvalidDataException or
                 DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or NotSupportedException or JsonException or
                 OperationCanceledException or HttpRequestException or IOException or TimeoutException)
             {
                 result = null;
+            }
+            finally
+            {
+                if (guide is not null)
+                {
+                    Task cancellation;
+                    lock (gate)
+                    {
+                        runningGuide = null;
+                        cancellation = guideCancellation;
+                        guideCancellation = Task.CompletedTask;
+                    }
+                    try { await cancellation.ConfigureAwait(false); }
+                    catch (AggregateException)
+                    {
+                        // CancelAsync aggregates failures from registered callbacks.
+                        // The retired lookup cannot publish or stop the next check.
+                    }
+                    finally { guide.Dispose(); }
+                }
             }
 
             if (result is not null && !result.Matches(work.Request))
@@ -115,10 +152,15 @@ public sealed class ParagraphCheckQueue : IDisposable
         }
     }
 
-    private bool IsCurrent(Work work)
+    // Called under gate. Never invoke a guide's cancellation callbacks on the
+    // focus thread or dispose its source while those callbacks are running.
+    private void CancelGuide()
     {
-        lock (gate)
-            return ReferenceEquals(work, current);
+        if (runningGuide is not null)
+        {
+            guideCancellation = runningGuide.CancelAsync();
+            runningGuide = null;
+        }
     }
 
     private static AnalysisResult AnalyzeLocally(AnalysisRequest request)
@@ -129,6 +171,7 @@ public sealed class ParagraphCheckQueue : IDisposable
 
     private void ClearPending()
     {
+        CancelGuide();
         current = null;
         completed = null;
         pending.Reader.TryRead(out _);
@@ -146,5 +189,6 @@ public sealed class ParagraphCheckQueue : IDisposable
         }
     }
 
-    private sealed record Work(AnalysisRequest Request, long QueuedAt, Func<AnalysisRequest, Task<AnalysisResult>>? AnalyzeWithGuide);
+    private sealed record Work(AnalysisRequest Request, long QueuedAt,
+        Func<AnalysisRequest, CancellationToken, Task<AnalysisResult>>? AnalyzeWithGuide);
 }

@@ -1,5 +1,7 @@
 # TypeOn on Windows
 
+For [isolated offline checks](apps/qa/README.md), use the local Node and PowerShell scripts. They exercise review behavior, checker responses and layout calculations without installing dependencies, launching the application or opening a server.
+
 ## Build and test the current checkout
 
 Double-click [Run-TypeOn.cmd](Run-TypeOn.cmd) in File Explorer, or run `bash ./run-typeon.sh` in Git Bash. It checks the desktop components and Rust engine against their respective build outputs and rebuilds if files are stale or missing. TypeOn starts at the right edge of the screen. Click the floating icon to open it. Use `bash ./run-typeon.sh --build` to explicitly build before launch.

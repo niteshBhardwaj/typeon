@@ -1,13 +1,21 @@
 namespace WritingAssistant.Badge;
 
+public readonly record struct LauncherFrame(double Reveal, float? AnalysisPhase, bool Busy, TimeSpan NextUpdate);
+
 public sealed class LauncherActivity
 {
     private static readonly TimeSpan TypingPause = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan IdleDisplay = TimeSpan.FromSeconds(4.5);
+    private static readonly TimeSpan MinimumAnimation = TimeSpan.FromMilliseconds(320);
     private TimeSpan? lastEdit;
+    private TimeSpan? analysisStarted;
+    private TimeSpan? revealStarted;
+    private double revealFrom;
+    private double reveal;
+    private bool expanded;
 
     public void ObserveEdit(TimeSpan now) => lastEdit = now;
-    public void Reset() => lastEdit = null;
+    public void Reset() => lastEdit = analysisStarted = null;
 
     public TimeSpan Remaining(TimeSpan now)
     {
@@ -16,4 +24,46 @@ public sealed class LauncherActivity
     }
 
     public bool IsTyping(TimeSpan now) => lastEdit is { } edit && now - edit < TypingPause;
+
+    public LauncherFrame Frame(TimeSpan now, bool visible, bool pinned, bool pending, bool motion, bool immediate = false)
+    {
+        bool typing = IsTyping(now);
+        bool busy = visible && (pending || typing);
+        if (busy)
+            analysisStarted ??= now;
+        else if (!visible || !motion || now - analysisStarted >= MinimumAnimation)
+            analysisStarted = null;
+
+        var remaining = Remaining(now);
+        bool show = visible && (pinned || analysisStarted.HasValue || remaining > TimeSpan.Zero);
+        if (show != expanded)
+        {
+            expanded = show;
+            revealFrom = reveal;
+            revealStarted = now;
+        }
+        double progress = motion && visible && !immediate && revealStarted is { } start
+            ? Math.Min(1, (now - start).TotalMilliseconds / (show ? 220 : 180)) : 1;
+        double target = show ? 1 : 0;
+        reveal = progress == 1 ? target : revealFrom + (target - revealFrom) * (1 - Math.Pow(1 - progress, 3));
+        if (progress == 1)
+            revealStarted = null;
+
+        // A static indicator still needs to retire at the typing deadline,
+        // independently of the longer delay before the launcher retracts.
+        var next = TimeSpan.Zero;
+        if (visible)
+        {
+            if (motion && (revealStarted.HasValue || analysisStarted.HasValue))
+                next = TimeSpan.FromMilliseconds(15);
+            else if (typing && !pending)
+                next = remaining - IdleDisplay;
+            else if (!pinned && !pending)
+                next = remaining;
+        }
+        float? phase = analysisStarted is { } since
+            ? motion ? (float)((now - since).TotalMilliseconds / 680 % 1) : 0
+            : null;
+        return new(reveal, phase, busy, next);
+    }
 }

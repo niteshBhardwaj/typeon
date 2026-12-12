@@ -186,16 +186,23 @@
                                 <ToggleButton x:Name="FilterStyleSuggestions" Content="Style" Tag="style" Click="FilterSampleSuggestions" />
                                 <ToggleButton x:Name="FilterPunctuationSuggestions" Tag="punctuation" Content="Punctuation" Click="FilterSampleSuggestions" />
                             </local:ActionRow>
-                            <Grid x:Name="SuggestionNavigation" Visibility="Collapsed" ColumnSpacing="6">
+                            <Grid x:Name="SuggestionNavigation" Visibility="Collapsed" ColumnSpacing="6" SizeChanged="LayoutSuggestionNavigation">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Button x:Name="PreviousDraftSuggestion" Content="&#x2039;" Click="PreviousSuggestion" AutomationProperties.Name="Previous suggestion" ToolTipService.ToolTip="Previous suggestion" />
+                                <Button x:Name="PreviousDraftSuggestion" Content="&#x2039;" MinWidth="36" Padding="8,4" Click="PreviousSuggestion" AutomationProperties.Name="Previous suggestion" ToolTipService.ToolTip="Previous suggestion" />
                                 <ComboBox x:Name="SampleSuggestionPicker" Grid.Column="1" AutomationProperties.Name="Choose a suggestion"
-                                          HorizontalAlignment="Stretch" SelectionChanged="SelectSampleSuggestion" />
-                                <Button x:Name="NextDraftSuggestion" Grid.Column="2" Content="&#x203A;" Click="NextSuggestion" AutomationProperties.Name="Next suggestion" ToolTipService.ToolTip="Next suggestion" />
+                                          HorizontalAlignment="Stretch" MinWidth="0" SelectionChanged="SelectSampleSuggestion" />
+                                <TextBlock x:Name="SuggestionPosition" Grid.Row="1" Grid.Column="1" Visibility="Collapsed"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                           AutomationProperties.AccessibilityView="Raw" />
+                                <Button x:Name="NextDraftSuggestion" Grid.Column="2" Content="&#x203A;" MinWidth="36" Padding="8,4" Click="NextSuggestion" AutomationProperties.Name="Next suggestion" ToolTipService.ToolTip="Next suggestion" />
                             </Grid>
                             <StackPanel x:Name="SampleSuggestions" Visibility="Collapsed" />
                             <local:ActionRow x:Name="DismissalActions" Visibility="Collapsed">

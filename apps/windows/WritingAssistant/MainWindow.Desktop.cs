@@ -98,11 +98,9 @@ public sealed partial class MainWindow
 
     private void ArrangeShortcutFields(double width)
     {
-        // Allow enough space for the longest modifier choice and the short key field.
-        double scale = WorkspaceTextScale;
-        double keyWidth = Math.Ceiling(120 * scale);
-        bool together = width >= Math.Ceiling(220 * scale) + 12 + keyWidth;
-        ShortcutKeyColumn.Width = new GridLength(together ? keyWidth : 0);
+        double keyWidth = WorkspaceSizing.ShortcutColumn(width, WorkspaceTextScale);
+        bool together = keyWidth > 0;
+        ShortcutKeyColumn.Width = new GridLength(keyWidth);
         ShortcutFields.ColumnSpacing = together ? 12 : 0;
         ShortcutFields.RowSpacing = together ? 0 : 8;
         Grid.SetColumn(ShortcutKey, together ? 1 : 0);
@@ -114,12 +112,9 @@ public sealed partial class MainWindow
 
     private void ArrangeProofreading(double width)
     {
-        // WinUI already reports effective pixels. Only additional text scaling
-        // needs extra room for the editor and the suggestion picker.
-        double scale = WorkspaceTextScale;
-        double reviewWidth = Math.Ceiling(336 * scale);
-        bool sideBySide = width >= Math.Ceiling(416 * scale) + 18 + reviewWidth;
-        SuggestionsColumn.Width = new GridLength(sideBySide ? reviewWidth : 0);
+        double reviewWidth = WorkspaceSizing.ReviewColumn(width, WorkspaceTextScale);
+        bool sideBySide = reviewWidth > 0;
+        SuggestionsColumn.Width = new GridLength(reviewWidth);
         ProofreadLayout.ColumnSpacing = sideBySide ? 18 : 0;
         ProofreadLayout.RowSpacing = sideBySide ? 0 : 16;
         Grid.SetColumn(SuggestionsPane, sideBySide ? 1 : 0);
@@ -127,6 +122,20 @@ public sealed partial class MainWindow
         Sample.MinHeight = sideBySide ? 336 : 180;
         ReturnToDraft.Visibility = sideBySide ? Visibility.Collapsed : Visibility.Visible;
         UpdateReviewShortcut();
+    }
+
+    private void LayoutSuggestionNavigation(object sender, SizeChangedEventArgs args) =>
+        ArrangeSuggestionNavigation(args.NewSize.Width);
+
+    private void ArrangeSuggestionNavigation(double width)
+    {
+        bool stacked = WorkspaceSizing.StackNavigation(width, WorkspaceTextScale);
+        Grid.SetColumn(SampleSuggestionPicker, stacked ? 0 : 1);
+        Grid.SetColumnSpan(SampleSuggestionPicker, stacked ? 3 : 1);
+        Grid.SetRow(PreviousDraftSuggestion, stacked ? 1 : 0);
+        Grid.SetRow(NextDraftSuggestion, stacked ? 1 : 0);
+        SuggestionNavigation.RowSpacing = stacked ? 6 : 0;
+        SuggestionPosition.Visibility = stacked ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private bool DraftReady => CanCheck && !checking && !draftCommandRunning && !string.IsNullOrWhiteSpace(Sample.Text);
@@ -461,6 +470,7 @@ public sealed partial class MainWindow
             writingSnapshot.Version != analysis.PreferencesVersion)
             return;
         var suggestion = visible[index];
+        SuggestionPosition.Text = $"{index + 1} of {visible.Length}";
         var content = new StackPanel { Spacing = 10 };
         content.Children.Add(new TextBlock { Text = Category(suggestion).ToUpperInvariant(), Style = WorkspaceLayout.Style("EyebrowStyle") });
         var context = new TextBlock { TextWrapping = TextWrapping.Wrap, Style = WorkspaceLayout.Style("SupportingTextStyle") };

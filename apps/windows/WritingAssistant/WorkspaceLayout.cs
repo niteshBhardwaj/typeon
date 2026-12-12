@@ -5,6 +5,27 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace WritingAssistant;
 
+// Widths are effective pixels. Only the additional text scale affects
+// how much space is needed for each label and its control.
+internal static class WorkspaceSizing
+{
+    internal static double ReviewColumn(double available, double scale)
+    {
+        double width = Math.Ceiling(336 * scale);
+        return available >= Math.Ceiling(416 * scale) + 18 + width ? width : 0;
+    }
+
+    internal static double ShortcutColumn(double available, double scale)
+    {
+        double width = Math.Ceiling(120 * scale);
+        return available >= Math.Ceiling(220 * scale) + 12 + width ? width : 0;
+    }
+
+    // Two arrow buttons and two gaps leave the rest for the category picker.
+    internal static bool StackNavigation(double available, double scale) =>
+        available < 2 * (36 + 6) + Math.Ceiling(196 * scale);
+}
+
 internal static class WorkspaceLayout
 {
     // Animate opacity on the compositor. No layout passes or delayed input.

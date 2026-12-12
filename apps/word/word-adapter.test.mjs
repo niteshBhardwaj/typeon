@@ -129,6 +129,70 @@ test("restoring actual adapter marks preserves other add-ins and verifies change
   assert.equal(host.history.length, 0);
 });
 
+test("cleanup batches only this review's marks, including partially removed and capped groups", async () => {
+  for (const count of [1, 2, 4, 8, 24]) {
+    const host = new FakeWord(Array(count).fill("teh ".repeat(24 / count + 1)));
+    const paragraphs = host.lines.map((text, i) => ({ text, paragraph: host.paragraph(i) }));
+    const items = paragraphs.flatMap(p => [...p.text.matchAll(/teh/g)].map(({ index }) =>
+      ({ ...p, start: index, end: index + 3 })));
+    const scope = { paragraphs, annotations: new Map() };
+    const adapter = new WordAdapter(host, true);
+    for (let i = 0; i < count; i++) host.annotations.set("other-" + i, i);
+    const unrelated = new Map(host.annotations);
+    assert.equal(await adapter.annotate(scope, items, current), "partial");
+    assert.equal(scope.annotations.size, 24);
+    host.annotations.delete("own-1");
+    host.syncs = 0;
+    await adapter.removeAnnotations(scope);
+    assert.equal(host.syncs, 2);
+    assert.deepEqual(host.annotations, unrelated);
+    assert.equal(scope.annotations.size, 0);
+    await adapter.removeAnnotations(scope);
+    assert.equal(host.syncs, 2);
+  }
+});
+
+test("one missing Word paragraph does not prevent other marks from being released", async () => {
+  const host = new FakeWord(["teh", "teh"]);
+  const adapter = new WordAdapter(host, true);
+  const items = [0, 1].map(i => change(host, i, 0, 3, "the"));
+  const scope = { paragraphs: items, annotations: new Map() };
+  assert.equal(await adapter.annotate(scope, items, current), "available");
+  host.annotations.set("unrelated", 1);
+  host.annotations.delete("own-0");
+  items[0].paragraph.getAnnotations = () => { throw new Error("Deleted paragraph"); };
+  await adapter.removeAnnotations(scope);
+  assert.deepEqual([...host.annotations.keys()], ["unrelated"]);
+  assert.equal(scope.annotations.size, 0);
+});
+
+test("ambiguous annotation replies fall back to the list without deleting unrelated IDs", async () => {
+  for (const ids of [["other", "extra"], [null], [""], ["other", "other"]]) {
+    const host = new FakeWord(["teh"]);
+    const adapter = new WordAdapter(host, true);
+    const item = change(host, 0, 0, 3, "the");
+    const scope = { paragraphs: [item], annotations: new Map() };
+    host.annotations.set("other", 0);
+    item.paragraph.insertAnnotations = () => ({ value: ids });
+    assert.equal(await adapter.annotate(scope, [item], current), "unavailable");
+    assert.equal(scope.annotations.size, 0);
+    assert.deepEqual([...host.annotations.keys()], ["other"]);
+  }
+});
+
+test("cleanup checks paragraph identity and ownership again after the host read", async () => {
+  const host = new FakeWord(["teh", "teh"]);
+  const adapter = new WordAdapter(host, true);
+  const items = [0, 1].map(i => change(host, i, 0, 3, "the"));
+  const scope = { paragraphs: items, annotations: new Map() };
+  await adapter.annotate(scope, items, current);
+  host.annotations.set("own-1", 0);
+  host.onSync = () => scope.annotations.delete("own-0");
+  await adapter.removeAnnotations(scope);
+  assert.deepEqual([...host.annotations.keys()], ["own-0", "own-1"]);
+  assert.equal(scope.annotations.size, 0);
+});
+
 test("Word checker rejects pending work on label changes and recovers from a failed dispatch", async () => {
   let notify;
   const access = { signal: {}, onChanged(callback) { notify = callback; } };

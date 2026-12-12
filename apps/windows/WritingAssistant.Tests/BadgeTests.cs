@@ -84,6 +84,20 @@ public sealed class BadgeTests
     }
 
     [TestMethod]
+    public void StaticLauncherRetiresQuickChecksAndWakesOnlyAtStateChanges()
+    {
+        var activity = new LauncherActivity();
+        LauncherFrame Frame(int ms, bool pending = false) => activity.Frame(TimeSpan.FromMilliseconds(ms),
+            visible: true, pinned: false, pending: pending, motion: false);
+        Assert.IsTrue(Frame(0, pending: true).Busy);
+        Assert.AreEqual(default(LauncherFrame), Frame(25));
+        activity.ObserveEdit(TimeSpan.FromSeconds(1));
+        Assert.AreEqual(TimeSpan.FromMilliseconds(750), Frame(1250).NextUpdate);
+        Assert.AreEqual(new LauncherFrame(1, null, false, TimeSpan.FromSeconds(4.5)), Frame(2000));
+        Assert.AreEqual(default(LauncherFrame), Frame(6500));
+    }
+
+    [TestMethod]
     public void DockedLauncherClampsVerticalDraggingAndRestoresTheDrop()
     {
         var work = new Rectangle(0, 44, 1280, 720);

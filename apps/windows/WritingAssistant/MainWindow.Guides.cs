@@ -8,11 +8,15 @@ public sealed partial class MainWindow
 {
     private readonly GuideClient guides = new();
 
-    private async Task<OrganizationGuide?> ReadGuide(PreferenceAccount account)
+    private async Task<OrganizationGuide?> ReadGuide(PreferenceAccount account, CancellationToken cancellation = default)
     {
         try
         {
-            return await guides.Read(account, ReadKey(account), preferenceLifetime.Token).ConfigureAwait(false);
+            using var linked = cancellation.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(preferenceLifetime.Token, cancellation) : null;
+            var token = linked?.Token ?? preferenceLifetime.Token;
+            token.ThrowIfCancellationRequested();
+            return await guides.Read(account, ReadKey(account), token).ConfigureAwait(false);
         }
         catch (Exception error) when (IsPreferenceError(error))
         {
@@ -20,9 +24,11 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task<AnalysisResult> AnalyzeWithGuide(AnalysisRequest request, PreferenceAccount? account)
+    private async Task<AnalysisResult> AnalyzeWithGuide(AnalysisRequest request, PreferenceAccount? account,
+        CancellationToken cancellation = default)
     {
-        var guide = account is null ? null : await ReadGuide(account).ConfigureAwait(false);
+        var guide = account is null ? null : await ReadGuide(account, cancellation).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
         using var checker = new CheckerClient();
         return checker.Analyze(request with { OrganizationGuide = guide });
     }

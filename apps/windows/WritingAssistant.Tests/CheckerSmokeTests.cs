@@ -59,6 +59,27 @@ public sealed class CheckerSmokeTests
     private sealed record Expected(string RuleId, int Start, int End, string Original, string Replacement);
 
     [TestMethod]
+    public void ManagedReaderRejectsAmbiguousOrIncompleteResultsBeforeReview()
+    {
+        var request = new AnalysisRequest(1, "editor", "p", 1, "en-US", "We was. We was.", 1);
+        var first = new Suggestion("first", "rule", "grammar", "local", 3, 6, "was", ["were"], "Agreement");
+        var last = first with { OccurrenceId = "last", Start = 11, End = 14 };
+        var result = new AnalysisResult(1, "editor", "p", 1, 1, [first, last]);
+        AnalysisResult Read(AnalysisResult value) =>
+            AnalysisResult.Read(request, JsonSerializer.SerializeToUtf8Bytes(value, JsonSerializerOptions.Web));
+        Assert.HasCount(2, Read(result).Suggestions);
+        foreach (var invalid in new[] {
+            result with { Suggestions = [first, last with { OccurrenceId = "first" }] },
+            result with { Suggestions = [first, first with { OccurrenceId = "other" }] },
+            result with { Suggestions = [last, first] },
+            result with { Suggestions = [first with { Category = null! }] },
+            result with { Tones = [null!] },
+            result with { Guide = new("team", "group", 1, null) },
+        })
+            Assert.ThrowsExactly<InvalidDataException>(() => Read(invalid));
+    }
+
+    [TestMethod]
     public void LocalEngineReturnsOrderedAlternativesAcrossCategories()
     {
         using var checker = new CheckerClient();

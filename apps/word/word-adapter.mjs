@@ -347,9 +347,17 @@ export class WordAdapter {
     if (!this.annotationsSupported) return "unavailable";
     if (!items.length) return "available";
     try {
+      const byParagraph = new Map();
+      for (const item of items) {
+        let group = byParagraph.get(item.paragraph);
+        if (!group) byParagraph.set(item.paragraph, group = []);
+        if (group.length < MAX_ANNOTATIONS) group.push(item);
+      }
+      let confirmed = 0;
       for (const { paragraph } of scope.paragraphs) {
-        const group = items.filter(item => item.paragraph === paragraph).slice(0, MAX_ANNOTATIONS - scope.annotations.size);
-        if (!group.length || !isCurrent()) continue;
+        if (!isCurrent() || scope.annotations.size >= MAX_ANNOTATIONS) break;
+        const group = byParagraph.get(paragraph)?.slice(0, MAX_ANNOTATIONS - scope.annotations.size);
+        if (!group?.length) continue;
         await this.word.run(paragraph, async context => {
           const range = paragraph.getRange("Content");
           range.load("text");
@@ -365,11 +373,14 @@ export class WordAdapter {
           })) });
           await context.sync();
           const ids = Array.isArray(result.value) ? result.value : [];
-          ids.forEach((id, index) => scope.annotations.set(id, group[index]));
-          if (ids.length !== group.length) throw new Error("Word didn’t confirm all annotations");
+          const valid = ids.length <= group.length && new Set(ids).size === ids.length &&
+            ids.every(id => typeof id === "string" && id && !scope.annotations.has(id));
+          if (valid) ids.forEach((id, index) => scope.annotations.set(id, group[index]));
+          if (!valid || ids.length !== group.length) throw new Error("Word didn’t confirm all annotations");
+          confirmed += ids.length;
         });
       }
-      return scope.annotations.size === items.length ? "available" : "partial";
+      return confirmed === items.length ? "available" : "partial";
     } catch {
       this.annotationsSupported = false;
       await this.removeAnnotations(scope);
@@ -378,25 +389,49 @@ export class WordAdapter {
   }
 
   async removeAnnotations(scope, selected) {
-    const targets = [...scope.annotations].filter(([, item]) => !selected || item === selected);
-    if (!targets.length) return;
+    const groups = new Map();
+    for (const [id, item] of scope.annotations) {
+      if (selected && item !== selected) continue;
+      let targets = groups.get(item.paragraph);
+      if (!targets) groups.set(item.paragraph, targets = new Map());
+      targets.set(id, item);
+    }
+    if (!groups.size) return;
 
-    for (const [id, item] of targets) {
-      try {
-        await this.word.run(item.paragraph, async context => {
-          const annotations = item.paragraph.getAnnotations();
-          annotations.load("items/id");
-          await context.sync();
-          const found = annotations.items.find(annotation => annotation.id === id);
-          if (found) {
-            found.delete();
-            await context.sync();
+    // Load each paragraph once, then delete only IDs that still belong to
+    // this review and that paragraph. Other add-ins share the collection.
+    const remove = paragraphs => this.word.run(paragraphs.length === 1 ? paragraphs[0] : paragraphs, async context => {
+      const collections = paragraphs.map(paragraph => {
+        const annotations = paragraph.getAnnotations();
+        annotations.load("items/id");
+        return { annotations, targets: groups.get(paragraph) };
+      });
+      await context.sync();
+      let changed = false;
+      for (const { annotations, targets } of collections) {
+        for (const annotation of annotations.items) {
+          const item = targets.get(annotation.id);
+          if (item && scope.annotations.get(annotation.id) === item) {
+            annotation.delete();
+            changed = true;
           }
-        });
-      } catch {
-        // Word may have removed the paragraph or ended the document session.
-      } finally {
-        scope.annotations.delete(id);
+        }
+      }
+      if (changed) await context.sync();
+    });
+    try {
+      await remove([...groups.keys()]);
+    } catch {
+      // A deleted paragraph can invalidate the batch. Re-read the surviving
+      // collections separately so a lost reply never causes a blind delete.
+      if (groups.size > 1) {
+        for (const paragraph of groups.keys()) {
+          try { await remove([paragraph]); } catch { /* Paragraph or document closed. */ }
+        }
+      }
+    } finally {
+      for (const targets of groups.values()) {
+        for (const [id, item] of targets) if (scope.annotations.get(id) === item) scope.annotations.delete(id);
       }
     }
   }

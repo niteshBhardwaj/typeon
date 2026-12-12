@@ -64,26 +64,7 @@ public sealed class CheckerClient : IDisposable
             }
         }
 
-        AnalysisResult? result = JsonSerializer.Deserialize<AnalysisResult>(reply, JsonSerializerOptions.Web);
-        if (result is null || !result.Matches(request) || result.Suggestions is null)
-        {
-            throw new InvalidDataException("The checker response does not identify the requested snapshot.");
-        }
-        if (request.OrganizationGuide is { } guide && (result.Guide is not { } reported ||
-            reported.Organization != guide.Organization || reported.Group != guide.Group || reported.Version != guide.Version))
-            throw new InvalidDataException("The checker response does not identify the requested style guide.");
-
-        foreach (Suggestion suggestion in result.Suggestions)
-        {
-            if (suggestion is null || suggestion.Replacements is not { Length: > 0 } ||
-                suggestion.Replacements.Any(item => !ReviewText.IsValid(item)) ||
-                !ReviewText.Matches(request.Text, suggestion))
-            {
-                throw new InvalidDataException("The checker returned an invalid text range or replacement.");
-            }
-        }
-
-        return result;
+        return AnalysisResult.Read(request, reply);
     }
 
     public void Dispose()
@@ -108,6 +89,48 @@ public sealed record AnalysisResult(uint SchemaVersion, string EditorId, string 
     internal bool Matches(AnalysisRequest request) => SchemaVersion == request.SchemaVersion &&
         EditorId == request.EditorId && ParagraphId == request.ParagraphId &&
         Revision == request.Revision && PreferencesVersion == request.PreferencesVersion;
+
+    internal static AnalysisResult Read(AnalysisRequest request, ReadOnlySpan<byte> reply)
+    {
+        AnalysisResult? result = JsonSerializer.Deserialize<AnalysisResult>(reply, JsonSerializerOptions.Web);
+        if (result is null || !result.Matches(request) || result.Suggestions is null)
+        {
+            throw new InvalidDataException("The checker response does not identify the requested snapshot.");
+        }
+        if (request.OrganizationGuide is { } guide
+            ? result.Guide is not { } reported || reported.Organization != guide.Organization ||
+                reported.Group != guide.Group || reported.Version != guide.Version
+            : result.Guide is not null)
+            throw new InvalidDataException("The checker response does not identify the requested style guide.");
+
+        if (result.Tones?.Any(tone => tone is null || string.IsNullOrWhiteSpace(tone.Label) || tone.Explanation is null) == true ||
+            result.Impact is { } note && (note.Title is null || note.Explanation is null) ||
+            result.Guide?.BrandTone is { } brand && (brand.Profile is null || brand.Outcome is null ||
+                brand.Preferred is null || brand.Discouraged is null))
+            throw new InvalidDataException("The checker returned incomplete writing feedback.");
+
+        // The Rust serializer emits disjoint edits in document order. Dismissal
+        // keys and bulk edits would be ambiguous if either invariant were lost.
+        var occurrences = result.Suggestions.Length > 1 ? new HashSet<string>(StringComparer.Ordinal) : null;
+        int end = 0;
+        foreach (Suggestion suggestion in result.Suggestions)
+        {
+            if (suggestion is null || suggestion.Start < end ||
+                string.IsNullOrWhiteSpace(suggestion.OccurrenceId) || occurrences?.Add(suggestion.OccurrenceId) == false ||
+                string.IsNullOrWhiteSpace(suggestion.Category) || string.IsNullOrWhiteSpace(suggestion.RuleId) ||
+                string.IsNullOrWhiteSpace(suggestion.Source) || suggestion.Explanation is null ||
+                suggestion.Source == "organization" && result.Guide is null ||
+                suggestion.Replacements is not { Length: > 0 } ||
+                suggestion.Replacements.Any(item => !ReviewText.IsValid(item)) ||
+                !ReviewText.Matches(request.Text, suggestion))
+            {
+                throw new InvalidDataException("The checker returned an invalid or ambiguous suggestion.");
+            }
+            end = suggestion.End;
+        }
+
+        return result;
+    }
 }
 
 public sealed record Suggestion(string OccurrenceId, string RuleId, string Category, string Source,

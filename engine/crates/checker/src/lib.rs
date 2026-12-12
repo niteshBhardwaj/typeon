@@ -568,6 +568,27 @@ mod tests {
     }
 
     #[test]
+    fn combined_contractions_respect_both_switches_and_dictionary_entries() {
+        for text in ["They isnt ready.", "We hasnt finished.", "She arent here."] {
+            let word = text.split_whitespace().nth(1).unwrap();
+            for (grammar, punctuation, personal_words) in [
+                (false, true, vec![]),
+                (true, false, vec![]),
+                (true, true, vec![word.to_owned()]),
+            ] {
+                let mut snapshot = request(text);
+                snapshot.preferences = Some(CheckerPreferences {
+                    grammar,
+                    punctuation,
+                    personal_words,
+                    ..Default::default()
+                });
+                assert!(analyze(snapshot).unwrap().suggestions.is_empty(), "{text}");
+            }
+        }
+    }
+
+    #[test]
     fn inflects_questions_and_perfect_verbs_in_context() {
         for (text, original, correction) in [
             ("Did you went there?", "went", "go"),
