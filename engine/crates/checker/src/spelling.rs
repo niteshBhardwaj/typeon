@@ -177,6 +177,10 @@ pub fn check(
         // A disabled apostrophe fix must not return as a spelling edit, including
         // unrelated alternatives such as "five" for "ive".
         if crate::context::modal_contraction(&token.lower).is_some()
+            || previous.is_some_and(|subject| {
+                crate::context::negative_contraction(&subject.lower, token.text).is_some()
+                    && crate::text::horizontal(&text[subject.end..token.start])
+            })
             || !punctuation
                 && matches!(
                     token.lower.as_str(),

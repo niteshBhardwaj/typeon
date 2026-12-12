@@ -44,7 +44,7 @@ async function openPopup(options = {}) {
       onChanged: { addListener(handler) { changed = handler; } },
     },
   };
-  await connectPopup(api, { querySelector: selector => controls[selector.slice(1)] });
+  await connectPopup(api, { querySelector: selector => controls[selector.slice(1)] }, options.timeoutMs);
   return { ...controls, api, calls, settings, managed, changed, tab };
 }
 
@@ -183,4 +183,57 @@ test("a failed enable does not display success and can be retried", async () => 
   await p.enable.click();
   assert.match(p.status.textContent, /enabled/);
   assert.deepEqual(p.settings.allowedOrigins, [other, origin]);
+});
+
+test("a stalled popup read can be retried and a late reply cannot replace the selected site", { timeout: 2000 }, async () => {
+  for (const [owner, method] of [["tabs", "query"], ["permissions", "contains"]]) {
+    const p = await openPopup({ timeoutMs: 20, local: { allowedOrigins: [origin] } });
+    const original = p.api[owner][method];
+    let finish;
+    p.api[owner][method] = () => new Promise(resolve => { finish = resolve; });
+    await p.changed({ allowedOrigins: {} }, "local");
+    assert.ok(!p.retry.hidden && p.enable.disabled && p.exclude.disabled);
+    p.api[owner][method] = original;
+    p.tab.url = other;
+    await p.retry.click();
+    finish(owner === "tabs" ? [{ id: 7, url: origin }] : true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(p.origin.textContent, other);
+    assert.ok(p.retry.hidden && !p.enable.disabled);
+    await p.enable.click();
+    assert.deepEqual(p.settings.allowedOrigins, [origin, other]);
+  }
+});
+
+test("abandoned site activation cannot resume after a stalled extension call", { timeout: 2000 }, async () => {
+  const p = await openPopup({ timeoutMs: 20 });
+  let finish;
+  p.api.scripting.getRegisteredContentScripts = () => new Promise(resolve => { finish = resolve; });
+  await p.enable.click();
+  assert.ok(!p.enable.disabled);
+  assert.match(p.status.textContent, /Couldn't enable/);
+  finish([]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(p.calls, [["request", "https://editor.example/*"]]);
+  assert.deepEqual(p.settings.allowedOrigins, [other]);
+});
+
+test("a timed-out exclusion read cannot overwrite newer site decisions", { timeout: 2000 }, async () => {
+  const p = await openPopup({ timeoutMs: 20, local: { allowedOrigins: [origin] } });
+  const get = p.api.storage.local.get;
+  const snapshot = await get();
+  let finish;
+  p.api.storage.local.get = () => new Promise(resolve => { finish = resolve; });
+  const pending = p.exclude.click();
+  p.api.storage.local.get = get;
+  await pending;
+  assert.match(p.status.textContent, /may still be on/);
+  assert.equal(p.exclude.disabled, false);
+  p.settings.allowedOrigins.push(other);
+  finish(snapshot);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(p.settings.allowedOrigins, [origin, other]);
+  await p.exclude.click();
+  assert.deepEqual(p.settings.allowedOrigins, [other]);
+  assert.deepEqual(p.settings.excludedOrigins, [origin]);
 });

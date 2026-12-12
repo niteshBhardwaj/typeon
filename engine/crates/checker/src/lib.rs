@@ -515,9 +515,9 @@ mod tests {
         let cases = include_str!("../../../../fixtures/everyday-english.tsv");
         for row in cases.lines().skip(1) {
             let (text, expected) = row.split_once('\t').unwrap();
-            for mode in [None, Some("auto".into())] {
+            for mode in [None, Some("auto")] {
                 let mut snapshot = request(text);
-                snapshot.language_mode = mode;
+                snapshot.language_mode = mode.map(str::to_owned);
                 let result = analyze(snapshot).unwrap();
                 if text == expected {
                     assert!(result.suggestions.is_empty(), "{text}");
@@ -532,6 +532,14 @@ mod tests {
                     output.splice(edit.start..edit.end, edit.replacements[0].encode_utf16());
                 }
                 assert_eq!(String::from_utf16(&output).unwrap(), expected, "{text}");
+                if text != expected {
+                    let mut corrected = request(expected);
+                    corrected.language_mode = mode.map(str::to_owned);
+                    assert!(
+                        analyze(corrected).unwrap().suggestions.is_empty(),
+                        "unexpected follow-up correction for {expected}"
+                    );
+                }
             }
         }
     }
@@ -544,6 +552,8 @@ mod tests {
             "I hope youre ready. I think theyre on teh way.",
             "I couldnt find teh report. I guess weve finished.",
             "We wouldve found teh report. She shouldve called.",
+            "I wont go. We arent ready. They couldnt find teh report.",
+            "He hasnt replied. I wasnt sure about teh file.",
         ] {
             let mut snapshot = request(text);
             snapshot.preferences = Some(CheckerPreferences {

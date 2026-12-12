@@ -56,14 +56,14 @@ button.primary, button#review, button.accept, button#enable {
 :is(#results, #suggestions) .wording { white-space: pre-wrap; overflow-wrap: anywhere; }
 :is(#results, #suggestions) .wording[aria-live] { border-inline-start: 3px solid var(--accent); padding-inline-start: .65rem; }
 summary { padding-block: 4px; cursor: pointer; }
-@media (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   button { transition: transform .12s ease-out, border-color .12s, filter .12s; }
   button:enabled:active { transform: scale(.97); }
   button:enabled:hover { filter: brightness(.95); }
-  #results > li, #suggestions > li, details[open] > :not(summary), .review-box {
+  #results > li:nth-child(-n+4), #suggestions > li:nth-child(-n+4), details[open] > :not(summary), .review-box {
     animation: typeon-enter .16s ease-out;
   }
-  @keyframes typeon-enter { from { opacity: .6; transform: translateY(3px); } }
+  @keyframes typeon-enter { from { transform: translateY(3px); } }
 }
 @media (forced-colors: active) {
   button, button.primary, button.accept, button#review, button#enable { border-color: ButtonText; }

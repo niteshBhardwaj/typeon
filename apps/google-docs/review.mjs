@@ -1,5 +1,6 @@
 const checkButton = document.getElementById("check");
 const restoreButton = document.getElementById("restore");
+const restoreAllButton = document.getElementById("restore-all");
 const clearButton = document.getElementById("clear");
 const status = document.getElementById("status");
 const results = document.getElementById("results");
@@ -44,6 +45,12 @@ function docsCall(name, ...args) {
   });
 }
 
+function writeReplacement(wording) {
+  // Clipboard permission prompts can outlive the current review. On a
+  // timeout use the manual copy path, never resume a paste on a late reply.
+  return hostReply((resolve, reject) => Promise.resolve(navigator.clipboard.writeText(wording)).then(resolve, reject));
+}
+
 function nativeCall(id, message) {
   return hostReply((resolve, reject) => {
     chrome.runtime.sendMessage(id, message, response => {
@@ -62,15 +69,21 @@ if (typeof globalThis.chrome?.runtime?.sendMessage === "function") {
     if (!pair) { nativeStatus.textContent = "Enter the code from the extension popup."; return; }
     // Pairing changes which actions each result offers. Serialize it with review actions.
     selecting = true;
+    const current = revision;
+    const expired = () => document.hidden || current !== revision;
     updateControls();
     nativeStatus.textContent = "Connecting to this document…";
     try {
       const target = await docsCall("typeOnDocumentTarget");
-      if (document.hidden) {
+      if (expired()) {
         nativeStatus.textContent = "Return to this document and connect again.";
         return;
       }
       const response = target && await nativeCall(pair[1], { type: "connect", documentId: target.documentId, code: pair[2] });
+      if (expired()) {
+        nativeStatus.textContent = "Return to this document and connect again.";
+        return;
+      }
       if (response?.status !== "connected" || typeof response.token !== "string" || !response.token) {
         nativeStatus.textContent = "Get a fresh pairing code from this Google Docs tab.";
         return;
@@ -96,6 +109,8 @@ function updateControls() {
   returnToCorrection.disabled = selecting || !pendingPaste?.copied;
   restoreButton.hidden = !active?.dismissed.length;
   restoreButton.disabled = restoreButton.hidden || selecting || Boolean(pendingPaste);
+  restoreAllButton.hidden = (active?.dismissed.length ?? 0) < 2;
+  restoreAllButton.disabled = restoreAllButton.hidden || selecting || Boolean(pendingPaste);
   for (const selector of ["button", "select"])
     results.querySelectorAll(selector).forEach(control => { control.disabled = selecting || Boolean(pendingPaste); });
 }
@@ -172,15 +187,15 @@ function element(name, text, className) {
   return node;
 }
 
-function action(label, invoke, className) {
-  const button = element("button", label, className);
-  button.type = "button";
-  button.addEventListener("click", invoke);
-  return button;
-}
-
 function renderSuggestion(scope, text, issue) {
   const entry = document.createElement("li");
+  const current = () => entry.parentNode === results && scope === active && !selecting && !pendingPaste && !document.hidden;
+  function action(label, invoke, className) {
+    const button = element("button", label, className);
+    button.type = "button";
+    button.addEventListener("click", event => { if (current()) return invoke(event); });
+    return button;
+  }
   let proposed = issue.replacements[0];
   const category = typeof issue.category === "string" && issue.category.length ?
     issue.category[0].toUpperCase() + issue.category.slice(1) : "Suggestion";
@@ -205,7 +220,7 @@ function renderSuggestion(scope, text, issue) {
     for (const value of issue.replacements)
       choices.append(element("option", value || "Remove the highlighted text"));
     choices.addEventListener("change", () => {
-      if (scope !== active || selecting || pendingPaste) return;
+      if (!current()) return;
       proposed = issue.replacements[choices.selectedIndex] ?? issue.replacements[0];
       clearClipboard();
       showWording();
@@ -231,21 +246,26 @@ function renderSuggestion(scope, text, issue) {
     clearClipboard();
     updateControls();
     status.textContent = results.children.length ? countMessage(results.children.length) : "All suggestions dismissed.";
-    (neighbor?.querySelector("button") ?? checkButton).focus();
+    (neighbor?.querySelector("button") ?? restoreButton).focus();
   }));
   entry.append(preview, element("p", typeof issue.explanation === "string" ? issue.explanation : ""), buttons);
   results.append(entry);
 }
 
-restoreButton.addEventListener("click", () => {
-  if (selecting || pendingPaste || !active?.dismissed.length) return;
-  const { entry, next } = active.dismissed.pop();
-  results.insertBefore(entry, next);
+function restoreDismissed(all) {
+  if (document.hidden || selecting || pendingPaste || !active?.dismissed.length) return;
+  const target = active.dismissed.at(-1).entry;
+  do {
+    const { entry, next } = active.dismissed.pop();
+    results.insertBefore(entry, next);
+  } while (all && active.dismissed.length);
   clearClipboard();
   updateControls();
-  status.textContent = "Suggestion restored. " + countMessage(results.children.length);
-  entry.querySelector("button").focus();
-});
+  status.textContent = (all ? "All suggestions restored. " : "Suggestion restored. ") + countMessage(results.children.length);
+  target.querySelector("button").focus();
+}
+restoreButton.addEventListener("click", () => restoreDismissed(false));
+restoreAllButton.addEventListener("click", () => restoreDismissed(true));
 
 async function applyNativeCorrection(scope, issue, wording) {
   if (scope !== active || selecting || pendingPaste || !native) return;
@@ -353,7 +373,7 @@ async function acceptCorrection(scope, issue, wording) {
       return;
     }
     try {
-      await navigator.clipboard.writeText(wording);
+      await writeReplacement(wording);
     } catch {
       if (scope !== active || document.hidden) return;
       pendingPaste = { scope, issue, wording, copied: false };
@@ -437,7 +457,7 @@ async function copySuggestion(scope, wording) {
   clearClipboard();
   updateControls();
   try {
-    await navigator.clipboard.writeText(wording);
+    await writeReplacement(wording);
     if (scope === active) status.textContent = "Suggestion copied.";
   } catch {
     if (scope !== active) return;
@@ -459,7 +479,7 @@ clearButton.addEventListener("click", () => {
   checkButton.focus();
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && (active || checking)) {
+  if (document.hidden && (active || checking || selecting)) {
     clearResults();
     status.textContent = "Select text in the document to check again.";
   }

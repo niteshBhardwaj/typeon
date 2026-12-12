@@ -16,6 +16,9 @@ public sealed partial class MainWindow
     private bool recheckAfterEdit;
     private string observedDraft = "";
     private AnalysisResult? sampleAnalysis;
+    // Rebuilt on analysis, filter and dismissal changes. Navigating the
+    // picker and repainting the editor can reuse the exact same ordering.
+    private Suggestion[] displayedSuggestions = [];
     private string sampleSuggestionFilter = "all";
     private void InitializeDesktop(bool showFirstUse)
     {
@@ -150,6 +153,7 @@ public sealed partial class MainWindow
     {
         currentDraftAction = null;
         sampleAnalysis = null;
+        displayedSuggestions = [];
         if (!keepDecisions)
         {
             draftReview.Clear();
@@ -267,7 +271,6 @@ public sealed partial class MainWindow
             sampleSuggestionFilter = "all";
         UpdateSampleFilterChips();
         SuggestionFilters.Visibility = analysis.Suggestions.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        UpdateSampleSummary(analysis);
         RefreshSampleSuggestions(analysis);
     }
 
@@ -277,7 +280,7 @@ public sealed partial class MainWindow
         UpdateReviewShortcut();
         var lines = new List<string>
         {
-            VisibleSampleSuggestions(analysis).Length switch { 0 when analysis.Suggestions.Length == 0 => "No suggestions found.",
+            displayedSuggestions.Length switch { 0 when analysis.Suggestions.Length == 0 => "No suggestions found.",
                 0 when draftReview.DismissalCount == analysis.Suggestions.Length => "All suggestions dismissed.",
                 0 => "Nothing in this category. Choose All to see other suggestions.", 1 => "1 suggestion", var count => $"{count} suggestions" },
         };
@@ -319,7 +322,7 @@ public sealed partial class MainWindow
         var paragraph = new Paragraph { Margin = new Thickness(0) };
         string text = Sample.Text;
         int cursor = 0;
-        var visible = VisibleSampleSuggestions(analysis);
+        var visible = displayedSuggestions;
         if (visible.Length == 0)
         {
             SampleDecorationOverlay.Visibility = Visibility.Collapsed;
@@ -366,7 +369,8 @@ public sealed partial class MainWindow
 
     private void RefreshSampleSuggestions(AnalysisResult analysis, Suggestion? restored = null)
     {
-        var visible = VisibleSampleSuggestions(analysis);
+        var visible = displayedSuggestions = VisibleSampleSuggestions(analysis);
+        UpdateSampleSummary(analysis);
         UpdateSampleDecorationOverlay(analysis);
         int prior = Math.Max(0, restored is null ? SampleSuggestionPicker.SelectedIndex : Array.IndexOf(visible, restored));
         rebuildingPicker = true;
@@ -396,10 +400,7 @@ public sealed partial class MainWindow
         sampleSuggestionFilter = tag.ToString()?.ToLowerInvariant() ?? "all";
         UpdateSampleFilterChips();
         if (sampleAnalysis is { } analysis)
-        {
-            UpdateSampleSummary(analysis);
             RefreshSampleSuggestions(analysis);
-        }
     }
 
     private void UpdateSampleFilterChips()
@@ -455,8 +456,9 @@ public sealed partial class MainWindow
         if (sampleAnalysis is not { } analysis || SampleSuggestionPicker.SelectedIndex is not (>= 0 and var index))
             return;
 
-        var visible = VisibleSampleSuggestions(analysis);
-        if (index >= visible.Length)
+        var visible = displayedSuggestions;
+        if (index >= visible.Length || revision != analysis.Revision || Sample.Text != observedDraft ||
+            writingSnapshot.Version != analysis.PreferencesVersion)
             return;
         var suggestion = visible[index];
         var content = new StackPanel { Spacing = 10 };
@@ -502,9 +504,8 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(locate, $"Show {suggestion.Original} in draft");
         currentDraftAction = CanEditDraft ? apply : dismiss;
         // Navigating cards or filters can replace these controls within the same revision.
-        bool CurrentCard() => ProofreadPage.Visibility == Visibility.Visible && CanCheck && !checking &&
-            (currentDraftAction == apply || currentDraftAction == dismiss) && sampleAnalysis == analysis &&
-            revision == analysis.Revision && Sample.Text == observedDraft &&
+        bool CurrentCard() => CurrentDraftReview(analysis) &&
+            (currentDraftAction == apply || currentDraftAction == dismiss) &&
             draftReview.Includes(suggestion, sampleSuggestionFilter);
         apply.IsEnabled = CanEditDraft;
         content.Children.Add(WorkspaceLayout.Actions(apply, dismiss, locate));
@@ -514,7 +515,7 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(add, $"Add {suggestion.Original} to personal dictionary");
             add.Click += (_, _) =>
             {
-                if (!CurrentCard() || draftCommandRunning)
+                if (!CurrentCard())
                     return;
                 if (!AddReviewWord(suggestion.Original))
                 {
@@ -527,16 +528,15 @@ public sealed partial class MainWindow
         }
         dismiss.Click += (_, _) =>
         {
-            if (!CurrentCard() || draftCommandRunning)
+            if (!CurrentCard())
                 return;
             draftReview.Dismiss(suggestion);
-            UpdateSampleSummary(analysis);
             RefreshSampleSuggestions(analysis);
             FocusReviewAction();
         };
         locate.Click += (_, _) =>
         {
-            if (!CurrentCard() || draftCommandRunning)
+            if (!CurrentCard())
                 return;
             FocusDraftEditor();
             Sample.Select(suggestion.Start, suggestion.End - suggestion.Start);
@@ -581,7 +581,9 @@ public sealed partial class MainWindow
         };
         SampleSuggestions.Children.Add(new Border { Style = WorkspaceLayout.Style("SuggestionCardStyle"), Child = content });
         SampleSuggestions.Visibility = Visibility.Visible;
-        WorkspaceLayout.Reveal(SampleSuggestions);
+        // Repeated keyboard navigation should not dim the action buttons.
+        if (!announce)
+            WorkspaceLayout.Reveal(SampleSuggestions);
         if (announce)
             DispatcherQueue.TryEnqueue(() =>
             {
@@ -592,26 +594,22 @@ public sealed partial class MainWindow
 
     private async void AcceptAllSampleSuggestionsClick(object sender, RoutedEventArgs args)
     {
-        if (sampleAnalysis is not { } analysis || !CanEditDraft || CanCheck == false || checking || draftCommandRunning ||
-            revision != analysis.Revision)
+        if (sampleAnalysis is not { } analysis || !CanEditDraft || !CurrentDraftReview(analysis))
             return;
-        var visible = VisibleSampleSuggestions(analysis);
+        var visible = displayedSuggestions;
         if (visible.Length < 2)
             return;
         var choices = visible.Select(draftReview.SelectedWording).ToArray();
         if (analysis.Guide is { } guide && (writingSnapshot.Account is not { } account || !await IsGuideCurrent(account, guide)))
         {
-            if (sampleAnalysis == analysis && revision == analysis.Revision)
+            if (CurrentDraftReview(analysis) && visible == displayedSuggestions)
             {
                 ResetSampleAnalysis();
                 Result.Text = "Check the draft again to use the current style guide.";
             }
             return;
         }
-        if (sampleAnalysis != analysis || revision != analysis.Revision || !CanEditDraft || !CanCheck)
-            return;
-
-        if (ProofreadPage.Visibility != Visibility.Visible || draftCommandRunning || Sample.Text != observedDraft ||
+        if (!CurrentDraftReview(analysis) || !CanEditDraft || visible != displayedSuggestions ||
             !visible.SequenceEqual(VisibleSampleSuggestions(analysis)))
             return;
         // Guide validation can yield while the user changes a replacement.
@@ -660,9 +658,8 @@ public sealed partial class MainWindow
         Sample.SelectedText = replacement;
         await ObserveDraftChange();
 
-        bool Current() => ProofreadPage.Visibility == Visibility.Visible && CanCheck && CanEditDraft &&
-            !draftCommandRunning && !checking && sampleAnalysis == analysis && revision == analysis.Revision &&
-            Sample.Text == observedDraft && suggestion.Start >= 0 && suggestion.End <= Sample.Text.Length && suggestion.End > suggestion.Start &&
+        bool Current() => CurrentDraftReview(analysis) && CanEditDraft &&
+            suggestion.Start >= 0 && suggestion.End <= Sample.Text.Length && suggestion.End > suggestion.Start &&
             Sample.Text.AsSpan(suggestion.Start, suggestion.End - suggestion.Start).SequenceEqual(suggestion.Original) &&
             currentDraftAction == source && draftReview.SelectedWording(suggestion) == replacement &&
             draftReview.Includes(suggestion, sampleSuggestionFilter) && replacement != suggestion.Original;

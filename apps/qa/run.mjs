@@ -95,7 +95,11 @@ async function checkPanes() {
       await until(() => findButton(pane, "Dismiss") && undo.hidden, "Word dismissal restored");
       await until(() => pane.activeElement === findButton(pane, "Accept"), "Word restored suggestion focus");
     } else {
-      await until(() => pane.activeElement === review, name + " dismissal focus");
+      const undo = pane.getElementById("restore");
+      await until(() => pane.activeElement === undo && !undo.hidden && !undo.disabled, "Docs dismissal focus");
+      undo.click();
+      await until(() => findButton(pane, "Dismiss") && undo.hidden, "Docs dismissal restored");
+      await until(() => pane.activeElement === findButton(pane, "Prepare edit"), "Docs restored suggestion focus");
     }
     report("PASS " + name + " loaded, checked, fit 300 and 240 px at 100–200% text, and restored dismissal focus");
   }

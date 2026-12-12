@@ -135,12 +135,13 @@ class PaneElement {
   children = [];
   listeners = new Map();
 
-  constructor(name) { this.name = name; }
+  constructor(name, document) { this.name = name; this.document = document; }
   append(...children) {
     for (const child of children) if (child instanceof PaneElement) child.parent = this;
     this.children.push(...children);
   }
   setAttribute(key, value) { this[key] = value; }
+  get parentNode() { return this.parent; }
   get nextElementSibling() { return this.parent.children[this.parent.children.indexOf(this) + 1] ?? null; }
   get previousElementSibling() { return this.parent.children[this.parent.children.indexOf(this) - 1] ?? null; }
   remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
@@ -148,7 +149,10 @@ class PaneElement {
     entry.parent = this;
     this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, entry);
   }
-  replaceChildren() { this.children = []; }
+  replaceChildren() {
+    for (const child of this.children) if (child instanceof PaneElement) child.parent = null;
+    this.children = [];
+  }
   addEventListener(event, callback) { this.listeners.set(event, callback); }
   async emit(event, args) { await this.listeners.get(event)?.(args); }
   querySelector(selector) { return this.querySelectorAll(selector)[0]; }
@@ -156,18 +160,20 @@ class PaneElement {
     return this.children.flatMap(child => child instanceof PaneElement ?
       [...(child.name === selector ? [child] : []), ...child.querySelectorAll(selector)] : []);
   }
-  focus() {}
+  focus() { this.document.activeElement = this; }
   select() { this.selectionStart = 0; this.selectionEnd = this.value.length; }
 }
 
 async function fakeSidebar(app, writeText, sendMessage, replacements = ["were"], clock = { setTimeout, clearTimeout }, extraSuggestions = []) {
-  const pane = new Map(["check", "clear", "status", "results", "restore", "clipboard", "replacement", "return-to-correction",
+  const document = { getElementById: id => pane.get(id), createElement: name => new PaneElement(name, document),
+    addEventListener(name, listener) { this[name] = listener; }, hidden: false };
+  const pane = new Map(["check", "clear", "status", "results", "restore", "restore-all", "clipboard", "replacement", "return-to-correction",
     "native-connection", "native-form", "native-code", "native-connect", "native-status"]
-    .map(id => [id, new PaneElement(id)]));
-  const get = id => pane.get(id);
+    .map(id => [id, document.createElement(id)]));
+  const get = document.getElementById;
   let focuses = 0;
   await runInNewContext("(async () => {\n" + sidebar + "\n})()", {
-    document: { getElementById: get, createElement: name => new PaneElement(name), addEventListener() {}, hidden: false },
+    document,
     google: {
       script: {
         host: { editor: { focus() { focuses++; } } },
@@ -194,7 +200,7 @@ async function fakeSidebar(app, writeText, sendMessage, replacements = ["were"],
   }
   await get("check").emit("click");
   const accept = get("results").querySelectorAll("button").find(button => button.textContent === (sendMessage ? "Accept" : "Prepare edit"));
-  return { get, accept, focuses: () => focuses };
+  return { get, accept, document, focuses: () => focuses };
 }
 
 function sidebarClock() {
@@ -331,6 +337,71 @@ test("Docs serializes pairing, including keyboard resubmission, with review acti
   assert.equal(accept.disabled, false);
   assert.equal(get("results").querySelector("button"), accept);
   assert.match(get("native-status").textContent, /fresh pairing code/);
+});
+
+test("Docs restores all in order and ignores actions from a detached card", async () => {
+  const { app } = fakeDocs("We was ready. We was ready.");
+  const copies = [];
+  const { get, document } = await fakeSidebar(app, value => copies.push(value), null, ["were", "had been"]);
+  const [first, second] = get("results").children;
+  const find = (entry, label) => entry.querySelectorAll("button").find(button => button.textContent === label);
+  const choice = first.querySelector("select");
+  choice.selectedIndex = 1;
+  await choice.emit("change");
+  await find(first, "Dismiss").emit("click");
+  assert.equal(get("restore-all").hidden, true);
+  await find(first, "Copy suggestion").emit("click");
+  assert.deepEqual(copies, []);
+  await find(second, "Dismiss").emit("click");
+  assert.equal(document.activeElement, get("restore"));
+  assert.equal(get("restore-all").hidden, false);
+  await get("restore-all").emit("click");
+  assert.deepEqual(get("results").children, [first, second]);
+  assert.equal(document.activeElement, find(second, "Prepare edit"));
+  assert.equal(get("restore").hidden, true);
+  await find(first, "Copy suggestion").emit("click");
+  assert.deepEqual(copies, ["had been"]);
+});
+
+test("Docs releases a stalled clipboard request without sending the writer back to paste", async () => {
+  for (const action of ["Prepare edit", "Copy suggestion"]) {
+    const { app } = fakeDocs("We was ready.");
+    const clock = sidebarClock();
+    let finish;
+    const pane = await fakeSidebar(app, () => new Promise(resolve => { finish = resolve; }), null, ["were"], clock);
+    const button = pane.get("results").querySelectorAll("button").find(control => control.textContent === action);
+    const pending = button.emit("click");
+    await new Promise(resolve => setImmediate(resolve));
+    clock.expire();
+    await pending;
+    assert.equal(pane.get("check").disabled, false);
+    assert.equal(pane.get("replacement").value, "were");
+    assert.match(pane.get("status").textContent, /Ctrl\+C/);
+    await pane.get("check").emit("click");
+    finish();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(pane.get("status").textContent, "1 suggestion");
+    assert.equal(pane.focuses(), 0);
+    clock.idle();
+  }
+});
+
+test("a pairing reply after hiding the Docs tab cannot authorize a fresh selection", async () => {
+  const { app } = fakeDocs("We was ready.");
+  let finish;
+  const pane = await fakeSidebar(app, null, (_, request, callback) => {
+    if (!finish) { finish = true; callback({ status: "expired" }); }
+    else finish = callback;
+  });
+  const connecting = pane.get("native-form").emit("submit", { isTrusted: true, preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  pane.document.hidden = true;
+  pane.document.visibilitychange();
+  pane.document.hidden = false;
+  finish({ status: "connected", token: "obsolete" });
+  await connecting;
+  await pane.get("check").emit("click");
+  assert.equal(pane.get("results").querySelector("button").textContent, "Prepare edit");
 });
 
 test("Docs restores the right occurrence and uses its chosen alternative in copy and paste", async () => {

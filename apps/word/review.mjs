@@ -1,5 +1,6 @@
 import { sameGuide } from "./guide-pane.mjs";
 import { SensitivityDenied } from "./sensitivity.mjs";
+import { MAX_PARAGRAPH_UNITS } from "./word-adapter.mjs";
 
 const RESULT_KEYS = ["schemaVersion", "editorId", "paragraphId", "revision", "preferencesVersion"];
 const MAX_GROUP_CHANGES = 48;
@@ -127,10 +128,13 @@ export class ReviewSession {
           brandTones.push({ paragraph: Number(id) + 1, feedback: result.guide.brandTone });
         }
         supportsEnglishConsistency &&= !result.language || result.language === "en" || result.language === "und";
+        const seen = new Set();
         for (const suggestion of result.suggestions) {
-          if (!validSpan(text, suggestion) || includesDeletion(deleted, suggestion.start, suggestion.end)) continue;
+          if (!validSpan(text, suggestion) || seen.has(suggestion.occurrenceId) ||
+              includesDeletion(deleted, suggestion.start, suggestion.end)) continue;
           const replacements = usableReplacements(suggestion);
           if (replacements.length) {
+            seen.add(suggestion.occurrenceId);
             items.push({ ...suggestion, replacements, key: `${id}:${suggestion.occurrenceId}`, paragraph, text,
               paragraphNumber: scope.page ? Number(id) + 1 : undefined });
           }
@@ -146,14 +150,16 @@ export class ReviewSession {
         });
         const text = ranges.map(range => range.text).join("\n");
         const result = await analyze({ ...requestFor("document-consistency", text), consistencyOnly: true });
+        const seen = new Set();
         for (const suggestion of result.suggestions) {
           if (suggestion?.category !== "consistency" || !Object.hasOwn(CONSISTENCY_LABELS, suggestion.ruleId) ||
-            !validSpan(text, suggestion)) continue;
+            !validSpan(text, suggestion) || seen.has(suggestion.occurrenceId)) continue;
           const label = CONSISTENCY_LABELS[suggestion.ruleId];
           const range = ranges.find(range => suggestion.start >= range.start && suggestion.end <= range.end);
           const [replacement] = usableReplacements(suggestion);
           if (!range || replacement === undefined ||
               includesDeletion(range.deleted, suggestion.start - range.start, suggestion.end - range.start)) continue;
+          seen.add(suggestion.occurrenceId);
           const item = { ...suggestion, start: suggestion.start - range.start, end: suggestion.end - range.start,
             key: suggestion.occurrenceId, paragraph: range.paragraph, paragraphNumber: Number(range.id) + 1,
             text: range.text, replacement };
@@ -183,25 +189,36 @@ export class ReviewSession {
     return this.scope?.dismissed.at(-1);
   }
 
-  async restore(dismissal, hasFocus) {
+  async restore(dismissal, hasFocus, all = false) {
     const scope = this.scope;
     const current = () => this.scope === scope && hasFocus();
-    if (!scope || !dismissal || this.lastDismissal !== dismissal || !current()) return "stale";
-    const { group, item, index, annotated } = scope.dismissed.pop();
-    // Keep the claim until the underline is back or the list-only fallback is ready.
-    if (annotated) {
-      const state = await this.adapter.annotate(scope, [item], current);
-      if (this.scope !== scope) {
-        await this.adapter.removeAnnotations(scope, item);
-        return "stale";
+    if (!scope || scope.restoring || !dismissal || this.lastDismissal !== dismissal || !current()) return "stale";
+    const undo = all ? scope.dismissed.slice().reverse() : [dismissal];
+    const marks = undo.filter(entry => entry.annotated).map(entry => entry.item);
+    // Preserve history and claims until Word confirms the marks or falls
+    // back to the list. A new review must never inherit these changes.
+    scope.restoring = true;
+    try {
+      let state = scope.annotationState;
+      if (marks.length) {
+        state = await this.adapter.annotate(scope, marks, current);
+        if (!current() || this.lastDismissal !== dismissal) {
+          for (const item of marks) await this.adapter.removeAnnotations(scope, item);
+          return "stale";
+        }
       }
+      for (const { group, item, index } of undo) {
+        const entries = group ? scope.consistency : scope.items;
+        entries.splice(index, 0, item);
+        this.#claimed.delete(item.key);
+      }
+      scope.dismissed.length -= undo.length;
       scope.annotationState = state === "unavailable" ? state :
-        scope.annotations.size === scope.items.length + 1 ? "available" : "partial";
+        scope.annotations.size === scope.items.length ? "available" : "partial";
+      return "restored";
+    } finally {
+      scope.restoring = false;
     }
-    const entries = group ? scope.consistency : scope.items;
-    entries.splice(index, 0, item);
-    this.#claimed.delete(item.key);
-    return "restored";
   }
 
   choose(item, index) {
@@ -214,7 +231,7 @@ export class ReviewSession {
   async act(item, action, hasFocus, alternative = item.selectedAlternative ?? 0) {
     const scope = this.scope;
     const isCurrent = () => scope && this.scope === scope && hasFocus();
-    if (!isCurrent() || !scope.items.includes(item) || this.#claimed.has(item.key)) return "stale";
+    if (!isCurrent() || scope.restoring || !scope.items.includes(item) || this.#claimed.has(item.key)) return "stale";
     if (action === "select") return this.adapter.edit(item, isCurrent, "select");
 
     if (action !== "dismiss" && (action !== "replace" || !this.choose(item, alternative))) return "unavailable";
@@ -237,7 +254,7 @@ export class ReviewSession {
   async actOnConsistency(group, action, hasFocus) {
     const scope = this.scope;
     const isCurrent = () => scope && this.scope === scope && hasFocus();
-    if (!isCurrent() || !scope.consistency.includes(group) || this.#claimed.has(group.key)) return "stale";
+    if (!isCurrent() || scope.restoring || !scope.consistency.includes(group) || this.#claimed.has(group.key)) return "stale";
     if (action !== "dismiss" && action !== "replace") return "unavailable";
     this.#claimed.add(group.key);
     if (action === "dismiss") {
@@ -270,7 +287,8 @@ export class ReviewSession {
 
 function usableReplacements({ replacements, original }) {
   return Array.isArray(replacements) ? [...new Set(replacements.filter(value =>
-    typeof value === "string" && value !== original && !/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(value)))] : [];
+    typeof value === "string" && value.length <= MAX_PARAGRAPH_UNITS &&
+    value !== original && !/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(value)))] : [];
 }
 
 function includesDeletion(deleted, start, end) {

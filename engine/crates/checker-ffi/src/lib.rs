@@ -196,6 +196,57 @@ mod tests {
     }
 
     #[test]
+    fn guide_resolves_overlaps_before_converting_utf16_offsets() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../fixtures/style-guides/task-39.json"))
+                .unwrap();
+        let mut request: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../fixtures/agreement.json")).unwrap();
+        let request = &mut request["request"];
+        request["locale"] = "en-US".into();
+        request["organizationGuide"] = serde_json::json!({
+            "organization": "example", "group": "writing", "version": 1,
+            "pack": fixture["alpha"]
+        });
+        // Winners are chosen by priority, then emitted in document order.
+        let text = "😀 The package has color. We was sent the onboarding package.";
+        request["text"] = text.into();
+        let response = round_trip(request);
+        let items = response["suggestions"].as_array().unwrap();
+        let expected = [
+            ("package", "packet"),
+            ("color", "colour"),
+            ("was", "were"),
+            ("onboarding package", "welcome kit"),
+        ];
+        assert_eq!(items.len(), expected.len());
+        for (item, (original, replacement)) in items.iter().zip(expected) {
+            let start = text[..text.find(original).unwrap()].encode_utf16().count();
+            assert_eq!(item["start"], start);
+            assert_eq!(item["end"], start + original.encode_utf16().count());
+            assert_eq!(item["original"], original);
+            assert_eq!(item["replacements"][0], replacement);
+        }
+
+        let line = "😀 We sent the onboarding package. ";
+        request["text"] = format!("The package. {}", line.repeat(140)).into();
+        let response = round_trip(request);
+        let items: Vec<_> = response["suggestions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["source"] == "organization")
+            .collect();
+        assert_eq!(items.len(), 128);
+        for (i, item) in items.iter().enumerate() {
+            let start = "The package. 😀 We sent the ".encode_utf16().count()
+                + i * line.encode_utf16().count();
+            assert_eq!(item["start"], start);
+            assert_eq!(item["replacements"][0], "welcome kit");
+        }
+    }
+
+    #[test]
     fn clears_output_on_bad_input_and_rejects_unknown_schema() {
         let mut handle = ptr::null_mut();
         unsafe {

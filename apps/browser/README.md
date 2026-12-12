@@ -9,7 +9,8 @@ process and is neither saved nor sent to an online checker.
 Keep the caret in the editor. When the TypeOn badge appears, press Alt+Shift+R to
 open review or to request a Gmail check. With the card open, hold Alt+Shift and
 press Left or Right to navigate, O for another option, D to dismiss, U to
-restore, C to copy, or Enter to accept when available. Escape closes the card.
+undo the last dismissal, A to restore all, C to copy, or Enter to accept
+when available. Escape closes the card.
 Each occurrence keeps your chosen wording while you navigate, dismiss and
 restore suggestions in the current review. The card lists the available
 shortcuts and announces the selected wording and option number. For a removal,
@@ -38,9 +39,10 @@ checker and creates `apps/browser/dist/chromium` and `apps/browser/dist/firefox`
    browser to desktop checking, first clear the checkbox in the companion.
 
 If the page, site exclusion or permissions change during setup, open the
-companion again and review the current site. If preferences cannot load, use
-**Retry loading preferences**. After a failed save, check the displayed state
-before continuing. A failed exclusion can leave checking enabled.
+companion again and review the current site. If preferences cannot load or
+the browser takes longer than 15 seconds to answer a settings request, use
+**Retry loading preferences**. After an unconfirmed save, check the displayed
+state before continuing. A failed exclusion can leave checking enabled.
 
 The browser's permission dialog can cover every port on the hostname. The
 companion still checks only the exact enabled scheme, host, and port. The
@@ -72,10 +74,12 @@ caret within the same unchanged line keeps your choices and dismissals.
 After you accept an edit in an ordinary rich text field, TypeOn checks the
 line again. If the text, formatting runs and site settings still match the
 expected change, the card remembers your choices for the remaining
-suggestions. Undo dismiss restores them in reverse dismissal order, even
-when an earlier correction moved the text. If a dismissed replacement is
-no longer offered, you can review the new suggestion. Typing, moving to
-another line or switching fields starts a fresh review. Gmail and Slack
+suggestions. **Undo dismiss** restores them in reverse dismissal order, even
+when an earlier correction moved the text. After two or more dismissals,
+**Restore all** brings them back and shows the last one you dismissed.
+If a dismissed replacement is no longer offered, you can review the new
+suggestion. Typing, moving to another line or switching fields starts a
+fresh review. Gmail and Slack
 keep their separate draft rules. Live formatting and browser Undo checks
 are pending. [Browser edit command](https://developer.mozilla.org/en-US/docs/Web/API/Document/execCommand)
 

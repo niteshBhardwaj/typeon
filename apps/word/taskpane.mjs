@@ -11,6 +11,7 @@ import { deploymentSensitivity, SensitivityDenied } from "./sensitivity.mjs";
 const review = document.querySelector("#review");
 const reviewDocument = document.querySelector("#review-document");
 const undoDismiss = document.querySelector("#undo-dismiss");
+const restoreAll = document.querySelector("#restore-all");
 const scopeText = document.querySelector("#scope");
 const status = document.querySelector("#status");
 const list = document.querySelector("#suggestions");
@@ -60,6 +61,7 @@ function render(scope) {
   brandList.replaceChildren();
   const last = scope?.dismissed.at(-1);
   undoDismiss.hidden = !last;
+  restoreAll.hidden = (scope?.dismissed.length ?? 0) < 2;
   undoDismiss.textContent = last?.group ? "Undo group dismissal" : "Undo dismiss";
   if (!scope) {
     scopeText.textContent = "";
@@ -163,6 +165,7 @@ function setControlsDisabled(disabled) {
   nextSection.disabled = disabled || lastSection?.next == null;
   disabled ||= !session?.scope;
   undoDismiss.disabled = disabled || !session?.lastDismissal;
+  restoreAll.disabled = disabled || restoreAll.hidden;
   for (const choice of list.querySelectorAll("select")) choice.disabled = disabled;
   for (const button of document.querySelectorAll("#suggestions button, #consistency button"))
     button.disabled = disabled || readOnly && button.classList.contains("accept");
@@ -172,13 +175,17 @@ undoDismiss.addEventListener("click", () => {
   const last = session?.lastDismissal;
   if (last) void act(last.item, "restore", last.group, last);
 });
+restoreAll.addEventListener("click", () => {
+  const last = session?.lastDismissal;
+  if (last && !restoreAll.hidden) void act(last.item, "restoreAll", last.group, last);
+});
 
 async function act(item, action, group = false, dismissal = null) {
   if (busy || !session.scope || document.hidden) return;
   const scope = session.scope;
   let restoreFocus = false;
   const targetList = group ? consistencyList : list;
-  const index = dismissal?.index ?? (group ? scope.consistency : scope.items).indexOf(item);
+  let index = dismissal?.index ?? (group ? scope.consistency : scope.items).indexOf(item);
   if (index < 0) return;
   if (action === "replace" && webHost && !webHost.canWrite()) {
     setControlsDisabled(false);
@@ -203,10 +210,11 @@ async function act(item, action, group = false, dismissal = null) {
     const hasFocus = () => document.hasFocus() && !document.hidden && (!webHost || webHost.isCurrent()) &&
       (!sensitivity || sensitivity.current(permission));
     if (session.scope !== scope) return;
-    const outcome = await (dismissal ? session.restore(dismissal, hasFocus) :
+    const outcome = await (dismissal ? session.restore(dismissal, hasFocus, action === "restoreAll") :
       group ? session.actOnConsistency(item, action, hasFocus) : session.act(item, action, hasFocus));
     if (action !== "replace" && session.scope !== scope) return;
     if (outcome === "dismissed" || outcome === "restored") {
+      if (outcome === "restored") index = (group ? scope.consistency : scope.items).indexOf(item);
       render(session.scope);
       restoreFocus = true;
     }
@@ -215,7 +223,8 @@ async function act(item, action, group = false, dismissal = null) {
       await session.clear();
       render(null);
     }
-    if (group && outcome === "dismissed") status.textContent = "Consistency group dismissed.";
+    if (action === "restoreAll" && outcome === "restored") status.textContent = "All dismissed suggestions and groups restored.";
+    else if (group && outcome === "dismissed") status.textContent = "Consistency group dismissed.";
     else if (group && outcome === "restored") status.textContent = "Consistency group restored.";
     else if (group && outcome === "applied") status.textContent = "Consistency changes applied to the reviewed text.";
     else if (actionStatus[outcome]) status.textContent = actionStatus[outcome];
@@ -230,7 +239,7 @@ async function act(item, action, group = false, dismissal = null) {
     busy = false;
     setControlsDisabled(false);
     if (restoreFocus && session.scope === scope && document.hasFocus() &&
-        (document.activeElement === document.body || document.activeElement === undoDismiss)) {
+        (document.activeElement === document.body || document.activeElement === undoDismiss || document.activeElement === restoreAll)) {
       const neighbor = targetList.children[index] ?? targetList.children[index - 1];
       (neighbor?.querySelector("button:enabled") ?? list.querySelector("button:enabled") ??
         consistencyList.querySelector("button:enabled") ?? (!undoDismiss.hidden ? undoDismiss : review)).focus();

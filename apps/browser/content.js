@@ -4,7 +4,7 @@
 
   const api = globalThis.browser ?? chrome;
   const { capture, getOrigin, readSettings, redactText, safeSuggestions, settingKeys, managedKeys,
-    reviewScope, sameScope, sameSnapshot, suggestionRange, nativeEditRange } = globalThis.TypeOnBrowserPolicy;
+    reviewScope, sameScope, sameSnapshot, suggestionRange, nativeEditRange, withDeadline } = globalThis.TypeOnBrowserPolicy;
   const origin = getOrigin(location.href);
   const markName = "typeon-writing-issue";
   const visibilityAttributes = ["style", "class", "hidden", "inert", "aria-hidden", "aria-readonly", "aria-disabled",
@@ -15,6 +15,7 @@
     "data-mention-id", "data-stringify-type", "data-emoji"];
   let revision = 0;
   let timer;
+  let placementFrame;
   let root;
   let shortcut;
   let issues = [];
@@ -31,6 +32,10 @@
   const observer = typeof MutationObserver === "function" ? new MutationObserver(schedule) : null;
 
   function clear() {
+    if (placementFrame !== undefined) {
+      window.cancelAnimationFrame(placementFrame);
+      placementFrame = undefined;
+    }
     CSS.highlights?.delete(markName);
     root?.remove();
     root = null;
@@ -82,23 +87,17 @@
   // Content scripts can survive revoked host access. Ask the background page
   // without sending any editor text before reading or acting on a field.
   async function currentSettings(current) {
-    const policy = await readSettings(api).catch(() => null);
+    const policy = await withDeadline(readSettings(api)).catch(() => null);
     if (!policy || current !== revision || !reviewScope(document, origin, policy)) return null;
     const granted = await requestBackground({ type: "typeon-access", policyKey: policy.managed.key });
     return granted === true && current === revision ? policy : null;
   }
 
   async function requestBackground(message) {
-    let timeout;
     try {
-      return await Promise.race([
-        api.runtime.sendMessage(message),
-        new Promise(resolve => { timeout = setTimeout(() => resolve(null), 15_000); }),
-      ]);
+      return await withDeadline(api.runtime.sendMessage(message));
     } catch {
       return null;
-    } finally {
-      clearTimeout(timeout);
     }
   }
 
@@ -156,7 +155,7 @@
   // Reconcile only the untouched occurrences returned by a fresh check.
   // Occurrence IDs contain offsets, so an earlier edit can change every ID.
   function occurrence(item, start = item.start) {
-    return JSON.stringify([item.ruleId, start, item.original]);
+    return JSON.stringify([item.source, item.category, item.ruleId, start, item.original]);
   }
 
   function afterCorrection(snapshot, edit, dismissed, alternatives) {
@@ -217,34 +216,53 @@
     const shadow = root.attachShadow({ mode: "closed" });
     const stylesheet = document.createElement("style");
     stylesheet.textContent = `
-      :host { position: fixed; z-index: 2147483647; display: block; color-scheme: light dark; width: max-content; max-width: calc(100vw - 12px); }
+      :host { position: fixed; z-index: 2147483647; display: block; color-scheme: light dark; width: max-content;
+              max-width: calc(100vw - 12px); direction: ltr; text-align: start; letter-spacing: normal;
+              --brand: #00695c; --on-brand: white; --paper: white; --ink: #182d2b; --muted: #496460;
+              --stroke: #728985; --tint: #e8f5f1; }
       :host([hidden]) { display: none; }
-      button { font: 600 13px system-ui; border: 0; border-radius: 6px; cursor: pointer; padding: 7px 11px;
-               background: #00695c; color: #fff; }
+      button { font: 600 13px/1.35 system-ui; border: 1px solid var(--stroke); border-radius: 8px;
+               cursor: pointer; padding: 7px 10px; min-width: 0; max-width: 100%; overflow-wrap: anywhere;
+               background: var(--paper); color: var(--ink); }
+      button:enabled:hover { border-color: var(--brand); background: var(--tint); }
+      button.primary { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+      button.primary:enabled:hover { background: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
+      button.badge { border-radius: 20px; box-shadow: 0 2px 8px #102e292b; }
       button[hidden] { display: none; }
-      button:disabled { opacity: .6; cursor: default; }
-      section { background: #fff; color: #182033; border: 1px solid #a7b2c8; box-shadow: 0 4px 18px #172f5240;
-                border-radius: 14px; padding: 14px; margin-top: 5px; width: min(292px, calc(100vw - 12px));
-                overflow-wrap: anywhere; overflow: auto; max-height: calc(100vh - 58px); box-sizing: border-box; font: 14px/1.45 system-ui; }
-      p { margin: 0 0 8px; }
-      .actions { display: flex; flex-wrap: wrap; gap: 6px; }
-      .navigation { margin-top: 8px; }
+      button:disabled { cursor: default; }
+      .actions button:disabled { opacity: .6; }
+      section { background: var(--paper); color: var(--ink); border: 1px solid var(--stroke);
+                box-shadow: 0 6px 22px #102e292b; border-radius: 14px; padding: 14px; margin-top: 6px;
+                width: min(316px, calc(100vw - 12px)); white-space: normal; overflow-wrap: anywhere;
+                overflow: auto; overscroll-behavior: contain; max-height: calc(100vh - 58px);
+                box-sizing: border-box; font: 14px/1.45 system-ui; }
+      p { margin: 0 0 10px; }
+      .position { font-weight: 650; color: var(--brand); }
+      .change { padding: 9px 11px; background: var(--tint); border-inline-start: 3px solid var(--brand);
+                border-radius: 4px 8px 8px 4px; font-weight: 600; white-space: pre-wrap; unicode-bidi: isolate; }
+      .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-block-end: 10px; }
+      .navigation button { flex: 1 1 auto; }
+      small { display: block; font-size: 12px; color: var(--muted); }
       .actions[hidden], p:empty { display: none; }
-      p:first-child { font-weight: 600; }
       button:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
       @media (prefers-color-scheme: dark) {
-        section { background: #192729; color: #f0f9f7; border-color: #526b6b; }
-        button { background: #70e1c5; color: #06352f; }
+        :host { --brand: #70e1c5; --on-brand: #06352f; --paper: #192729; --ink: #f0f9f7;
+                --muted: #b0c6c1; --stroke: #839b96; --tint: #213d39; }
       }
-      @media (prefers-reduced-motion: no-preference) {
-        section { animation: appear .14s ease-out; }
-        button { transition: transform .12s ease; }
+      @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+        section { animation: appear .15s ease-out; }
+        button { transition: transform .12s ease, background-color .12s ease; }
         button:enabled:active { transform: scale(.97); }
-        @keyframes appear { from { opacity: .6; transform: translateY(3px); } }
+        @keyframes appear { from { transform: translateY(-3px); } }
       }
-      @media (forced-colors: active) { button { border: 1px solid ButtonText; } }
+      @media (forced-colors: active) {
+        section, .change { border-color: CanvasText; }
+        button, button.primary { border-color: ButtonText; }
+        .actions button:disabled { color: GrayText; opacity: 1; }
+      }
     `;
     const badge = document.createElement("button");
+    badge.className = "badge primary";
     badge.type = "button";
     badge.title = "Alt + Shift + R";
     badge.setAttribute("aria-keyshortcuts", "Alt+Shift+R");
@@ -290,7 +308,9 @@
     card.hidden = true;
     card.setAttribute("aria-label", "TypeOn suggestion");
     const position = document.createElement("p");
+    position.className = "position";
     const correction = document.createElement("p");
+    correction.className = "change";
     const explanation = document.createElement("p");
     const announcement = document.createElement("p");
     announcement.setAttribute("role", "status");
@@ -323,7 +343,9 @@
       // Replay in dismissal order so Undo restores each original list position.
       for (const [key, wording] of pendingReview.dismissed) {
         const item = byOccurrence.get(key);
-        if (!item?.replacements.includes(wording)) continue;
+        const option = item?.replacements.indexOf(wording) ?? -1;
+        if (option < 0) continue;
+        alternatives.set(item, option);
         const index = issues.indexOf(item);
         if (index >= 0) dismissed.push([index, issues.splice(index, 1)[0]]);
       }
@@ -344,16 +366,21 @@
       updateHighlights();
       render();
     });
-    const undo = button("Undo dismiss", () => {
+    function restore(all) {
       if (!active || actionPending || !dismissed.length) return;
-      const [index, issue] = dismissed.pop();
-      issues.splice(index, 0, issue);
-      selected = index;
-      message.textContent = "Suggestion restored.";
+      const target = dismissed.at(-1)[1];
+      do {
+        const [index, issue] = dismissed.pop();
+        issues.splice(index, 0, issue);
+      } while (all && dismissed.length);
+      selected = issues.indexOf(target);
+      message.textContent = all ? "All suggestions restored." : "Suggestion restored.";
       updateHighlights();
       render();
-    });
-    actions.append(accept, copy, choose, dismiss, undo);
+    }
+    const undo = button("Undo dismiss", () => restore(false));
+    const restoreAll = button("Restore all", () => restore(true));
+    actions.append(accept, copy, choose, dismiss, undo, restoreAll);
     navigation.append(previous, next);
     card.append(position, correction, explanation, manual, actions, navigation, message);
     const keys = document.createElement("small");
@@ -361,6 +388,7 @@
       ["ArrowLeft", [previous, "← previous"]], ["ArrowRight", [next, "→ next"]],
       ["KeyO", [choose, "O next option"]], ["KeyC", [copy, "C copy"]],
       ["Enter", [accept, "Enter accept"]], ["KeyD", [dismiss, "D dismiss"]], ["KeyU", [undo, "U restore"]],
+      ["KeyA", [restoreAll, "A restore all"]],
     ]);
     for (const [code, [control]] of shortcuts)
       control.setAttribute("aria-keyshortcuts", "Alt+Shift+" + code.replace(/^Key/, ""));
@@ -414,9 +442,12 @@
     function render() {
       navigation.hidden = issues.length < 2;
       undo.hidden = !dismissed.length;
-      undo.disabled = choose.disabled = dismiss.disabled = actionPending;
+      undo.className = issues.length ? "" : "primary";
+      restoreAll.hidden = dismissed.length < 2;
+      restoreAll.disabled = undo.disabled = choose.disabled = dismiss.disabled = actionPending;
       badge.textContent = `TypeOn · ${issues.length}`;
-      badge.setAttribute("aria-label", issues.length ? `Review ${issues.length} TypeOn suggestions` : "Review dismissed suggestions");
+      badge.setAttribute("aria-label", issues.length
+        ? `Review ${issues.length} TypeOn suggestion${issues.length === 1 ? "" : "s"}` : "Review dismissed suggestions");
       dismiss.hidden = !issues.length;
       if (!issues.length) {
         position.textContent = "All suggestions dismissed.";
@@ -442,6 +473,8 @@
       if (count > 1) spokenChange += `. Option ${selectedOption() + 1} of ${count}`;
       accept.hidden = nativeUnavailable.has(active.field) || !nativeEditRange(document, active, issue);
       copy.hidden = !issue.replacements[0];
+      accept.className = "primary";
+      copy.className = accept.hidden ? "primary" : "";
       manual.textContent = accept.hidden && copy.hidden ? "Remove this text manually in your editor." : "";
       accept.setAttribute("aria-label", issue.replacements[0]
         ? `Accept replacement of "${issue.original}" with "${issue.replacements[0]}"`
@@ -480,7 +513,7 @@
           if (current === revision) message.textContent = issue.replacements[0]
             ? "Use Copy suggestion for this correction." : "The editor didn't confirm removal.";
         } else if (issue.replacements[0]) {
-          await navigator.clipboard.writeText(issue.replacements[0]);
+          await withDeadline(navigator.clipboard.writeText(issue.replacements[0]));
           if (current === revision) message.textContent = "Suggestion copied.";
         }
       } catch {
@@ -497,7 +530,7 @@
     render();
     (document.body ?? document.documentElement).append(root);
     if (resume && pendingReview.open) toggle();
-    place();
+    else place();
   }
 
   function applyNative(snapshot, issue, policy, current, followUp) {
@@ -540,6 +573,14 @@
     }
   }
 
+  function queuePlacement() {
+    if (!root || placementFrame !== undefined) return;
+    placementFrame = window.requestAnimationFrame(() => {
+      placementFrame = undefined;
+      place();
+    });
+  }
+
   function place() {
     if (!root || !active) return;
     if (!active.field.isConnected) {
@@ -552,7 +593,11 @@
     const width = root.offsetWidth || 100;
     const height = root.offsetHeight || 36;
     root.style.left = `${Math.max(6, Math.min(innerWidth - width - 6, box.right - width))}px`;
-    root.style.top = `${Math.max(6, Math.min(innerHeight - height - 6, box.top + 4))}px`;
+    // Prefer the space below or above a short field so the correction
+    // doesn't cover the sentence. Keep the card in view for tall editors.
+    const top = box.bottom + 6 + height <= innerHeight - 6 ? box.bottom + 6 :
+      box.top - height >= 12 ? box.top - height - 6 : box.top + 4;
+    root.style.top = `${Math.max(6, Math.min(innerHeight - height - 6, top))}px`;
   }
 
   document.addEventListener("keydown", event => {
@@ -583,7 +628,12 @@
     if (line && !line.host && line.field === document.activeElement) {
       if (line.runs) {
         const focus = document.getSelection()?.focusNode;
-        if (line.runs.some(run => run.node === focus)) return;
+        if (line.runs.some(run => run.node === focus)) {
+          // An accepted edit already has a fresh check scheduled. Never
+          // replace it with a validation of the old review.
+          if (line === active) verifyCaretLine(line);
+          return;
+        }
       } else {
         const caret = line.field.selectionStart;
         if (caret !== null && caret >= line.start && caret <= line.start + line.text.length) {
@@ -615,8 +665,8 @@
   window.addEventListener("hashchange", schedule);
   window.addEventListener("popstate", schedule);
   window.navigation?.addEventListener("currententrychange", schedule);
-  window.addEventListener("scroll", place, true);
-  window.addEventListener("resize", place);
+  window.addEventListener("scroll", queuePlacement, true);
+  window.addEventListener("resize", queuePlacement);
   api.storage.onChanged.addListener((changes, area) => {
     const keys = area === "local" ? settingKeys : area === "managed" ? managedKeys : [];
     if (keys.some(key => Object.hasOwn(changes, key))) schedule();

@@ -148,3 +148,28 @@ The isolated in-memory decision check passed 128 assertions across eight variati
 The popup checks the site decision displayed before requesting access. An exclusion made while the permission prompt is open cancels activation, including when storage events arrive late. Read failures offer a retry and failed saves reload the stored state. The content script verifies host permission through a text-free message before capturing a field, rechecking an analysis result or performing a correction. The background process checks the sender, site and current permission again before and after checker startup.
 
 In a separate working copy, all 60 simulated browser tests, 167 JavaScript tests overall and 1,024 packaged checker cases passed offline. Six intentionally stale copies were rejected across the browser, Word and Docs packages. The Windows source checks passed for 124 labels, 87 event references and ten contrast pairs. Live browser and installed editor tests, the Windows build, native accessibility and UI testing, the QA server and deployment remain pending.
+
+## Offline review continuity and English checks on 12 December 2026
+
+The continuation started from a clean checkout at `157dc15`. That revision already contained the browser permission and package checks above. No separate patch or stash was present. The earlier release results describe previous builds.
+
+### Implemented in source
+
+- Windows draft review reuses the filtered suggestions for navigation and painting. It checks the current analysis, text, revision, preferences, visible list and chosen wording before applying a delayed batch. Invalid UTF-16, embedded nulls and batches with no net change leave the draft and its decisions intact. Moving between suggestions no longer replays the entrance fade.
+- **Restore all** returns to the last dismissed card across Windows, the browser, Word and Docs. The browser shortcut is **Alt+Shift+A**. Word restores cards and consistency groups together, keeps their chosen wording and removes late marks after a focus change. Docs ignores detached controls and expired pairing replies. A stalled clipboard request offers manual copy in Docs.
+- Browser review checks site access on caret movement, rejects malformed site lists and recognizes special hosts with a trailing dot. A missing extension reply releases the controls. An abandoned activation cannot resume setup after a late reply. The permission prompt itself has no timer. The in-page card emphasizes the proposed wording, wraps actions and prefers space outside short fields. Scroll and resize share a pending animation frame. Shared review animations respect reduced motion and forced colors.
+- Rust now considers connected pronouns when correcting negative contractions and short replies. Agreement keeps the original apostrophe style. Added 33 everyday cases covering missing apostrophes, modal and perfect verbs, coordinated subjects, subjunctives and protected text. The Rust fixture test rechecks the corrected sentence in both language modes. Neither synthetic benchmark was relabeled.
+- Organization guides tokenize terms once per request, select disjoint matches by priority and convert winning byte ranges to UTF-16 in document order. Added a native interface regression for overlapping terms, emoji offsets and the 128-term cap, plus two guide workloads in the Wasm latency script.
+
+### Verified offline in this checkout
+
+- The isolated command in `apps/qa/README.md` passed 143 tests on each of three consecutive runs with Node 24.13.0. It excludes server and compiled-engine tests. Simulated hosts exercised delayed responses, restoration, loss of focus, permission changes, stale controls, fallback copying and list-only Word review.
+- The Windows source audit passed 124 control labels, 87 handler references, six headings, six live statuses and ten contrast pairs. Both PowerShell scripts parsed. Thirteen changed JavaScript files and five stylesheet combinations parsed. Static checks resolved control references across five companion pages and checked 30 light and dark color pairs. The shared English fixture has 150 distinct, well-formed rows, including 51 unchanged controls.
+- Browser email masking matched the starting revision on 12,000 generated inputs. In a local 21-run comparison, median time on a 4,096-character word fell from 24.50 ms to 0.004 ms. With an invalid domain at the end it fell from 23.55 ms to 0.023 ms. A 3,700-character sample with 100 addresses increased from 0.058 ms to 0.087 ms. These timings cover masking alone.
+- An independent JavaScript model of the guide range algorithm matched a linear reference on 2,000 generated inputs, including 400 capped cases and 200,000 local overlap probes. This checks the algorithm separately from the Rust implementation.
+
+### Still to verify
+
+Rust, Cargo, the local release Wasm and the .NET SDK were unavailable here. No tools or packages were downloaded. Run the Rust tests and formatting checks in an equipped offline checkout, rebuild the checker and companions, then repeat native/Wasm parity, packaged examples, correction evaluations and latency measurements. There is no new accuracy score or measured Rust speedup for this revision.
+
+The Windows build and tests, UI automation, local QA server and deployment checks remain on hold. Windows rendering, live browser editing and Undo, installed add-ins, account flows, multiple display scales and assistive technology still need verification. No live document or account was accessed.

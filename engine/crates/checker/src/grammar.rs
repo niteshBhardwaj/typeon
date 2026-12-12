@@ -88,6 +88,10 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
                         | "may"
                         | "might"
                         | "must"
+                        | "couldnt"
+                        | "wouldnt"
+                        | "shouldnt"
+                        | "wont"
                         | "didnt"
                         | "doesnt"
                         | "dont"
@@ -135,6 +139,9 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
                 right,
                 "did"
                     | "didnt" | "doesnt" | "dont" | "cant"
+                    | "couldnt" | "wouldnt" | "shouldnt" | "wont"
+                    | "mustnt" | "mightnt" | "neednt"
+                    | "mustn't" | "mightn't" | "needn't"
                     | "didn't"
                     | "does"
                     | "doesn't"
@@ -254,6 +261,11 @@ pub(super) fn modal_before(text: &str, words: &[Word<'_>], index: usize) -> Opti
             | "wouldn't"
             | "mightn't"
             | "mustn't"
+            | "couldnt"
+            | "shouldnt"
+            | "wouldnt"
+            | "mightnt"
+            | "mustnt"
     ) && words[m..=index]
         .windows(2)
         .all(|p| horizontal(&text[p[0].end..p[1].start])))
@@ -330,41 +342,21 @@ fn agreement(
     }
 
     let subject = subject.lower.as_str();
-    let curly = verb.text.contains('’');
+    let contracted = |straight, curly| if verb.text.contains('’') { curly } else { straight };
     let verb = verb.lower.as_str();
     // Match negative auxiliaries without changing an apostrophe’s style.
     let singular = matches!(subject, "he" | "she" | "it");
     let plural = matches!(subject, "we" | "you" | "they");
     let first = subject == "i";
     let correction = match verb {
-        "don't" if singular => {
-            if curly {
-                "doesn’t"
-            } else {
-                "doesn't"
-            }
-        }
-        "doesn't" if plural || first => {
-            if curly {
-                "don’t"
-            } else {
-                "don't"
-            }
-        }
-        "hasn't" if plural || first => {
-            if curly {
-                "haven’t"
-            } else {
-                "haven't"
-            }
-        }
-        "haven't" if singular => {
-            if curly {
-                "hasn’t"
-            } else {
-                "hasn't"
-            }
-        }
+        "isn't" if plural => contracted("aren't", "aren’t"),
+        "aren't" if singular => contracted("isn't", "isn’t"),
+        "wasn't" if plural => contracted("weren't", "weren’t"),
+        "weren't" if (singular || first) && !subjunctive => contracted("wasn't", "wasn’t"),
+        "don't" if singular => contracted("doesn't", "doesn’t"),
+        "doesn't" if plural || first => contracted("don't", "don’t"),
+        "hasn't" if plural || first => contracted("haven't", "haven’t"),
+        "haven't" if singular => contracted("hasn't", "hasn’t"),
         "was" if plural => "were",
         "were" if (singular || first) && !subjunctive => "was",
         "am" | "are" if singular => "is",

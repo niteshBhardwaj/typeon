@@ -38,7 +38,7 @@ Open the floating icon and select **Proofread**, or launch the executable with `
 
 **Accept all shown** applies only the visible category and skips dismissed suggestions. Use Ctrl+Z and Ctrl+Y in the editor to undo and redo text edits.
 
-Choose **Undo last dismissal** to return to the most recently dismissed suggestion. If you dismissed more than one, **Restore all** brings them all back. After a correction, TypeOn keeps your choices when the same wording is still available. Typing or changing profiles clears temporary decisions. Add a spelling exception to the dictionary to keep it across checks.
+Choose **Undo last dismissal** to return to the most recently dismissed suggestion. If you dismissed more than one, **Restore all** brings them all back, switches to **All** and selects the last suggestion you dismissed. After a correction, TypeOn keeps your choices when the same wording is still available. Typing or changing profiles clears temporary decisions. Add a spelling exception to the dictionary to keep it across checks.
 
 After a solution build, run the desktop review test with a disposable profile. The test opens its own window and closes it on completion.
 

@@ -138,6 +138,24 @@ public class DraftReviewTests
     }
 
     [TestMethod]
+    public void InvalidOrUnchangedBatchKeepsChoicesAndDismissals()
+    {
+        var review = new DraftReview();
+        var first = Word(0) with { Original = "a", End = 1, Replacements = ["x", "ab"] };
+        var second = Word(1) with { Original = "b", End = 2, Replacements = [""] };
+        var dismissed = Word(3);
+        review.Choose(first, "ab");
+        review.Dismiss(dismissed);
+        Assert.IsNull(review.Apply("ab alot", [first, second]));
+        foreach (var invalid in new[] { "\ud800", "\udc00", "a\0b", "\ud800x" })
+            Assert.IsNull(review.Apply("ab alot", [first, second with { Replacements = [invalid] }]));
+        Assert.AreEqual("ab", review.SelectedWording(first));
+        Assert.IsFalse(review.Includes(dismissed, "all"));
+        Assert.AreEqual("ab😀 alot", review.Apply("ab alot", [first, second with { Replacements = ["😀"] }]));
+        Assert.IsFalse(review.Includes(Word(5), "all"));
+    }
+
+    [TestMethod]
     public void StyleFilterIncludesRewritesAndExcludesCorrectness()
     {
         var review = new DraftReview();

@@ -22,7 +22,9 @@
   const managedKeys = ["excludedDomains", "redact", "block"];
   const blockedPolicy = { blocked: true, domains: [], redact: [], key: "blocked" };
   const patterns = {
-    Email: /[\p{L}\p{N}!#$%&'*+/=?^_`{|}~.\-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu,
+    // Consume a whole candidate even without a valid domain. This avoids
+    // retrying the same long token at every character on the editor thread.
+    Email: /[\p{L}\p{N}!#$%&'*+/=?^_`{|}~.\-]+(@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)?/gu,
     Phone: /(?<![\p{L}\p{N}])(?:\+[1-9](?:[ .-]?[0-9]){7,14}|(?:\+?1[ .-]?)?(?:\([0-9]{3}\)[ .-]?|[0-9]{3}[ .-]?)[0-9]{3}[ .-]?[0-9]{4})(?![\p{L}\p{N}])/gu,
     PaymentCard: /(?<![0-9])(?:[0-9][ \-\u00a0]?){12,18}[0-9](?![ \-\u00a0]?[0-9])/gu,
     UsSsn: /(?<![0-9])[0-9]{3}-[0-9]{2}-[0-9]{4}(?![0-9])/gu,
@@ -37,9 +39,14 @@
     }
   }
 
+  function validSites({ allowedOrigins = [], excludedOrigins = [] }) {
+    const list = sites => Array.isArray(sites) && sites.every(site => typeof site === "string");
+    return list(allowedOrigins) && list(excludedOrigins);
+  }
+
   function allowed(origin, settings) {
     return !!origin && managedAllows(origin, settings.managed) && settings.desktopExcluded === true &&
-      settings.allowedOrigins?.includes(origin) === true && !settings.excludedOrigins?.includes(origin);
+      validSites(settings) && settings.allowedOrigins?.includes(origin) === true && !settings.excludedOrigins?.includes(origin);
   }
 
   function canonicalDomain(name) {
@@ -54,7 +61,8 @@
     try {
       const { excludedDomains = [], redact = [], block = false } = settings;
       if (!Array.isArray(excludedDomains) || excludedDomains.length > 512 ||
-          !Array.isArray(redact) || redact.some(item => !Object.hasOwn(patterns, item)) || typeof block !== "boolean")
+          !Array.isArray(redact) || redact.some(item => typeof item !== "string" || !Object.hasOwn(patterns, item)) ||
+          typeof block !== "boolean")
         return blockedPolicy;
       const domains = [...new Set(excludedDomains.map(value => {
         const rule = value.trim();
@@ -79,8 +87,23 @@
     }
   }
 
+  // A lost extension response must not keep review controls locked. This
+  // limits the wait only. Callers must still guard writes after an await.
+  async function withDeadline(pending, timeoutMs = 15_000) {
+    let timeout;
+    try {
+      return await Promise.race([
+        pending,
+        new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("No response")), timeoutMs); }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   async function readSettings(api) {
     const local = await api.storage.local.get(settingKeys);
+    if (!validSites(local)) throw new Error("Invalid site preferences");
     let raw = {};
     try {
       raw = await api.storage.managed.get(managedKeys);
@@ -94,9 +117,13 @@
   function redactText(text, kinds) {
     if (!kinds?.length) return { text, ranges: [] };
     const marked = new Uint8Array(text.length);
-    for (const kind of kinds)
-      for (const match of text.matchAll(patterns[kind]))
+    for (const kind of kinds) {
+      if (kind === "Email" && !text.includes("@")) continue;
+      for (const match of text.matchAll(patterns[kind])) {
+        if (kind === "Email" && !match[1]) continue;
         marked.fill(1, match.index, match.index + match[0].length);
+      }
+    }
     const ranges = [];
     const parts = [];
     let last = 0;
@@ -159,7 +186,10 @@
     const page = new URL(document.URL ?? origin);
     if (page.origin !== origin) return null;
 
-    if (page.hostname === "mail.google.com") {
+    // Use the DNS name only to identify special hosts. Opt-ins still require
+    // the exact serialized origin, including any trailing dot and port.
+    const hostname = page.hostname.replace(/\.+$/, "");
+    if (hostname === "mail.google.com") {
       if (page.protocol !== "https:" || !page.pathname.startsWith("/mail/") ||
           page.hash.startsWith("#settings") || !field.matches(gmailBody)) return null;
       const compose = field.closest('[data-draft-id],[role="dialog"]');
@@ -174,7 +204,7 @@
         excluded: gmailExcluded, manual: true };
     }
 
-    if (page.hostname === "slack.com" || page.hostname.endsWith(".slack.com")) {
+    if (hostname === "slack.com" || hostname.endsWith(".slack.com")) {
       if (page.origin !== "https://app.slack.com" || !page.pathname.startsWith("/client/") ||
           !field.matches('[contenteditable="true"][role="textbox"],.ql-editor[contenteditable="true"]'))
         return null;
@@ -329,6 +359,6 @@
 
   globalThis.TypeOnBrowserPolicy = Object.freeze({
     allowed, capture, getOrigin, maxLength, settingKeys, managedKeys, managedPolicy, managedAllows,
-    readSettings, redactText, safeSuggestions, reviewScope, sameScope, sameSnapshot, suggestionRange, nativeEditRange,
+    readSettings, withDeadline, redactText, safeSuggestions, reviewScope, sameScope, sameSnapshot, suggestionRange, nativeEditRange,
   });
 })();

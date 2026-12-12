@@ -1,5 +1,25 @@
 # Local review checks
 
+## Run the isolated JavaScript checks
+
+This selection uses Node 24 and local fixtures. It covers the browser, simulated Docs and Word actions, local evaluation and report logic. It excludes the packaged checker, network endpoints and tests that open listening sockets. Run from the repository root in PowerShell.
+
+```powershell
+$omit = 'packaged|real WebAssembly|proxy forwards|HTTP boundary|label change during capture|change after capture|revoking a pending POST|direct report publishing|isolated Canvas handoff'
+$tests = @(
+    'apps/browser/policy.test.mjs', 'apps/browser/popup.test.mjs',
+    'apps/google-docs/accept.test.mjs', 'apps/google-docs/native.test.mjs', 'apps/google-docs/popup.test.mjs',
+    'apps/word/ai-text.test.mjs', 'apps/word/authorship.test.mjs', 'apps/word/knowledge.test.mjs',
+    'apps/word/sensitivity.test.mjs', 'apps/word/source-matches.test.mjs', 'apps/word/guide.test.mjs',
+    'apps/word/recovery.test.mjs', 'apps/windows/qa/personal-voice/voice-edits.test.mjs',
+    'services/ai-text/estimate.test.mjs', 'services/authorship-reports/report.test.mjs',
+    'engine/evaluation/jfleg/evaluate.test.mjs'
+)
+node --test --test-reporter=spec --test-skip-pattern=$omit @tests
+```
+
+The filter uses test names. Recheck the selection when adding or renaming tests that need a host, server or compiled assets. The Windows source audit and packaged checks below cover separate parts of the application.
+
 ## Check the Windows workspace source offline
 
 From the repository root run `./apps/qa/verify-workspace-source.ps1` in PowerShell. It reads the launcher XAML and C# files without starting the app or requesting a build. It checks control labels, handler references, headings, live status attributes and theme colors. The project checks for at least 3 to 1 contrast for the editor outline and 4.5 to 1 for brand text.

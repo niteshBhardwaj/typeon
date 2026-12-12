@@ -34,7 +34,8 @@ pub(super) fn check(
                 .map_or("", |after| after.lower.as_str())
         };
         let contraction = missing_contraction(&word.lower, next)
-            .filter(|_| word.lower != "ive" || word.is_lowercase() || prev.is_empty());
+            .filter(|_| word.lower != "ive" || word.is_lowercase() || prev.is_empty())
+            .or_else(|| negative_contraction(prev, word.text));
         let (rule, category, replacement, explanation) = match (prev, word.lower.as_str(), next) {
             _ if let Some(short) = contraction => (
                 "punctuation.contraction",
@@ -478,7 +479,7 @@ fn perfect_context(text: &str, words: &[Word<'_>], i: usize) -> bool {
         | "could've" | "would've" | "might've" | "must've" => return true,
         "have" if crate::grammar::modal_before(text, words, aux).is_some() => return true,
         token if modal_contraction(token).is_some() => return true,
-        "have" | "has" | "had" => (),
+        "have" | "has" | "had" | "havent" | "hasnt" | "hadnt" => (),
         _ => return false,
     }
     let Some(subject) = aux.checked_sub(1) else {
@@ -569,7 +570,33 @@ fn scheduled_trip(text: &str, words: &[Word<'_>], i: usize) -> bool {
             .all(|p| horizontal(&text[p[0].end..p[1].start]))
 }
 
-// Require a connected English predicate. "Cant" can be a noun and "Ive" a surname.
+// Require a directly connected subject. "Wont" is a valid noun in
+// "as is her wont", and an isolated fragment can be a name or identifier.
+pub(super) fn negative_contraction(subject: &str, word: &str) -> Option<&'static str> {
+    let singular = matches!(subject, "he" | "she" | "it");
+    let plural = matches!(subject, "we" | "you" | "they");
+    if !(singular || plural || subject == "i") {
+        return None;
+    }
+    Some(match word {
+        "isnt" if singular => "isn't",
+        "arent" if plural => "aren't",
+        "wasnt" if singular || subject == "i" => "wasn't",
+        "werent" if plural => "weren't",
+        "hasnt" if singular => "hasn't",
+        "havent" if plural || subject == "i" => "haven't",
+        "hadnt" => "hadn't",
+        "wont" => "won't",
+        "couldnt" => "couldn't",
+        "shouldnt" => "shouldn't",
+        "wouldnt" => "wouldn't",
+        "mustnt" => "mustn't",
+        "mightnt" => "mightn't",
+        "neednt" => "needn't",
+        _ => return None,
+    })
+}
+
 pub(super) fn modal_contraction(word: &str) -> Option<&'static str> {
     Some(match word {
         "couldve" => "could've",
@@ -581,6 +608,7 @@ pub(super) fn modal_contraction(word: &str) -> Option<&'static str> {
     })
 }
 
+// Require a connected English predicate. "Cant" can be a noun and "Ive" a surname.
 pub(super) fn missing_contraction(word: &str, next: &str) -> Option<&'static str> {
     if let Some(short) = modal_contraction(word)
         && (crate::grammar::participle(next)

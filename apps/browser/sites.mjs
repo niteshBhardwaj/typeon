@@ -44,12 +44,13 @@ export async function enableOrigin(api, origin, tabId, wasExcluded, stillCurrent
   return true;
 }
 
-export async function excludeOrigin(api, origin) {
-  const settings = await api.storage.local.get(settingKeys);
-  await api.storage.local.set({
+export async function excludeOrigin(api, origin, timeoutMs) {
+  const { withDeadline } = globalThis.TypeOnBrowserPolicy;
+  const settings = await withDeadline(api.storage.local.get(settingKeys), timeoutMs);
+  await withDeadline(api.storage.local.set({
     allowedOrigins: (settings.allowedOrigins ?? []).filter(site => site !== origin),
     excludedOrigins: [...new Set([...(settings.excludedOrigins ?? []), origin])],
-  });
+  }), timeoutMs);
 }
 
 export async function removeRevokedOrigins(api) {

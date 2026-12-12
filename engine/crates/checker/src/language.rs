@@ -350,6 +350,8 @@ fn detect(text: &str) -> Option<Language> {
             | "who" | "why" | "where" | "how" | "after" | "about" | "more" | "need" | "needs"
             | "took" | "bought" | "saw" | "can" | "won't" | "isn't" | "you'll" | "we'll"
             | "it's" | "we've" | "they've" | "you've" | "youre" | "didnt" | "didn't" | "doesnt"
+            | "aren't" | "wasn't" | "weren't" | "hasn't" | "haven't" | "hadn't" | "couldn't"
+            | "shouldn't" | "wouldn't" | "mustn't" | "mightn't" | "needn't"
             | "could've" | "should've" | "would've" | "might've" | "must've" => [2, 0, 0],
             "left" | "arrived" | "sent" | "received" | "finished" | "agreed" | "dont" | "lets"
             | "he" | "cant" | "am" | "an" | "been" | "here" | "there" | "later" | "then"
@@ -399,6 +401,7 @@ fn detect(text: &str) -> Option<Language> {
                         && matches!(a.lower.as_str(), "lets" | "let's")
                         && crate::context::invitation_verb(&b.lower))
                     || crate::context::missing_im(&a.lower, b.text)
+                    || crate::context::negative_contraction(&a.lower, b.text).is_some()
                     || crate::context::missing_contraction(&a.lower, b.text).is_some()
                     || (a.lower == "its"
                         && matches!(b.text, "raining" | "snowing" | "been" | "not" | "a" | "an")))

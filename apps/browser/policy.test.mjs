@@ -24,6 +24,7 @@ test("requires the exact origin and explicit desktop exclusion", () => {
   assert.equal(allowed(origin, on), true);
   assert.equal(allowed("http://localhost:8081", on), false);
   assert.equal(allowed(origin, { ...on, desktopExcluded: false }), false);
+  assert.equal(managedPolicy({ redact: [["Email"]] }).blocked, true);
 });
 
 test("password, credential, read-only, disabled, and excluded fields never reach the value getter", () => {
@@ -195,6 +196,26 @@ const gmail = "https://mail.google.com";
 const slack = "https://app.slack.com";
 const enabled = site => ({ ...on, allowedOrigins: [site] });
 
+test("invalid origin lists cannot grant access by partial match or lose an exclusion", () => {
+  for (const settings of [
+    { ...on, allowedOrigins: origin + "0" },
+    { ...on, allowedOrigins: [origin, null] },
+    { ...on, excludedOrigins: "bad data" },
+    { ...on, excludedOrigins: [42] },
+  ]) {
+    const page = { ...doc(null), get activeElement() { assert.fail("field accessed with invalid preferences"); } };
+    assert.equal(capture(page, origin, settings), null);
+  }
+});
+
+test("a trailing DNS dot cannot turn a protected composer into an ordinary field", () => {
+  for (const site of [gmail + ".", slack + ".", "https://team.slack.com."]) {
+    const field = input({});
+    Object.defineProperty(field, "value", { get() { assert.fail("protected field was read"); } });
+    assert.equal(capture({ ...doc(field), URL: site + "/mail/" }, site, enabled(site)), null);
+  }
+});
+
 function gmailDraft(anchor, ...children) {
   const page = richPage(anchor, ...children);
   const field = page.activeElement;
@@ -319,6 +340,20 @@ const fixture = await readFile(new URL("../../fixtures/content-policy/task-42.js
 const kinds = ["Email", "Phone", "PaymentCard", "UsSsn"];
 const expectedMasked = fixture.values.reduce((text, value) => text.replace(value, "█".repeat(value.length)), fixture.text);
 
+test("email masking skips long incomplete addresses and keeps adjacent Unicode masks at UTF-16 offsets", () => {
+  const prefix = "😀 " + "x".repeat(3900) + "@not-a-domain ";
+  const address = "a+b@example.org+two@example.org";
+  const unicode = "𐐀é@bücher.test";
+  const text = prefix + address + " " + unicode + " done";
+  const start = prefix.length;
+  const end = start + address.length;
+  assert.deepEqual(redactText(text, ["Email"]), {
+    text: prefix + "█".repeat(address.length) + " " + "█".repeat(unicode.length) + " done",
+    ranges: [{ start, end }, { start: end + 1, end: end + 1 + unicode.length }],
+  });
+  assert.deepEqual(redactText("x".repeat(maxLength), ["Email"]).ranges, []);
+});
+
 test("managed exact, nested and IDN exclusions override local opt-in before the companion reads the page", () => {
   const managed = managedPolicy({ excludedDomains: fixture.domains, redact: kinds });
   for (const url of fixture.allowed) {
@@ -399,6 +434,7 @@ function openGmailReview(commandSucceeds = true, replacements = ["were"], deleti
 
 async function openReview({ commandSucceeds = true, replacements = ["were", "had been"], deletion = false,
     firstCheck = null, gmailDraftMode = false, afterEdit = text => text, repeat = 2,
+    clipboardWrite, window = { addEventListener() {} },
     updatedChoices = replacements, textarea = false, access = () => true, readLocal = async () => gmailDraftMode ? enabled(gmail) : on } = {}) {
   let draftText = "😀 " + Array(repeat).fill("We was ready.").join(" ");
   const body = writing(draftText);
@@ -447,8 +483,8 @@ async function openReview({ commandSucceeds = true, replacements = ["were", "had
         return commandSucceeds;
       },
     },
-    window: { addEventListener() {} },
-    navigator: { clipboard: { writeText: async text => { copied.push(text); } } },
+    window,
+    navigator: { clipboard: { writeText: clipboardWrite ?? (async text => { copied.push(text); }) } },
     setTimeout: callback => { runScheduled = callback; }, clearTimeout() {},
     chrome: {
       storage: { local: { get: readLocal }, managed: { get: async () => ({}) },
@@ -484,6 +520,78 @@ async function openReview({ commandSucceeds = true, replacements = ["were", "had
     selectionChanged: listeners.selectionchange, input: () => listeners.input({ isComposing: false }),
     runScheduled: () => runScheduled(), get reads() { return reads; } };
 }
+
+test("placement avoids short fields, coalesces scroll and resize, and cancels retired frames", async () => {
+  const frames = new Set();
+  const window = {
+    addEventListener(name, listener) { this[name] = listener; },
+    requestAnimationFrame(callback) { frames.add(callback); return callback; },
+    cancelAnimationFrame(callback) { frames.delete(callback); },
+  };
+  const review = await openReview({ window });
+  assert.equal(review.root.style.top, "66px");
+  let reads = 0;
+  review.root.offsetHeight = 200;
+  review.field.getBoundingClientRect = () => {
+    reads++;
+    return { top: 510, bottom: 550, left: 20, right: 260 };
+  };
+  window.scroll();
+  window.scroll();
+  window.resize();
+  assert.equal(frames.size, 1);
+  assert.equal(reads, 0);
+  const [place] = frames;
+  frames.delete(place);
+  place();
+  assert.equal(reads, 1);
+  assert.equal(review.root.style.top, "304px");
+  window.scroll();
+  review.input();
+  assert.equal(frames.size, 0);
+});
+
+test("the primary action follows the available edit, copy and recovery paths", async () => {
+  const review = await openReview({ repeat: 1, commandSucceeds: false });
+  assert.equal(review.control("typeon-accept-suggestion").className, "primary");
+  assert.equal(review.control("TypeOn · 1").attributes["aria-label"], "Review 1 TypeOn suggestion");
+  await review.control("typeon-accept-suggestion").click();
+  assert.equal(review.control("Copy suggestion").className, "primary");
+  review.control("Dismiss").click();
+  assert.equal(review.control("Undo dismiss").className, "primary");
+});
+
+test("a stalled clipboard does not lock the review or confirm a later suggestion", async () => {
+  let finish;
+  const review = await openReview({ clipboardWrite: () => new Promise(resolve => { finish = resolve; }) });
+  const pending = review.control("Copy suggestion").click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(review.control("Next").disabled, true);
+  review.runScheduled();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(review.control("Next").disabled, false);
+  await pending;
+  review.control("Clipboard unavailable.");
+  review.control("Next").click();
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  review.control("Suggestion 2 of 2");
+  assert.equal(reviewControl(review.root.shadow, "Suggestion copied."), undefined);
+});
+
+test("a stalled preferences read retires the review without applying a delayed edit", async () => {
+  let finish;
+  let stall = false;
+  const review = await openReview({ readLocal: () => stall ? new Promise(resolve => { finish = resolve; }) : on });
+  stall = true;
+  const pending = review.control("typeon-accept-suggestion").click();
+  review.runScheduled();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(review.root.removed, true);
+  finish(on);
+  await pending;
+  assert.deepEqual(review.commands, []);
+});
 
 test("an ordinary rich editor keeps a dismissal and its wording after an earlier edit shifts it", async () => {
   const review = await openReview();
@@ -575,6 +683,52 @@ test("a reordered replacement list preserves wording rather than its previous in
   await review.runScheduled();
   await review.control("Copy suggestion").click();
   assert.deepEqual(review.copied, ["had been"]);
+});
+
+test("undo recovers the dismissed default even after the checker reranks it", async () => {
+  const review = await openReview({ updatedChoices: ["had been", "were"] });
+  review.control("Dismiss").click();
+  await review.control("typeon-accept-suggestion").click();
+  await review.runScheduled();
+  review.control("Undo dismiss").click();
+  await review.control("Copy suggestion").click();
+  assert.deepEqual(review.copied, ["were"]);
+});
+
+test("restore all keeps the last dismissed occurrence selected, in original order", async () => {
+  const review = await openReview({ repeat: 3 });
+  review.control("Dismiss").click();
+  assert.equal(review.control("Restore all").hidden, true);
+  review.control("Next").click();
+  review.control("Option 1 of 2 · Next").click();
+  review.control("Dismiss").click();
+  assert.equal(review.control("Restore all").hidden, false);
+  review.keydown({ code: "KeyA", isTrusted: true, altKey: true, shiftKey: true,
+    preventDefault() {}, stopPropagation() {} });
+  review.control("Suggestion 3 of 3");
+  review.control("was → had been");
+  assert.equal(review.control("Restore all").hidden, true);
+  assert.equal(review.control("Undo dismiss").hidden, true);
+  await review.control("typeon-accept-suggestion").click();
+  assert.equal(review.commands[0].anchorOffset, 34);
+  assert.equal(review.commands[0].text, "had been");
+});
+
+test("rich-text caret checks retire a revoked card without reading the text again", async () => {
+  let permitted = true;
+  const review = await openReview({ access: () => permitted });
+  review.control("Dismiss").click();
+  review.selectionChanged();
+  await review.runScheduled();
+  review.control("Undo dismiss").click();
+  review.control("Suggestion 1 of 2");
+  const before = review.reads;
+  permitted = false;
+  review.selectionChanged();
+  await review.runScheduled();
+  assert.equal(review.root.removed, true);
+  assert.equal(review.reads, before);
+  assert.equal(review.checks.length, 1);
 });
 
 test("textarea caret moves preserve choices only on the same unchanged line", async () => {
@@ -798,7 +952,7 @@ test("Review announces the selected wording and only offers available shortcuts"
   review.control("Dismiss").click();
   review.control("Dismiss").click();
   assert.equal(announcement.textContent, "All suggestions dismissed.");
-  assert.equal(hint.textContent, "Alt + Shift with U restore. Esc closes.");
+  assert.equal(hint.textContent, "Alt + Shift with U restore, A restore all. Esc closes.");
 });
 
 test("Companion remembers each occurrence's alternative after navigation and dismissal", async () => {

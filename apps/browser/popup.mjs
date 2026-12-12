@@ -1,7 +1,8 @@
 import { enableOrigin, excludeOrigin, hostPattern } from "./sites.mjs";
 
-export async function connectPopup(api, document) {
-  const { getOrigin, allowed, managedAllows, readSettings, settingKeys, managedKeys } = globalThis.TypeOnBrowserPolicy;
+export async function connectPopup(api, document, timeoutMs) {
+  const { getOrigin, allowed, managedAllows, readSettings, settingKeys, managedKeys, withDeadline } = globalThis.TypeOnBrowserPolicy;
+  const waitFor = pending => withDeadline(pending, timeoutMs);
   const desktop = document.querySelector("#desktop");
   const enable = document.querySelector("#enable");
   const exclude = document.querySelector("#exclude");
@@ -21,13 +22,13 @@ export async function connectPopup(api, document) {
     lock("Checking site preferences…");
     const current = version;
     try {
-      [tab] = await api.tabs.query({ active: true, currentWindow: true });
+      [tab] = await waitFor(api.tabs.query({ active: true, currentWindow: true }));
       origin = getOrigin(tab?.url);
       site.textContent = origin ?? "This page is unavailable for review.";
-      const settings = await readSettings(api);
+      const settings = await waitFor(readSettings(api));
       const permitted = origin && managedAllows(origin, settings.managed);
       const enabled = allowed(origin, settings) &&
-        await api.permissions.contains({ origins: [hostPattern(origin)] });
+        await waitFor(api.permissions.contains({ origins: [hostPattern(origin)] }));
       if (version !== current) return await refresh(message);
       desktop.checked = settings.desktopExcluded === true;
       desktop.disabled = false;
@@ -65,6 +66,8 @@ export async function connectPopup(api, document) {
     try {
       message = await action();
     } catch {
+      // A late activation must fail its next stillCurrent check.
+      version++;
       message = failure;
     }
     await refresh(message);
@@ -72,7 +75,7 @@ export async function connectPopup(api, document) {
 
   desktop.addEventListener("change", () => {
     if (busy || desktop.disabled) return;
-    return save(() => api.storage.local.set({ desktopExcluded: desktop.checked }),
+    return save(() => waitFor(api.storage.local.set({ desktopExcluded: desktop.checked })),
       "Saving preferences…", "Couldn't save the desktop setting. Try again.");
   });
   enable.addEventListener("click", () => {
@@ -82,13 +85,13 @@ export async function connectPopup(api, document) {
       // Start the permission request in the click handler, before any asynchronous reads.
       if (!await api.permissions.request({ origins: [hostPattern(origin)] }))
         return "Site access was declined.";
-      if (!await enableOrigin(api, origin, tab.id, excluded, () => current === version))
+      if (!await waitFor(enableOrigin(api, origin, tab.id, excluded, () => current === version)))
         return "The page or permissions changed. Review the site before enabling it.";
     }, "Waiting for site access…", "Couldn't enable this page. Check site access and try again.");
   });
   exclude.addEventListener("click", () => {
     if (busy || exclude.disabled || !origin) return;
-    return save(() => excludeOrigin(api, origin), "Excluding this site…",
+    return save(() => excludeOrigin(api, origin, timeoutMs), "Excluding this site…",
       "Couldn't save the exclusion. Checking may still be on. Try again.");
   });
   retry.addEventListener("click", () => { if (!busy) return refresh(); });

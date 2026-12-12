@@ -136,14 +136,15 @@ public sealed partial class MainWindow
             SampleSuggestionPicker.SelectedIndex = (SampleSuggestionPicker.SelectedIndex + step + count) % count;
     }
 
-    private bool CanRestoreDismissals(AnalysisResult analysis) =>
-        ProofreadPage.Visibility == Visibility.Visible && CanCheck && !checking && !draftCommandRunning &&
+    private bool CurrentDraftReview(AnalysisResult analysis) =>
+        !quitting && ProofreadPage.Visibility == Visibility.Visible && CanCheck && !checking && !draftCommandRunning &&
+        ReferenceEquals(sampleAnalysis, analysis) &&
         revision == analysis.Revision && writingSnapshot.Version == analysis.PreferencesVersion &&
-        Sample.Text == observedDraft && draftReview.HasDismissals;
+        Sample.Text == observedDraft;
 
     private void UndoDraftDismissal(object sender, RoutedEventArgs args)
     {
-        if (sampleAnalysis is not { } analysis || !CanRestoreDismissals(analysis) ||
+        if (sampleAnalysis is not { } analysis || !CurrentDraftReview(analysis) ||
             draftReview.UndoDismissal(analysis.Suggestions) is not { } restored)
             return;
         if (!draftReview.Includes(restored, sampleSuggestionFilter))
@@ -151,18 +152,19 @@ public sealed partial class MainWindow
             sampleSuggestionFilter = "all";
             UpdateSampleFilterChips();
         }
-        UpdateSampleSummary(analysis);
         RefreshSampleSuggestions(analysis, restored);
         FocusReviewAction();
     }
 
     private void RestoreDraftSuggestions(object sender, RoutedEventArgs args)
     {
-        if (sampleAnalysis is not { } analysis || !CanRestoreDismissals(analysis))
+        if (sampleAnalysis is not { } analysis || !CurrentDraftReview(analysis) ||
+            draftReview.UndoDismissal(analysis.Suggestions) is not { } restored)
             return;
         draftReview.RestoreDismissed();
         sampleSuggestionFilter = "all";
-        ShowSampleAnalysis(analysis);
+        UpdateSampleFilterChips();
+        RefreshSampleSuggestions(analysis, restored);
         FocusReviewAction();
     }
 

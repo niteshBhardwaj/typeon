@@ -74,7 +74,7 @@ current checker ranks with SCOWL tiers and one-edit similarity.
 
 The original English evaluation predates the contextual rules. Its error analysis informed subsequent work, so the same passages now serve as a regression set. The evaluator and gold labels have not changed. Use an independent sample to estimate generalization.
 
-After the release Wasm build, run `node engine/evaluation/latency.mjs` for the median and p95 over 21 checks per scenario following a warm-up. This includes serialization and decoding. Compare timings on the same machine, with the same Node runtime. The script verifies stable counts and the revision on each pass.
+After the release Wasm build, run `node engine/evaluation/latency.mjs` for the median and p95 over 21 checks per scenario following a warm-up. This includes serialization and decoding. Compare timings on the same machine, with the same Node runtime. The script verifies stable counts and the revision on each pass. Two guide scenarios exercise overlapping terms after emoji and alternating English and French sentences. The warm-up checks the 128-term limit, preferred wording and UTF-16 ranges.
 
 Candidate reuse is scoped to a single English passage. The engine prioritizes contextual and grammatical edits, then spelling, then standalone punctuation. Sentence-initial spelling candidates include casing where appropriate. Overlapping style edits yield to correctness edits.
 

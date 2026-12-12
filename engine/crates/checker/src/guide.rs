@@ -69,24 +69,33 @@ impl OrganizationGuide {
         suggestions: &mut Vec<Suggestion>,
         tones: Option<&[ToneFinding]>,
     ) -> GuideResult {
+        // A mixed-language document can have many short passages. Tokenize
+        // each rule once, and skip passages with no applicable terminology.
+        let patterns: Vec<_> = self
+            .pack
+            .rules
+            .iter()
+            .take(64)
+            .map(|rule| (rule, text::words(&rule.term)))
+            .filter(|(_, pattern)| (1..=5).contains(&pattern.len()))
+            .collect();
         let mut candidates: Vec<(Range<usize>, &Rule)> = Vec::new();
         for passage in passages {
             let Some(language) = passage.language else {
                 continue;
             };
             let slice = &input[passage.range.clone()];
-            let words = text::words(slice);
-            for rule in self.pack.rules.iter().take(64).filter(|rule| {
-                let tag = language.tag();
-                rule.locale == tag
-                    || tag == "en" && rule.locale.starts_with("en-") && rule.locale == locale
-            }) {
-                let pattern = text::words(&rule.term);
-                if pattern.is_empty() || pattern.len() > 5 {
+            let tag = language.tag();
+            let mut tokens = None;
+            for (rule, pattern) in &patterns {
+                if rule.locale != tag
+                    && !(tag == "en" && rule.locale.starts_with("en-") && rule.locale == locale)
+                {
                     continue;
                 }
+                let words = tokens.get_or_insert_with(|| text::words(slice));
                 for window in words.windows(pattern.len()) {
-                    let matches = window.iter().zip(&pattern).all(|(actual, expected)| {
+                    let matches = window.iter().zip(pattern).all(|(actual, expected)| {
                         if rule.match_case {
                             actual.text == expected.text
                         } else {
@@ -104,13 +113,13 @@ impl OrganizationGuide {
                     if slice[window[0].start..end] != rule.replacement {
                         candidates.push((
                             passage.range.start + window[0].start..passage.range.start + end,
-                            rule,
+                            *rule,
                         ));
                     }
                 }
             }
         }
-        let mut selected: Vec<Suggestion> = Vec::new();
+        let mut selected: Vec<(Range<usize>, &Rule)> = Vec::new();
         candidates.sort_by(|(a, left), (b, right)| {
             right
                 .priority
@@ -120,13 +129,30 @@ impl OrganizationGuide {
                 .then_with(|| left.id.cmp(&right.id))
         });
         for (range, rule) in candidates {
-            let original = &input[range.clone()];
-            let start = input[..range.start].encode_utf16().count();
-            let end = start + original.encode_utf16().count();
-            if selected.iter().any(|item| overlaps(item, start, end)) {
+            // Resolve priority in byte coordinates. Accepted ranges stay
+            // disjoint, so only the first one ending after this start can clash.
+            let at = selected.partition_point(|(prior, _)| prior.end <= range.start);
+            if selected
+                .get(at)
+                .is_some_and(|(next, _)| next.start < range.end)
+            {
                 continue;
             }
-            selected.push(Suggestion {
+            selected.insert(at, (range, rule));
+            if selected.len() == 128 {
+                break;
+            }
+        }
+        // Convert only the winning terms, walking the UTF-8 input once.
+        let mut terms = Vec::with_capacity(selected.len());
+        let (mut previous_byte, mut previous_offset) = (0, 0);
+        for (range, rule) in selected {
+            let original = &input[range.clone()];
+            let start = previous_offset + input[previous_byte..range.start].encode_utf16().count();
+            let end = start + original.encode_utf16().count();
+            previous_byte = range.end;
+            previous_offset = end;
+            terms.push(Suggestion {
                 occurrence_id: format!(
                     "guide:{}:{}:{}:{}:{start}",
                     self.organization, self.group, self.version, rule.id
@@ -140,17 +166,13 @@ impl OrganizationGuide {
                 replacements: vec![rule.replacement.clone()],
                 explanation: rule.explanation.clone().into(),
             });
-            if selected.len() == 128 {
-                break;
-            }
         }
-        if !selected.is_empty() {
+        if !terms.is_empty() {
             suggestions.retain(|item| {
-                !selected
-                    .iter()
-                    .any(|team| overlaps(item, team.start, team.end))
+                let at = terms.partition_point(|team| team.end <= item.start);
+                terms.get(at).is_none_or(|team| team.start >= item.end)
             });
-            suggestions.extend(selected);
+            suggestions.extend(terms);
             suggestions.sort_by_key(|item| item.start);
         }
         let brand_tone = self
@@ -165,10 +187,6 @@ impl OrganizationGuide {
             brand_tone,
         }
     }
-}
-
-fn overlaps(item: &Suggestion, start: usize, end: usize) -> bool {
-    item.start < end && start < item.end
 }
 
 impl Brand {

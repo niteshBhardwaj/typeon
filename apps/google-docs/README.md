@@ -4,7 +4,7 @@ Select a passage in one body paragraph or list item, open **TypeOn → Review se
 
 ### Accept a correction
 
-When multiple replacements are available, choose the wording before copying or applying a change. **Undo dismiss** restores the last dismissed suggestion and its choice until you clear the review or check another selection.
+When multiple replacements are available, choose the wording before copying or applying a change. **Undo dismiss** restores the last dismissed suggestion and its choice. After two or more dismissals, **Restore all** returns every card to its original position and focuses the last one you dismissed. Clearing the review or checking a new selection clears this history.
 
 In a paired Chrome or Edge tab, choose **Accept**. TypeOn rechecks the exact occurrence, applies one native text replacement or Delete, and checks the resulting text and its formatting. Undo uses **Ctrl+Z** in Docs. This mode uses Chrome’s debugger permission to deliver native input to the paired editor. The debugger attaches briefly for each correction. [Chrome debugger permission](https://developer.chrome.com/docs/extensions/reference/api/debugger) · [Google Docs keyboard shortcuts](https://support.google.com/docs/answer/179738?hl=en)
 
@@ -12,7 +12,7 @@ If a Docs or extension request goes unanswered for 15 seconds, the sidebar relea
 
 Accept requires the correction and the characters on either side to share one formatting run. This lets Docs inherit the destination formatting. For a correction at a formatting boundary, in a link, or at the edge of the text, use **Go to text** and edit it in Docs.
 
-**Paste manually** is also available in a paired tab. Without the extension, **Prepare edit** starts the same workflow. After TypeOn copies the replacement and selects the text, press **Ctrl+Shift+V** in Docs or **Delete** for a removal. If the browser denies clipboard access, copy the selected replacement in the sidebar with **Ctrl+C**, then choose **Return to correction**. TypeOn checks the target again before returning focus.
+**Paste manually** is also available in a paired tab. Without the extension, **Prepare edit** starts the same workflow. After TypeOn copies the replacement and selects the text, press **Ctrl+Shift+V** in Docs or **Delete** for a removal. If the browser denies clipboard access or takes longer than 15 seconds to respond, copy the selected replacement in the sidebar with **Ctrl+C**, then choose **Return to correction**. TypeOn checks the target again before returning focus.
 
 TypeOn verifies the document, tab, position, and original wording before either handoff. Editing the passage or switching to a different selection requires a fresh check. The limit is 4,096 UTF-16 code units in one text element. Multiple elements, headers, footers, and footnotes are outside this scope. [Google Docs formatting runs](https://developers.google.com/apps-script/reference/document/text#getTextAttributeIndices()) · [Sidebar focus](https://developers.google.com/apps-script/guides/html/reference/host#editorfocus)
 

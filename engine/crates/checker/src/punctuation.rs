@@ -30,7 +30,9 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
                     })
                     && !text[..word.start].ends_with(['(', '[', '\'', '"', '“'])
                     && next.is_some_and(|next| {
-                        pronoun_context(&next.lower) && horizontal(&text[word.end..next.start])
+                        (pronoun_context(&next.lower)
+                            || crate::context::negative_contraction("i", next.text).is_some())
+                            && horizontal(&text[word.end..next.start])
                     }))
         {
             edits.push(single(

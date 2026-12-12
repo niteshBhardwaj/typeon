@@ -89,6 +89,7 @@ try {
     Find-ReviewControl Result 'All suggestions dismissed' | Out-Null
     Invoke-ReviewControl RestoreDismissed
     Find-ReviewControl Result '2 suggestions' | Out-Null
+    Find-ReviewControl DraftSuggestionPreview 'Suggestion 2 of 2. Grammar. replace is with are' | Out-Null
     Assert-AccessibleControl AcceptDraftSuggestion 'Accept suggestion' -Focused
     Invoke-ReviewControl AcceptAllSampleSuggestions
     Find-ReviewControl Result 'No suggestions found' | Out-Null

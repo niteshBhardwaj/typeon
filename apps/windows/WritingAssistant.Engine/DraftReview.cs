@@ -113,7 +113,7 @@ public sealed class DraftReview
             if (s.Start < cursor || s.End <= s.Start || s.End > text.Length ||
                 s.Replacements is not { Length: > 0 } || decisions.GetValueOrDefault(Key(s)).DismissedAt > 0 ||
                 SplitsPair(text, s.Start) || SplitsPair(text, s.End) ||
-                SelectedWording(s) is not string replacement || replacement == s.Original ||
+                SelectedWording(s) is not string replacement || replacement == s.Original || !ValidReplacement(replacement) ||
                 !text.AsSpan(s.Start, s.End - s.Start).SequenceEqual(s.Original))
                 return null;
             output.Append(text, cursor, s.Start - cursor).Append(replacement);
@@ -121,6 +121,11 @@ public sealed class DraftReview
             cursor = s.End;
         }
         output.Append(text, cursor, text.Length - cursor);
+        // Adjacent replacements can cancel each other. No TextChanged
+        // event would follow, so leave both the text and decisions alone.
+        string corrected = output.ToString();
+        if (corrected == text)
+            return null;
         var shifted = new Dictionary<Occurrence, Decision>();
         int index = 0, offset = 0;
         foreach (var (item, decision) in decisions.OrderBy(pair => pair.Key.Start))
@@ -133,7 +138,22 @@ public sealed class DraftReview
                 shifted.Add(item with { Start = item.Start + offset, End = item.End + offset }, decision);
         }
         decisions = shifted;
-        return output.ToString();
+        return corrected;
+    }
+
+    private static bool ValidReplacement(string value)
+    {
+        for (int i = 0; i < value.Length; i++)
+        {
+            if (value[i] == '\0')
+                return false;
+            if (!char.IsSurrogate(value[i]))
+                continue;
+            if (!char.IsSurrogatePair(value, i))
+                return false;
+            i++;
+        }
+        return true;
     }
 
     private static bool SplitsPair(string text, int index) =>
