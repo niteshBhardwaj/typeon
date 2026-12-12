@@ -96,8 +96,6 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
 
     private static RewriteSelection? CaptureMultiline(FocusedParagraph snapshot, string selectedText)
     {
-        if (selectedText.AsSpan().IndexOfAny(LineBreaks) < 0)
-            return null;
         try
         {
             var host = new NativeEditHost(snapshot, allowMultiline: true);
@@ -115,7 +113,7 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
         var (start, end) = range;
         if (draft.Length > NativeEditHost.MaxLength || start < 0 || end <= start || end > draft.Length ||
             end - start > WritingLanguages.SelectionLimit || !IsBoundary(draft, start) || !IsBoundary(draft, end) ||
-            selectedText.AsSpan().IndexOfAny(LineBreaks) < 0 || !draft.AsSpan(start, end - start).SequenceEqual(selectedText))
+            !draft.AsSpan(start, end - start).SequenceEqual(selectedText))
             return null;
         // UI Automation tracks the focused paragraph. Native EDIT offsets address the whole field.
         return new(snapshot with { Text = draft }, start, end, true, true)
@@ -205,13 +203,16 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
             { AllowMultiline = IsMultiline };
     }
 
-    private static string? ReadCopySelection(FocusedParagraph snapshot)
+    public static string? ReadSelectedText(FocusedParagraph snapshot, int limit) =>
+        ReadCopySelection(snapshot, limit + 1) is { } selected && selected.Length <= limit ? selected : null;
+
+    private static string? ReadCopySelection(FocusedParagraph snapshot, int count = WritingLanguages.SelectionLimit + 1)
     {
         try
         {
             var automation = WindowsFocusSource.CreateAutomation();
             var field = WindowsFocusSource.FindReviewField(automation, snapshot);
-            string? selection = field?.ReadWritingSelection(WritingLanguages.SelectionLimit + 1);
+            string? selection = field?.ReadWritingSelection(count);
             return selection is { Length: > 0 } && !string.IsNullOrWhiteSpace(selection) &&
                 NativeEditHost.IsActive(snapshot) && WindowsFocusSource.FindReviewField(automation, snapshot) is not null
                 ? selection : null;

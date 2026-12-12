@@ -17,7 +17,7 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace WritingAssistant;
 
-internal sealed partial class SnippetWindow : Window
+internal sealed partial class SnippetWindow : LauncherToolWindow
 {
     private readonly SnippetLibrary library;
     private readonly PreferenceAccount? account;
@@ -28,7 +28,7 @@ internal sealed partial class SnippetWindow : Window
     private readonly Action<string> record;
     private readonly CancellationTokenSource lifetime = new();
     private readonly DispatcherQueueTimer refreshTimer;
-    private readonly StackPanel root = new() { Spacing = 9, Padding = new(20), MaxWidth = 560 };
+    private readonly StackPanel root = WorkspaceLayout.ToolPage();
     private readonly StackPanel browse = new() { Spacing = 9 };
     private readonly StackPanel editor = new() { Spacing = 9 };
     private readonly ContentControl browseSurface = new() { IsTabStop = false, HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -72,7 +72,7 @@ internal sealed partial class SnippetWindow : Window
         this.canInsert = canInsert;
         this.record = record;
         Title = "TypeOn Snippets";
-        Content = new ScrollViewer { Content = root };
+        Content = WorkspaceLayout.Scroll(root);
         root.Loaded += (_, _) =>
         {
             var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
@@ -81,33 +81,31 @@ internal sealed partial class SnippetWindow : Window
             int height = Math.Min((int)(690 * scale), area.Height);
             AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
         };
-        root.Children.Add(new TextBlock { Text = "Snippets", FontSize = 24 });
-        root.Children.Add(collection);
+        root.Children.Add(WorkspaceLayout.Heading("Snippets"));
         browseSurface.Content = browse;
         editorSurface.Content = editor;
-        root.Children.Add(browseSurface);
-        root.Children.Add(editorSurface);
-        root.Children.Add(status);
+        WorkspaceLayout.CollapseWhenEmpty(status);
+        root.Children.Add(WorkspaceLayout.Card(null, collection, browseSurface, editorSurface, status));
         AutomationProperties.SetName(results, "Snippets");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         var close = new Button { Content = "Close" };
         close.Click += (_, _) => Dismiss();
         browse.Children.Add(search);
         browse.Children.Add(results);
-        browse.Children.Add(Buttons(create, edit));
+        browse.Children.Add(WorkspaceLayout.Actions(create, edit));
         AddImportControls();
         browse.Children.Add(fields);
         browse.Children.Add(preview);
         commit.Content = insertion is null ? "Copy snippet" : "Insert snippet";
-        browse.Children.Add(Buttons(commit, close));
-        var save = new Button { Content = "Save snippet" };
+        browse.Children.Add(WorkspaceLayout.Actions(commit, close));
+        var save = new Button { Content = "Save snippet", Style = WorkspaceLayout.Style("PagePrimaryButtonStyle") };
         var cancel = new Button { Content = "Cancel editing" };
         editor.Children.Add(name);
         editor.Children.Add(keyword);
         editor.Children.Add(template);
         editor.Children.Add(new TextBlock { Text = "Fields: {{name}}, {{choice|First|Second}}, {{date}}. Use a backslash to escape a brace, pipe or backslash.",
             TextWrapping = TextWrapping.Wrap });
-        editor.Children.Add(Buttons(save, cancel));
+        editor.Children.Add(WorkspaceLayout.Actions(save, cancel));
         editor.Visibility = Visibility.Collapsed;
 
         collection.SelectionChanged += (_, _) =>
@@ -172,20 +170,22 @@ internal sealed partial class SnippetWindow : Window
         });
     }
 
+    internal override void FocusHostedTool()
+    {
+        activated = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!closed)
+                (editor.Visibility == Visibility.Visible ? name : search).Focus(FocusState.Programmatic);
+        });
+    }
+
     public void CheckDormantDraft(FocusObservation observation)
     {
         if (closed || activated || insertion is null || observation.State == WritingAssistant.Focus.FocusState.SelfOwned)
             return;
         if (observation.Paragraph is not { } draft || draft.Field != insertion.Snapshot.Field || draft.Text != insertion.Snapshot.Text)
             Close();
-    }
-
-    private static StackPanel Buttons(params Button[] buttons)
-    {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var button in buttons)
-            panel.Children.Add(button);
-        return panel;
     }
 
     private string? GroupId => collection.SelectedItem as string is { } label && collection.SelectedIndex > 0 ? label : null;
@@ -392,7 +392,7 @@ internal sealed partial class SnippetWindow : Window
                 status.Text = "Snippet copied.";
                 return;
             }
-            if (!canInsert() || !NativeEditHost.TryRestore(insertion.Snapshot, WinRT.Interop.WindowNative.GetWindowHandle(this)))
+            if (!canInsert() || !NativeEditHost.TryRestore(insertion.Snapshot, SurfaceHandle))
             {
                 status.Text = "Return to the draft and reopen the picker before inserting.";
                 return;
@@ -445,7 +445,7 @@ internal sealed partial class SnippetWindow : Window
     private void Dismiss()
     {
         if (insertion is not null)
-            NativeEditHost.TryRestore(insertion.Snapshot, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            NativeEditHost.TryRestore(insertion.Snapshot, SurfaceHandle);
         record("SnippetCancelled");
         Close();
     }

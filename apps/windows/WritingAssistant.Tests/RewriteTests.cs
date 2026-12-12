@@ -1,5 +1,6 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TypeOn.Inference;
+using TypeOn.Preferences;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
 
@@ -8,6 +9,32 @@ namespace WritingAssistant.Tests;
 [TestClass]
 public sealed class RewriteTests
 {
+    [TestMethod]
+    [DataRow("Could you check this for me?", "Friendly")]
+    [DataRow("Thanks so much!", "Appreciative")]
+    [DataRow("The meeting starts tomorrow.", "Neutral")]
+    [DataRow("The updated report", null)]
+    public void SelectionToneShowsOrdinaryLanguageAndAbstainsOnFragments(string text, string? label)
+    {
+        var prefs = new WritingPreferences("en-US", new(true, true, true, []));
+        var result = SelectionTone.Analyze(text, 9, prefs);
+        Assert.AreEqual(label, result.Findings.SingleOrDefault()?.Label);
+    }
+
+    [TestMethod]
+    public void SelectedToneUsesTheRustFixOnlyForTheCompleteRequest()
+    {
+        const string passage = "Send the 12 revised invoices by 3 p.m. today!";
+        var prefs = new WritingPreferences("en-US", new(true, true, true, []));
+        var detected = SelectionTone.Analyze("  " + passage + "  ", 7, prefs);
+        CollectionAssert.AreEqual(new[] { "Direct", "Urgent" }, detected.Findings.Select(tone => tone.Label).ToArray());
+        Assert.AreEqual("  Please send the 12 revised invoices by 3 p.m. today.  ", detected.DiplomaticRewrite);
+
+        var multiple = SelectionTone.Analyze(passage + " Do not miss this deadline.", 8, prefs with { LanguageMode = "en" });
+        Assert.HasCount(2, multiple.Findings);
+        Assert.IsNull(multiple.DiplomaticRewrite);
+    }
+
     [TestMethod]
     public void GuardRejectsChangedCompoundNamesAmountsDuplicatesAndAddedNumbers()
     {
@@ -192,6 +219,23 @@ public sealed class RewriteTests
         Assert.AreEqual(EditOutcome.Applied, action.Apply(editor));
         Assert.AreEqual(EditOutcome.AlreadyUsed, action.Apply(editor));
         Assert.AreEqual(before + corrected + after, editor.Text);
+        Assert.AreEqual(1, editor.Writes);
+    }
+
+    [TestMethod]
+    public void SelectionWithinOneLineOfAMultilineFieldCanReplaceOnlyThatText()
+    {
+        const string draft = "Keep the first line.\r\nWe was ready.\r\nKeep the last line.";
+        var snapshot = new FocusedParagraph(new(new(11, 23), "draft"), 29, "We was ready.");
+        int start = draft.IndexOf("was", StringComparison.Ordinal);
+        var range = (start, start + 3);
+        var selection = RewriteSelection.CreateMultiline(snapshot, draft, range, "was");
+
+        Assert.IsNotNull(selection);
+        Assert.IsTrue(selection.CanApply);
+        var editor = new Editor(draft, range);
+        Assert.AreEqual(EditOutcome.Applied, selection.Replacement("were").Apply(editor));
+        Assert.AreEqual("Keep the first line.\r\nWe were ready.\r\nKeep the last line.", editor.Text);
         Assert.AreEqual(1, editor.Writes);
     }
 

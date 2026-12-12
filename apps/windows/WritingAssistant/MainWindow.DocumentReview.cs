@@ -121,8 +121,8 @@ public sealed partial class MainWindow
     private (UnderlineClick Hit, long Input)? queuedNotepadPointerReview;
     private bool processingNotepadPointerReview;
 
-    private bool IsNotepadPointerSwitchPending(FieldIdentity field) =>
-        Interlocked.Read(ref pendingNotepadPointerClick) != 0 || underline?.IsPointerClickPending(field, document: true) == true;
+    private bool IsNotepadPointerSwitchPending() =>
+        Interlocked.Read(ref pendingNotepadPointerClick) != 0;
 
     private void QueueNotepadPointerReview(UnderlineClick hit, long input)
     {
@@ -168,7 +168,7 @@ public sealed partial class MainWindow
                     await Task.Delay(80);
                     document = await Task.Run(() => CurrentSwitch() ? NotepadDocument.Capture(marks.Origin, out _) : null);
                 }
-                if (!CurrentSwitch() || !CanInspectTarget(target))
+                if (!CurrentSwitch() || !CanInspectTarget(target) || reviewThread.IsApplyingSuggestion)
                     return;
                 if (document?.Matches(marks.Source) != true)
                 {
@@ -187,8 +187,7 @@ public sealed partial class MainWindow
             }
 
             CloseReview(restoreEditor: false);
-            // Let the verified card finish opening. The next queued click can update it
-            // in place, and its buttons ignore clicks while that update is pending.
+            // Let the verified card finish opening before processing another queued hover.
             await OpenDocumentReview(marks.Origin, target, new(marks, hit.Span, hit.Anchor, Pointer: true));
         }
         catch (Exception error) when (IsPreferenceError(error) || error is InvalidOperationException or InvalidDataException or
@@ -201,10 +200,14 @@ public sealed partial class MainWindow
     }
 
     private async Task OpenDocumentReview(FocusedParagraph origin, FocusedTarget target, NotepadMark? mark = null,
-        Action? improve = null, System.Drawing.Rectangle? edge = null)
+        Action? improve = null, LauncherPopup? popup = null, bool afterLauncherEdit = false)
     {
         if (!CanInspectTarget(target) || origin.Field != target.Field)
+        {
+            if (popup is not null)
+                CancelLauncherPopup(popup);
             return;
+        }
 
         var queue = DispatcherQueue;
         var settings = writingSnapshot;
@@ -215,19 +218,38 @@ public sealed partial class MainWindow
         var afterNotepadAccept = ContinueNotepadReview(origin, target, request);
         var dismissAndContinue = DismissAndContinueNotepadReview(origin, target, request);
         reviewedParagraph = origin;
+        reviewedLauncherPopup = popup;
         documentReviewTarget = target;
+        if (popup is not null)
+        {
+            floatingDocumentCheck = request;
+            UpdateFloatingLauncher();
+        }
         bool applied = false;
 
         bool CurrentRequest() => request == Interlocked.Read(ref reviewRequest) && ManagedTargetAllowed(target);
         void Finished() => queue.TryEnqueue(() =>
         {
+            FloatingDocumentCheckFinished(request);
             if (request != reviewRequest)
                 return;
             if (applied)
                 editedNotepadDocument = (target, origin.NativeWindow);
             reviewedParagraph = null;
+            reviewedLauncherPopup = null;
             documentReviewTarget = null;
         });
+        void CancelPopup()
+        {
+            if (popup is not null)
+                queue.TryEnqueue(() =>
+                {
+                    if (afterLauncherEdit)
+                        ShowLauncherPage(popup, chat: false, "Focus the draft to check it again.");
+                    else
+                        CancelLauncherPopup(popup);
+                });
+        }
 
         NotepadDocument? captured = null;
         GuideFinding? guide = null;
@@ -249,6 +271,7 @@ public sealed partial class MainWindow
             if (!CurrentRequest() || !CanInspectTarget(target) || mark is not null && (captured is null || !captured.Matches(mark.Marks.Source)))
             {
                 Finished();
+                CancelPopup();
                 return;
             }
 
@@ -289,6 +312,19 @@ public sealed partial class MainWindow
         if (!CurrentRequest() || !CanInspectTarget(target) || mark is not null && (initialSuggestion < 0 || failure is not null))
         {
             Finished();
+            CancelPopup();
+            return;
+        }
+        if (popup is not null && suggestions.Length == 0)
+        {
+            Finished();
+            queue.TryEnqueue(() =>
+            {
+                if (NativeEditHost.IsActive(origin))
+                    ShowLauncherPage(popup, chat: !afterLauncherEdit, failure);
+                else
+                    CancelLauncherPopup(popup);
+            });
             return;
         }
 
@@ -300,20 +336,21 @@ public sealed partial class MainWindow
                 TryUpdateDismissalHistory(() => dismissedDocument.Undo(source.Snapshot, historyScope, occurrences))));
         Func<Task<bool>>? verify = guide is { } checkedGuide && settings.Account is { } guideAccount
             ? () => IsGuideCurrent(guideAccount, checkedGuide) : null;
-        await reviewThread.Run(card =>
+        await UseReviewWindow(popup, card =>
         {
             if (!CurrentRequest() || !NativeEditHost.IsActive(origin) || captured?.IsCurrent() == false)
             {
                 Finished();
+                CancelPopup();
                 return;
             }
 
             if (mark?.Pointer == true)
                 focusMonitor.BeginNotepadPointerReview(target.Field);
-            card.Prepare(origin, suggestions, [], null, target, edge,
+            card.Prepare(origin, suggestions, [], null, target,
                 (occurrences, rememberBatch) => RunReviewSetting(queue, () => CurrentRequest() && captured is { } source &&
                     TryUpdateDismissalHistory(() => dismissedDocument.Dismiss(source.Snapshot, historyScope, occurrences, rememberBatch))),
-                () => queue.TryEnqueue(() => EdgeToggle.IsOn = true), () => queue.TryEnqueue(StartPause),
+                () => queue.TryEnqueue(StartPause),
                 () => RunReviewSetting(queue, () => CurrentRequest() &&
                     SaveExclusions(AppExclusions.Normalize(exclusions.Append(target.Executable + ".exe")))),
                 word => RunReviewSetting(queue, () => CurrentRequest() && AddReviewWord(word)),
@@ -325,14 +362,20 @@ public sealed partial class MainWindow
                 }, initialSuggestion: initialSuggestion, document: content, improve: improve, anchor: mark?.Anchor,
                 afterNotepadAccept: afterNotepadAccept, dismissAndContinue: dismissAndContinue, pointerInline: mark?.Pointer == true,
                 pointerWindow: (window, open) => focusMonitor.SetNotepadPointerReviewWindow(target.Field, window, open),
-                pointerSwitchPending: mark?.Pointer == true ? () => IsNotepadPointerSwitchPending(target.Field) : null);
-            if (!CurrentRequest() || !NativeEditHost.IsActive(origin))
+                pointerSwitchPending: mark?.Pointer == true ? IsNotepadPointerSwitchPending : null,
+                launcherPopup: popup, afterLauncherAccept: popup is not null ?
+                    () => queue.TryEnqueue(() => RefreshFloatingReviewAfterAccept(origin, popup, request)) : null,
+                cancelPointerSwitch: mark?.Pointer == true ? () => Interlocked.Exchange(ref pendingNotepadPointerClick, 0) : null,
+                previewRedaction: redaction);
+            if (!CurrentRequest() || !(NativeEditHost.IsActive(origin) || popup is not null && card.OwnsLauncherFocus))
             {
                 card.CloseCard(restoreEditor: false);
                 return;
             }
             trace?.Policy("DocumentReviewScanned", $"paragraphs={paragraphCount}; suggestions={suggestions.Length}; acceptAll={captured?.CanReplaceAsBatch == true}");
             trace?.Review("ReviewOpenedDocument", origin);
+            if (popup is not null)
+                queue.TryEnqueue(() => FloatingReviewOpened(request));
             card.Open();
         });
     }

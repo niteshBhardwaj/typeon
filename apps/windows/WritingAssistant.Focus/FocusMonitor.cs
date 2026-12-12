@@ -660,8 +660,10 @@ public sealed class FocusMonitor : IDisposable
                         verifyRetainedNotepadText = live is null;
                     }
                 }
-                UnderlineRectangle[] rectangles = prepared?.Measure?.Invoke(wanted.DocumentText ?? current.Snapshot.Text, wanted.Spans) ?? [];
-                if (rectangles.Length > 0 && source.Foreground == identity.Window &&
+                // A verified viewport may have no visible marks while scrolling. Keep reporting its geometry.
+                long measuredAt = Stopwatch.GetTimestamp();
+                UnderlineRectangle[]? rectangles = prepared?.Measure?.Invoke(wanted.DocumentText ?? current.Snapshot.Text, wanted.Spans);
+                if (rectangles is not null && source.Foreground == identity.Window &&
                     source.FocusedField is { } focused && focused.ProcessId == identity.Window.ProcessId &&
                     focused.GetIdentity(identity.Window) == identity && focused.IsProtected is false &&
                     BrowserFieldAllowsRead(focused, identity.Window, active.Executable) &&
@@ -677,7 +679,8 @@ public sealed class FocusMonitor : IDisposable
                         }
                         catch (Exception error) when (IsProviderFailure(error)) { }
                     }
-                    geometry = new(identity, value, bounds, rectangles, wanted.DocumentText is not null, offset);
+                    geometry = new(identity, value, bounds, rectangles, wanted.DocumentText is not null, offset,
+                        current.Snapshot.NativeWindow, measuredAt);
                 }
             }
         }

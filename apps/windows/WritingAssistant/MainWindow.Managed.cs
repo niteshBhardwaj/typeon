@@ -153,7 +153,6 @@ public sealed partial class MainWindow
         candidate = null;
         currentParagraph = null;
         previousSnippetParagraph = null;
-        badge?.SetAnalysis(null);
         UpdateCheckingState();
         focusMonitor.Invalidate();
         trace?.Policy(next.CanCheck ? "WorkPolicyAllowsChecking" : "WorkPolicyBlocksChecking");

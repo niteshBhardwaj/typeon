@@ -23,7 +23,7 @@ internal sealed partial class SnippetWindow
         AutomationProperties.SetLiveSetting(importSummary, AutomationLiveSetting.Polite);
         ScrollViewer.SetHorizontalScrollMode(importRows, ScrollMode.Disabled);
         ScrollViewer.SetHorizontalScrollBarVisibility(importRows, ScrollBarVisibility.Disabled);
-        browse.Children.Add(Buttons(importFile, undoImport));
+        browse.Children.Add(WorkspaceLayout.Actions(importFile, undoImport));
         browse.Children.Add(importSummary);
         browse.Children.Add(importRows);
         importFile.Click += async (_, _) => await PickImport();
@@ -53,7 +53,7 @@ internal sealed partial class SnippetWindow
         SetWorking(true);
         try
         {
-            var picker = new FileOpenPicker(AppWindow.Id);
+            var picker = new FileOpenPicker(SurfaceId);
             picker.FileTypeFilter.Add(".json");
             var file = await picker.PickSingleFileAsync();
             if (file is null || closed || GroupId != group)

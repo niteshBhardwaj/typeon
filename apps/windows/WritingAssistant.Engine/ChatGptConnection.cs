@@ -37,7 +37,8 @@ public sealed class ChatGptConnection
     private readonly SemaphoreSlim lunaCatalogLock = new(1, 1);
     private PreparedLuna? preparedLuna;
 
-    private sealed record PreparedLuna(string ClientId, string AuthorizationHash, DateTimeOffset AuthorizedUntil, DateTimeOffset FetchedAt);
+    private sealed record PreparedLuna(string ClientId, string AuthorizationHash, DateTimeOffset AuthorizedUntil, DateTimeOffset FetchedAt,
+        string[] AvailableModels);
 
     public ChatGptConnection(string directory, Action<string>? trace = null) : this(directory, Shared, TimeProvider.System, trace) { }
 
@@ -102,7 +103,7 @@ public sealed class ChatGptConnection
         try
         {
             var profile = await GetActive(clientId, warmup.Token).ConfigureAwait(false);
-            await Model(profile, useLuna: true, warmup.Token).ConfigureAwait(false);
+            await Model(profile, useLuna: true, preferredModel: null, warmup.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is ChatGptException or OperationCanceledException || IsConnectionFailure(error))
         {
@@ -110,68 +111,95 @@ public sealed class ChatGptConnection
         }
     }
 
+    public async Task<string[]> AvailableModels(string clientId, CancellationToken token)
+    {
+        var profile = await GetActive(clientId, token).ConfigureAwait(false);
+        await lunaCatalogLock.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var available = await FetchModels(profile, token).ConfigureAwait(false);
+            RememberCatalog(profile, AuthorizationHash(profile), available);
+            return available;
+        }
+        finally { lunaCatalogLock.Release(); }
+    }
+
     public async Task<InferenceAttempt> Preview(string clientId, InferenceRequest input, InferenceContentPolicy policy,
-        CancellationToken token, bool preferLuna = false)
+        CancellationToken token, bool preferLuna = false, string? preferredModel = null)
     {
         if (!input.IsValid() || input.Operation is not ("correct" or "chat" or "rewrite" or "translate") ||
             input.Voice is not null || input.Operation is ("rewrite" or "translate") && string.IsNullOrWhiteSpace(input.Instruction))
             return new(null, "invalid_request");
         bool useLuna = input.Operation == "translate" || preferLuna && input.Operation == "rewrite";
         var (instructions, content) = PlanPrompt(input);
-        var (text, failure) = await Complete(clientId, new(input.Operation, input.Passage, input.Instruction, instructions, content, useLuna),
+        var (text, failure, model) = await Complete(clientId,
+            new(input.Operation, input.Passage, input.Instruction, instructions, content, useLuna, preferredModel),
             policy, token).ConfigureAwait(false);
         if (text is null) return new(null, failure);
         var preview = ValidatePreview(input, text, trace);
-        return preview is null ? new(null, "invalid_response") : new(preview, null);
+        return preview is null ? new(null, "invalid_response") : new(preview, null) { Model = model };
     }
 
-    public Task<WritingPreview> PreviewSelection(string clientId, string selection, ulong revision, string preferredLocale,
+    public async Task<WritingPreview> PreviewSelection(string clientId, string selection, ulong revision, string preferredLocale,
         IEnumerable<string> personalWords, WritingRequest options, InferenceContentPolicy policy, CancellationToken token,
-        Action<string>? reportDraft = null) =>
-        SelectionWriting.Preview(selection, revision, preferredLocale, personalWords, options,
-            (instructions, content, onDelta, cancel) => Complete(clientId,
-                new(options.TargetLocale is null ? "rewrite" : "translate", selection, options.Glossary, instructions, content, UseLuna: true),
-                policy, cancel, onDelta), token, reportDraft);
+        Action<string>? reportDraft = null, string? preferredModel = null)
+    {
+        string? model = null;
+        var result = await SelectionWriting.Preview(selection, revision, preferredLocale, personalWords, options,
+            async (instructions, content, onDelta, cancel) =>
+            {
+                var completion = await Complete(clientId,
+                    new(options.TargetLocale is null ? "rewrite" : "translate", selection,
+                        string.Join('\n', options.Glossary, options.Instruction), instructions, content, UseLuna: true, preferredModel),
+                    policy, cancel, onDelta).ConfigureAwait(false);
+                model = completion.Model;
+                return (completion.Text, completion.Failure);
+            }, token, reportDraft).ConfigureAwait(false);
+        return result.Failure is null ? result with { Model = model } : result;
+    }
 
-    private sealed record PlanRequest(string Operation, string Passage, string UserInstructions, string Instructions, string Content, bool UseLuna);
+    private sealed record PlanRequest(string Operation, string Passage, string UserInstructions, string Instructions, string Content,
+        bool UseLuna, string? PreferredModel = null);
+    private sealed record PlanText(string Text, string? Model);
 
-    private async Task<(string? Text, string? Failure)> Complete(string clientId, PlanRequest request, InferenceContentPolicy policy,
+    private async Task<(string? Text, string? Failure, string? Model)> Complete(string clientId, PlanRequest request, InferenceContentPolicy policy,
         CancellationToken token, Action<string>? onDelta = null)
     {
         using var run = CancellationTokenSource.CreateLinkedTokenSource(token, policy.Revoked);
         run.CancelAfter(TimeSpan.FromSeconds(35));
-        if (!policy.IsCurrent()) return (null, "policy_changed");
+        if (!policy.IsCurrent()) return (null, "policy_changed", null);
         if (ContentRedaction.Apply(request.Passage, policy.Redact).Ranges.Length > 0 ||
             ContentRedaction.Apply(request.UserInstructions, policy.Redact).Ranges.Length > 0)
-            return (null, "sensitive_passage");
+            return (null, "sensitive_passage", null);
         try
         {
             var profile = await GetActive(clientId, run.Token).ConfigureAwait(false);
             if (request.UseLuna) trace?.Invoke("Luna authorization ready");
-            string model = await Model(profile, request.UseLuna, run.Token).ConfigureAwait(false);
-            if (!policy.IsCurrent()) return (null, "policy_changed");
+            string model = await Model(profile, request.UseLuna, request.PreferredModel, run.Token).ConfigureAwait(false);
+            if (!policy.IsCurrent()) return (null, "policy_changed", null);
             run.Token.ThrowIfCancellationRequested();
-            if (request.UseLuna) trace?.Invoke($"{request.Operation} model {model}; reasoning effort none");
+            bool useLuna = (request.UseLuna || request.PreferredModel is not null) && LunaModels.Contains(model, StringComparer.Ordinal);
+            trace?.Invoke($"{request.Operation} model {model}" + (useLuna ? "; reasoning effort none" : ""));
             var response = await ReadPlanText(http, profile.AccessToken!, model, request.Instructions, request.Content,
-                run.Token, trace, request.UseLuna, onDelta is null ? null : delta =>
+                run.Token, trace, useLuna, onDelta is null ? null : delta =>
                 {
                     if (!run.IsCancellationRequested && policy.IsCurrent())
                         onDelta(delta);
                 }).ConfigureAwait(false);
-            if (!policy.IsCurrent()) return (null, "policy_changed");
+            if (!policy.IsCurrent()) return (null, "policy_changed", null);
             run.Token.ThrowIfCancellationRequested();
-            return response is null ? (null, "invalid_response") : (response, null);
+            return response is null ? (null, "invalid_response", null) : (response.Text, null, response.Model ?? model);
         }
         catch (ChatGptException error)
         {
-            if (request.UseLuna && error.Message is "chatgpt_unavailable" or "chatgpt_sign_in")
+            if ((request.UseLuna || request.PreferredModel is not null) && error.Message is "chatgpt_unavailable" or "chatgpt_sign_in")
                 Volatile.Write(ref preparedLuna, null);
-            return (null, error.Message);
+            return (null, error.Message, null);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
-        { return (null, policy.Revoked.IsCancellationRequested ? "policy_changed" : "timeout"); }
+        { return (null, policy.Revoked.IsCancellationRequested ? "policy_changed" : "timeout", null); }
         catch (Exception error) when (IsConnectionFailure(error))
-        { return (null, "chatgpt_unavailable"); }
+        { return (null, "chatgpt_unavailable", null); }
     }
 
     private static bool IsConnectionFailure(Exception error) =>
@@ -197,32 +225,44 @@ public sealed class ChatGptConnection
         return profile;
     }
 
-    private async Task<string> Model(ChatGptProfile profile, bool useLuna, CancellationToken token)
+    private async Task<string> Model(ChatGptProfile profile, bool useLuna, string? preferredModel, CancellationToken token)
     {
-        if (!useLuna)
-            return await FetchModel(profile, useLuna: false, token).ConfigureAwait(false);
-        string authorizationHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profile.AccessToken!)));
+        if (!useLuna && preferredModel is null)
+            return (await FetchModels(profile, token).ConfigureAwait(false)).FirstOrDefault()
+                ?? throw new ChatGptException("chatgpt_no_model");
+        string authorizationHash = AuthorizationHash(profile);
         await lunaCatalogLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
             if (Volatile.Read(ref preparedLuna) is { } cached && cached.ClientId == profile.ClientId &&
-                cached.AuthorizationHash == authorizationHash && IsFresh(cached))
+                cached.AuthorizationHash == authorizationHash && IsFresh(cached) &&
+                (preferredModel is null || cached.AvailableModels.Contains(preferredModel, StringComparer.Ordinal)))
             {
                 trace?.Invoke("Luna model catalog cache hit");
-                return PreferredLuna;
+                return preferredModel ?? PreferredLuna;
             }
             trace?.Invoke("Luna model catalog lookup");
-            string model = await FetchModel(profile, useLuna: true, token).ConfigureAwait(false);
-            if (model == PreferredLuna)
-                Volatile.Write(ref preparedLuna, new(profile.ClientId, authorizationHash, profile.ExpiresAt, clock.GetUtcNow()));
+            string[] available = await FetchModels(profile, token).ConfigureAwait(false);
+            RememberCatalog(profile, authorizationHash, available);
             trace?.Invoke("Luna model catalog ready");
-            return model;
+            if (preferredModel is not null)
+                return available.Contains(preferredModel, StringComparer.Ordinal) ? preferredModel :
+                    throw new ChatGptException("chatgpt_model_unavailable");
+            return LunaModels.FirstOrDefault(model => available.Contains(model, StringComparer.Ordinal))
+                ?? throw new ChatGptException("chatgpt_luna_unavailable");
         }
         finally
         {
             lunaCatalogLock.Release();
         }
     }
+
+    private void RememberCatalog(ChatGptProfile profile, string authorizationHash, string[] available) =>
+        Volatile.Write(ref preparedLuna, available.Contains(PreferredLuna, StringComparer.Ordinal)
+            ? new(profile.ClientId, authorizationHash, profile.ExpiresAt, clock.GetUtcNow(), available) : null);
+
+    private static string AuthorizationHash(ChatGptProfile profile) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profile.AccessToken!)));
 
     private bool IsFresh(PreparedLuna cached)
     {
@@ -231,30 +271,29 @@ public sealed class ChatGptConnection
             cached.AuthorizedUntil > now.AddMinutes(1);
     }
 
-    private async Task<string> FetchModel(ChatGptProfile profile, bool useLuna, CancellationToken token)
+    private async Task<string[]> FetchModels(ChatGptProfile profile, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, ModelEndpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", profile.AccessToken);
         using var response = await http.SendAsync(request, token).ConfigureAwait(false);
         CheckProviderStatus(response.StatusCode);
         using var json = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: token).ConfigureAwait(false);
-        string[] available = json is { RootElement.ValueKind: JsonValueKind.Object } &&
+        return json is { RootElement.ValueKind: JsonValueKind.Object } &&
             json.RootElement.TryGetProperty("models", out var models) && models.ValueKind == JsonValueKind.Array
             ? models.EnumerateArray().Where(item => ChatGptOAuth.Text(item, "visibility") == "list")
                 .Select(item => ChatGptOAuth.Text(item, "slug")).OfType<string>()
-                .Where(slug => !string.IsNullOrWhiteSpace(slug)).ToArray() : [];
-        if (useLuna)
-            return LunaModels.FirstOrDefault(model => available.Contains(model, StringComparer.Ordinal))
-                ?? throw new ChatGptException("chatgpt_luna_unavailable");
-        return available.FirstOrDefault() ?? throw new ChatGptException("chatgpt_no_model");
+                .Where(IsModelId).Distinct(StringComparer.Ordinal).ToArray() : [];
     }
+
+    internal static bool IsModelId(string? model) =>
+        model is { Length: > 0 and <= 128 } && !model.Any(character => char.IsWhiteSpace(character) || char.IsControl(character));
 
     internal static async Task<InferencePreview?> SendPlanResponse(HttpClient http, string accessToken, string model,
         InferenceRequest input, CancellationToken token, Action<string>? trace = null, bool useLuna = false)
     {
         var (instructions, content) = PlanPrompt(input);
         var text = await ReadPlanText(http, accessToken, model, instructions, content, token, trace, useLuna).ConfigureAwait(false);
-        return text is null ? null : ValidatePreview(input, text, trace);
+        return text is null ? null : ValidatePreview(input, text.Text, trace);
     }
 
     private static (string Instructions, string Content) PlanPrompt(InferenceRequest input)
@@ -281,7 +320,7 @@ public sealed class ChatGptConnection
         return (instructions, content);
     }
 
-    private static async Task<string?> ReadPlanText(HttpClient http, string accessToken, string model,
+    private static async Task<PlanText?> ReadPlanText(HttpClient http, string accessToken, string model,
         string instructions, string content, CancellationToken token, Action<string>? trace, bool useLuna, Action<string>? onDelta = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, ResponseEndpoint);
@@ -325,7 +364,7 @@ public sealed class ChatGptConnection
         if ((int)status is < 200 or >= 300) throw new ChatGptException("chatgpt_unavailable");
     }
 
-    private static async Task<string?> ReadStream(Stream stream, CancellationToken token, Action<string>? trace, Action<string>? onDelta)
+    private static async Task<PlanText?> ReadStream(Stream stream, CancellationToken token, Action<string>? trace, Action<string>? onDelta)
     {
         using var reader = new StreamReader(stream, Encoding.UTF8);
         char[] buffer = new char[4096];
@@ -376,7 +415,7 @@ public sealed class ChatGptConnection
         return null;
     }
 
-    private static string? CompletedText(JsonElement item, Action<string>? trace)
+    private static PlanText? CompletedText(JsonElement item, Action<string>? trace)
     {
         if (!item.TryGetProperty("response", out var response) || ChatGptOAuth.Text(response, "status") != "completed" ||
             !response.TryGetProperty("output", out var output) || output.ValueKind != JsonValueKind.Array)
@@ -408,7 +447,8 @@ public sealed class ChatGptConnection
                 result = text;
             }
         }
-        return result;
+        string? model = ChatGptOAuth.Text(response, "model");
+        return result is null ? null : new(result, IsModelId(model) ? model : null);
     }
 
     private async Task<FileStream> Lock(CancellationToken token)

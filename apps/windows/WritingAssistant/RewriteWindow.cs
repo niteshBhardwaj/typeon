@@ -12,7 +12,7 @@ using FocusState = WritingAssistant.Focus.FocusState;
 
 namespace WritingAssistant;
 
-internal sealed class RewriteWindow : Window
+internal sealed class RewriteWindow : LauncherToolWindow
 {
     private readonly RewriteSelection source;
     private readonly Func<WritingRequest, CancellationToken, Task<WritingPreview>> generate;
@@ -20,7 +20,7 @@ internal sealed class RewriteWindow : Window
     private readonly Action<string> trace;
     private readonly Func<VoiceSelection, CancellationToken, Task<bool>> verifyVoice;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly StackPanel panel = new() { Spacing = 9, Padding = new(20), MaxWidth = 590 };
+    private readonly StackPanel panel = WorkspaceLayout.ToolPage();
     private readonly ComboBox operation = new() { Header = "Writing action", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox sourceLanguage = new() { Header = "Source language", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox targetLanguage = new() { Header = "Translate into", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -72,26 +72,25 @@ internal sealed class RewriteWindow : Window
         string title = improve ? "Improve writing" : !writingAvailable ? "Proofread with ChatGPT" :
             source.IsSelection ? "Rewrite selection" : "Rewrite paragraph";
         Title = improve ? "TypeOn Improve Writing" : "TypeOn Rewrite";
-        panel.Children.Add(new TextBlock { Text = title, FontSize = 24 });
+        panel.Children.Add(WorkspaceLayout.Heading(title));
         if (improve)
         {
             submit.Content = "Improve with ChatGPT";
             preview.Header = "Suggested rewrite";
             close.Content = "Dismiss";
         }
-        panel.Children.Add(new TextBox
+        var original = new TextBox
         {
             Header = "Original", IsReadOnly = true, AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap, MinHeight = 60, MaxHeight = 105, Text = source.Passage,
-        });
-        panel.Children.Add(sendNotice);
+        };
         watch = source.Watch(() => DispatcherQueue.TryEnqueue(() =>
         {
             if (!applying)
                 MarkStale();
         }));
-        if (watch is null)
-            panel.Children.Add(new TextBlock { Text = "Plain-text copy is available for this field.", TextWrapping = TextWrapping.Wrap });
+        var copyOnly = WorkspaceLayout.Note("Plain-text copy is available for this field.");
+        copyOnly.Visibility = watch is null ? Visibility.Visible : Visibility.Collapsed;
 
         var languages = WritingLanguages.Translation;
         string proofreading = chatGptAvailable ? "Proofread with ChatGPT" : "Proofread only";
@@ -100,9 +99,6 @@ internal sealed class RewriteWindow : Window
         operation.SelectedIndex = 0;
         SetSourceChoices(preferredSource);
         targetLanguage.ItemsSource = languages.Select(language => language.Label).ToArray();
-        panel.Children.Add(operation);
-        panel.Children.Add(sourceLanguage);
-        panel.Children.Add(targetLanguage);
         style.ItemsSource = Enum.GetValues<RewriteStyle>().Where(item => item != RewriteStyle.Proofread &&
             (serviceAvailable || item is not (RewriteStyle.PersonalMessage or RewriteStyle.PersonalDocument))).Select(item => item switch
         {
@@ -111,20 +107,15 @@ internal sealed class RewriteWindow : Window
             _ => item.ToString(),
         }).ToArray();
         style.SelectedIndex = 0;
-        panel.Children.Add(style);
-        panel.Children.Add(custom);
-        panel.Children.Add(glossary);
-        panel.Children.Add(Buttons(submit, retry, cancel));
+        submit.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
+        accept.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        panel.Children.Add(status);
-        panel.Children.Add(manageChatGpt);
-        panel.Children.Add(choices);
-        panel.Children.Add(paragraphStatus);
-        panel.Children.Add(preview);
         explanation.Visibility = Visibility.Collapsed;
-        panel.Children.Add(explanation);
-        panel.Children.Add(Buttons(accept, copy, close));
-        Content = new ScrollViewer { Content = panel };
+        panel.Children.Add(WorkspaceLayout.Card(null, original, sendNotice, copyOnly, operation, sourceLanguage, targetLanguage,
+            style, custom, glossary, WorkspaceLayout.Actions(submit, retry, cancel), status, manageChatGpt));
+        panel.Children.Add(WorkspaceLayout.Card(null, choices, paragraphStatus, preview, explanation,
+            WorkspaceLayout.Actions(accept, copy, close)));
+        Content = WorkspaceLayout.Scroll(panel);
         panel.Loaded += (_, _) => Place(target);
         style.SelectionChanged += (_, _) => InstructionChanged();
         operation.SelectionChanged += (_, _) =>
@@ -165,14 +156,6 @@ internal sealed class RewriteWindow : Window
             watch?.Dispose();
         };
         Refresh();
-    }
-
-    private static StackPanel Buttons(params Button[] buttons)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var button in buttons)
-            row.Children.Add(button);
-        return row;
     }
 
     private void Place(FocusedTarget target)
@@ -298,6 +281,7 @@ internal sealed class RewriteWindow : Window
         "chatgpt_limit" => "ChatGPT usage limit reached. Review your plan in Manage ChatGPT usage.",
         "chatgpt_sign_in" => "Reconnect your ChatGPT account to continue.",
         "chatgpt_no_model" => "No correction model is available for this ChatGPT account.",
+        "chatgpt_model_unavailable" => "The selected model is unavailable. Choose another in Preferences.",
         "chatgpt_luna_unavailable" => "This ChatGPT account doesn’t currently offer a Luna model for this action.",
         "not_sent" => "This paragraph was held after an earlier request was denied or reached a limit.",
         _ => "The writing service couldn’t prepare this preview. You can retry.",
@@ -433,7 +417,7 @@ internal sealed class RewriteWindow : Window
         }
         var action = source.Replacement(replacement);
         committing = action;
-        bool restored = NativeEditHost.TryRestore(source.Snapshot, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        bool restored = NativeEditHost.TryRestore(source.Snapshot, SurfaceHandle);
         EditOutcome outcome = restored ? await Task.Run(action.Apply) : EditOutcome.Stale;
         Trace(outcome.ToString());
         if (closed)
@@ -494,7 +478,7 @@ internal sealed class RewriteWindow : Window
     private void Dismiss()
     {
         if (!stale)
-            NativeEditHost.TryRestore(source.Snapshot, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            NativeEditHost.TryRestore(source.Snapshot, SurfaceHandle);
         if (improve) Trace("Dismissed");
         Close();
     }

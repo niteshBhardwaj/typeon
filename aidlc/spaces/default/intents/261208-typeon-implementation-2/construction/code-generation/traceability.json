@@ -1,0 +1,37 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": [
+    "FR1",
+    "FR2",
+    "FR3",
+    "NFR1",
+    "NFR2"
+  ],
+  "coverage": [
+    {
+      "id": "FR1",
+      "status": "OK",
+      "target": "apps/browser/policy.js"
+    },
+    {
+      "id": "FR2",
+      "status": "OK",
+      "target": "apps/browser/content.js"
+    },
+    {
+      "id": "FR3",
+      "status": "OK",
+      "target": "apps/browser/content.js"
+    },
+    {
+      "id": "NFR1",
+      "status": "OK",
+      "target": "apps/browser/policy.test.mjs"
+    },
+    {
+      "id": "NFR2",
+      "status": "OK",
+      "target": "apps/browser/policy.test.mjs"
+    }
+  ]
+}

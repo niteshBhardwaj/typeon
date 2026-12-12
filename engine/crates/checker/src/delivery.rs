@@ -2,7 +2,10 @@ use std::ops::Range;
 
 use serde::Serialize;
 
-use crate::{Edit, text::prose_sentences};
+use crate::{
+    Edit, language,
+    text::{prose_sentences, words},
+};
 
 const MIN_TONE_CHARS: usize = 150;
 const MAX_FEEDBACK_CHARS: usize = 2_000;
@@ -39,7 +42,7 @@ struct RequestCue {
     deadline: bool,
 }
 
-pub fn check(text: &str, tone_enabled: bool, impact_enabled: bool) -> Feedback {
+pub fn check(text: &str, tone_enabled: bool, impact_enabled: bool, selected: bool) -> Feedback {
     let mut feedback = Feedback::default();
     if !tone_enabled && !impact_enabled {
         return feedback;
@@ -60,7 +63,9 @@ pub fn check(text: &str, tone_enabled: bool, impact_enabled: bool) -> Feedback {
     let requests: Vec<_> = sentences
         .iter()
         .enumerate()
-        .filter_map(|(index, sentence)| request(sentence).map(|cue| (index, cue)))
+        .filter_map(|(index, sentence)| {
+            request(sentence.text, &sentence.lower).map(|cue| (index, cue))
+        })
         .collect();
 
     if tone_enabled {
@@ -115,7 +120,8 @@ pub fn check(text: &str, tone_enabled: bool, impact_enabled: bool) -> Feedback {
             }
         }
 
-        if chars >= MIN_TONE_CHARS {
+        // An explicit selection can be a single sentence. Keep the same evidence threshold.
+        if chars >= MIN_TONE_CHARS || selected {
             let thanks = sentences
                 .iter()
                 .any(|sentence| sentence.lower.starts_with("thank you for "));
@@ -173,6 +179,155 @@ pub fn check(text: &str, tone_enabled: bool, impact_enabled: bool) -> Feedback {
     feedback
 }
 
+pub fn check_selection(text: &str, english: bool) -> Feedback {
+    if text.trim().chars().take(MAX_FEEDBACK_CHARS + 1).count() > MAX_FEEDBACK_CHARS {
+        return Feedback::default();
+    }
+    // Keep the narrow rewrite rules and use additional cues only for the selection's tone label.
+    let mut feedback = check(text, true, false, true);
+    let normalized = text.replace('\r', "\n");
+    let (mut direct, mut urgent, mut appreciative, mut friendly, mut professional, mut neutral) =
+        (false, false, false, false, false, false);
+    for (_, line) in language::prose_lines(&normalized) {
+        for (range, finished) in language::sentences(line) {
+            let utterance = line[range.clone()].trim();
+            if !utterance.starts_with(char::is_alphabetic)
+                || utterance.contains(['`', '<', '>', '{', '}', '='])
+            {
+                continue;
+            }
+            let lower = utterance.to_ascii_lowercase();
+            let tokens = words(&lower);
+            let cue = |lead: &[&str]| {
+                lead.iter().any(|phrase| {
+                    lower.strip_prefix(phrase).is_some_and(|tail| {
+                        tail.is_empty()
+                            || tail.starts_with(|ch: char| !ch.is_alphanumeric() && ch != '\'')
+                    })
+                })
+            };
+            appreciative |= cue(&[
+                "thanks",
+                "thank you",
+                "many thanks",
+                "i appreciate",
+                "we appreciate",
+                "i'm grateful",
+                "i’m grateful",
+                "great work",
+                "well done",
+            ]);
+            let courteous = cue(&["please", "could you", "would you", "can you"]);
+            let formal = cue(&[
+                "kind regards",
+                "best regards",
+                "sincerely",
+                "i am writing to",
+                "please find attached",
+            ]) || tokens.len() >= 2 && cue(&["dear"]);
+            professional |= formal;
+            friendly |= courteous && tokens.len() >= 3 && !formal
+                || cue(&[
+                    "hi",
+                    "hey",
+                    "hello",
+                    "i hope you're doing well",
+                    "i hope you’re doing well",
+                    "have a great day",
+                ]);
+
+            let command = request(utterance, &lower).is_some_and(|request| request.imperative)
+                || english
+                    && tokens.len() >= 3
+                    && cue(&[
+                        "finish",
+                        "fix",
+                        "add",
+                        "remove",
+                        "check",
+                        "update",
+                        "let me know",
+                        "make sure",
+                    ]);
+            direct |= command;
+            if ![
+                "not urgent",
+                "isn't urgent",
+                "isn’t urgent",
+                "no rush",
+                "no need to rush",
+            ]
+            .iter()
+            .any(|phrase| lower.contains(phrase))
+            {
+                urgent |= cue(&[
+                    "urgent",
+                    "this cannot wait",
+                    "this can't wait",
+                    "this can’t wait",
+                    "we need this today",
+                ]) || (courteous || command)
+                    && (tokens
+                        .iter()
+                        .any(|word| matches!(word.lower.as_str(), "asap" | "immediately"))
+                        || lower.contains("right away"));
+            }
+            let has_statement = tokens.iter().any(|word| {
+                matches!(
+                    word.lower.as_str(),
+                    "am" | "is"
+                        | "are"
+                        | "was"
+                        | "were"
+                        | "will"
+                        | "has"
+                        | "have"
+                        | "can"
+                        | "should"
+                        | "would"
+                        | "could"
+                )
+            });
+            let english_prose =
+                english || cue(&["the", "there is", "there are", "this is", "those are"]);
+            neutral |= english_prose
+                && tokens.len() >= 4
+                && (finished || tokens.len() >= 6 && has_statement);
+        }
+    }
+
+    for (detected, label, explanation) in [
+        (direct, "Direct", "The wording gives a clear instruction."),
+        (urgent, "Urgent", "The wording asks for prompt action."),
+        (
+            appreciative,
+            "Appreciative",
+            "The wording expresses thanks or appreciation.",
+        ),
+        (
+            friendly,
+            "Friendly",
+            "The wording uses a greeting or a courteous request.",
+        ),
+        (
+            professional,
+            "Professional",
+            "The wording uses a formal opening or sign-off.",
+        ),
+    ] {
+        if detected && !feedback.tones.iter().any(|finding| finding.label == label) {
+            feedback.tones.push(ToneFinding { label, explanation });
+        }
+    }
+    if feedback.tones.is_empty() && neutral {
+        feedback.tones.push(ToneFinding {
+            label: "Neutral",
+            explanation: "The wording is straightforward, with no strong emotional cue.",
+        });
+    }
+    feedback
+}
+
 fn is_background(sentence: &Sentence<'_>) -> bool {
     sentence.text.ends_with('.')
         && ![
@@ -191,18 +346,18 @@ fn is_background(sentence: &Sentence<'_>) -> bool {
         .any(|marker| sentence.lower.contains(marker))
 }
 
-fn request(sentence: &Sentence<'_>) -> Option<RequestCue> {
+fn request(text: &str, lower: &str) -> Option<RequestCue> {
     let mut verb_offset = 0;
-    if let Some((address, body)) = sentence.text.split_once(", ")
+    if let Some((address, body)) = text.split_once(", ")
         && (1..=3).contains(&address.split_whitespace().count())
         && address.split_whitespace().all(|name| {
             name.starts_with(char::is_uppercase)
                 && name.chars().all(|ch| ch.is_alphabetic() || ch == '-')
         })
     {
-        verb_offset = sentence.text.len() - body.len();
+        verb_offset = text.len() - body.len();
     }
-    let body = &sentence.lower[verb_offset..];
+    let body = &lower[verb_offset..];
     let preamble = [
         "please ",
         "could you ",
@@ -238,7 +393,7 @@ fn request(sentence: &Sentence<'_>) -> Option<RequestCue> {
     }
     Some(RequestCue {
         verb_offset,
-        imperative: preamble.is_empty() && !sentence.text.ends_with('?'),
+        imperative: preamble.is_empty() && !text.ends_with('?'),
         deadline: deadline(object),
     })
 }

@@ -57,7 +57,8 @@ public sealed partial class MainWindow
             {
                 var planPolicy = policy with { IsCurrent = Current };
                 return await chat.Send((request, cancellation) =>
-                    chatGpt.Preview(planId, request, planPolicy, cancellation), locale, instruction, run.Token);
+                    chatGpt.Preview(planId, request, planPolicy, cancellation, preferredModel: writingModels.Chat),
+                    locale, instruction, run.Token);
             }
 
             if (account is null)
@@ -76,6 +77,6 @@ public sealed partial class MainWindow
             if (guidedWriting == window)
                 guidedWriting = null;
         };
-        window.Activate();
+        PresentTool(window);
     }
 }

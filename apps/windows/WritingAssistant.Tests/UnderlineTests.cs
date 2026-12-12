@@ -28,12 +28,13 @@ public sealed class UnderlineTests
         Rectangle[] glyphs = [new(110, 100, 40, 20), new(115, 125, 30, 20)];
         var field = new Rectangle(100, 95, 160, 100);
         var display = new Rectangle(0, 0, 1024, 768);
-        CollectionAssert.AreEqual(new[] { new Rectangle(110, 117, 40, 3), new Rectangle(115, 142, 30, 3) },
+        CollectionAssert.AreEqual(new[] { new Rectangle(110, 117, 40, 5), new Rectangle(115, 142, 30, 5) },
             Clip(glyphs, field, display, [display]));
         var visible = new Rectangle(100, 130, 160, 100);
-        CollectionAssert.AreEqual(new[] { new Rectangle(115, 142, 30, 3) },
+        CollectionAssert.AreEqual(new[] { new Rectangle(115, 142, 30, 5) },
             Clip(glyphs, visible, display, [display]));
         Assert.IsEmpty(Clip(glyphs, new(100, 160, 160, 100), display, [display]));
+        Assert.IsEmpty(Clip(glyphs, new(100, 80, 160, 30), display, [display]));
         Assert.IsEmpty(Clip([], field, display, [display]));
     }
 
@@ -47,24 +48,24 @@ public sealed class UnderlineTests
         Rectangle[] original = Clip([new(150, 150, 50, 21)], viewport, viewport, displays);
         Rectangle[] moved = Clip([new(-800, 150, 75, 33)], viewport, viewport, displays);
         Rectangle[] seam = Clip([new(-15, 150, 38, 28)], viewport, viewport, displays);
-        CollectionAssert.AreEqual(new[] { new Rectangle(150, 168, 50, 3) }, original);
-        CollectionAssert.AreEqual(new[] { new Rectangle(-800, 179, 75, 4) }, moved);
-        CollectionAssert.AreEqual(new[] { new Rectangle(0, 174, 23, 4), new Rectangle(-15, 174, 15, 4) }, seam);
+        CollectionAssert.AreEqual(new[] { new Rectangle(150, 168, 50, 6) }, original);
+        CollectionAssert.AreEqual(new[] { new Rectangle(-800, 178, 75, 9) }, moved);
+        CollectionAssert.AreEqual(new[] { new Rectangle(0, 174, 23, 7), new Rectangle(-15, 174, 15, 7) }, seam);
     }
 
     [TestMethod]
-    public void ClicksKeepRepeatedOccurrencesAndWrappedRowsDistinct()
+    public void HoverKeepsRepeatedOccurrencesAndWrappedRowsDistinct()
     {
         var first = new UnderlineSpan(3, 6, "was");
         var second = new UnderlineSpan(17, 20, "was");
         var area = new Rectangle(0, 0, 240, 100);
         var strips = UnderlineLayout.Clip([new(first, new(10, 10, 25, 20)), new(second, new(60, 10, 14, 20)),
             new(second, new(10, 35, 11, 20))], area, area, [area]);
-        var targets = UnderlineLayout.Clickable(strips);
+        var targets = UnderlineLayout.Unambiguous(strips);
 
-        Assert.AreEqual(new UnderlineRectangle(first, new(10, 27, 25, 3)), UnderlineLayout.Hit(targets, new(15, 28)));
-        Assert.AreEqual(new UnderlineRectangle(second, new(60, 27, 14, 3)), UnderlineLayout.Hit(targets, new(62, 28)));
-        Assert.AreEqual(new UnderlineRectangle(second, new(10, 52, 11, 3)), UnderlineLayout.Hit(targets, new(16, 53)));
+        Assert.AreEqual(new UnderlineRectangle(first, new(10, 27, 25, 5)), UnderlineLayout.Hit(targets, new(15, 28)));
+        Assert.AreEqual(new UnderlineRectangle(second, new(60, 27, 14, 5)), UnderlineLayout.Hit(targets, new(62, 28)));
+        Assert.AreEqual(new UnderlineRectangle(second, new(10, 52, 11, 5)), UnderlineLayout.Hit(targets, new(16, 53)));
         Assert.IsNull(UnderlineLayout.Hit(targets, new(48, 28)));
         Assert.IsNull(UnderlineLayout.Hit(targets, new(15, 22)));
     }
@@ -86,32 +87,34 @@ public sealed class UnderlineTests
     }
 
     [TestMethod]
-    public void PointerTargetsIncludeWordsAndPhrasesAndStayWithinTheVisibleEditor()
+    public void OnlyTheRenderedUnderlineTriggersHover()
     {
         var word = new UnderlineSpan(3, 6, "was");
         var phrase = new UnderlineSpan(17, 28, "in order to");
         var display = new Rectangle(0, 0, 240, 100);
         var editor = new Rectangle(0, 15, 240, 85);
-        var targets = UnderlineLayout.Clickable(UnderlineLayout.Clip([new(word, new(10, 10, 25, 20)),
-            new(phrase, new(60, 10, 70, 20))], editor, display, [display], includeTextHitArea: true));
+        var targets = UnderlineLayout.Unambiguous(UnderlineLayout.Clip([new(word, new(10, 10, 25, 20)),
+            new(phrase, new(60, 10, 70, 20))], editor, display, [display]));
 
-        Assert.AreEqual(word, UnderlineLayout.Hit(targets, new(15, 21))?.Span);
+        Assert.AreEqual(word, UnderlineLayout.Hit(targets, new(15, 30))?.Span);
+        Assert.IsNull(UnderlineLayout.Hit(targets, new(15, 21)));
         Assert.IsNull(UnderlineLayout.Hit(targets, new(15, 14)));
         Assert.IsNull(UnderlineLayout.Hit(targets, new(35, 21)));
-        Assert.AreEqual(phrase, UnderlineLayout.Hit(targets, new(80, 21))?.Span);
+        Assert.IsNull(UnderlineLayout.Hit(targets, new(80, 21)));
         Assert.AreEqual(phrase, UnderlineLayout.Hit(targets, new(80, 28))?.Span);
     }
 
     [TestMethod]
-    public void WrappedWritingSuggestionCanBeClickedOnTheTextOfEitherRow()
+    public void WrappedWritingSuggestionCanBeHoveredOnTheUnderlineOfEitherRow()
     {
         var sentence = new UnderlineSpan(22, 65, "In order to begin, open the project folder.", "clarity");
         var viewport = new Rectangle(0, 10, 240, 90);
         UnderlineRectangle[] words = [new(sentence, new(20, 6, 190, 20)), new(sentence, new(10, 32, 80, 20))];
-        var targets = UnderlineLayout.Clickable(UnderlineLayout.Clip(words, viewport, viewport, [viewport], includeTextHitArea: true));
+        var targets = UnderlineLayout.Unambiguous(UnderlineLayout.Clip(words, viewport, viewport, [viewport]));
 
-        Assert.AreEqual(sentence, UnderlineLayout.Hit(targets, new(185, 17))?.Span);
-        Assert.AreEqual(sentence, UnderlineLayout.Hit(targets, new(35, 38))?.Span);
+        Assert.AreEqual(sentence, UnderlineLayout.Hit(targets, new(185, 25))?.Span);
+        Assert.AreEqual(sentence, UnderlineLayout.Hit(targets, new(35, 52))?.Span);
+        Assert.IsNull(UnderlineLayout.Hit(targets, new(35, 38)));
         Assert.IsNull(UnderlineLayout.Hit(targets, new(35, 8)));
         Assert.IsNull(UnderlineLayout.Hit(targets, new(95, 38)));
     }
@@ -141,7 +144,7 @@ public sealed class UnderlineTests
         var second = new UnderlineSpan(17, 20, "was");
         var shared = new Rectangle(10, 20, 20, 3);
         var independent = new Rectangle(50, 20, 20, 3);
-        var targets = UnderlineLayout.Clickable([new(first, shared), new(second, shared), new(second, independent)]);
+        var targets = UnderlineLayout.Unambiguous([new(first, shared), new(second, shared), new(second, independent)]);
 
         Assert.IsNull(UnderlineLayout.Hit(targets, new(18, 21)));
         Assert.AreEqual(new UnderlineRectangle(second, independent), UnderlineLayout.Hit(targets, new(51, 21)));

@@ -10,7 +10,7 @@ namespace WritingAssistant.Badge;
 public sealed record UnderlineEvent(string Kind, FieldIdentity Field, long Revision, Rectangle[] Segments);
 public readonly record struct UnderlineClick(FieldIdentity Field, long Revision, UnderlineSpan Span, Rectangle Anchor, bool IsDocument = false);
 
-// Owned by the WinUI dispatcher. The overlay never takes focus or blocks input outside the visible marks.
+// Owned by the WinUI dispatcher. The overlay never takes focus or intercepts editor input.
 public sealed partial class InlineUnderline : IDisposable
 {
     private const string ClassName = "TypeOn.InlineUnderline";
@@ -18,6 +18,8 @@ public sealed partial class InlineUnderline : IDisposable
     private const uint SpellingInk = 0x00493ee6;
     private const uint GrammarInk = 0x00d87628;
     private const uint NoActivate = 0x0010;
+    private const uint OverlayTimer = 1;
+    private const uint CheckInterval = 40;
     private readonly Action<UnderlineEvent>? trace;
     private readonly nint instance = GetModuleHandle(null);
     private readonly WindowProcedure procedure;
@@ -32,13 +34,12 @@ public sealed partial class InlineUnderline : IDisposable
     private Func<FieldIdentity, nint, bool>? keepFrame;
     private bool disposed;
 
-    public InlineUnderline(Action<UnderlineEvent>? trace = null, Action<UnderlineClick>? clicked = null,
-        Func<FieldIdentity, nint, bool>? beginNotepadClick = null)
+    public InlineUnderline(Action<UnderlineEvent>? trace = null, Action<UnderlineClick>? hovered = null,
+        Func<FieldIdentity, nint, bool>? beginNotepadHover = null)
     {
         this.trace = trace;
-        onClick = clicked;
-        this.beginNotepadClick = beginNotepadClick;
-        mouseProcedure = ProcessMouse;
+        onHover = hovered;
+        this.beginNotepadHover = beginNotepadHover;
         procedure = ProcessMessage;
         var windowClass = new WindowClass
         {
@@ -50,7 +51,7 @@ public sealed partial class InlineUnderline : IDisposable
         const uint extended = 0x00080000 | 0x00000020 | 0x08000000 | 0x00000080 | 0x00000008;
         hwnd = CreateWindowEx(extended, ClassName, "TypeOn Inline Underline", 0x80000000,
             0, 0, 1, 1, 0, 0, instance, 0);
-        if (hwnd == 0 || !SetLayeredWindowAttributes(hwnd, TransparentColor, 0, 1))
+        if (hwnd == 0 || !SetLayeredWindowAttributes(hwnd, TransparentColor, byte.MaxValue, ColorKeyAndAlpha))
         {
             int error = Marshal.GetLastWin32Error();
             if (hwnd != 0)
@@ -76,23 +77,39 @@ public sealed partial class InlineUnderline : IDisposable
                 return;
             }
             frame = null;
-            KillTimer(hwnd, 1);
+            ResetScroll();
             Hide();
+            KillTimer(hwnd, OverlayTimer);
             return;
         }
 
         pendingClear = false;
         if (frame is null)
-            SetTimer(hwnd, 1, 40, 0);
+            SetTimer(hwnd, OverlayTimer, CheckInterval, 0);
+        else if (frame.Field != geometry.Field || frame.NativeWindow != geometry.NativeWindow)
+        {
+            ResetScroll();
+            Hide();
+        }
+        bool viewportMoved = frame is { } previous && ViewportMoved(previous, geometry);
         frame = geometry;
         measuredAt = Stopwatch.GetTimestamp();
+        ObserveScroll(geometry, viewportMoved);
+        if (lastScroll is { } motion)
+        {
+            long sampledAt = geometry.MeasuredAt == 0 ? measuredAt : geometry.MeasuredAt;
+            if (sampledAt <= motion || Stopwatch.GetElapsedTime(motion) < ScrollSettleDelay)
+                return;
+            lastScroll = null;
+            StartFade(geometry);
+        }
         Render(geometry);
     }
 
     public UnderlineClick? AtCaret(UnderlineGeometry geometry)
     {
         if (visible?.Field != geometry.Field || visible.Revision != geometry.Revision || visible.IsDocument != geometry.IsDocument ||
-            geometry.CaretOffset is not int offset || UnderlineLayout.AtCaret(UnderlineLayout.Clickable(segments), offset) is not { } match)
+            geometry.CaretOffset is not int offset || UnderlineLayout.AtCaret(UnderlineLayout.Unambiguous(segments), offset) is not { } match)
             return null;
         return new(geometry.Field, geometry.Revision, match.Span, match.Bounds, geometry.IsDocument);
     }
@@ -100,7 +117,7 @@ public sealed partial class InlineUnderline : IDisposable
     private void Render(UnderlineGeometry geometry)
     {
         nint host = geometry.Field.Window.Handle;
-        if (!CanShowFor(geometry) || !GetClientRect(host, out NativeRect client))
+        if (geometry.TextRects.Length == 0 || !CanShowFor(geometry) || !GetClientRect(host, out NativeRect client))
         {
             if (!CanKeepFrame()) Hide();
             return;
@@ -149,10 +166,7 @@ public sealed partial class InlineUnderline : IDisposable
         {
             reportPaint = trace is not null;
             InvalidateRect(hwnd, 0, false);
-            // The underline is thin. Let users click the marked text on any host, and check
-            // ownership at the mouse point so a card covering part of a row keeps its own clicks.
-            UpdateHits(UnderlineLayout.Clip(geometry.TextRects, geometry.FieldBounds, hostBounds,
-                displayBounds, includeTextHitArea: true));
+            hits = UnderlineLayout.Unambiguous(next);
             trace?.Invoke(new(kind, geometry.Field, geometry.Revision, next.Select(segment => segment.Bounds).ToArray()));
         }
         else
@@ -205,12 +219,17 @@ public sealed partial class InlineUnderline : IDisposable
     private void Hide()
     {
         if (visible is not { } previous)
+        {
+            FinishFade();
             return;
+        }
         visible = null;
         pendingClear = false;
         segments = [];
-        HideHits();
+        hits = [];
+        hoverTarget = null;
         SetWindowPos(hwnd, 0, 0, 0, 0, 0, NoActivate | 0x0080 | 0x0007);
+        FinishFade();
         trace?.Invoke(new("UnderlineHidden", previous.Field, previous.Revision, []));
     }
 
@@ -231,12 +250,33 @@ public sealed partial class InlineUnderline : IDisposable
                     InvalidateRect(window, 0, false);
                 break;
             case 0x0113: // WM_TIMER
-                if (frame is { } latest && (pendingClear || Stopwatch.GetElapsedTime(measuredAt).TotalMilliseconds > 500 ||
-                    !CanShowFor(latest)) && !CanKeepFrame())
-                    Update(null);
+                CheckOverlay();
                 return 0;
         }
         return DefWindowProc(window, message, wparam, lparam);
+    }
+
+    private void CheckOverlay()
+    {
+        if (frame is not { } latest)
+            return;
+        if ((pendingClear || !CanShowFor(latest)) && !CanKeepFrame())
+        {
+            Update(null);
+            return;
+        }
+
+        ObserveScroll(latest);
+        if (Stopwatch.GetElapsedTime(measuredAt).TotalMilliseconds > 500 && !CanKeepFrame())
+        {
+            // Measurements can lag during a scroll. Remove the stale paint but retain the scroll position.
+            Hide();
+            return;
+        }
+
+        AdvanceFade();
+        if (fadeStarted is null)
+            CheckHover();
     }
 
     private void Paint(nint window)
@@ -248,12 +288,12 @@ public sealed partial class InlineUnderline : IDisposable
             if (dc == 0 || background == 0 || !GetClientRect(window, out NativeRect bounds))
                 return;
             FillRect(dc, ref bounds, background);
-            var contrast = new HighContrast { Size = (uint)Marshal.SizeOf<HighContrast>() };
-            bool highContrast = SystemParametersInfo(0x0042, contrast.Size, ref contrast, 0) && (contrast.Flags & 1) != 0;
+            bool highContrast = IsHighContrast();
             foreach (var segment in segments)
             {
                 uint ink = highContrast ? GetSysColor(8) : segment.Span.Category == "grammar" ? GrammarInk : SpellingInk;
-                DrawMark(dc, segment.Bounds, ink == TransparentColor ? SpellingInk : ink, segment.Bounds.Height >= 6 ? 3 : 2,
+                DrawMark(dc, segment.Bounds, ink == TransparentColor ? SpellingInk : ink,
+                    Math.Min(segment.Bounds.Height, Math.Max(4, (segment.Bounds.Height * 3 + 3) / 4)),
                     segment.Span.Category == "grammar");
             }
         }
@@ -326,6 +366,5 @@ public sealed partial class InlineUnderline : IDisposable
         DestroyWindow(hwnd);
         UnregisterClass(ClassName, instance);
         GC.KeepAlive(procedure);
-        GC.KeepAlive(mouseProcedure);
     }
 }

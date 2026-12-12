@@ -203,6 +203,23 @@ public sealed partial class InferenceTests
     }
 
     [TestMethod]
+    public async Task TonePreviewRejectsChangedConditionsAndDeadlines()
+    {
+        const string source = "If Mira approves, send 12 invoices by 3 p.m. today!";
+        const string rewrite = "If Mira approves, please send 12 invoices by 3 p.m. today.";
+        await using var fixture = await Fixture.Start((_, request) => Task.FromResult(Response(request,
+            "Please send 12 invoices by 3 p.m. today.",
+            rewrite.Replace("by 3 p.m.", "after 3 p.m."), rewrite)));
+        var result = await new MultilingualWriting(new InferenceClient()).Preview(fixture.Account("writer"), fixture.Key("writer"),
+            source, 9, "en-US", [], new(RewriteStyle.Improve, null, "en-US", null, "") { Tone = TonePreset.Diplomatic },
+            CancellationToken.None);
+
+        Assert.AreEqual(rewrite, result.WholeSelection);
+        CollectionAssert.AreEqual(new[] { rewrite }, result.Paragraphs.Single().Alternatives);
+        StringAssert.Contains(fixture.Calls.Single().Request.Instruction, "Use tactful, respectful wording");
+    }
+
+    [TestMethod]
     public async Task RewriteUsesTheSavedEnglishDialectAndRegionalTranslationNeedsAnExplicitSource()
     {
         const string source = "We plan to send the file with the colour chart.";

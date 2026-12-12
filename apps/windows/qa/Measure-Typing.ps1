@@ -34,7 +34,6 @@ foreach ($mode in 'off', 'on', 'on', 'off') {
     $arguments = @(
         '"--preferences-dir={0}/profiles"' -f $folder
         '"--exclusions-file={0}/exclusions.json"' -f $folder
-        '"--badge-anchors={0}/anchors.json"' -f $folder
         '"--focus-trace={0}"' -f $trace
     )
     if ($mode -eq 'off') { $arguments += '--checking-off' }

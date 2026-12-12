@@ -14,8 +14,21 @@ public static class FloatingPlacement
         return new(x, y, size.Width, size.Height);
     }
 
+    public static Rectangle DockedIcon(Rectangle work, Size expandedSize, Size visibleSize, int verticalMargin,
+        FloatingPosition? position, int? dragTop = null)
+    {
+        var size = new Size(Math.Min(expandedSize.Width, work.Width), Math.Min(expandedSize.Height, work.Height));
+        // Reserve the full height so the right edge and top stay fixed on hover.
+        Rectangle area = Inset(work, size, verticalMargin);
+        int travel = area.Height - size.Height;
+        int top = dragTop is int y ? Math.Clamp(y, area.Top, area.Top + travel) :
+            area.Top + (int)Math.Round(Math.Clamp(position?.Y ?? 0.64, 0, 1) * travel);
+        int width = Math.Min(visibleSize.Width, size.Width);
+        return new(work.Right - width, top, width, Math.Min(visibleSize.Height, size.Height));
+    }
+
     public static Rectangle Drag(Rectangle work, Rectangle icon, int margin) =>
-        BadgePlacement.Clamp(icon, Inset(work, icon.Size, margin));
+        Clamp(icon, Inset(work, icon.Size, margin));
 
     public static FloatingPosition Remember(string display, Rectangle work, Rectangle icon, int margin)
     {
@@ -41,7 +54,13 @@ public static class FloatingPlacement
                 wanted.Y = icon.Top >= work.Top + work.Height / 2 ? icon.Top - gap - size.Height : icon.Bottom + gap;
             }
         }
-        return BadgePlacement.Clamp(wanted, work);
+        return Clamp(wanted, work);
+    }
+
+    public static Rectangle DockedPanel(Rectangle work, int preferredWidth)
+    {
+        int width = Math.Clamp(preferredWidth, 1, work.Width);
+        return new(work.Right - width, work.Top, width, work.Height);
     }
 
     public static Rectangle Workspace(Rectangle work, Size preferred, FloatingPosition? position, int rightInset, bool fitHeight)
@@ -58,8 +77,12 @@ public static class FloatingPlacement
         int width = Math.Clamp(current.Width, 1, work.Width);
         int height = fitHeight ? work.Height : Math.Clamp(restoredHeight, 1, work.Height);
         int top = fitHeight ? work.Top : current.Top + (current.Height - height) / 2;
-        return BadgePlacement.Clamp(new(current.Left, top, width, height), work);
+        return Clamp(new(current.Left, top, width, height), work);
     }
+
+    private static Rectangle Clamp(Rectangle bounds, Rectangle work) => new(
+        Math.Clamp(bounds.X, work.Left, work.Right - bounds.Width),
+        Math.Clamp(bounds.Y, work.Top, work.Bottom - bounds.Height), bounds.Width, bounds.Height);
 
     private static Rectangle Inset(Rectangle work, Size size, int margin)
     {

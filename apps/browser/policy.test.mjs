@@ -218,7 +218,9 @@ test("Gmail requires a request for the active draft and skips signature and quot
   assert.equal(reads, 0);
   const snapshot = capture(page, gmail, enabled(gmail), request);
   assert.equal(snapshot.text, "😀 We was ready.");
-  assert.equal(nativeEditRange(page, snapshot, { start: 6, end: 9, replacements: ["were"] }), null);
+  const range = nativeEditRange(page, snapshot, { start: 6, end: 9, replacements: ["were"] });
+  assert.equal(range.startContainer, body);
+  assert.deepEqual([range.startOffset, range.endOffset], [6, 9]);
   for (const focusNode of [signature, quote])
     assert.equal(capture({ ...page, getSelection: () => ({ focusNode }) }, gmail, enabled(gmail), request), null);
   assert.equal(reads, 1);
@@ -232,6 +234,22 @@ test("Gmail requires a request for the active draft and skips signature and quot
   assert.equal(reviewScope(page, gmail, enabled(gmail)), null);
   assert.equal(capture(page, gmail, enabled(gmail), newRequest), null);
   assert.equal(reads, 1);
+});
+
+test("Gmail keeps suggestions across formatting boundaries and inside links copy-only", () => {
+  const plain = writing("😀 We w");
+  const emphasis = writing("as ready. We was ready.");
+  const linked = writing(" We was there.");
+  const paragraph = markup("P", {}, plain, markup("STRONG", {}, emphasis), markup("A", {}, linked));
+  const { page } = gmailDraft(emphasis, paragraph);
+  const request = reviewScope(page, gmail, enabled(gmail));
+  const snapshot = capture(page, gmail, enabled(gmail), request);
+  const matches = [...snapshot.text.matchAll(/was/gu)].map(match => ({
+    start: match.index, end: match.index + 3, replacements: ["were"],
+  }));
+  assert.equal(nativeEditRange(page, snapshot, matches[0]), null);
+  assert.equal(nativeEditRange(page, snapshot, matches[1]).startContainer, emphasis);
+  assert.equal(nativeEditRange(page, snapshot, matches[2]), null);
 });
 
 test("Gmail recipient, subject, settings and unrecognized editor controls never reach text access", () => {
@@ -342,9 +360,159 @@ test("the packaged checker identifies adjacent ranges after masking, including U
   for (const value of fixture.values) assert.ok(after.includes(value));
 });
 
+const [policyScript, contentScript] = await Promise.all(["policy.js", "content.js"].map(file =>
+  readFile(new URL(file, import.meta.url), "utf8")));
+
+function reviewElement() {
+  return {
+    children: [], listeners: {}, dataset: {}, style: {},
+    append(...children) { this.children.push(...children); },
+    attachShadow() { this.shadow = reviewElement(); return this.shadow; },
+    addEventListener(name, listener) { this.listeners[name] = listener; },
+    setAttribute() {},
+    remove() { this.removed = true; },
+  };
+}
+
+function reviewControl(element, name) {
+  if (element.textContent === name || element.dataset.testid === name) return element;
+  for (const child of element.children) {
+    const control = reviewControl(child, name);
+    if (control) return control;
+  }
+}
+
+async function openGmailReview(commandSucceeds = true) {
+  const draftText = "😀 We was ready. We was ready.";
+  const body = writing(draftText);
+  let reads = 0;
+  Object.defineProperty(body, "data", { get() { reads++; return draftText; } });
+  const { page, compose } = gmailDraft(body, body,
+    markup("DIV", { classes: ["gmail_signature"] }, unreadable()));
+  page.activeElement.getBoundingClientRect = () => ({ top: 20, bottom: 60, left: 20, right: 260 });
+  const selection = {
+    anchorNode: body, anchorOffset: 3, focusNode: body, focusOffset: 3, rangeCount: 1,
+    removeAllRanges() { this.rangeCount = 0; },
+    addRange(range) {
+      this.anchorNode = range.startContainer;
+      this.anchorOffset = range.startOffset;
+      this.focusNode = range.endContainer;
+      this.focusOffset = range.endOffset;
+      this.rangeCount = 1;
+      this.onAddRange?.();
+    },
+    setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset) {
+      Object.assign(this, { anchorNode, anchorOffset, focusNode, focusOffset });
+    },
+  };
+  let root;
+  let runScheduled;
+  const listeners = {};
+  const checks = [];
+  const commands = [];
+  const copied = [];
+  runInNewContext(policyScript + "\n" + contentScript, {
+    URL, location: { href: page.URL }, CSS: {}, innerWidth: 800, innerHeight: 600,
+    document: {
+      ...page, getSelection: () => selection, createElement: reviewElement,
+      documentElement: { append(element) { root = element; } },
+      addEventListener(name, listener) { listeners[name] = listener; },
+      execCommand(name, showUI, text) {
+        const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+        commands.push({ name, showUI, text, anchorNode, anchorOffset, focusNode, focusOffset });
+        return commandSucceeds;
+      },
+    },
+    window: { addEventListener() {} },
+    navigator: { clipboard: { writeText: async text => { copied.push(text); } } },
+    setTimeout: callback => { runScheduled = callback; }, clearTimeout() {},
+    chrome: {
+      storage: { local: { get: async () => enabled(gmail) }, managed: { get: async () => ({}) },
+        onChanged: { addListener() {} } },
+      runtime: { sendMessage: async message => {
+        checks.push(message.text);
+        return { revision: message.revision, suggestions: [...message.text.matchAll(/was/gu)].map(match => ({
+          start: match.index, end: match.index + 3, original: match[0], replacements: ["were"],
+        })) };
+      } },
+    },
+  });
+  await runScheduled();
+  const checkDraft = reviewControl(root.shadow, "Check draft");
+  checkDraft.listeners.click({ isTrusted: false });
+  assert.deepEqual(checks, []);
+  assert.equal(reads, 0);
+  checkDraft.listeners.click({ isTrusted: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(checks, [draftText]);
+  function control(name) {
+    const button = reviewControl(root.shadow, name);
+    assert.ok(button, `expected ${name}`);
+    return button;
+  }
+  control("TypeOn · 2").listeners.click();
+  return { body, compose, root, selection, control, checks, commands, copied,
+    selectionChanged: listeners.selectionchange, runScheduled: () => runScheduled(), get reads() { return reads; } };
+}
+
+test("Gmail Accept sends one native edit for the selected occurrence without requesting another check", async () => {
+  const review = await openGmailReview();
+  review.control("Next").listeners.click();
+  const accept = review.control("typeon-accept-suggestion");
+  assert.equal(accept.hidden, false);
+  await Promise.all([accept.listeners.click(), accept.listeners.click()]);
+  assert.deepEqual(review.commands, [{ name: "insertText", showUI: false, text: "were",
+    anchorNode: review.body, anchorOffset: 20, focusNode: review.body, focusOffset: 23 }]);
+  await review.runScheduled();
+  assert.equal(review.checks.length, 1);
+});
+
+test("Gmail Accept revalidates an unchanged draft before and after setting the native selection", async () => {
+  const protectedDraft = await openGmailReview();
+  protectedDraft.compose.attributes["data-confidential-mode"] = "true";
+  const readsBeforeEdit = protectedDraft.reads;
+  await protectedDraft.control("typeon-accept-suggestion").listeners.click();
+  assert.deepEqual(protectedDraft.commands, []);
+  assert.equal(protectedDraft.reads, readsBeforeEdit);
+  assert.equal(protectedDraft.root.removed, true);
+
+  const replacedDraft = await openGmailReview();
+  replacedDraft.selection.onAddRange = () => { replacedDraft.compose.attributes["data-draft-id"] = "draft-b"; };
+  await replacedDraft.control("typeon-accept-suggestion").listeners.click();
+  assert.deepEqual(replacedDraft.commands, []);
+  assert.equal(replacedDraft.selection.anchorOffset, 6);
+});
+
+test("a rejected Gmail native edit restores the caret and leaves Copy usable", async () => {
+  const review = await openGmailReview(false);
+  const accept = review.control("typeon-accept-suggestion");
+  await accept.listeners.click();
+  assert.equal(review.commands.length, 1);
+  assert.deepEqual([review.selection.anchorOffset, review.selection.focusOffset], [3, 3]);
+  review.selectionChanged();
+  assert.equal(review.root.removed, undefined);
+  assert.equal(accept.hidden, true);
+  await review.control("Copy suggestion").listeners.click();
+  assert.deepEqual(review.copied, ["were"]);
+  assert.equal(review.checks.length, 1);
+});
+
+test("a real caret move or new draft still invalidates a restored Gmail review", async () => {
+  const moved = await openGmailReview(false);
+  await moved.control("typeon-accept-suggestion").listeners.click();
+  moved.selectionChanged();
+  moved.selection.anchorOffset = moved.selection.focusOffset = 4;
+  moved.selectionChanged();
+  assert.equal(moved.root.removed, true);
+
+  const switched = await openGmailReview(false);
+  await switched.control("typeon-accept-suggestion").listeners.click();
+  switched.compose.attributes["data-draft-id"] = "draft-b";
+  switched.selectionChanged();
+  assert.equal(switched.root.removed, true);
+});
+
 test("the content script sends only masked text and discards a reply when policy is revoked", async () => {
-  const [policyScript, contentScript] = await Promise.all(["policy.js", "content.js"].map(file =>
-    readFile(new URL(file, import.meta.url), "utf8")));
   let settings = { redact: kinds };
   let valueReads = 0;
   let pendingTimer;

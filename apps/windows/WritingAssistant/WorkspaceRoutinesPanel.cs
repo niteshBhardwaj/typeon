@@ -45,7 +45,7 @@ internal sealed class WorkspaceRoutinesPanel
         if (zone.SelectedIndex == -1) zone.SelectedItem = "UTC";
         Content.Children.Add(new TextBlock { Text = "Daily summaries count the internal documents you can access.",
             TextWrapping = TextWrapping.Wrap });
-        Content.Children.Add(Row(time, zone));
+        Content.Children.Add(WorkspaceLayout.Actions(time, zone));
         Content.Children.Add(addTimer);
         Content.Children.Add(new TextBlock { Text = "Queue approvals log an item number after you approve an item.",
             TextWrapping = TextWrapping.Wrap });
@@ -158,7 +158,7 @@ internal sealed class WorkspaceRoutinesPanel
             AutomationProperties.SetName(revoke, $"Revoke {name}");
             toggle.Click += async (_, _) => await Change(routine, active ? "pause" : "resume");
             revoke.Click += async (_, _) => await Change(routine, "revoke");
-            routines.Children.Add(Row(toggle, revoke));
+            routines.Children.Add(WorkspaceLayout.Actions(toggle, revoke));
         }
     }
 
@@ -168,10 +168,4 @@ internal sealed class WorkspaceRoutinesPanel
     private bool CanStart(WorkspaceRoutineKind kind) =>
         !snapshot.Any(routine => routine.Kind == kind && routine.Status != WorkspaceRoutineStatus.Revoked);
 
-    private static StackPanel Row(params UIElement[] controls)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
-        foreach (var control in controls) row.Children.Add(control);
-        return row;
-    }
 }

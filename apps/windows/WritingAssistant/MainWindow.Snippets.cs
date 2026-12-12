@@ -44,8 +44,7 @@ public sealed partial class MainWindow
     {
         if (snippetWindow is { } current)
         {
-            current.Activate();
-            SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(current));
+            PresentTool(current);
             return;
         }
         int generation = accountGeneration;
@@ -65,7 +64,7 @@ public sealed partial class MainWindow
             }, create);
         snippetWindow = window;
         window.Closed += (_, _) => snippetWindow = null;
-        if (literal)
+        if (literal && launcherReview is not { HasLauncherPopup: true })
         {
             if (window.AppWindow.Presenter is OverlappedPresenter presenter)
                 presenter.IsAlwaysOnTop = true;
@@ -73,8 +72,7 @@ public sealed partial class MainWindow
         }
         else
         {
-            window.Activate();
-            SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
+            PresentTool(window);
         }
         trace?.Policy(create ? "SnippetCreationOpened" : "SnippetPickerOpened");
     }

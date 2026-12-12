@@ -36,13 +36,14 @@ public sealed partial class MainWindow
             return;
         if (draftCommandRunning)
         {
-            Activate();
+            OpenLauncherHome(LauncherDestination.Proofread);
             return;
         }
         if (HasUnsavedDraft)
         {
-            Activate();
-            DesktopNav.SelectedItem = ProofreadDestination;
+            if (!OpenLauncherHome(LauncherDestination.Proofread) ||
+                launcherReview?.DeferUntilLauncherEntranceEnds(QuitFromTray) == true)
+                return;
             bool canQuit = false;
             await RunDraftCommand(async () => canQuit = await ResolveUnsavedDraft());
             if (!canQuit)
@@ -76,7 +77,9 @@ public sealed partial class MainWindow
             return;
         }
         var metrics = DraftMetrics.Measure(measuredText);
-        DocumentMetrics.Text = $"{metrics.Words:N0} words  ·  {metrics.Characters:N0} characters  ·  {metrics.Paragraphs:N0} paragraphs";
+        DocumentMetrics.Text = $"{metrics.Words:N0} {(metrics.Words == 1 ? "word" : "words")}  ·  " +
+            $"{metrics.Characters:N0} {(metrics.Characters == 1 ? "character" : "characters")}  ·  " +
+            $"{metrics.Paragraphs:N0} {(metrics.Paragraphs == 1 ? "paragraph" : "paragraphs")}";
     }
 
     private async void NewDraft(object sender, RoutedEventArgs args) => await RunDraftCommand(async () =>
@@ -144,7 +147,7 @@ public sealed partial class MainWindow
 
     private async void ImportDraft(object sender, RoutedEventArgs args) => await RunDraftCommand(async () =>
     {
-        var picker = new FileOpenPicker(AppWindow.Id);
+        var picker = new FileOpenPicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(WritingSurfaceHandle));
         picker.FileTypeFilter.Add(".txt");
         var file = await picker.PickSingleFileAsync();
         if (file is null)
@@ -163,7 +166,7 @@ public sealed partial class MainWindow
             return;
         string contents = CurrentDraftText();
         DraftLibrary.ValidateText(contents);
-        var picker = new FileSavePicker(AppWindow.Id);
+        var picker = new FileSavePicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(WritingSurfaceHandle));
         picker.FileTypeChoices.Add("Text file", [".txt"]);
         string title = savedDraft?.Title ?? importedDraftName ?? "TypeOn draft";
         string fileName = string.Join("_", title.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.');
@@ -245,11 +248,11 @@ public sealed partial class MainWindow
         return await DraftDialog(title, action, content).ShowAsync() == ContentDialogResult.Primary ? picker.SelectedIndex : -1;
     }
 
-    private ContentDialog DraftDialog(string title, string primary, UIElement content) => new()
+    private ContentDialog DraftDialog(string title, string primary, UIElement content) => WorkspaceLayout.ThemeDialog(WorkspaceRoot, new()
     {
-        XamlRoot = WorkspaceRoot.XamlRoot, Title = title, Content = content,
+        Title = title, Content = content,
         PrimaryButtonText = primary, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary
-    };
+    });
 
     private string DraftTitle => sharedDraft?.Info.Title ?? savedDraft?.Title ?? importedDraftName ?? "Untitled draft";
 

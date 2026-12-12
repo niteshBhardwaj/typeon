@@ -17,6 +17,22 @@ internal static class SelectionWriting
 
     private sealed record Paragraph(int Number, string Locale, string Text);
 
+    internal static string Prompt(RewriteStyle style, string? destination)
+    {
+        string task = destination is not null
+            ? $"Translate each paragraph from its listed locale into {destination}. " +
+                "Keep dates and deadline boundaries equivalent in the translation. "
+            : style switch
+            {
+                RewriteStyle.Custom => "Revise each paragraph according to customInstruction, within the constraints below. " +
+                    "Keep its original language and meaning. Return it unchanged if no revision is needed. ",
+                RewriteStyle.Improve => "Improve clarity, flow, and natural wording in each paragraph. Keep the original language and meaning. " +
+                    "Keep deadline phrases as written. If a paragraph already reads well, return it unchanged. ",
+                _ => $"Rephrase each paragraph in its original language. {ParagraphRewrite.RephraseInstruction} ",
+            };
+        return task + PreserveFacts + ResponseFormat;
+    }
+
     internal static async Task<WritingPreview> Preview(string selection, ulong revision, string preferredLocale,
         IEnumerable<string> personalWords, WritingRequest options,
         Func<string, string, Action<string>?, CancellationToken, Task<(string? Text, string? Failure)>> send,
@@ -33,8 +49,10 @@ internal static class SelectionWriting
             return WritingPreview.Failed(optionFailure);
 
         bool translating = options.TargetLocale is not null;
-        bool improving = !translating && options.Style == RewriteStyle.Improve;
-        if (!translating && options.Style is not (RewriteStyle.Improve or RewriteStyle.Rephrase))
+        bool custom = options.Style == RewriteStyle.Custom;
+        bool improving = !translating && options.Style is RewriteStyle.Improve or RewriteStyle.Custom;
+        if (custom && (translating || !SelectionTabs.IsValidPrompt(options.Instruction)) ||
+            !translating && options.Style is not (RewriteStyle.Improve or RewriteStyle.Rephrase or RewriteStyle.Custom))
             return WritingPreview.Failed("invalid_request");
         var spans = MultilingualWriting.ParagraphBodies(selection);
         if (spans.Length == 0)
@@ -62,18 +80,14 @@ internal static class SelectionWriting
             paragraphs[i] = new(i + 1, locale, original);
         }
 
-        string task = options.TargetLocale is { } target
-            ? $"Translate each paragraph from its listed locale into {WritingLanguages.Label(target)} ({target}). " +
-                "Keep dates and deadline boundaries equivalent in the translation. "
-            : improving
-                ? "Improve clarity, flow, and natural wording in each paragraph. Keep the original language and meaning. " +
-                    "Keep deadline phrases as written. If a paragraph already reads well, return it unchanged. "
-                : $"Rephrase each paragraph in its original language. {ParagraphRewrite.RephraseInstruction} ";
+        string? destination = options.TargetLocale is { } target ? $"{WritingLanguages.Label(target)} ({target})" : null;
         var terms = glossary.Concat(personalWords).Distinct(StringComparer.Ordinal)
             .Where(term => ParagraphRewrite.TermCount(selection, term) > 0).ToArray();
-        string content = JsonSerializer.Serialize(new { paragraphs, termsToKeep = terms }, Json);
+        string content = custom
+            ? JsonSerializer.Serialize(new { paragraphs, termsToKeep = terms, customInstruction = options.Instruction }, Json)
+            : JsonSerializer.Serialize(new { paragraphs, termsToKeep = terms }, Json);
         var draft = reportDraft is null ? null : new SelectionDraft(selection, spans, reportDraft);
-        var (text, requestFailure) = await send(task + PreserveFacts + ResponseFormat, content,
+        var (text, requestFailure) = await send(Prompt(options.Style, destination), content,
             draft is null ? null : draft.Append, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (text is null)

@@ -309,7 +309,8 @@
   function nativeEditRange(document, snapshot, issue) {
     // Editing across runs or at a formatting boundary risks inheriting the neighboring style.
     const wording = issue.replacements[0];
-    if (!wording || snapshot.host || snapshot.field.editContext || /[\p{Cc}\u2028\u2029]/u.test(wording) ||
+    if (!wording || (snapshot.host && snapshot.host !== "gmail") || snapshot.field.editContext ||
+        /[\p{Cc}\u2028\u2029]/u.test(wording) ||
         !document.queryCommandSupported?.("insertText"))
       return null;
     const run = snapshot.runs?.find(item => issue.start >= item.start && issue.end <= item.end);

@@ -87,7 +87,6 @@ try {
     $voice = Invoke-RestMethod @enroll
     if (!$voice.profile.revision) { throw 'The disposable voice profile did not save.' }
     $arguments = @('--workspace','--checking-off', ('"--preferences-dir={0}"' -f $profile),
-        ('"--badge-anchors={0}"' -f (Join-Path $output 'anchors.json')),
         ('"--exclusions-file={0}"' -f (Join-Path $output 'exclusions.json')))
     $appProcess = Start-Process $app -ArgumentList $arguments -PassThru -Environment @{ GROQ_API_KEY = $null }
     $launch = [ordered]@{

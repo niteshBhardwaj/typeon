@@ -20,7 +20,7 @@ internal sealed record GuidedWritingRecipe(
         "Identify any requirement you cannot support separately after the letter.");
 }
 
-internal sealed class GuidedWritingWindow : Window
+internal sealed class GuidedWritingWindow : LauncherToolWindow
 {
     private readonly GuidedWritingRecipe recipe;
     private readonly Func<string, string, CancellationToken, Task<InferenceAttempt>> send;
@@ -50,25 +50,15 @@ internal sealed class GuidedWritingWindow : Window
         result.IsReadOnly = true;
         result.Visibility = Visibility.Collapsed;
         submit.Content = recipe.Action;
-        var page = new StackPanel { Padding = new(24), Spacing = 12, MaxWidth = 690 };
-        page.Children.Add(new TextBlock { Text = recipe.Title, FontSize = 25 });
-        page.Children.Add(new TextBlock
-        {
-            Text = planAccountId is null
+        var page = WorkspaceLayout.ToolPage();
+        page.Children.Add(WorkspaceLayout.Heading(recipe.Title));
+        submit.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
+        WorkspaceLayout.CollapseWhenEmpty(status);
+        page.Children.Add(WorkspaceLayout.Card(null, WorkspaceLayout.Note(planAccountId is null
                 ? "Your TypeOn writing service receives both fields when you submit."
-                : "ChatGPT receives both fields when you submit and uses your connected plan.",
-            TextWrapping = TextWrapping.Wrap
-        });
-        page.Children.Add(source);
-        page.Children.Add(criteria);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        actions.Children.Add(submit);
-        actions.Children.Add(cancel);
-        page.Children.Add(actions);
-        page.Children.Add(status);
-        page.Children.Add(result);
-        page.Children.Add(copy);
-        Content = new ScrollViewer { Content = page };
+                : "ChatGPT receives both fields when you submit and uses your connected plan."),
+            source, criteria, WorkspaceLayout.Actions(submit, cancel), status, result, copy));
+        Content = WorkspaceLayout.Scroll(page);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         source.TextChanged += (_, _) => InputChanged();
         criteria.TextChanged += (_, _) => InputChanged();
@@ -111,6 +101,7 @@ internal sealed class GuidedWritingWindow : Window
                     "chatgpt_limit" => "Your ChatGPT plan’s current usage limit was reached. Try again later.",
                     "chatgpt_sign_in" => "Open Connections to reconnect your ChatGPT plan.",
                     "chatgpt_no_model" => "Your ChatGPT plan did not offer a model. Check your connection and try again.",
+                    "chatgpt_model_unavailable" => "The selected chat model is unavailable. Choose another in Preferences.",
                     "chatgpt_unavailable" => "ChatGPT is unavailable. Check your connection and try again.",
                     "invalid_request" => "Check both fields for unsupported characters and try again.",
                     "timeout" => "The writing service timed out. Try again.",

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -14,13 +15,13 @@ internal sealed partial class ReviewWindow
     private readonly Label inlineOriginalLabel = CreateLabel("InlineOriginalLabel", "Original");
     private readonly Label inlineOriginal = CreateLabel("InlineOriginal");
     private readonly Label inlineReplacementLabel = CreateLabel("InlineReplacementLabel", "Suggested wording");
-    private readonly Button inlineReplacement = CreateButton("InlineReplacement", "");
-    private readonly Button inlineExplain = CreateButton("InlineExplain", "ⓘ  Explain this fix");
+    private readonly Button inlineReplacement = CreateInlineButton("InlineReplacement", "");
+    private readonly Button inlineExplain = CreateInlineButton("InlineExplain", "ⓘ  Explain this fix");
     private readonly Label inlineExplanation = CreateLabel("InlineExplanation");
     private readonly Label inlineStatus = CreateLabel("InlineStatus");
     private readonly FlowLayoutPanel inlineAlternatives = new() { AutoSize = true, WrapContents = true };
-    private readonly Button inlineAccept = CreateButton("InlineAccept", "Accept");
-    private readonly Button inlineDismiss = CreateButton("InlineDismiss", "Dismiss");
+    private readonly Button inlineAccept = CreateInlineButton("InlineAccept", "Accept");
+    private readonly Button inlineDismiss = CreateInlineButton("InlineDismiss", "Dismiss");
     private readonly System.Windows.Forms.Timer pointerReviewTimer = new() { Interval = 40 };
     private readonly List<(Button Button, int Index)> inlineOptions = [];
     private Suggestion? inlineIssue;
@@ -36,9 +37,17 @@ internal sealed partial class ReviewWindow
     private bool inline;
     private bool pointerInline;
     private bool pointerDown;
+    private long pointerOutsideSince;
     private nint inlineOwnerBeforeShow;
     private Action<nint, bool>? pointerWindow;
     private Func<bool>? pointerSwitchPending;
+    private Action? cancelPointerSwitch;
+
+    private static Button CreateInlineButton(string name, string label) =>
+        new PassiveCardButton(form => form is ReviewWindow { pointerInline: true } card && GetForegroundWindow() != card.Handle)
+    {
+        Name = name, Text = label, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, UseMnemonic = false,
+    };
 
     private void InitializeInlineControls()
     {
@@ -126,8 +135,12 @@ internal sealed partial class ReviewWindow
 
     public bool TryRetargetNotepadPointer(NotepadDocument source, UnderlineSpan mark, Rectangle anchor)
     {
-        if (!open || !pointerInline || accepting || targetChanged || !currentRequest() ||
-            document?.Source?.Matches(source) != true || !NativeEditHost.IsActive(snapshot))
+        if (!open || !pointerInline || targetChanged || !currentRequest() || document?.Source?.Matches(source) != true)
+            return false;
+        // A hover captured outside the card can finish after the pointer enters it.
+        if (accepting || Visible && Bounds.Contains(Cursor.Position))
+            return true;
+        if (!NativeEditHost.IsActive(snapshot))
             return false;
 
         var issue = suggestions.FirstOrDefault(item => item.Start == mark.Start && item.End == mark.End &&
@@ -171,7 +184,9 @@ internal sealed partial class ReviewWindow
         ClearInlineAlternatives();
         inlineSurface.AutoScrollPosition = Point.Empty;
         inlineSurface.Visible = true;
-        inlineStatus.Visible = inlineExplanation.Visible = false;
+        inlineStatus.Text = ReviewStatus.Text;
+        inlineStatus.Visible = inlineStatus.Text.Length > 0;
+        inlineExplanation.Visible = false;
         inlineExplain.Text = "ⓘ  Explain this fix";
         inlineExplain.Visible = !string.IsNullOrWhiteSpace(issue.Explanation);
         inlineExplanation.Text = issue.Explanation;
@@ -192,7 +207,6 @@ internal sealed partial class ReviewWindow
         inlineDismiss.Text = pointerInline ? "Dismiss" : "Dismiss   Esc";
         inlineAccept.Text = watch is null ? "Copy" : pointerInline ? "Accept" : "Accept   ↵";
         inlineAccept.AccessibleName = watch is null ? "Copy replacement" : "Accept replacement";
-        inlineSurface.BackColor = BackColor;
         inlineSurface.BringToFront();
         EnableInlineChoices(true);
 
@@ -200,22 +214,15 @@ internal sealed partial class ReviewWindow
         {
             int replacementIndex = index;
             string replacement = issue.Replacements[index];
-            var option = CreateButton($"InlineOption{index + 1}", replacement);
+            var option = CreateInlineButton($"InlineOption{index + 1}", replacement);
             option.AccessibleName = watch is null ? $"Copy {replacement}" : $"Replace with {replacement}";
             option.Click += (_, _) => ApplyInlineChoice(replacementIndex);
             inlineOptions.Add((option, index));
             inlineAlternatives.Controls.Add(option);
-            StyleInlineButton(option, primary: false, outline: true);
         }
         inlineAlternatives.Visible = inlineOptions.Count != 0;
-        inlineCategory.ForeColor = inlineOriginal.ForeColor = inlineExplanation.ForeColor = SystemInformation.HighContrast
-            ? SystemColors.WindowText : Color.FromArgb(74, 86, 105);
-        StyleInlineButton(inlineReplacement, primary: false, outline: false);
-        StyleInlineButton(inlineExplain, primary: false, outline: false);
-        StyleInlineButton(inlineDismiss, primary: false, outline: false);
-        StyleInlineButton(inlineAccept, primary: true, outline: false);
+        ApplyInlinePalette();
         RoundInlineAccept();
-        inlineReplacement.ForeColor = SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(12, 77, 196);
         SelectInlineChoice(0);
         LayoutInline();
         inlineSurface.ResumeLayout(true);
@@ -296,32 +303,52 @@ internal sealed partial class ReviewWindow
     {
         args.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var shape = InlineShape(inlineSurface.ClientSize);
-        using var border = new Pen(SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(204, 213, 226));
+        using var border = new Pen(InlineCardPalette.For(reviewDark).Border);
         args.Graphics.DrawPath(border, shape);
         int edge = inlineBelow ? InlineScale(9) : Height - InlineScale(9) - 1;
         using var seam = new Pen(inlineSurface.BackColor, 2);
         args.Graphics.DrawLine(seam, inlinePointerX - InlineScale(8), edge, inlinePointerX + InlineScale(8), edge);
     }
 
-    private static void PaintInlineDivider(object? sender, PaintEventArgs args)
+    private void PaintInlineDivider(object? sender, PaintEventArgs args)
     {
         if (sender is Control footer)
         {
-            using var line = new Pen(SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(219, 225, 233));
+            using var line = new Pen(InlineCardPalette.For(reviewDark).Border);
             args.Graphics.DrawLine(line, 0, 0, footer.Width, 0);
         }
     }
 
-    private static void StyleInlineButton(Button button, bool primary, bool outline)
+    private void ApplyInlinePalette()
+    {
+        var colors = InlineCardPalette.For(reviewDark);
+        inlineSurface.BackColor = colors.Surface;
+        inlineCategory.ForeColor = inlineOriginal.ForeColor = inlineExplanation.ForeColor = inlineStatus.ForeColor = colors.Muted;
+        inlineOriginalLabel.ForeColor = inlineReplacementLabel.ForeColor = colors.Muted;
+        StyleInlineButton(inlineReplacement, primary: false, outline: true, colors);
+        inlineReplacement.ForeColor = colors.Suggestion;
+        StyleInlineButton(inlineExplain, primary: false, outline: false, colors);
+        StyleInlineButton(inlineDismiss, primary: false, outline: false, colors);
+        StyleInlineButton(inlineAccept, primary: true, outline: false, colors);
+        foreach (var (option, index) in inlineOptions)
+        {
+            StyleInlineButton(option, primary: false, outline: true, colors);
+            if (index == inlineSelection && !SystemInformation.HighContrast)
+                option.BackColor = colors.Selected;
+        }
+        inlineSurface.Invalidate(true);
+    }
+
+    private static void StyleInlineButton(Button button, bool primary, bool outline, InlineCardPalette colors)
     {
         bool contrast = SystemInformation.HighContrast;
         button.FlatStyle = contrast ? FlatStyle.System : FlatStyle.Flat;
         button.FlatAppearance.BorderSize = outline ? 1 : 0;
-        button.FlatAppearance.BorderColor = Color.FromArgb(214, 223, 236);
+        button.FlatAppearance.BorderColor = colors.Border;
         button.UseVisualStyleBackColor = contrast;
-        button.BackColor = contrast ? SystemColors.Window : primary ? Color.FromArgb(12, 82, 213) : Color.White;
-        button.ForeColor = contrast ? SystemColors.WindowText : primary ? Color.White : Color.FromArgb(47, 64, 89);
-        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(9, 63, 166) : Color.FromArgb(237, 244, 255);
+        button.BackColor = contrast ? SystemColors.Window : primary ? colors.Accent : colors.Surface;
+        button.ForeColor = contrast ? SystemColors.WindowText : primary ? colors.OnAccent : colors.Ink;
+        button.FlatAppearance.MouseOverBackColor = primary ? colors.AccentHover : colors.Hover;
         button.Cursor = Cursors.Hand;
     }
 
@@ -349,15 +376,17 @@ internal sealed partial class ReviewWindow
         string replacement = issue.Replacements[index];
         inlineReplacement.Text = multilineInline ? replacement : $"→  {replacement}";
         inlineReplacement.AccessibleName = watch is null ? $"Copy {replacement}" : $"Replace with {replacement}";
+        var colors = InlineCardPalette.For(reviewDark);
         foreach (var (option, position) in inlineOptions)
-            option.BackColor = SystemInformation.HighContrast ? SystemColors.Window :
-                index == position ? Color.FromArgb(230, 240, 255) : Color.White;
+            option.BackColor = !SystemInformation.HighContrast && index == position ? colors.Selected : colors.Surface;
     }
 
     private void ApplyInlineChoice(int index)
     {
-        if (!open || accepting || targetChanged || !currentRequest() || pointerSwitchPending?.Invoke() == true || inlineIssue is not { } issue)
+        if (!open || accepting || targetChanged || !currentRequest() || inlineIssue is not { } issue)
             return;
+        // The user chose the replacement on screen. Discard any hover that is still being resolved.
+        cancelPointerSwitch?.Invoke();
         SelectInlineChoice(index);
         ShowReplacement(issue, index);
         AcceptReview();
@@ -367,7 +396,7 @@ internal sealed partial class ReviewWindow
     {
         if (!inline || inlineIssue is not { } issue || key is not (Keys.Up or Keys.Down or Keys.Enter))
             return false;
-        if (accepting || targetChanged || !currentRequest() || pointerSwitchPending?.Invoke() == true)
+        if (accepting || targetChanged || !currentRequest())
             return true;
 
         if (key == Keys.Enter)
@@ -390,12 +419,12 @@ internal sealed partial class ReviewWindow
 
     protected override void WndProc(ref Message message)
     {
-        if (pointerInline && message.Msg == 0x0021) // WM_MOUSEACTIVATE
+        if ((pointerInline || popupNeedsActivation) && message.Msg == 0x0021) // WM_MOUSEACTIVATE
         {
             message.Result = 3; // MA_NOACTIVATE, deliver the click to the button
             return;
         }
-        if (pointerInline && message.Msg == 0x0046 && message.LParam != 0) // WM_WINDOWPOSCHANGING
+        if ((pointerInline || popupNeedsActivation) && message.Msg == 0x0046 && message.LParam != 0) // WM_WINDOWPOSCHANGING
         {
             var position = Marshal.PtrToStructure<WindowPosition>(message.LParam);
             position.Flags |= 0x0010 | 0x0200; // SWP_NOACTIVATE | SWP_NOOWNERZORDER
@@ -426,6 +455,7 @@ internal sealed partial class ReviewWindow
     private void StartPointerReview()
     {
         pointerDown = (Control.MouseButtons & MouseButtons.Left) != 0;
+        pointerOutsideSince = 0;
         pointerReviewTimer.Start();
         trace?.Invoke("ReviewPointerOpened");
     }
@@ -453,12 +483,22 @@ internal sealed partial class ReviewWindow
             return;
         }
         if (!switching)
+        {
             pointerDown = pressed;
+            Point cursor = Cursor.Position;
+            // Give the pointer time to cross the gap between the marked text and the card.
+            if (Bounds.Contains(cursor) || Rectangle.Inflate(inlineAnchor, InlineScale(8), InlineScale(8)).Contains(cursor))
+                pointerOutsideSince = 0;
+            else if (pointerOutsideSince == 0)
+                pointerOutsideSince = Stopwatch.GetTimestamp();
+            else if (Stopwatch.GetElapsedTime(pointerOutsideSince) >= TimeSpan.FromMilliseconds(400))
+                CloseCard(restoreEditor: false);
+        }
     }
 
     private void UpdateInlineStatus()
     {
-        string status = inline && ReviewStatus.Text != CopyOnlyStatus ? ReviewStatus.Text : "";
+        string status = inline ? ReviewStatus.Text : "";
         if (inlineStatus.Text == status)
             return;
         inlineStatus.Text = status;
@@ -487,6 +527,7 @@ internal sealed partial class ReviewWindow
         }
         pointerWindow = null;
         pointerSwitchPending = null;
+        cancelPointerSwitch = null;
         pointerInline = inline = false;
         inlineIssue = null;
         inlineSurface.Visible = false;

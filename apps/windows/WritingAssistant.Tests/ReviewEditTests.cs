@@ -1,4 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using WritingAssistant.Engine;
 using WritingAssistant.Focus;
 
 namespace WritingAssistant.Tests;
@@ -7,6 +8,36 @@ namespace WritingAssistant.Tests;
 public sealed class ReviewEditTests
 {
     private static readonly FocusedParagraph Draft = new(new(new(11, 22), "draft-a"), 7, "😀 We was ready. I was ready.");
+
+    [TestMethod]
+    [DataRow(1, 0, "To begin, open the project folder.")]
+    [DataRow(2, 0, "If Mira approves, send 12 kits by Friday to meet the deadline and include the delivery address, the order number, and the name of the person who will sign for the shipment.")]
+    [DataRow(2, 1, "If Mira approves, send 12 kits by Friday in order to meet the deadline and include the delivery address, the order number, and the name of the person who will sign for the shipment.")]
+    [DataRow(3, 0, "To begin, open the project folder.")]
+    [DataRow(4, 0, "We was in teh hall to help.")]
+    public void NotepadClarityReplacesOnlyTheChosenWording(int paragraph, int alternative, string corrected)
+    {
+        const string separator = "\r\r";
+        string document = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "inline-clarity-review.txt"))
+            .ReplaceLineEndings("\r").TrimEnd('\r');
+        using var checker = new CheckerClient();
+        var result = checker.Analyze(new(CheckerClient.SupportedSchemaVersion, "notepad", "document", 1, "en-US", document, 1));
+        var review = DocumentReview.Locate(document, result.Suggestions);
+        var clarity = review.Findings.Where(finding => finding.Suggestion.Category == "clarity").ToArray();
+        CollectionAssert.AreEqual(new[] { 1, 2, 3, 4 }, clarity.Select(finding => finding.Paragraph).ToArray());
+
+        var suggestion = clarity.Single(finding => finding.Paragraph == paragraph).Suggestion;
+        var snapshot = Draft with { Text = document };
+        var edit = new ReviewEdit(snapshot, suggestion.Start, suggestion.End, suggestion.Original,
+            suggestion.Replacements[alternative]) { WholeNotepadDocument = true };
+        var editor = new Editor(document);
+        string[] expected = document.Split(separator);
+        expected[paragraph - 1] = corrected;
+
+        Assert.AreEqual(EditOutcome.Applied, edit.Apply(editor));
+        Assert.AreEqual(string.Join(separator, expected), editor.Text);
+        Assert.AreEqual(1, editor.Replacements);
+    }
 
     [TestMethod]
     public async Task RepeatedAcceptAppliesTheFirstOccurrenceOnceAtItsUtf16Offset()

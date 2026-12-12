@@ -17,14 +17,14 @@ public sealed partial class MainWindow
     private AnalysisResult? sampleAnalysis;
     private string sampleSuggestionFilter = "all";
     private readonly HashSet<(int Start, int End, string Original, string Category)> dismissedSampleSuggestions = [];
-    private Brush? sampleEditorForeground;
-
     private void InitializeDesktop(bool showFirstUse)
     {
-        sampleEditorForeground = Sample.Foreground;
+        foreach (var status in new[] { GuidedWritingStatus, WorkspaceStatus, ManagedStatus, KnowledgeStatus, ProgressStatus,
+            ProgressSummary, ExclusionsStatus, SyncStatus, ShortcutStatus, WritingStatus })
+            WorkspaceLayout.CollapseWhenEmpty(status);
         Sample.GotFocus += (_, _) =>
         {
-            Sample.Foreground = sampleEditorForeground;
+            Sample.ClearValue(Control.ForegroundProperty);
             SampleDecorationOverlay.Visibility = Visibility.Collapsed;
         };
         Sample.LostFocus += (_, _) => UpdateSampleDecorationOverlay(sampleAnalysis);
@@ -35,7 +35,15 @@ public sealed partial class MainWindow
     {
         if (args.SelectedItem is not NavigationViewItem item || ConnectionsPage is null)
             return;
+        ShowDesktopPage(item);
+        SyncLauncherPage(item);
+    }
 
+    private void ShowDesktopPage(NavigationViewItem item)
+    {
+        bool openingPreferences = item == PreferencesDestination && PreferencesPage.Visibility != Visibility.Visible;
+        if (!ReferenceEquals(DesktopNav.SelectedItem, item))
+            DesktopNav.SelectedItem = item;
         FirstUsePage.Visibility = item == FirstUseDestination ? Visibility.Visible : Visibility.Collapsed;
         ProofreadPage.Visibility = item == ProofreadDestination ? Visibility.Visible : Visibility.Collapsed;
         ToolsPage.Visibility = item == ToolsDestination ? Visibility.Visible : Visibility.Collapsed;
@@ -43,13 +51,12 @@ public sealed partial class MainWindow
         PrivacyPage.Visibility = item == PrivacyDestination ? Visibility.Visible : Visibility.Collapsed;
         ConnectionsPage.Visibility = item == ConnectionsDestination ? Visibility.Visible : Visibility.Collapsed;
         ChatPageHost.Visibility = Visibility.Collapsed;
-        if (item == ToolsDestination)
-            UpdateToolsViewport(ToolsPage.ActualWidth);
+        if (openingPreferences)
+            _ = RefreshWritingModels();
     }
 
     private void ShowChatPage()
     {
-        DesktopNav.SelectedItem = ToolsDestination;
         FirstUsePage.Visibility = ProofreadPage.Visibility = ToolsPage.Visibility = PreferencesPage.Visibility =
             PrivacyPage.Visibility = ConnectionsPage.Visibility = Visibility.Collapsed;
         ChatPageHost.Visibility = Visibility.Visible;
@@ -57,12 +64,15 @@ public sealed partial class MainWindow
 
     private void ReturnToWritingTools()
     {
-        ChatPageHost.Visibility = Visibility.Collapsed;
-        ToolsPage.Visibility = Visibility.Visible;
-        DesktopNav.SelectedItem = ToolsDestination;
+        ShowDesktopPage(ToolsDestination);
+        SyncLauncherPage(ToolsDestination);
     }
 
-    private void OpenConnections(object sender, RoutedEventArgs args) => DesktopNav.SelectedItem = ConnectionsDestination;
+    private void OpenConnections(object sender, RoutedEventArgs args)
+    {
+        ShowDesktopPage(ConnectionsDestination);
+        SyncLauncherPage(ConnectionsDestination);
+    }
 
     private void LayoutProofreading(object sender, SizeChangedEventArgs args)
     {
@@ -72,42 +82,6 @@ public sealed partial class MainWindow
         Grid.SetColumn(SuggestionsPane, sideBySide ? 1 : 0);
         Grid.SetRow(SuggestionsPane, sideBySide ? 0 : 1);
         Sample.MinHeight = sideBySide ? 306 : 190;
-    }
-
-    private void LayoutFirstUse(object sender, SizeChangedEventArgs args)
-    {
-        FirstUseSecondColumn.Width = new GridLength(0);
-        FirstUseLayout.ColumnSpacing = 0;
-        Grid.SetColumn(FirstUseChatGptCard, 0);
-        Grid.SetRow(FirstUseChatGptCard, 3);
-    }
-
-    private void LayoutTools(object sender, SizeChangedEventArgs args)
-    {
-        bool sideBySide = args.NewSize.Width >= 760;
-        ToolsSecondColumn.Width = new GridLength(sideBySide ? 1 : 0, GridUnitType.Star);
-        ToolsGrid.ColumnSpacing = sideBySide ? 16 : 0;
-
-        Place(SnippetToolCard, 0, 0);
-        Place(VoiceToolCard, 0, 1);
-        Place(ChatToolCard, 1, 0);
-        Place(RubricToolCard, 1, 1);
-        Place(CoverLetterToolCard, 2, 0);
-        Grid.SetColumnSpan(CoverLetterToolCard, sideBySide ? 2 : 1);
-
-        void Place(FrameworkElement card, int wideRow, int wideColumn)
-        {
-            Grid.SetRow(card, sideBySide ? wideRow : wideRow * 2 + wideColumn);
-            Grid.SetColumn(card, sideBySide ? wideColumn : 0);
-        }
-    }
-
-    private void LayoutToolsViewport(object sender, SizeChangedEventArgs args) => UpdateToolsViewport(args.NewSize.Width);
-
-    private void UpdateToolsViewport(double viewportWidth)
-    {
-        if (viewportWidth > 0)
-            ToolsContent.Width = Math.Min(viewportWidth, 1080);
     }
 
     private bool DraftReady => CanCheck && !checking && !draftCommandRunning && !string.IsNullOrWhiteSpace(Sample.Text);
@@ -138,7 +112,7 @@ public sealed partial class MainWindow
         AcceptAllSampleSuggestions.Visibility = Visibility.Collapsed;
         SampleDecorationOverlay.Blocks.Clear();
         SampleDecorationOverlay.Visibility = Visibility.Collapsed;
-        Sample.Foreground = sampleEditorForeground;
+        Sample.ClearValue(Control.ForegroundProperty);
         sampleSuggestionFilter = "all";
         UpdateSampleFilterChips();
         Result.Text = string.IsNullOrWhiteSpace(Sample.Text)
@@ -252,11 +226,12 @@ public sealed partial class MainWindow
     private void UpdateSampleDecorationOverlay(AnalysisResult? analysis)
     {
         SampleDecorationOverlay.Blocks.Clear();
-        if (analysis is null || revision != analysis.Revision || analysis.Suggestions.Length == 0 || Sample.Text.Length > 1200 ||
+        if (Sample.FocusState != FocusState.Unfocused || analysis is null || revision != analysis.Revision ||
+            analysis.Suggestions.Length == 0 || Sample.Text.Length > 1200 ||
             string.IsNullOrWhiteSpace(Sample.Text))
         {
             SampleDecorationOverlay.Visibility = Visibility.Collapsed;
-            Sample.Foreground = sampleEditorForeground;
+            Sample.ClearValue(Control.ForegroundProperty);
             return;
         }
 
@@ -275,12 +250,7 @@ public sealed partial class MainWindow
             underline.Inlines.Add(new Run
             {
                 Text = suggestion.Original,
-                Foreground = new SolidColorBrush(suggestion.Category switch
-                {
-                    "spelling" => Windows.UI.Color.FromArgb(255, 204, 65, 78),
-                    "punctuation" => Windows.UI.Color.FromArgb(255, 115, 75, 184),
-                    _ => Windows.UI.Color.FromArgb(255, 35, 90, 212),
-                }),
+                Foreground = new SolidColorBrush(SampleSuggestionColor(suggestion.Category)),
             });
             paragraph.Inlines.Add(underline);
             cursor = suggestion.End;
@@ -289,7 +259,21 @@ public sealed partial class MainWindow
             paragraph.Inlines.Add(new Run { Text = text[cursor..] });
         SampleDecorationOverlay.Blocks.Add(paragraph);
         Sample.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
-        SampleDecorationOverlay.Visibility = Sample.FocusState == FocusState.Unfocused ? Visibility.Visible : Visibility.Collapsed;
+        SampleDecorationOverlay.Visibility = Visibility.Visible;
+    }
+
+    private Windows.UI.Color SampleSuggestionColor(string category)
+    {
+        bool dark = DarkAppearance;
+        var palette = InlineCardPalette.For(dark);
+        if (System.Windows.Forms.SystemInformation.HighContrast)
+            return InlineCardPalette.ToXamlColor(palette.Ink);
+        return category switch
+        {
+            "spelling" => dark ? Windows.UI.Color.FromArgb(255, 255, 163, 176) : Windows.UI.Color.FromArgb(255, 182, 54, 70),
+            "punctuation" => dark ? Windows.UI.Color.FromArgb(255, 213, 183, 255) : Windows.UI.Color.FromArgb(255, 115, 75, 184),
+            _ => InlineCardPalette.ToXamlColor(palette.Suggestion),
+        };
     }
 
     private void RefreshSampleSuggestions(AnalysisResult analysis)
@@ -325,6 +309,8 @@ public sealed partial class MainWindow
 
     private void UpdateSampleFilterChips()
     {
+        var colors = InlineCardPalette.For(DarkAppearance);
+        bool contrast = System.Windows.Forms.SystemInformation.HighContrast;
         foreach (var (button, filter) in new[]
         {
             (FilterAllSuggestions, "all"), (FilterSpellingSuggestions, "spelling"),
@@ -333,11 +319,10 @@ public sealed partial class MainWindow
         {
             bool selected = sampleSuggestionFilter == filter;
             button.IsChecked = selected;
-            button.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(selected
-                ? Windows.UI.Color.FromArgb(255, 225, 235, 255) : Windows.UI.Color.FromArgb(255, 255, 255, 255));
-            button.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(selected
-                ? Windows.UI.Color.FromArgb(255, 16, 82, 203) : Windows.UI.Color.FromArgb(255, 52, 61, 75));
-            button.BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 216, 224, 237));
+            button.Background = new SolidColorBrush(InlineCardPalette.ToXamlColor(selected ? colors.Selected : colors.Surface));
+            button.Foreground = new SolidColorBrush(InlineCardPalette.ToXamlColor(
+                selected ? contrast ? colors.OnAccent : colors.Suggestion : colors.Ink));
+            button.BorderBrush = new SolidColorBrush(InlineCardPalette.ToXamlColor(colors.Border));
             button.BorderThickness = new Thickness(1);
             button.CornerRadius = new CornerRadius(12);
             button.Padding = new Thickness(9, 4, 9, 4);
@@ -373,15 +358,11 @@ public sealed partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Stretch };
         if (suggestion.Replacements.Length > 1)
             content.Children.Add(alternatives);
-        var apply = new Button { Content = "Accept", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var apply = new Button { Content = "Accept", Style = WorkspaceLayout.Style("PagePrimaryButtonStyle") };
         var dismiss = new Button { Content = "Dismiss" };
         var explain = new Button { Content = "Explain this fix" };
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        actions.Children.Add(apply);
-        actions.Children.Add(dismiss);
-        actions.Children.Add(explain);
         apply.IsEnabled = CanEditDraft;
-        content.Children.Add(actions);
+        content.Children.Add(WorkspaceLayout.Actions(apply, dismiss, explain));
         dismiss.Click += (_, _) => DismissSampleSuggestion(analysis, suggestion);
         explain.Click += (_, _) =>
         {
@@ -402,7 +383,7 @@ public sealed partial class MainWindow
             await ApplySampleSuggestion(analysis, suggestion, (string)alternatives.SelectedItem);
             apply.IsEnabled = sampleAnalysis == analysis && CanEditDraft;
         };
-        SampleSuggestions.Children.Add(new Border { Style = (Style)WorkspaceRoot.Resources["SuggestionCardStyle"], Child = content });
+        SampleSuggestions.Children.Add(new Border { Style = WorkspaceLayout.Style("SuggestionCardStyle"), Child = content });
         SampleSuggestions.Visibility = Visibility.Visible;
     }
 

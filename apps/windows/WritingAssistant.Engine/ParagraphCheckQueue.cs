@@ -54,6 +54,13 @@ public sealed class ParagraphCheckQueue : IDisposable
             ClearPending();
     }
 
+    public bool IsPending(ulong revision, ulong preferencesVersion)
+    {
+        lock (gate)
+            return current?.Request is { } request && request.Revision == revision &&
+                request.PreferencesVersion == preferencesVersion;
+    }
+
     // A posted completion can reach the UI after the active snapshot has changed.
     public bool TryPublish(ParagraphCheck check, Action<ParagraphCheck> publish)
     {
@@ -63,6 +70,7 @@ public sealed class ParagraphCheckQueue : IDisposable
                 return false;
 
             completed = null;
+            current = null;
             publish(check);
             return true;
         }
@@ -93,7 +101,7 @@ public sealed class ParagraphCheckQueue : IDisposable
             }
 
             if (result is not null && !result.Matches(work.Request))
-                continue;
+                result = null;
 
             var check = new ParagraphCheck(work.Request, result, started, Stopwatch.GetTimestamp());
             lock (gate)

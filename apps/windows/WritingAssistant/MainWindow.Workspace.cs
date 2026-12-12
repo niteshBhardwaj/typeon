@@ -54,24 +54,24 @@ public sealed partial class MainWindow
     {
         if (!OpenWorkspaceStore(showError: true))
         {
-            Activate();
+            ActivateWritingSurface();
             return;
         }
         WorkspaceStatus.Text = "";
         if (workspaceWindow is not { } window)
         {
-            window = new WorkspaceWindow(workspace!, () => OpenChat(), WorkspaceSavedVoice(), OpenConnectedTools, OpenMailReview);
+            window = new WorkspaceWindow(workspace!, () => OpenChat(), WorkspaceSavedVoice(), OpenConnectedTools, OpenMailReview,
+                PresentTool);
             workspaceWindow = window;
             window.Closed += (_, _) => { if (ReferenceEquals(workspaceWindow, window)) workspaceWindow = null; };
         }
-        window.Activate();
-        SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
+        PresentTool(window);
     }
 
     private string WorkspaceDirectory() => Path.Combine(workspaceBase,
         profiles?.Active is { } account ? PreferenceProfiles.ProfileId(account) : "local");
 
-    private Window? OpenMailReview()
+    private LauncherToolWindow? OpenMailReview()
     {
         if (!AllowsFeature(ManagedFeature.WorkspaceAgents)) return null;
         int generation = accountGeneration;
@@ -85,7 +85,7 @@ public sealed partial class MainWindow
         catch (Exception error) when (IsPreferenceError(error)) { return null; }
     }
 
-    private Window? OpenConnectedTools()
+    private LauncherToolWindow? OpenConnectedTools()
     {
         if (profiles?.Active is not { } account || !AllowsFeature(ManagedFeature.WorkspaceAgents))
             return null;

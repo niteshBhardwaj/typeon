@@ -1,4 +1,3 @@
-using Microsoft.UI.Xaml;
 using TypeOn.Inference;
 using TypeOn.Preferences;
 using WritingAssistant.Engine;
@@ -24,13 +23,55 @@ public sealed partial class MainWindow
         {
             if (selectionTools is null)
             {
-                selectionTools = new(CaptureSelectionPreview, reviewTaskbarForQa, trace is { } diagnostics ? diagnostics.Selection : null);
-                selectionTools.SetTheme(WorkspaceRoot.ActualTheme == ElementTheme.Dark);
-                WorkspaceRoot.ActualThemeChanged += (_, _) =>
-                    selectionTools?.SetTheme(WorkspaceRoot.ActualTheme == ElementTheme.Dark);
+                selectionTools = new(CaptureSelectionPreview, AnalyzeSelectionTone,
+                    () => OpenLauncherHome(LauncherDestination.Connections), selectionTabs, reviewTaskbarForQa,
+                    trace is { } diagnostics ? diagnostics.Selection : null);
+                selectionTools.SetTheme(DarkAppearance);
             }
-            selectionTools.UpdateAnchor(selection);
+            selectionTools.UpdateAnchor(selection, writingSnapshot.Preferences.Options.Tone);
         });
+    }
+
+    private async Task<SelectionTone?> AnalyzeSelectionTone(WritingSelectionAnchor selection, RewriteSelection? source, CancellationToken token)
+    {
+        if (currentParagraph is not { } snapshot || currentTarget is not { } target || selection.Field != snapshot.Field ||
+            selection.Field != target.Field || selection.Revision != snapshot.Revision || !CanInspectTarget(target) ||
+            !AllowsFeature(ManagedFeature.Ai | ManagedFeature.Rewrite) ||
+            source is not null && (source.Snapshot.Field != selection.Field || source.Snapshot.Revision != selection.Revision))
+            return null;
+
+        var settings = writingSnapshot;
+        var access = Volatile.Read(ref workAccess);
+        if (!settings.Preferences.Options.Tone)
+            return null;
+
+        var result = await Task.Run(() =>
+        {
+            if (token.IsCancellationRequested || !ReferenceEquals(access, Volatile.Read(ref workAccess)) ||
+                !ReferenceEquals(settings, Volatile.Read(ref writingSnapshot)))
+                return null;
+            string? selected = source?.Passage ?? RewriteSelection.ReadSelectedText(snapshot, SelectionTone.ReadLimit);
+            if (selected is null || selected.Length > SelectionTone.ReadLimit ||
+                token.IsCancellationRequested || ContentRedaction.Apply(selected, access.Redact).Ranges.Length > 0)
+                return null;
+            return CheckSelectionTone(selected, snapshot, settings.Preferences);
+        }, token);
+
+        bool current = false;
+        focusMonitor.UseCurrentRevision(selection.Revision, () => current = true);
+        return (current || source is not null) && !token.IsCancellationRequested && ReferenceEquals(settings, writingSnapshot) &&
+            ReferenceEquals(access, Volatile.Read(ref workAccess)) && CanInspectTarget(target) ? result : null;
+    }
+
+    private SelectionTone? CheckSelectionTone(string passage, FocusedParagraph snapshot, WritingPreferences prefs)
+    {
+        try { return SelectionTone.Analyze(passage, (ulong)snapshot.Revision, prefs); }
+        catch (Exception error) when (error is InvalidOperationException or InvalidDataException or System.Text.Json.JsonException or
+            DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or NotSupportedException)
+        {
+            trace?.Review("SelectionToneUnavailable", snapshot);
+            return null;
+        }
     }
 
     private SelectionPreviewContext? CaptureSelectionPreview(WritingSelectionAnchor selection)
@@ -47,38 +88,54 @@ public sealed partial class MainWindow
             return null;
 
         var prefs = writingSnapshot.Preferences;
-        var account = profiles?.Active;
         var clientId = ChatGptForCorrection;
-        if (clientId is not null)
-            PrepareChatGptWriting(clientId);
         int generation = accountGeneration;
         string locale = prefs.LanguageMode is "auto" or "en" ? prefs.Locale : prefs.LanguageMode;
+        ulong revision = (ulong)snapshot.Revision;
+        Task<SelectionTone?>? toneAnalysis = null;
         bool Permitted() => generation == accountGeneration && CanInspectTarget(target) &&
             AllowsFeature(ManagedFeature.Ai | ManagedFeature.Rewrite) &&
             (clientId is null || clientId == ChatGptForCorrection);
+
+        Task<SelectionTone?> DetectTone()
+        {
+            if (!prefs.Options.Tone || !Permitted() || !CanShareWritingSelection(source))
+                return Task.FromResult<SelectionTone?>(null);
+            return toneAnalysis ??= Task.Run(() => CheckSelectionTone(source.Passage, snapshot, prefs));
+        }
 
         async Task<WritingPreview> Generate(SelectionAction action, WritingRequest options, Action<string>? reportDraft,
             CancellationToken token)
         {
             if (!Permitted()) return WritingPreview.Failed("policy_changed");
             if (!CanShareWritingSelection(source)) return WritingPreview.Failed("sensitive_passage");
-            ulong revision = (ulong)snapshot.Revision;
+            if (options.Tone == TonePreset.Diplomatic)
+            {
+                var local = await DetectTone().WaitAsync(token);
+                if (!Permitted()) return WritingPreview.Failed("policy_changed");
+                if (!CanShareWritingSelection(source)) return WritingPreview.Failed("sensitive_passage");
+                if (local?.DiplomaticRewrite is { } rewrite)
+                {
+                    trace?.Review("SelectionToneLocalPreview", snapshot);
+                    return new([new(1, source.Passage, prefs.Locale, [rewrite])], rewrite) { Model = "Local Rust engine" };
+                }
+            }
+            if (options.Tone is not null && prefs.LanguageMode != "auto")
+                options = options with { SourceLocale = WritingLanguages.Resolve(WritingLanguages.Base(locale), locale) };
             if (clientId is not null)
             {
-                if (action is SelectionAction.Improve or SelectionAction.Rephrase or SelectionAction.Translate)
+                if (action is SelectionAction.Improve or SelectionAction.Rephrase or SelectionAction.Translate or SelectionAction.Custom)
                 {
                     var policy = ChatGptCorrectionPolicy(clientId);
+                    string? model = options.TargetLocale is null ? writingModels.Rewrite : writingModels.Translation;
                     return await Task.Run(() => chatGpt.PreviewSelection(clientId, source.Passage, revision, locale,
-                        prefs.Options.PersonalWords, options, policy, token, reportDraft), token);
+                        prefs.Options.PersonalWords, options, policy, token, reportDraft, preferredModel: model), token);
                 }
                 var send = ChatGptSender(clientId);
                 return await Task.Run(() => MultilingualWriting.Preview(source.Passage, revision, locale,
                     prefs.Options.PersonalWords, options, send, token), token);
             }
-            if (account is null) return WritingPreview.Failed("chatgpt_sign_in");
-            string key = ReadKey(account);
-            return await Task.Run(() => new MultilingualWriting(inference).Preview(account, key, source.Passage,
-                revision, locale, prefs.Options.PersonalWords, options, token), token);
+            return WritingPreview.Failed("chatgpt_sign_in");
         }
 
         trace?.Review("SelectionDropdownOpened", snapshot);

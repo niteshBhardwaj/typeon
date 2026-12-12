@@ -29,7 +29,13 @@ public sealed partial class MainWindow
     private Func<InferenceRequest, CancellationToken, Task<InferenceAttempt>> ChatGptSender(string clientId, bool preferLuna = false)
     {
         var policy = ChatGptCorrectionPolicy(clientId);
-        return (request, token) => chatGpt.Preview(clientId, request, policy, token, preferLuna);
+        var models = writingModels;
+        return (request, token) => chatGpt.Preview(clientId, request, policy, token, preferLuna, request.Operation switch
+        {
+            "rewrite" or "correct" => models.Rewrite,
+            "translate" => models.Translation,
+            _ => null,
+        });
     }
 
     private InferenceContentPolicy ChatGptCorrectionPolicy(string clientId)
@@ -67,6 +73,8 @@ public sealed partial class MainWindow
                 _ => "Connect your ChatGPT account to use your plan.",
             });
             UpdateInferenceControls();
+            if (PreferencesPage.Visibility == Visibility.Visible)
+                _ = RefreshWritingModels();
             if (ChatGptForChat is { } clientId && AllowsFeature(ManagedFeature.Rewrite))
                 PrepareChatGptWriting(clientId);
         }
@@ -142,14 +150,14 @@ public sealed partial class MainWindow
             chatGptSignInLink = null;
             UpdateChatGptControls();
             await LoadChatGptAccounts(preferenceLifetime.Token);
-            if (firstUse && !signIn.IsCancellationRequested && Content is FrameworkElement { XamlRoot: { } root })
+            if (firstUse && !signIn.IsCancellationRequested && WorkspaceRoot.XamlRoot is not null)
             {
-                await new ContentDialog
+                await WorkspaceLayout.ThemeDialog(WorkspaceRoot, new ContentDialog
                 {
-                    XamlRoot = root, Title = "You’re using your ChatGPT plan",
+                    Title = "You’re using your ChatGPT plan",
                     Content = "Chat and eligible corrections use your plan allowance. You can review usage in ChatGPT settings.",
                     CloseButtonText = "Got it",
-                }.ShowAsync();
+                }).ShowAsync();
             }
         }
         catch (OperationCanceledException)
@@ -178,7 +186,7 @@ public sealed partial class MainWindow
         SetChatGptStatus("Complete sign-in in your browser. If it doesn’t open, copy the sign-in link and paste it into your browser.");
         try
         {
-            if (await ChatGptBrowser.Open(uri, WinRT.Interop.WindowNative.GetWindowHandle(this)) is { } launchMethod)
+            if (await ChatGptBrowser.Open(uri, WritingSurfaceHandle) is { } launchMethod)
             {
                 trace?.Policy("ChatGptSignInBrowserRequested", launchMethod);
                 return;

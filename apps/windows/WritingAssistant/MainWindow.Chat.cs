@@ -24,7 +24,7 @@ public sealed partial class MainWindow
         ChatPageHost.Content = null;
         ChatPageHost.Visibility = Visibility.Collapsed;
         window.Dispose();
-        if (wasVisible)
+        if (wasVisible && launcherReview is not { HasLauncherPopup: true, Destination: LauncherDestination.Chat })
             ReturnToWritingTools();
     }
 
@@ -45,24 +45,16 @@ public sealed partial class MainWindow
             chatSource = null;
             var prefs = writingSnapshot.Preferences;
             string locale = prefs.LanguageMode is "auto" or "en" ? prefs.Locale : prefs.LanguageMode;
-            ChatWindow.Plan? plan = null;
-            if (ChatGptForChat is { } clientId)
-            {
-                plan = new(clientId, (request, token) =>
-                {
-                    var policy = GetInferencePolicy();
-                    return chatGpt.Preview(clientId, request, policy with
-                    { IsCurrent = () => policy.IsCurrent() && !chatGptBusy && ChatGptForChat == clientId }, token);
-                });
-            }
+            ChatWindow.Plan? plan = CreateChatPlan();
             window = new ChatWindow(inference, plan is null ? profiles?.Active : null, ReadKey, locale,
                 () => AllowsFeature(ManagedFeature.Ai) && chatSource is { } source && CanInspectTarget(source),
-                kind => trace?.Policy(kind), plan, () =>
+                kind => trace?.Policy(kind), plan, () => tray?.ActiveShortcut(ShortcutAction.ChatWithSelection)?.ToString(), () =>
                 {
-                    DesktopNav.SelectedItem = ConnectionsDestination;
-                    Activate();
-                    SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+                    ShowDesktopPage(ConnectionsDestination);
+                    SyncLauncherPage(ConnectionsDestination);
+                    ActivateWritingSurface();
                 }, ReturnToWritingTools);
+            window.SetTheme(DarkAppearance);
             chatWindow = window;
             ChatPageHost.Content = window;
             trace?.Policy("ChatOpened");
@@ -71,10 +63,11 @@ public sealed partial class MainWindow
             CanInspectTarget(active))
         {
             // A deliberate shortcut or review-card action selects a source. Normal focus events never change it.
-            RewriteSelection? selection = RewriteSelection.Capture(snapshot, allowCopyOnly: false);
-            if (selection is null)
-                focusMonitor.UseCurrentRevision(snapshot.Revision,
-                    () => selection = RewriteSelection.Capture(snapshot, allowCopyOnly: true));
+            RewriteSelection? selection = null;
+            focusMonitor.UseCurrentRevision(snapshot.Revision, () =>
+                selection = RewriteSelection.CaptureWritingSelection(snapshot) ??
+                    RewriteSelection.Capture(snapshot, allowCopyOnly: true));
+            selection ??= RewriteSelection.Capture(snapshot, allowCopyOnly: false);
             if (selection is { } captured)
             {
                 var title = new StringBuilder(241);
@@ -90,10 +83,23 @@ public sealed partial class MainWindow
                 }
             }
         }
+        if (!navigatingLauncher && activeLauncherPopup is null && OpenLauncherHome(LauncherDestination.Chat))
+            return;
+        if (launcherReview is { HasLauncherPopup: true } popup && !navigatingLauncher)
+            popup.SelectLauncherPage(LauncherDestination.Chat, focus: false);
+        window.RefreshPassageHint();
         ShowChatPage();
-        Activate();
-        SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        if (!navigatingLauncher)
+            ActivateWritingSurface();
     }
+
+    private ChatWindow.Plan? CreateChatPlan() => ChatGptForChat is { } clientId ? new(clientId, (request, token) =>
+    {
+        var policy = GetInferencePolicy();
+        return chatGpt.Preview(clientId, request, policy with
+        { IsCurrent = () => policy.IsCurrent() && !chatGptBusy && ChatGptForChat == clientId }, token,
+            preferredModel: writingModels.Chat);
+    }) : null;
 
     private string? ShareableChatPassage(RewriteSelection source)
     {

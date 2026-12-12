@@ -11,7 +11,7 @@ using WritingAssistant.Engine;
 
 namespace WritingAssistant;
 
-internal sealed class WorkspaceConnectorsWindow : Window
+internal sealed class WorkspaceConnectorsWindow : LauncherToolWindow
 {
     private const ConnectorScope Read = ConnectorScope.ReadEvidence;
     private const ConnectorScope Write = ConnectorScope.CreateReviewItem;
@@ -22,7 +22,7 @@ internal sealed class WorkspaceConnectorsWindow : Window
     private readonly Func<string, bool> isProtected;
     private readonly Func<Exception, bool> serviceError;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly StackPanel page = new() { Padding = new(20), Spacing = 9, MaxWidth = 820 };
+    private readonly StackPanel page = WorkspaceLayout.ToolPage();
     private readonly TextBlock status = Message();
     private readonly TextBlock connection = Message();
     private readonly CheckBox readScope = new() { Content = "Read internal evidence", IsChecked = true };
@@ -68,22 +68,21 @@ internal sealed class WorkspaceConnectorsWindow : Window
         this.isProtected = isProtected;
         this.serviceError = serviceError;
         Title = "TypeOn Connected Agents";
-        Content = new ScrollViewer { Content = page };
+        Content = WorkspaceLayout.Scroll(page);
         evidenceLease = DispatcherQueue.CreateTimer();
         evidenceLease.IsRepeating = false;
         evidenceLease.Interval = TimeSpan.FromSeconds(10);
         evidenceLease.Tick += (_, _) => ClearEvidence("Check the passage again for current access.");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(verdict, AutomationLiveSetting.Polite);
-        page.Children.Add(new TextBlock { Text = "Connected agents", FontSize = 25 });
-        page.Children.Add(connection);
-        page.Children.Add(Row(readScope, writeScope));
+        page.Children.Add(WorkspaceLayout.Heading("Connected agents"));
+        WorkspaceLayout.CollapseWhenEmpty(connection);
+        WorkspaceLayout.CollapseWhenEmpty(status);
+        WorkspaceLayout.CollapseWhenEmpty(instructions);
         var refresh = new Button { Content = "Refresh" };
-        page.Children.Add(Row(connect, disconnect, refresh));
-        page.Children.Add(status);
-        page.Children.Add(agents);
-        page.Children.Add(instructions);
-        page.Children.Add(Row(install, uninstall));
+        page.Children.Add(WorkspaceLayout.Card("Connection and access", connection,
+            WorkspaceLayout.Actions(readScope, writeScope), WorkspaceLayout.Actions(connect, disconnect, refresh), status));
+        page.Children.Add(WorkspaceLayout.Card("Agent catalog", agents, instructions, WorkspaceLayout.Actions(install, uninstall)));
 
         var evidence = new StackPanel { Spacing = 8 };
         evidence.Children.Add(claim);
@@ -91,20 +90,21 @@ internal sealed class WorkspaceConnectorsWindow : Window
         evidence.Children.Add(verdict);
         evidence.Children.Add(citations);
         var action = new StackPanel { Spacing = 8 };
-        action.Children.Add(new TextBlock { Text = "Create an item in the local review queue." });
+        action.Children.Add(WorkspaceLayout.Note("Create an item in the local review queue."));
         action.Children.Add(title);
         action.Children.Add(body);
         action.Children.Add(preview);
         action.Children.Add(previewText);
-        action.Children.Add(Row(approve, cancel));
+        action.Children.Add(WorkspaceLayout.Actions(approve, cancel));
         var edit = new Button { Content = "Load selected custom agent" };
         publisher.Children.Add(edit);
         publisher.Children.Add(agentId);
         publisher.Children.Add(agentName);
         publisher.Children.Add(agentInstructions);
-        publisher.Children.Add(Row(agentRead, agentWrite));
-        publisher.Children.Add(Row(publish, revoke));
+        publisher.Children.Add(WorkspaceLayout.Actions(agentRead, agentWrite));
+        publisher.Children.Add(WorkspaceLayout.Actions(publish, revoke));
         var tabs = new Pivot();
+        tabs.Resources["PivotHeaderItemFontSize"] = 14.0;
         tabs.Items.Add(new PivotItem { Header = "Evidence", Content = evidence });
         tabs.Items.Add(new PivotItem { Header = "Review queue", Content = action });
         var routines = new WorkspaceRoutinesPanel(client, account, key, canUse, serviceError, lifetime.Token);
@@ -115,7 +115,7 @@ internal sealed class WorkspaceConnectorsWindow : Window
             if (tabs.SelectedItem is PivotItem selected && selected == routineTab) await routines.Refresh();
         };
         var authorTab = new PivotItem { Header = "Publish agents", Content = publisher };
-        page.Children.Add(tabs);
+        page.Children.Add(WorkspaceLayout.Card(null, tabs));
 
         page.Loaded += async (_, _) =>
         {
@@ -213,7 +213,8 @@ internal sealed class WorkspaceConnectorsWindow : Window
                 PrimaryButtonText = "Revoke version", CloseButtonText = "Keep version",
                 DefaultButton = ContentDialogButton.Close,
             };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary || token.IsCancellationRequested || !canUse()) return;
+            if (await WorkspaceLayout.ThemeDialog(page, dialog).ShowAsync() != ContentDialogResult.Primary ||
+                token.IsCancellationRequested || !canUse()) return;
             await client.Revoke(account, key, new(agent.Id, agent.Version), token);
             await Refresh(token);
             status.Text = "Agent version revoked.";
@@ -290,7 +291,7 @@ internal sealed class WorkspaceConnectorsWindow : Window
                     // The server has checked access again. Close the source when this short view lease ends.
                     void Expire(DispatcherQueueTimer _, object __) => dialog.Hide();
                     evidenceLease.Tick += Expire;
-                    try { await dialog.ShowAsync(); }
+                    try { await WorkspaceLayout.ThemeDialog(page, dialog).ShowAsync(); }
                     finally { evidenceLease.Tick -= Expire; }
                 }
                 catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
@@ -428,13 +429,6 @@ internal sealed class WorkspaceConnectorsWindow : Window
         TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
         MinHeight = multiline ? 75 : 0, MaxHeight = multiline ? 160 : double.PositiveInfinity,
     };
-
-    private static StackPanel Row(params UIElement[] controls)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
-        foreach (var control in controls) row.Children.Add(control);
-        return row;
-    }
 
     private sealed record Choice(AgentDefinition Agent)
     {

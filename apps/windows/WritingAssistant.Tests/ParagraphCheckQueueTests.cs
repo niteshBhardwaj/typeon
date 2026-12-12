@@ -99,15 +99,35 @@ public sealed class ParagraphCheckQueueTests
         AnalysisRequest first = Request(21);
         checks.Schedule(first);
         ParagraphCheck old = await Next(posted);
+        Assert.IsTrue(checks.IsPending(first.Revision, first.PreferencesVersion));
+        Assert.IsFalse(checks.IsPending(first.Revision, first.PreferencesVersion + 1));
 
         checks.Invalidate();
+        Assert.IsFalse(checks.IsPending(first.Revision, first.PreferencesVersion));
         Assert.IsFalse(checks.TryPublish(old, _ => Assert.Fail("The inactive field received a result.")));
         AnalysisRequest second = first with { ParagraphId = "draft-b", Revision = 22 };
         checks.Schedule(second);
         ParagraphCheck active = await Next(posted);
         Assert.AreSame(second, active.Request);
         Assert.IsTrue(checks.TryPublish(active, accepted => Assert.AreEqual("draft-b", accepted.Result?.ParagraphId)));
+        Assert.IsFalse(checks.IsPending(second.Revision, second.PreferencesVersion));
         TestContext.WriteLine("A result posted for draft A was rejected after focus invalidation. Only draft B could publish.");
+    }
+
+    [TestMethod]
+    public async Task InvalidCheckerReplyFinishesTheCurrentAnalysis()
+    {
+        var posted = Channel.CreateUnbounded<ParagraphCheck>();
+        using var checks = new ParagraphCheckQueue(check => posted.Writer.TryWrite(check),
+            request => ReplyFor(request) with { Revision = request.Revision + 1 }, TimeSpan.Zero);
+        AnalysisRequest request = Request(24);
+
+        checks.Schedule(request);
+        ParagraphCheck failed = await Next(posted);
+
+        Assert.IsTrue(checks.IsPending(request.Revision, request.PreferencesVersion));
+        Assert.IsTrue(checks.TryPublish(failed, accepted => Assert.IsNull(accepted.Result)));
+        Assert.IsFalse(checks.IsPending(request.Revision, request.PreferencesVersion));
     }
 
     private static AnalysisRequest Request(ulong revision) =>

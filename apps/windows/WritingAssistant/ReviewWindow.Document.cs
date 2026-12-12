@@ -46,7 +46,7 @@ internal sealed partial class ReviewWindow
 
     private void RefreshDocumentSuggestions(string? preferredOccurrence, int fallbackIndex)
     {
-        visibleDocumentSuggestions = DocumentReview.Filter(suggestions, ActiveDocumentFilter);
+        visibleDocumentSuggestions = launcherLayout ? FilterLauncherSuggestions() : DocumentReview.Filter(suggestions, ActiveDocumentFilter);
         int index = Array.FindIndex(visibleDocumentSuggestions, item => item.OccurrenceId == preferredOccurrence);
         if (index < 0)
             index = Math.Min(fallbackIndex, Math.Max(0, visibleDocumentSuggestions.Length - 1));
@@ -60,7 +60,7 @@ internal sealed partial class ReviewWindow
             selected = null;
             SetExplanationExpanded(false);
             ReviewStatus.Text = "";
-            SetContent(visibleDocumentSuggestions, [], null, index);
+            SetContent(visibleDocumentSuggestions, reviewTones, reviewImpact, index);
             if (visibleDocumentSuggestions.Length > 0)
                 ShowReplacement(visibleDocumentSuggestions[index], 0);
         }
@@ -91,10 +91,7 @@ internal sealed partial class ReviewWindow
             SetExtraActions(false);
         }
         RefreshDocumentSuggestions(null, Math.Max(0, previous));
-        if (visibleDocumentSuggestions.Length > 0)
-            DocumentOccurrences.Focus();
-        else
-            DocumentFilter.Focus();
+        FocusDocumentSuggestions();
         ReviewStatus.Text = items.Length == 1 ? "Suggestion dismissed." : $"{items.Length} suggestions dismissed.";
         trace?.Invoke(allVisible ? "ReviewDocumentDismissedAll" : "ReviewDismissed");
         AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.ActionCompleted,
@@ -117,14 +114,23 @@ internal sealed partial class ReviewWindow
         lastDismissedBatch = [];
         suggestions = suggestions.Concat(batch).OrderBy(item => item.Start).ToArray();
         RefreshDocumentSuggestions(selected?.OccurrenceId, 0);
-        if (visibleDocumentSuggestions.Length > 0)
-            DocumentOccurrences.Focus();
-        else
-            DocumentFilter.Focus();
+        FocusDocumentSuggestions();
         ReviewStatus.Text = $"{batch.Length} suggestions restored.";
         trace?.Invoke("ReviewDocumentDismissAllUndone");
         AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.ActionCompleted,
             AutomationNotificationProcessing.ImportantMostRecent, ReviewStatus.Text);
+    }
+
+    private void FocusDocumentSuggestions()
+    {
+        if (visibleDocumentSuggestions.Length > 0)
+            DocumentOccurrences.Focus();
+        else if (!launcherLayout)
+            DocumentFilter.Focus();
+        else if (suggestionChips.Visible && categoryChips.TryGetValue(launcherCategory, out var chip))
+            chip.Focus();
+        else
+            MoreActions.Focus();
     }
 
     private bool FinishDismissalUpdate(long activeSession, bool saved)

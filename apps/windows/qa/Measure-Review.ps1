@@ -25,15 +25,9 @@ if (Get-Process WritingAssistant -ErrorAction SilentlyContinue) {
     throw 'Close other TypeOn instances before measuring review.'
 }
 
-# The probe clicks the field badge and needs the centered fixture unobscured.
-$profiles = (New-Item -ItemType Directory -Path (Join-Path $folder 'profiles')).FullName
-Set-Content -LiteralPath (Join-Path $profiles 'floating-launcher.json') -Value '{"enabled":false}' -Encoding UTF8
-Set-Content -LiteralPath (Join-Path $profiles 'floating-workspace.json') -Value '{"alwaysOnTop":false}' -Encoding UTF8
-
 $appArguments = @(
     '"--preferences-dir={0}/profiles"' -f $folder
     '"--exclusions-file={0}/exclusions.json"' -f $folder
-    '"--badge-anchors={0}/anchors.json"' -f $folder
 )
 if (!$WithoutAppTrace) { $appArguments += '"--focus-trace={0}"' -f $trace }
 if ($ExcludedApps) { $appArguments += '"--exclude-app={0}"' -f ($ExcludedApps -join ',') }

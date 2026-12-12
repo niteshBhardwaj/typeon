@@ -1,0 +1,4 @@
+run-typeon.sh text eol=lf
+build-typeon.sh text eol=lf
+Run-TypeOn.cmd text eol=crlf
+Build-TypeOn.cmd text eol=crlf

@@ -7,7 +7,10 @@ using TypeOn.Preferences;
 namespace WritingAssistant.Engine;
 
 public sealed record WritingRequest(RewriteStyle Style, string? Instruction, string? SourceLocale,
-    string? TargetLocale, string Glossary);
+    string? TargetLocale, string Glossary)
+{
+    public TonePreset? Tone { get; init; }
+}
 
 public sealed record WritingParagraph(int Number, string Original, string? SourceLocale, string[] Alternatives,
     string? Failure = null, string? Explanation = null);
@@ -15,6 +18,7 @@ public sealed record WritingParagraph(int Number, string Original, string? Sourc
 public sealed record WritingPreview(WritingParagraph[] Paragraphs, string? WholeSelection = null, string? Failure = null,
     VoiceSelection? Voice = null)
 {
+    public string? Model { get; init; }
     public static WritingPreview Failed(string code) => new([], Failure: code);
 }
 
@@ -53,6 +57,7 @@ public sealed class MultilingualWriting(InferenceClient inference)
         using var checker = new CheckerClient();
         var terms = glossary.Concat(personalWords).Distinct(StringComparer.Ordinal).ToArray();
         var results = new List<WritingParagraph>(parts.Length);
+        var usedModels = new HashSet<string>(StringComparer.Ordinal);
         var complete = new StringBuilder(selection.Length);
         int next = 0;
         for (int i = 0; i < parts.Length; i++)
@@ -71,8 +76,8 @@ public sealed class MultilingualWriting(InferenceClient inference)
                 string[] protectedTerms = terms.Where(term => ParagraphRewrite.TermCount(original, term) > 0).ToArray();
                 string instruction = options.TargetLocale is { } to
                     ? $"Translate this paragraph from {WritingLanguages.Label(locale)} ({locale}) into {WritingLanguages.Label(to)} ({to}). Preserve meaning, names, numbers and links exactly. Return only translated prose. "
-                    : ParagraphRewrite.Instruction(options.Style, options.Instruction) +
-                        $" Keep the paragraph in {WritingLanguages.Label(locale)} ({locale}). Return only the rewritten prose. ";
+                    : (options.Tone is { } tone ? SelectionTone.Instruction(tone) : ParagraphRewrite.Instruction(options.Style, options.Instruction)) +
+                        RewriteOutput($"{WritingLanguages.Label(locale)} ({locale})");
                 if (protectedTerms.Length != 0)
                     instruction += "Keep these exact terms unchanged: " + JsonSerializer.Serialize(protectedTerms, FidelityJson) + ".";
                 if (instruction.Length > 1024)
@@ -89,11 +94,16 @@ public sealed class MultilingualWriting(InferenceClient inference)
                         failure = "sensitive_passage";
                     else if (outcome.Preview is { } response)
                     {
+                        if (outcome.Model is { } model)
+                            usedModels.Add(model);
                         string outputLanguage = WritingLanguages.Base(options.TargetLocale ?? locale);
                         bool protectEnglishNames = options.TargetLocale is null && outputLanguage == "en";
                         alternatives = ParagraphRewrite.Filter(original, response.Alternatives, protectedTerms, protectEnglishNames)
                             .Where(candidate =>
                             {
+                                if (options.Tone is not null && outputLanguage == "en" &&
+                                    !SelectionTone.PreservesEnglishConstraints(original, candidate))
+                                    return false;
                                 string? language = Detect(candidate);
                                 return language is null or "und" || language == outputLanguage;
                             }).ToArray();
@@ -121,11 +131,17 @@ public sealed class MultilingualWriting(InferenceClient inference)
         }
 
         complete.Append(selection, next, selection.Length - next);
-        return new([.. results], results.Any(part => part.Alternatives.Length != 0) &&
-            results.All(part => part.Alternatives.Length != 0 || part.Failure == "no_corrections") ? complete.ToString() : null);
+        bool resolved = results.All(part => part.Alternatives.Length != 0 || part.Failure == "no_corrections");
+        return new([.. results], resolved && results.Any(part => part.Alternatives.Length != 0) ? complete.ToString() : null)
+        {
+            Model = resolved && usedModels.Count > 0 ? string.Join(", ", usedModels.Order(StringComparer.Ordinal)) : null,
+        };
 
         string? Detect(string text) => DetectLanguage(checker, text, revision, preferredLocale);
     }
+
+    internal static string RewriteOutput(string language) =>
+        $" Keep the paragraph in {language}. Return only the rewritten prose. ";
 
     internal static string? ValidateOptions(WritingRequest options, out string[] glossary)
     {

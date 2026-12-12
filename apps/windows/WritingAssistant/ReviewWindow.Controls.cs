@@ -41,7 +41,6 @@ internal sealed partial class ReviewWindow : Form
     private readonly Button Improve = CreateButton("ImproveWriting", "Improve writing");
     private readonly Button ReviewDocument = CreateButton("ReviewDocument", "Review document");
     private readonly Button JumpToText = CreateButton("JumpToText", "Go to text");
-    private readonly Button Collapse = CreateButton("Collapse", "Move to screen edge");
     private readonly Button AddWord = CreateButton("AddWord", "Add to personal dictionary");
     private readonly Button Rewrite = CreateButton("Rewrite", "Rewrite paragraph…");
     private readonly Button Chat = CreateButton("Chat", "Open chat…");
@@ -53,7 +52,7 @@ internal sealed partial class ReviewWindow : Form
     private Font? headingFont;
     private Font? previewFont;
     private FormBorderStyle reviewBorderStyle;
-    private (int Width, uint Dpi) fitted;
+    private (int Width, uint Dpi, bool Launcher) fitted;
     private bool explanationExpanded;
 
     protected override bool ShowWithoutActivation => showWithoutActivating || pointerInline;
@@ -72,15 +71,17 @@ internal sealed partial class ReviewWindow : Form
         ReviewSurface.Paint += PaintReviewSurface;
         Controls.Add(ReviewSurface);
         InitializeInlineControls();
-        var actions = ButtonRow(Primary, AcceptAll, Dismiss, MoreActions);
+        var actions = suggestionActions = ButtonRow(Primary, AcceptAll, Dismiss, MoreActions);
         actions.AccessibleName = "Suggestion actions";
         var writing = ButtonRow(Rewrite, Chat);
         var settings = ButtonRow(Pause, ExcludeApp);
         DocumentFilterGroup.AccessibleName = "Suggestion filter";
         DocumentFilterGroup.Controls.AddRange([DocumentFilterLabel, DocumentFilter]);
         DocumentFilterGroup.Visible = false;
-        Preview.Controls.Add(Change);
-        ExtraActions.Controls.AddRange([Occurrences, JumpToText, ReviewDocument, DismissAll, AddWord, writing, settings, Collapse]);
+        Preview.Controls.AddRange([popupOriginalLabel, popupOriginal, popupReplacementLabel, Change]);
+        InitializeSuggestionLayout();
+        popupOriginalLabel.Visible = popupOriginal.Visible = popupReplacementLabel.Visible = false;
+        ExtraActions.Controls.AddRange([Occurrences, JumpToText, ReviewDocument, DismissAll, AddWord, writing, settings]);
         ReviewSurface.Controls.AddRange([occurrencesLabel, DocumentScope, DocumentFilterGroup, DocumentOccurrences, CategoryLabel, Preview,
             alternativesLabel, Alternatives, ReviewStatus, UndoDismissAll, actions, Improve, ExplainFix,
             Explanation, ToneDetails, ImpactDetails, ExtraActions, keyboardHint]);
@@ -98,9 +99,9 @@ internal sealed partial class ReviewWindow : Form
         AddWord.TabIndex = 4;
         writing.TabIndex = 5;
         settings.TabIndex = 6;
-        Collapse.TabIndex = 7;
         Occurrences.SelectedIndexChanged += (_, _) => SelectSuggestion();
         DocumentOccurrences.SelectedIndexChanged += (_, _) => SelectSuggestion();
+        DocumentOccurrences.DrawItem += DrawLauncherSuggestion;
         DocumentFilter.Items.AddRange(Enum.GetValues<DocumentSuggestionFilter>()
             .Select(filter => filter == DocumentSuggestionFilter.All ? "All suggestions" : filter.ToString()).ToArray());
         DocumentFilter.SelectedIndexChanged += (_, _) => ChangeDocumentFilter();
@@ -115,20 +116,20 @@ internal sealed partial class ReviewWindow : Form
         Improve.Click += (_, _) => OpenDraftTool(improve);
         ReviewDocument.Click += (_, _) => OpenDraftTool(reviewDocument);
         JumpToText.Click += (_, _) => RevealDocumentSuggestion();
-        Collapse.Click += (_, _) => CollapseToEdge();
         AddWord.Click += (_, _) => AddToDictionary();
         Rewrite.Click += (_, _) => OpenDraftTool(rewrite);
         Chat.Click += (_, _) => OpenDraftTool(chat);
         Pause.Click += (_, _) => PauseReview();
         ExcludeApp.Click += (_, _) => ExcludeCurrentApp();
-        Collapse.AccessibleDescription = "Collapse to the screen edge and return to the draft.";
         Improve.AccessibleDescription = "Preview clearer wording for the selection or current paragraph with your connected ChatGPT plan.";
         UndoDismissAll.AccessibleDescription = "Restore the suggestions from the last Dismiss all action.";
         foreach (Control control in new Control[] { Occurrences, DocumentOccurrences, DocumentFilter, Alternatives, Primary, AcceptAll,
             Dismiss, DismissAll, UndoDismissAll, MoreActions,
-            JumpToText, ReviewDocument, ExplainFix, Improve, Collapse, AddWord, Rewrite, Chat, Pause, ExcludeApp })
+            JumpToText, ReviewDocument, ExplainFix, Improve, AddWord, Rewrite, Chat, Pause, ExcludeApp })
             control.GotFocus += (_, _) => trace?.Invoke($"ReviewFocus{control.Name}");
         ReviewStatus.TextChanged += (_, _) => ReviewStatus.Visible = ReviewStatus.Text.Length > 0;
+        ReviewStatus.Visible = false;
+        InitializePopup();
         SetExtraActions(false);
         SetExplanationExpanded(false);
         ApplyPalette();
@@ -151,7 +152,8 @@ internal sealed partial class ReviewWindow : Form
     private void SetExplanationExpanded(bool expanded)
     {
         explanationExpanded = Explanation.Visible = expanded;
-        ExplainFix.Text = expanded ? "Hide explanation" : "Explain this fix";
+        ExplainFix.AccessibleName = expanded ? "Hide explanation" : "Explain this fix";
+        ExplainFix.Text = launcherDock is not null ? "ⓘ" : ExplainFix.AccessibleName;
         ExplainFix.AccessibleDescription = expanded ? "Hide the reason for the selected correction." : "Show the reason for the selected correction.";
     }
 
@@ -161,59 +163,81 @@ internal sealed partial class ReviewWindow : Form
     private void SetExtraActions(bool expanded)
     {
         ExtraActions.Visible = expanded;
-        MoreActions.Text = expanded ? "Fewer actions" : "More actions";
+        MoreActions.AccessibleName = expanded ? "Fewer actions" : "More actions";
+        MoreActions.Text = launcherDock is not null ? "⋯" : MoreActions.AccessibleName;
         if (expanded)
             ReviewSurface.ScrollControlIntoView(ExtraActions);
+    }
+
+    private bool reviewDark;
+
+    public void SetTheme(bool dark)
+    {
+        reviewDark = dark;
+        ApplyPalette();
+        if (inline)
+            ApplyInlinePalette();
+        Invalidate(true);
     }
 
     private void ApplyPalette()
     {
         bool contrast = SystemInformation.HighContrast;
-        Color canvas = contrast ? SystemColors.Window : Color.FromArgb(255, 255, 255);
-        Color primaryText = contrast ? SystemColors.WindowText : Color.FromArgb(255, 28, 34, 44);
-        Color mutedText = contrast ? SystemColors.WindowText : Color.FromArgb(255, 89, 101, 120);
-        BackColor = ReviewSurface.BackColor = canvas;
-        ForeColor = ReviewSurface.ForeColor = primaryText;
-        foreach (Button button in new[] { Primary, AcceptAll, Dismiss, DismissAll, UndoDismissAll, MoreActions, ExplainFix, Improve,
-            JumpToText, ReviewDocument, Collapse, AddWord, Rewrite, Chat, Pause, ExcludeApp })
+        var colors = InlineCardPalette.For(reviewDark);
+        BackColor = ReviewSurface.BackColor = colors.Surface;
+        ForeColor = ReviewSurface.ForeColor = Preview.ForeColor = colors.Ink;
+        foreach (Control selector in new Control[] { Occurrences, DocumentOccurrences, DocumentFilter, Alternatives })
         {
-            button.BackColor = canvas;
-            button.ForeColor = primaryText;
+            selector.BackColor = colors.Inset;
+            selector.ForeColor = colors.Ink;
+        }
+        foreach (Button button in new[] { Primary, AcceptAll, Dismiss, DismissAll, UndoDismissAll, MoreActions, ExplainFix, Improve,
+            JumpToText, ReviewDocument, AddWord, Rewrite, Chat, Pause, ExcludeApp })
+        {
+            button.BackColor = colors.Surface;
+            button.ForeColor = colors.Ink;
             button.FlatStyle = contrast ? FlatStyle.System : FlatStyle.Flat;
             button.UseVisualStyleBackColor = contrast;
             if (!contrast)
             {
-                button.FlatAppearance.BorderColor = Color.FromArgb(255, 220, 226, 235);
+                button.FlatAppearance.BorderColor = colors.Border;
                 button.FlatAppearance.BorderSize = 1;
-                button.FlatAppearance.MouseOverBackColor = Color.FromArgb(255, 242, 246, 252);
-                button.FlatAppearance.MouseDownBackColor = Color.FromArgb(255, 227, 235, 248);
+                button.FlatAppearance.MouseOverBackColor = colors.Hover;
+                button.FlatAppearance.MouseDownBackColor = colors.Selected;
             }
         }
         foreach (Label label in new[] { occurrencesLabel, DocumentScope, DocumentFilterLabel, alternativesLabel, Change,
             Explanation, ToneDetails, ImpactDetails, ReviewStatus, keyboardHint })
-            label.ForeColor = mutedText;
-        StopCardEntrance();
-        CategoryLabel.ForeColor = contrast ? primaryText : Color.FromArgb(255, 25, 86, 205);
-        Change.ForeColor = primaryText;
+            label.ForeColor = colors.Muted;
+        if (revealingLauncher)
+            FinishLauncherEntrance();
+        else
+            StopCardEntrance();
+        CategoryLabel.ForeColor = colors.Suggestion;
+        Change.ForeColor = colors.Ink;
         Primary.UseVisualStyleBackColor = contrast;
         Primary.FlatStyle = contrast ? FlatStyle.System : FlatStyle.Flat;
         if (!contrast)
         {
-            Primary.BackColor = Color.FromArgb(255, 12, 92, 231);
-            Primary.ForeColor = Color.White;
+            Primary.BackColor = colors.Accent;
+            Primary.ForeColor = colors.OnAccent;
             Primary.FlatAppearance.BorderSize = 0;
-            Primary.FlatAppearance.MouseOverBackColor = Color.FromArgb(255, 7, 77, 204);
-            Primary.FlatAppearance.MouseDownBackColor = Color.FromArgb(255, 5, 64, 178);
+            Primary.FlatAppearance.MouseOverBackColor = colors.AccentHover;
+            Primary.FlatAppearance.MouseDownBackColor = colors.AccentHover;
         }
+        popupOriginalLabel.ForeColor = popupOriginal.ForeColor = popupReplacementLabel.ForeColor = colors.Muted;
+        UpdateSuggestionListTheme();
+        ApplySuggestionPalette(colors);
+        StylePopup();
     }
 
     private void PaintReviewSurface(object? sender, PaintEventArgs args)
     {
-        if (SystemInformation.HighContrast)
+        if (launcherLayout || SystemInformation.HighContrast)
             return;
         args.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         var bounds = new Rectangle(0, 0, ReviewSurface.ClientSize.Width - 1, ReviewSurface.ClientSize.Height - 1);
-        using var pen = new Pen(Color.FromArgb(255, 220, 226, 235));
+        using var pen = new Pen(InlineCardPalette.For(reviewDark).Border);
         using var path = RoundedRectangle(bounds, 14);
         args.Graphics.DrawPath(pen, path);
     }
@@ -234,14 +258,22 @@ internal sealed partial class ReviewWindow : Form
     {
         base.OnSystemColorsChanged(e);
         ApplyPalette();
+        if (inline)
+            ApplyInlinePalette();
     }
 
     private void FitContents(int width, uint dpi)
     {
-        if (fitted == (width, dpi))
+        bool docked = launcherDock is not null;
+        if (fitted == (width, dpi, docked))
             return;
-        fitted = (width, dpi);
+        fitted = (width, dpi, docked);
         int Scale(int dip) => (int)((dip * dpi + 48) / 96);
+        if (docked)
+        {
+            FitSuggestionContents(width, dpi);
+            return;
+        }
         int margin = Scale(18);
         ReviewSurface.Padding = new Padding(margin, Scale(12), margin, Scale(10));
         int contentWidth = Math.Max(80, width - margin * 2 - Scale(22));
@@ -251,7 +283,9 @@ internal sealed partial class ReviewWindow : Form
             if (control is ComboBox)
                 control.Width = contentWidth;
             else if (control is ListBox)
+            {
                 control.Size = new Size(contentWidth, Scale(115));
+            }
             else if (control is Label)
                 control.MaximumSize = new Size(contentWidth, 0);
             else if (control is FlowLayoutPanel row)
@@ -267,9 +301,9 @@ internal sealed partial class ReviewWindow : Form
         Preview.Padding = new Padding(inset);
         Preview.MinimumSize = new Size(contentWidth, 0);
         Change.Margin = Padding.Empty;
-        Change.MaximumSize = new Size(Math.Max(40, contentWidth - 2 * inset), 0);
+        popupOriginal.MaximumSize = Change.MaximumSize = new Size(Math.Max(40, contentWidth - 2 * inset), 0);
         foreach (Button button in new[] { Primary, AcceptAll, Dismiss, DismissAll, UndoDismissAll, MoreActions, ExplainFix, Improve,
-            JumpToText, ReviewDocument, Collapse, AddWord, Rewrite, Chat, Pause, ExcludeApp })
+            JumpToText, ReviewDocument, AddWord, Rewrite, Chat, Pause, ExcludeApp })
             button.Padding = new Padding(Scale(4), Scale(2), Scale(4), Scale(2));
         if (headingFont is null)
         {
@@ -277,14 +311,17 @@ internal sealed partial class ReviewWindow : Form
             occurrencesLabel.Font = headingFont;
         }
         if (previewFont is null)
-        {
             previewFont = new Font(Font.FontFamily, 13F, FontStyle.Bold);
-            Change.Font = previewFont;
-        }
+        Change.Font = previewFont;
     }
 
     protected override bool ProcessCmdKey(ref Message message, Keys keyData)
     {
+        if (popup is not null && (!open || popupPage != LauncherDestination.Suggestions) && keyData == Keys.Escape)
+        {
+            CloseCard(restoreEditor: true);
+            return true;
+        }
         if (!open)
             return base.ProcessCmdKey(ref message, keyData);
         if (keyData == (Keys.Alt | Keys.D) && dismissAndContinue is not null)

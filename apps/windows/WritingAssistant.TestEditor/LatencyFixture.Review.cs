@@ -21,8 +21,8 @@ internal sealed partial class LatencyFixture
         GetCursorPos(out Point cursor);
         try
         {
-            await WaitForReadyBadge(host, owner);
-            ClickBadge(host, owner);
+            await WaitForReadyLauncher(host, owner);
+            ClickLauncher(host, owner);
             nint review = await WaitForReview(owner);
             await Task.Delay(350);
             EnsureForeground(review);
@@ -49,7 +49,7 @@ internal sealed partial class LatencyFixture
             for (int index = 1; index <= 24; index++)
             {
                 await Task.Delay(650);
-                await WaitForReadyBadge(host, owner);
+                await WaitForReadyLauncher(host, owner);
                 desktop?.Drain();
                 var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var input = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -60,7 +60,7 @@ internal sealed partial class LatencyFixture
                 });
                 await ready.Task;
                 long click;
-                try { click = ClickBadge(host, owner, time => input.SetResult(time)); }
+                try { click = ClickLauncher(host, owner, time => input.SetResult(time)); }
                 finally { input.TrySetCanceled(); }
                 var visible = await sampling;
                 bool opened = visible.Readable is not null || ReviewWindow(owner) != 0;
@@ -102,36 +102,35 @@ internal sealed partial class LatencyFixture
         return sample();
     }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-    private static async Task WaitForReadyBadge(nint host, int owner)
+    private static async Task WaitForReadyLauncher(nint host, int owner)
     {
         for (int attempt = 0; attempt < 100; attempt++)
         {
             EnsureForeground(host);
-            nint badge = FindWindow("TypeOn.PassiveBadge", "TypeOn Badge");
-            nint underline = FindWindow("TypeOn.InlineUnderline", "TypeOn Inline Underline");
-            if (IsOwnedBy(badge, owner) && IsWindowVisible(badge) && IsOwnedBy(underline, owner) && IsWindowVisible(underline))
+            if (FindVisibleWindow("TypeOn Floating Launcher", owner) != 0 &&
+                FindVisibleWindow("TypeOn Inline Underline", owner) != 0)
                 return;
             await Task.Delay(25);
         }
-        throw new InvalidOperationException("The synthetic draft’s warm badge and marks did not appear.");
+        throw new InvalidOperationException("The floating launcher and marks did not appear for the synthetic draft.");
     }
 
-    private static long ClickBadge(nint host, int owner, Action<long>? onClick = null)
+    private static long ClickLauncher(nint host, int owner, Action<long>? onClick = null)
     {
         EnsureForeground(host);
-        nint badge = FindWindow("TypeOn.PassiveBadge", "TypeOn Badge");
-        if (!IsOwnedBy(badge, owner) || !GetWindowRect(badge, out var bounds) || !IsWindowVisible(badge))
-            throw new InvalidOperationException("The synthetic draft’s TypeOn badge did not appear.");
+        nint launcher = FindVisibleWindow("TypeOn Floating Launcher", owner);
+        if (launcher == 0 || !GetWindowRect(launcher, out var bounds))
+            throw new InvalidOperationException("The floating launcher did not appear for the synthetic draft.");
         var point = new Point((bounds.Left + bounds.Right) / 2, (bounds.Top + bounds.Bottom) / 2);
-        if (WindowFromPoint(point) != badge || !SetCursorPos(point.X, point.Y))
-            throw new InvalidOperationException("The TypeOn badge is covered.");
+        if (WindowFromPoint(point) != launcher || !SetCursorPos(point.X, point.Y))
+            throw new InvalidOperationException("The floating launcher is covered.");
 
         Input[] click = [new() { MouseFlags = 2 }, new() { MouseFlags = 4 }];
         EnsureForeground(host);
         long time = Stopwatch.GetTimestamp();
         onClick?.Invoke(time);
         if (SendInput((uint)click.Length, click, Marshal.SizeOf<Input>()) != click.Length)
-            throw new InvalidOperationException("The synthetic badge click was not delivered.");
+            throw new InvalidOperationException("The synthetic launcher click was not delivered.");
         return time;
     }
 
@@ -277,8 +276,8 @@ internal sealed partial class LatencyFixture
         if (DesktopProbe.GetPacing() is not { RefreshTicks: > 0 } display)
             return null;
         await Task.Delay(650);
-        await WaitForReadyBadge(host, owner);
-        ClickBadge(host, owner);
+        await WaitForReadyLauncher(host, owner);
+        ClickLauncher(host, owner);
         nint card = await WaitForReview(owner);
         await Task.Delay(250);
         if (!GetWindowRect(card, out var start))
@@ -378,8 +377,19 @@ internal sealed partial class LatencyFixture
 
     private static nint ReviewWindow(int owner)
     {
-        nint window = FindWindow(null, "TypeOn Review");
-        return IsOwnedBy(window, owner) && IsWindowVisible(window) ? window : 0;
+        nint window = FindVisibleWindow("TypeOn Floating Popup", owner);
+        return window != 0 ? window : FindVisibleWindow("TypeOn Review", owner);
+    }
+
+    private static nint FindVisibleWindow(string title, int owner)
+    {
+        nint window = 0;
+        while ((window = FindWindowEx(0, window, null, title)) != 0)
+        {
+            if (IsOwnedBy(window, owner) && IsWindowVisible(window))
+                return window;
+        }
+        return 0;
     }
 
     private static bool IsOwnedBy(nint window, int owner) =>
@@ -396,8 +406,8 @@ internal sealed partial class LatencyFixture
         public int Left, Top, Right, Bottom;
     }
 
-    [DllImport("user32.dll", EntryPoint = "FindWindowW", CharSet = CharSet.Unicode)]
-    private static extern nint FindWindow(string? className, string title);
+    [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode)]
+    private static extern nint FindWindowEx(nint parent, nint after, string? className, string title);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out int process);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint window);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out WindowRect bounds);

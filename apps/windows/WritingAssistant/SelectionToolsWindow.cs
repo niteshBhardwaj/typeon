@@ -8,41 +8,50 @@ using WritingAssistant.Focus;
 
 namespace WritingAssistant;
 
-internal enum SelectionAction { Improve, Rephrase, Translate, Proofread, Shorten, Tone }
-
 internal sealed record SelectionPreviewContext(RewriteSelection Source, bool UsesChatGpt, Func<bool> Permitted,
-    Func<SelectionAction, WritingRequest, Action<string>?, CancellationToken, Task<WritingPreview>> Generate, Action<string> Trace);
+    Func<SelectionAction, WritingRequest, Action<string>?, CancellationToken, Task<WritingPreview>> Generate,
+    Action<string> Trace);
 
 internal sealed partial class SelectionToolsWindow : Form
 {
     private readonly Func<WritingSelectionAnchor, SelectionPreviewContext?> capture;
+    private readonly Func<WritingSelectionAnchor, RewriteSelection?, CancellationToken, Task<SelectionTone?>> analyzeTone;
+    private readonly Action openConnections;
     private readonly Action<string, WritingSelectionAnchor>? trace;
     private readonly bool taskbarForQa;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 40 };
     private readonly Panel surface = new();
     private readonly Panel actions = new();
-    private readonly Panel extras = new();
+    private readonly FlowLayoutPanel extras = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
     private readonly Panel footer = new();
     private readonly List<CardButton> buttons = [];
     private readonly Dictionary<SelectionAction, CardButton> actionButtons = new();
+    private readonly Dictionary<SelectionTab, CardButton> tabButtons = new();
+    private readonly ToolTip tabNames = new();
     private readonly CardButton launcher;
     private readonly CardButton moreButton;
     private readonly CardButton close;
-    private readonly CardButton generate;
+    private readonly CardButton connect;
     private readonly CardButton accept;
     private readonly CardButton copy;
     private readonly CardButton cancel;
     private readonly SuccessLabel status = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly Font cardFont = new("Segoe UI", 10);
+    private readonly Font modelFont = new("Segoe UI", 8);
+    private readonly Label previewModel = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleRight };
     private readonly TextBox preview = new() { Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None,
         AccessibleName = "Suggested text" };
+    private Point? previewPress;
     private readonly ComboBox language = new() { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Translate into" };
     private WritingSelectionAnchor? anchor;
     private SelectionPreviewContext? context;
     private CancellationTokenSource? request;
     private ReviewEdit? edit;
     private IDisposable? watch;
-    private SelectionAction selectedAction;
+    private int selectionCheck;
+    private IReadOnlyList<SelectionTab> tabs = SelectionTabs.Default;
+    private SelectionTab selectedTab = SelectionTabs.Default[0];
+    private SelectionAction selectedAction => selectedTab.Action;
     private long changedAt;
     private long restoringAt;
     private bool expanded;
@@ -53,12 +62,17 @@ internal sealed partial class SelectionToolsWindow : Form
     private bool applying;
     private bool pointerInsideCard;
     private bool receivingText;
+    private bool needsConnection;
     private string? replacement;
 
-    internal SelectionToolsWindow(Func<WritingSelectionAnchor, SelectionPreviewContext?> capture, bool taskbarForQa,
+    internal SelectionToolsWindow(Func<WritingSelectionAnchor, SelectionPreviewContext?> capture,
+        Func<WritingSelectionAnchor, RewriteSelection?, CancellationToken, Task<SelectionTone?>> analyzeTone,
+        Action openConnections, IReadOnlyList<SelectionTab> initialTabs, bool taskbarForQa,
         Action<string, WritingSelectionAnchor>? trace = null)
     {
         this.capture = capture;
+        this.analyzeTone = analyzeTone;
+        this.openConnections = openConnections;
         this.taskbarForQa = taskbarForQa;
         this.trace = trace;
         Text = "TypeOn Selection Tools";
@@ -76,47 +90,61 @@ internal sealed partial class SelectionToolsWindow : Form
         moreButton = Button("More", () =>
         {
             more = !more;
+            toneTip.Hide();
             context?.Trace(more ? "SelectionMoreOpened" : "SelectionMoreClosed");
             LayoutCard();
+            if (more)
+                extras.AutoScrollPosition = Point.Empty;
         });
         close = Button("", CloseDropdown, Glyph.Close);
         close.AccessibleName = "Close writing tools";
         Controls.Add(surface);
         Controls.Add(launcher);
-        surface.Controls.AddRange([actions, extras, language, status, preview, footer, headerRule, footerRule]);
-        actions.Controls.AddRange([
-            ActionButton("Improve", SelectionAction.Improve),
-            ActionButton("Rephrase", SelectionAction.Rephrase),
-            ActionButton("Translate", SelectionAction.Translate),
-            moreButton, close, closeRule,
-        ]);
-        extras.Controls.AddRange([
-            ActionButton("Proofread", SelectionAction.Proofread, Glyph.Check),
-            ActionButton("Shorten", SelectionAction.Shorten, Glyph.Shorten),
-            ActionButton("Adjust tone", SelectionAction.Tone, Glyph.Tone),
-        ]);
+        previewModel.Font = modelFont;
+        surface.Controls.AddRange([actions, extras, tonePanel, language, status, preview, previewModel, footer, headerRule, footerRule]);
+        actions.Controls.AddRange([moreButton, close, closeRule]);
+        foreach (var tab in SelectionTabs.Default)
+        {
+            var glyph = tab.Action switch
+            {
+                SelectionAction.Proofread => Glyph.Check,
+                SelectionAction.Shorten => Glyph.Shorten,
+                _ => Glyph.None,
+            };
+            actionButtons.Add(tab.Action, Button(tab.Name, async () => await SelectTab(tab), glyph));
+        }
+        InitializeToneControls();
         language.Items.AddRange(WritingLanguages.Translation.Select(entry => entry.Label).ToArray());
-        language.SelectedIndexChanged += (_, _) =>
+        language.SelectionChangeCommitted += async (_, _) =>
         {
             if (selectedAction != SelectionAction.Translate || context is null || applying)
                 return;
-            StopRequest();
             context.Trace("SelectionLanguageSelected");
-            SetResult(null, "Choose Translate to preview this language.");
-        };
-        generate = Button("Generate", async () =>
-        {
-            context?.Trace($"Selection{selectedAction}GenerateClicked");
             await GeneratePreview();
+        };
+        connect = Button("Connect ChatGPT", () =>
+        {
+            CloseDropdown();
+            this.openConnections();
         });
         accept = Button("Accept", async () => await AcceptPreview());
+        preview.MouseDown += (_, args) => previewPress = args.Button == MouseButtons.Left ? args.Location : null;
+        preview.MouseUp += async (_, args) =>
+        {
+            var press = previewPress;
+            previewPress = null;
+            if (args.Button == MouseButtons.Left && press is { } start && accept.Enabled &&
+                preview.ClientRectangle.Contains(args.Location) && preview.SelectionLength == 0 &&
+                new Rectangle(start.X - Px(4), start.Y - Px(4), Px(8), Px(8)).Contains(args.Location))
+                await AcceptPreview();
+        };
         copy = Button("Copy", CopyPreview, Glyph.Copy);
         cancel = Button("Cancel", () =>
         {
             StopRequest();
             SetResult(null, "Request cancelled.");
         });
-        footer.Controls.AddRange([generate, accept, copy, cancel]);
+        footer.Controls.AddRange([connect, accept, copy, cancel]);
         timer.Tick += (_, _) => UpdateVisibility();
         KeyDown += (_, args) =>
         {
@@ -126,23 +154,71 @@ internal sealed partial class SelectionToolsWindow : Form
             CloseDropdown();
         };
 
-        CardButton ActionButton(string label, SelectionAction action, Glyph glyph = Glyph.None)
+        SetTabs(initialTabs);
+    }
+
+    internal void SetTabs(IReadOnlyList<SelectionTab> configured)
+    {
+        Dismiss();
+        anchor = null;
+        foreach (var (tab, button) in tabButtons)
         {
-            var button = Button(label, async () =>
-            {
-                if (applying)
-                    return;
-                StopRequest();
-                more = false;
-                selectedAction = action;
-                context?.Trace($"Selection{action}Selected");
-                SetResult(null, action == SelectionAction.Translate ? "Choose a target language." : ConsentMessage);
-                if (action != SelectionAction.Translate)
-                    await GeneratePreview();
-            }, glyph);
-            actionButtons.Add(action, button);
-            return button;
+            if (tab.Action != SelectionAction.Custom)
+                continue;
+            tabNames.SetToolTip(button, null);
+            buttons.Remove(button);
+            button.Dispose();
         }
+        tabButtons.Clear();
+        extras.Controls.Clear();
+        tabs = configured;
+        selectedTab = tabs[0];
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            var tab = tabs[i];
+            var button = tab.Action == SelectionAction.Custom ?
+                Button(tab.Name, async () => await SelectTab(tab)) : actionButtons[tab.Action];
+            if (tab.Action == SelectionAction.Custom)
+                tabNames.SetToolTip(button, tab.Name);
+            button.Margin = Padding.Empty;
+            button.TabIndex = i;
+            if (i < SelectionTabs.VisibleCount)
+                actions.Controls.Add(button);
+            else
+            {
+                extras.Controls.Add(button);
+                extras.Controls.SetChildIndex(button, i - SelectionTabs.VisibleCount);
+            }
+            tabButtons.Add(tab, button);
+        }
+        moreButton.TabIndex = SelectionTabs.VisibleCount;
+        close.TabIndex = SelectionTabs.VisibleCount + 1;
+        SetTheme(dark);
+    }
+
+    private async Task SelectTab(SelectionTab tab)
+    {
+        if (applying)
+            return;
+        more = false;
+        toneTip.Hide();
+        bool switched = tab != selectedTab;
+        if (!switched && (selectedAction == SelectionAction.Tone || request is not null || replacement is not null || positive))
+        {
+            LayoutCard();
+            return;
+        }
+
+        StopRequest();
+        selectedTab = tab;
+        selectedTone = null;
+        if (switched && selectedAction == SelectionAction.Translate)
+            language.SelectedIndex = -1;
+        context?.Trace($"Selection{selectedAction}Selected");
+        PrepareAction();
+        if (selectedAction != SelectionAction.Tone &&
+            (selectedAction != SelectionAction.Translate || language.SelectedIndex >= 0))
+            await GeneratePreview();
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -185,13 +261,24 @@ internal sealed partial class SelectionToolsWindow : Form
 
     private bool CardHasFocus => IsHandleCreated && GetForegroundWindow() == Handle;
     private bool RestoringEditor => restoringAt != 0 && Stopwatch.GetElapsedTime(restoringAt) < TimeSpan.FromMilliseconds(900);
-    private string ConsentMessage => context?.UsesChatGpt == true
-        ? "Generate uses ChatGPT for the selection." : "Generate previews a change to the selection.";
+    private void PrepareAction()
+    {
+        if (context is null)
+            SetResult(null, "Select editable text to use writing tools.");
+        else if (selectedAction == SelectionAction.Tone)
+            SetResult(null, "Choose a tone to preview.");
+        else if (!context.UsesChatGpt)
+            SetResult(null, "Connect ChatGPT to rewrite or translate this selection.", connectRequired: true);
+        else
+            SetResult(null, selectedAction == SelectionAction.Translate ? "Choose a target language." :
+                "Select a tab to preview a rewrite with ChatGPT.");
+    }
     private bool StreamingAction => context?.UsesChatGpt == true &&
         selectedAction is SelectionAction.Improve or SelectionAction.Rephrase or SelectionAction.Translate;
 
-    internal void UpdateAnchor(WritingSelectionAnchor? next)
+    internal void UpdateAnchor(WritingSelectionAnchor? next, bool toneEnabled = false)
     {
+        selectionCheck++;
         if (anchor == next)
             return;
         if (context is { } active && active.Permitted() && (CardHasFocus || RestoringEditor || applying))
@@ -213,8 +300,41 @@ internal sealed partial class SelectionToolsWindow : Form
             return;
         }
 
+        if (expanded && context is { } open && open.Permitted() && anchor is { } displayed &&
+            (next is null || next.Value.Field == displayed.Field) &&
+            GetForegroundWindow() == displayed.Field.Window.Handle)
+        {
+            _ = RecheckSelection(open, next, toneEnabled);
+            return;
+        }
+        ResetAnchor(next, toneEnabled);
+    }
+
+    private async Task RecheckSelection(SelectionPreviewContext active, WritingSelectionAnchor? next, bool toneEnabled)
+    {
+        int check = ++selectionCheck;
+        // The focus monitor can clear the anchor before reporting the same native selection at a new revision.
+        if (next is null)
+            await Task.Delay(160);
+        if (check != selectionCheck || applying || !ReferenceEquals(context, active))
+            return;
+        bool matches = await Task.Run(active.Source.SelectionStillMatches);
+        if (check != selectionCheck || applying || !ReferenceEquals(context, active))
+            return;
+        if (!matches || !active.Permitted())
+            ResetAnchor(next, toneEnabled);
+        else if (next is not null)
+        {
+            anchor = next;
+            LayoutCard();
+        }
+    }
+
+    private void ResetAnchor(WritingSelectionAnchor? next, bool toneEnabled)
+    {
         Dismiss();
         anchor = next;
+        InitializeToneFeedback(toneEnabled);
         dismissed = false;
         changedAt = Stopwatch.GetTimestamp();
         if (next is not null)
@@ -230,7 +350,7 @@ internal sealed partial class SelectionToolsWindow : Form
         Reveal();
         timer.Start();
         SetForegroundWindow(Handle);
-        actionButtons[SelectionAction.Improve].Focus();
+        tabButtons[tabs[0]].Focus();
         return true;
     }
 
@@ -247,12 +367,14 @@ internal sealed partial class SelectionToolsWindow : Form
         {
             watch = active.Source.Watch(() =>
             {
-                if (!applying && ReferenceEquals(context, active))
-                    Dismiss();
+                if (!applying && !CardHasFocus && ReferenceEquals(context, active))
+                    _ = RecheckSelection(active, null, toneEnabled);
             });
         }
-        selectedAction = SelectionAction.Improve;
-        SetResult(null, context is null ? "Select editable text to use writing tools." : ConsentMessage);
+        selectedTab = tabs[0];
+        selectedTone = null;
+        language.SelectedIndex = -1;
+        PrepareAction();
         trace?.Invoke("SelectionCardVisible", current);
         return context is not null;
     }
@@ -260,8 +382,14 @@ internal sealed partial class SelectionToolsWindow : Form
     private async Task GeneratePreview()
     {
         if (context is not { } active || !active.Permitted() || applying ||
-            selectedAction == SelectionAction.Translate && language.SelectedIndex < 0)
+            selectedAction == SelectionAction.Translate && language.SelectedIndex < 0 ||
+            selectedAction == SelectionAction.Tone && selectedTone is null)
             return;
+        if (!active.UsesChatGpt && selectedTone != TonePreset.Diplomatic)
+        {
+            SetResult(null, "Connect ChatGPT to rewrite or translate this selection.", connectRequired: true);
+            return;
+        }
         StopRequest();
         using var run = new CancellationTokenSource();
         request = run;
@@ -271,13 +399,14 @@ internal sealed partial class SelectionToolsWindow : Form
             SelectionAction.Rephrase => RewriteStyle.Rephrase,
             SelectionAction.Proofread => RewriteStyle.Proofread,
             SelectionAction.Shorten => RewriteStyle.Shorter,
-            SelectionAction.Tone => RewriteStyle.Friendly,
+            SelectionAction.Custom => RewriteStyle.Custom,
             _ => RewriteStyle.Improve,
         };
         string? target = action == SelectionAction.Translate ? WritingLanguages.Translation[language.SelectedIndex].Tag : null;
+        TonePreset? tone = action == SelectionAction.Tone ? selectedTone : null;
         IProgress<string>? progress = StreamingAction ? new Progress<string>(ShowDraft) : null;
         string? completed = null;
-        SetResult(null, active.UsesChatGpt ? "Waiting for ChatGPT…" : "Preparing suggestion…");
+        SetResult(null, active.UsesChatGpt && action != SelectionAction.Tone ? "Waiting for ChatGPT…" : "Preparing suggestion…");
         try
         {
             if (!await ConfirmSelection(active) || !IsCurrent())
@@ -291,7 +420,7 @@ internal sealed partial class SelectionToolsWindow : Form
             }
 
             active.Trace($"Selection{action}Requested");
-            var result = await active.Generate(action, new(style, null, null, target, ""),
+            var result = await active.Generate(action, new(style, selectedTab.Prompt, null, target, "") { Tone = tone },
                 progress is null ? null : progress.Report, run.Token);
             if (!IsCurrent())
                 return;
@@ -303,7 +432,7 @@ internal sealed partial class SelectionToolsWindow : Form
                 result.Paragraphs.All(part => part.Failure is "no_improvement" or "no_corrections");
             string message = noChange ? "This selection already reads well." :
                 suggestion is not null ? "Suggested text" : RewriteWindow.Explain(failure ?? "invalid_response");
-            SetResult(suggestion, message, noChange);
+            SetResult(suggestion, message, noChange, result.Model, connectRequired: failure == "chatgpt_sign_in");
             completed = $"Selection{action}" + (noChange ? "NoChange" : suggestion is null ? "PreviewRejected" : "PreviewReady");
         }
         catch (OperationCanceledException) when (run.IsCancellationRequested) { }
@@ -312,7 +441,7 @@ internal sealed partial class SelectionToolsWindow : Form
         {
             if (IsCurrent())
             {
-                SetResult(null, "Couldn’t prepare a preview. Try again.");
+                SetResult(null, "Couldn’t prepare a preview. Select the option again to retry.");
                 active.Trace($"Selection{action}PreviewFailed{error.GetType().Name}");
             }
         }
@@ -408,12 +537,12 @@ internal sealed partial class SelectionToolsWindow : Form
             data.SetText(text);
             Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
             Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
-            SetResult(text, "Copied.");
+            SetResult(text, "Copied.", model: previewModel.Text);
         }
-        catch (COMException) { SetResult(text, "The clipboard is unavailable."); }
+        catch (COMException) { SetResult(text, "The clipboard is unavailable.", model: previewModel.Text); }
     }
 
-    private void SetResult(string? text, string message, bool success = false)
+    private void SetResult(string? text, string message, bool success = false, string? model = null, bool connectRequired = false)
     {
         replacement = text;
         receivingText = false;
@@ -421,6 +550,9 @@ internal sealed partial class SelectionToolsWindow : Form
         preview.Text = (text ?? "").ReplaceLineEndings(Environment.NewLine);
         status.Text = message;
         positive = success;
+        previewModel.Text = model ?? "";
+        previewModel.AccessibleName = model is null ? "" : $"Model used {model}";
+        needsConnection = connectRequired;
         LayoutCard();
     }
 
@@ -450,11 +582,14 @@ internal sealed partial class SelectionToolsWindow : Form
 
     private void Dismiss()
     {
+        selectionCheck++;
         if (Visible && anchor is { } previous)
             trace?.Invoke(expanded ? "SelectionCardHidden" : "SelectionArrowHidden", previous);
         dismissed = true;
         expanded = more = false;
+        StopToneFeedback();
         pointerInsideCard = false;
+        previewPress = null;
         restoringAt = 0;
         context = null;
         replacement = null;
@@ -509,6 +644,7 @@ internal sealed partial class SelectionToolsWindow : Form
         if (!Visible)
             ShowWindow(Handle, 8); // SW_SHOWNA
         SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        StartToneFeedback();
     }
 
     protected override void Dispose(bool disposing)
@@ -516,13 +652,21 @@ internal sealed partial class SelectionToolsWindow : Form
         if (disposing)
         {
             StopRequest();
+            StopToneFeedback();
             edit?.Revoke();
             watch?.Dispose();
             timer.Dispose();
+            tabNames.Dispose();
         }
         base.Dispose(disposing);
         if (disposing)
+        {
+            foreach (var image in toneArtwork.Values)
+                image.Dispose();
+            toneArtwork.Clear();
             cardFont.Dispose();
+            modelFont.Dispose();
+        }
     }
 
     [DllImport("user32.dll", ExactSpelling = true)] private static extern nint GetForegroundWindow();

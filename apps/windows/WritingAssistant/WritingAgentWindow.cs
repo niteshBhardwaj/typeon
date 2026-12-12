@@ -13,12 +13,12 @@ internal sealed record WorkspaceVoice(
     Func<string, ulong, bool, CancellationToken, Task<ParagraphRewriteResult>> Preview,
     Func<TypeOn.Inference.VoiceSelection, CancellationToken, Task<bool>> IsCurrent);
 
-internal sealed class WritingAgentWindow : Window
+internal sealed class WritingAgentWindow : LauncherToolWindow
 {
     private readonly WritingAgent agent;
     private readonly Func<bool> canUse;
     private readonly WorkspaceVoice? voice;
-    private readonly StackPanel page = new() { Padding = new(22), Spacing = 10, MaxWidth = 700 };
+    private readonly StackPanel page = WorkspaceLayout.ToolPage();
     private readonly RichEditBox editor = new() { MinHeight = 145, MaxHeight = 205 };
     private readonly ComboBox options = new();
     private readonly ComboBox alternatives = new() { Header = "Proposed wording", Visibility = Visibility.Collapsed };
@@ -78,17 +78,11 @@ internal sealed class WritingAgentWindow : Window
             ? choices.Concat(["Saved message voice", "Saved document voice"]).ToArray()
             : choices;
         options.SelectedIndex = 0;
-        Content = new ScrollViewer { Content = page };
-        page.Children.Add(new TextBlock { Text = Label(agent), FontSize = 25 });
-        page.Children.Add(options);
-        page.Children.Add(hint);
-        page.Children.Add(editor);
-        page.Children.Add(Row(previous, scope, next));
-        page.Children.Add(Row(preview, accept, dismiss, undo));
-        page.Children.Add(feedback);
-        page.Children.Add(original);
-        page.Children.Add(alternatives);
-        page.Children.Add(proposed);
+        Content = WorkspaceLayout.Scroll(page);
+        page.Children.Add(WorkspaceLayout.Heading(Label(agent)));
+        preview.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
+        page.Children.Add(WorkspaceLayout.Card(null, options, hint, editor, WorkspaceLayout.Actions(previous, scope, next),
+            WorkspaceLayout.Actions(preview, accept, dismiss, undo), feedback, original, alternatives, proposed));
 
         page.Loaded += (_, _) =>
         {
@@ -141,14 +135,6 @@ internal sealed class WritingAgentWindow : Window
             closed = true;
             pending?.Cancel();
         };
-    }
-
-    private static StackPanel Row(params UIElement[] children)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var child in children)
-            row.Children.Add(child);
-        return row;
     }
 
     private static TextBox ReadOnlyText(string header) => new()

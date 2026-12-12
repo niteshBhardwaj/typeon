@@ -10,7 +10,7 @@ public readonly record struct UnderlineSpan(int Start, int End, string Original,
 }
 public readonly record struct UnderlineRectangle(UnderlineSpan Span, Rectangle Bounds);
 public sealed record UnderlineGeometry(FieldIdentity Field, long Revision, Rectangle FieldBounds, UnderlineRectangle[] TextRects,
-    bool IsDocument = false, int? CaretOffset = null);
+    bool IsDocument = false, int? CaretOffset = null, nint NativeWindow = 0, long MeasuredAt = 0);
 
 internal sealed record PreparedParagraph(Func<string?> Read,
     Func<string, IReadOnlyList<UnderlineSpan>, UnderlineRectangle[]>? Measure = null,

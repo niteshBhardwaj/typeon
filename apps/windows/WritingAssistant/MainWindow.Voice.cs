@@ -15,7 +15,7 @@ public sealed partial class MainWindow
             return;
         if (voiceWindow is { } existing)
         {
-            existing.Activate();
+            PresentTool(existing);
             return;
         }
         var window = profiles?.Active is { } account
@@ -26,6 +26,6 @@ public sealed partial class MainWindow
             : new PersonalVoiceWindow();
         voiceWindow = window;
         window.Closed += (_, _) => voiceWindow = null;
-        window.Activate();
+        PresentTool(window);
     }
 }

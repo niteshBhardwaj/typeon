@@ -33,6 +33,8 @@ pub struct Request {
     #[serde(default)]
     pub consistency_only: bool,
     #[serde(default)]
+    pub selection_tone_only: bool,
+    #[serde(default)]
     pub language_mode: Option<String>,
     #[serde(default)]
     pub organization_guide: Option<guide::OrganizationGuide>,
@@ -163,7 +165,13 @@ pub fn analyze(request: Request) -> Result<Analysis, UnsupportedSchema> {
     let mut feedback = delivery::Feedback::default();
     let all_english = first == Some(Language::English)
         && passages.iter().all(|passage| passage.language == first);
-    let edits = if request.consistency_only {
+    let edits = if request.selection_tone_only {
+        let english_selection = first == Some(Language::English) && !mixed;
+        if preferences.tone && (english_selection || mode == "auto" && first.is_none()) {
+            feedback = delivery::check_selection(text, english_selection);
+        }
+        std::mem::take(&mut feedback.edits)
+    } else if request.consistency_only {
         if all_english {
             consistency::check(text)
         } else {
@@ -178,6 +186,7 @@ pub fn analyze(request: Request) -> Result<Analysis, UnsupportedSchema> {
             text,
             brand_requested || preferences.tone && dialect != dialect::Dialect::Neutral,
             preferences.impact && dialect == dialect::Dialect::Us,
+            false,
         );
         if !preferences.tone {
             feedback.edits.clear();
@@ -212,7 +221,7 @@ pub fn analyze(request: Request) -> Result<Analysis, UnsupportedSchema> {
     let mut suggestions = serialize_edits(text, edits);
     let guide = request
         .organization_guide
-        .filter(|_| !request.consistency_only)
+        .filter(|_| !request.consistency_only && !request.selection_tone_only)
         .map(|policy| {
             policy.apply(
                 text,
@@ -315,6 +324,7 @@ mod tests {
             preferences_version: 2,
             preferences: None,
             consistency_only: false,
+            selection_tone_only: false,
             language_mode: None,
             organization_guide: None,
         }
@@ -695,6 +705,79 @@ mod tests {
                 .iter()
                 .all(|item| item.category != "delivery")
         );
+    }
+
+    #[test]
+    fn selection_detects_short_tone_cues_and_preserves_the_deadline_in_a_local_fix() {
+        let text = "Send the 12 revised invoices by 3 p.m. today!";
+        let mut snapshot = communication_request(text, true, true);
+        snapshot.language_mode = Some("auto".into());
+        snapshot.selection_tone_only = true;
+        let result = analyze(snapshot).unwrap();
+        assert_eq!(result.language, "en");
+        assert_eq!(
+            result
+                .tones
+                .iter()
+                .map(|tone| tone.label)
+                .collect::<Vec<_>>(),
+            ["Direct", "Urgent"]
+        );
+        assert!(result.impact.is_none());
+        let [edit] = result.suggestions.as_slice() else {
+            panic!("expected one tone correction")
+        };
+        assert_eq!(edit.original, text);
+        assert_eq!(
+            edit.replacements,
+            ["Please send the 12 revised invoices by 3 p.m. today."]
+        );
+    }
+
+    #[test]
+    fn selection_tone_recognizes_everyday_messages() {
+        for (text, expected) in [
+            ("Could you check this for me?", "Friendly"),
+            ("Thanks so much!", "Appreciative"),
+            ("Please find attached the updated report.", "Professional"),
+            ("Send the report", "Direct"),
+            ("Please respond ASAP", "Urgent"),
+            ("The meeting starts tomorrow.", "Neutral"),
+            ("We are meeting with the team tomorrow", "Neutral"),
+            ("This is not urgent. There is no rush.", "Neutral"),
+        ] {
+            let mut snapshot = communication_request(text, true, false);
+            snapshot.language_mode = Some("auto".into());
+            snapshot.selection_tone_only = true;
+            let result = analyze(snapshot).unwrap();
+            assert!(
+                result.tones.iter().any(|tone| tone.label == expected),
+                "{text}"
+            );
+            assert!(result.suggestions.is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn selection_tone_abstains_on_weak_or_unsupported_text_and_respects_the_setting() {
+        for (text, mode, enabled) in [
+            ("The updated report", "auto", true),
+            ("Attachment", "en", true),
+            ("5827", "auto", true),
+            ("Merci pour votre aide !", "auto", true),
+            ("```\nPlease respond ASAP\n```", "auto", true),
+            ("Send the report by Friday!", "fr", true),
+            ("Send the report by Friday!", "en", false),
+        ] {
+            let mut snapshot = communication_request(text, enabled, false);
+            snapshot.language_mode = Some(mode.into());
+            snapshot.selection_tone_only = true;
+            let result = analyze(snapshot).unwrap();
+            assert!(
+                result.tones.is_empty() && result.suggestions.is_empty(),
+                "{text}"
+            );
+        }
     }
 
     #[test]

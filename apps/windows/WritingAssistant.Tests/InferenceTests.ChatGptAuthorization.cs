@@ -36,10 +36,17 @@ public sealed partial class InferenceTests
         const string secondParagraph = "Please confirm the delivery with Leo by Friday.";
         const string secondRewrite = "Confirm the delivery with Leo by Friday.";
         const string secondFrench = "Veuillez confirmer la livraison avec Leo d’ici vendredi.";
+        const string customPrompt = "Use direct, everyday wording.\nKeep the existing level of formality.";
+        const string editModel = "fixture-edit";
+        const string proofreadingSource = "Mira have 30 units ready on Friday.";
+        const string proofreadingResult = "Mira has 30 units ready on Friday.";
         string? nonce = null, pkce = null, redirect = null, host = null;
         int turns = 0, catalogRequests = 0, lunaRequests = 0, selectionRequests = 0, refreshes = 0, revocations = 0;
+        int customSelectionRequests = 0;
         bool currentLunaListed = true, olderLunaListed = true;
         bool rejectLuna = false;
+        string expectedSelectionModel = "gpt-6-luna";
+        string? reportedSelectionModel = null;
         bool chatAccountIsCurrent = true;
         var parameters = rsa.ExportParameters(false);
         using var provider = new HttpClient(new ResponsesHandler(async (request, token) =>
@@ -94,6 +101,10 @@ public sealed partial class InferenceTests
                     models = new[]
                     {
                         new { visibility = "list", slug = "fixture-model" },
+                        new { visibility = "list", slug = "fixture-chat" },
+                        new { visibility = "list", slug = editModel },
+                        new { visibility = "list", slug = "fixture-translation" },
+                        new { visibility = "hide", slug = "fixture-hidden" },
                         new { visibility = olderLunaListed ? "list" : "hide", slug = "gpt-5.6-luna" },
                         new { visibility = currentLunaListed ? "list" : "hide", slug = "gpt-6-luna" },
                     },
@@ -111,8 +122,11 @@ public sealed partial class InferenceTests
             if (message.RootElement.TryGetProperty("paragraphs", out var paragraphs))
             {
                 selectionRequests++;
-                Assert.AreEqual("gpt-6-luna", root.GetProperty("model").GetString());
-                Assert.AreEqual("none", root.GetProperty("reasoning").GetProperty("effort").GetString());
+                Assert.AreEqual(expectedSelectionModel, root.GetProperty("model").GetString());
+                if (expectedSelectionModel == "gpt-6-luna")
+                    Assert.AreEqual("none", root.GetProperty("reasoning").GetProperty("effort").GetString());
+                else
+                    Assert.IsFalse(root.TryGetProperty("reasoning", out _));
                 Assert.AreEqual(2, paragraphs.GetArrayLength());
                 Assert.AreEqual(1, paragraphs[0].GetProperty("number").GetInt32());
                 Assert.AreEqual(2, paragraphs[1].GetProperty("number").GetInt32());
@@ -120,6 +134,13 @@ public sealed partial class InferenceTests
                 Assert.AreEqual(secondParagraph, paragraphs[1].GetProperty("text").GetString());
                 Assert.AreEqual("en-US", paragraphs[1].GetProperty("locale").GetString());
                 Assert.AreEqual("Leo", message.RootElement.GetProperty("termsToKeep")[0].GetString());
+                if (message.RootElement.TryGetProperty("customInstruction", out var custom))
+                {
+                    customSelectionRequests++;
+                    Assert.AreEqual(customPrompt, custom.GetString());
+                    Assert.Contains("Revise each paragraph according to customInstruction", systemInstruction!);
+                    Assert.Contains("Preserve who does what", systemInstruction!);
+                }
                 bool frenchSelection = systemInstruction!.StartsWith("Translate", StringComparison.Ordinal);
                 return Response("completed", "output_text", JsonSerializer.Serialize(new
                 {
@@ -128,7 +149,14 @@ public sealed partial class InferenceTests
                         new { number = 1, text = frenchSelection ? french : reworded },
                         new { number = 2, text = frenchSelection ? secondFrench : secondRewrite },
                     },
-                }), """{"paragraphs":[{"number":1,"text":"Mira liv""");
+                }), """{"paragraphs":[{"number":1,"text":"Mira liv""", reportedSelectionModel);
+            }
+            if (message.RootElement.TryGetProperty("passage", out var submitted) && submitted.GetString() == proofreadingSource)
+            {
+                Assert.AreEqual(editModel, root.GetProperty("model").GetString());
+                Assert.StartsWith(ParagraphRewrite.ProofreadInstruction, systemInstruction!);
+                Assert.IsFalse(root.TryGetProperty("reasoning", out _));
+                return Response("completed", "output_text", proofreadingResult);
             }
             bool translating = message.RootElement.TryGetProperty("targetLocale", out var targetLocale);
             bool improving = systemInstruction == ImproveWriting.Instruction;
@@ -151,9 +179,10 @@ public sealed partial class InferenceTests
                     ? JsonSerializer.Serialize(new { rewrite = reworded, explanation = "Uses a direct sentence." })
                     : reworded);
             }
-            Assert.AreEqual("fixture-model", root.GetProperty("model").GetString());
+            turns++;
+            Assert.AreEqual(turns == 3 ? "fixture-chat" : "fixture-model", root.GetProperty("model").GetString());
             Assert.IsFalse(root.TryGetProperty("reasoning", out _));
-            if (++turns == 1) return Response("completed", "output_text", "We were ready.");
+            if (turns == 1) return Response("completed", "output_text", "We were ready.");
             StringAssert.Contains(root.GetProperty("instructions").GetString()!, "Answer the user's message");
             Assert.IsFalse(root.TryGetProperty("previous_response_id", out _));
             Assert.AreEqual(1, messages.GetArrayLength());
@@ -201,13 +230,18 @@ public sealed partial class InferenceTests
                 policy, stop.Token, drafts.Add);
             CollectionAssert.AreEqual(new[] { "\t- Mira liv" }, drafts);
             Assert.AreEqual($"\t- {reworded}\r\n\r\n  2. {secondRewrite}\n", selectedImprove.WholeSelection);
+            Assert.AreEqual("gpt-6-luna", selectedImprove.Model);
             var selectedRephrase = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"],
                 selectionOptions with { Style = RewriteStyle.Rephrase }, policy, stop.Token);
             Assert.AreEqual(selectedImprove.WholeSelection, selectedRephrase.WholeSelection);
             var selectedTranslation = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"],
                 selectionOptions with { TargetLocale = "fr" }, policy, stop.Token);
             Assert.AreEqual($"\t- {french}\r\n\r\n  2. {secondFrench}\n", selectedTranslation.WholeSelection);
-            Assert.AreEqual(3, selectionRequests);
+            var customOptions = selectionOptions with { Style = RewriteStyle.Custom, Instruction = customPrompt };
+            var selectedCustom = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"], customOptions, policy, stop.Token);
+            Assert.AreEqual(selectedImprove.WholeSelection, selectedCustom.WholeSelection);
+            Assert.AreEqual(1, customSelectionRequests);
+            Assert.AreEqual(4, selectionRequests);
             Assert.AreEqual(catalogBeforeWarmup + 1, catalogRequests);
             var revokedSelection = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"], selectionOptions,
                 policy with { IsCurrent = () => false }, stop.Token);
@@ -215,7 +249,13 @@ public sealed partial class InferenceTests
             var protectedSelection = await restarted.PreviewSelection(id, selection + "\nContact mira@example.com.", 1, "en-US",
                 [], selectionOptions, policy with { Redact = SensitiveData.Email }, stop.Token);
             Assert.AreEqual("sensitive_passage", protectedSelection.Failure);
-            Assert.AreEqual(3, selectionRequests);
+            var protectedPrompt = await restarted.PreviewSelection(id, selection, 1, "en-US",
+                [], customOptions with { Instruction = "Mention mira@example.com." }, policy with { Redact = SensitiveData.Email }, stop.Token);
+            Assert.AreEqual("sensitive_passage", protectedPrompt.Failure);
+            var emptyPrompt = await restarted.PreviewSelection(id, selection, 1, "en-US",
+                [], customOptions with { Instruction = "" }, policy, stop.Token);
+            Assert.AreEqual("invalid_request", emptyPrompt.Failure);
+            Assert.AreEqual(4, selectionRequests);
 
             Task<InferenceAttempt> SendRewrite(InferenceRequest input, CancellationToken token) =>
                 restarted.Preview(id, input, policy, token, preferLuna: true);
@@ -255,6 +295,37 @@ public sealed partial class InferenceTests
             Assert.AreEqual(french, recovered.Preview?.Alternatives.Single());
             Assert.AreEqual(catalogBeforeRejection + 1, catalogRequests);
 
+            CollectionAssert.AreEqual(new[] { "fixture-model", "fixture-chat", editModel, "fixture-translation", "gpt-5.6-luna" },
+                await restarted.AvailableModels(id, stop.Token));
+            expectedSelectionModel = editModel;
+            var improveDefault = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"], selectionOptions,
+                policy, stop.Token, preferredModel: editModel);
+            Assert.AreEqual(selectedImprove.WholeSelection, improveDefault.WholeSelection);
+            Assert.AreEqual(editModel, improveDefault.Model);
+
+            var proofreadDefault = await MultilingualWriting.Preview(proofreadingSource, 1, "en-US", [],
+                new(RewriteStyle.Proofread, null, "en-US", null, ""),
+                (input, token) => restarted.Preview(id, input, policy, token, preferredModel: editModel), stop.Token);
+            Assert.AreEqual(proofreadingResult, proofreadDefault.WholeSelection);
+            Assert.AreEqual(editModel, proofreadDefault.Model);
+
+            reportedSelectionModel = "fixture-edit-version";
+            var customDefault = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"], customOptions,
+                policy, stop.Token, preferredModel: editModel);
+            Assert.AreEqual(selectedImprove.WholeSelection, customDefault.WholeSelection);
+            Assert.AreEqual("fixture-edit-version", customDefault.Model);
+            expectedSelectionModel = "fixture-translation";
+            reportedSelectionModel = null;
+            var translationDefault = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"],
+                selectionOptions with { TargetLocale = "fr" }, policy, stop.Token, preferredModel: "fixture-translation");
+            Assert.AreEqual(selectedTranslation.WholeSelection, translationDefault.WholeSelection);
+            Assert.AreEqual("fixture-translation", translationDefault.Model);
+            var modelUnavailable = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"], customOptions,
+                policy, stop.Token, preferredModel: "fixture-hidden");
+            Assert.AreEqual("chatgpt_model_unavailable", modelUnavailable.Failure);
+            Assert.IsNull(modelUnavailable.Model);
+            Assert.AreEqual(7, selectionRequests);
+
             var chat = new DesktopChat();
             chat.Attach(new("Fixture editor", passage, 27));
             var attached = await chat.Send((input, token) => restarted.Preview(id, input, policy, token), "en-US", firstMessage, stop.Token);
@@ -264,8 +335,10 @@ public sealed partial class InferenceTests
             var withheld = await chat.Send((input, token) => restarted.Preview(id, input,
                 policy with { IsCurrent = () => false }, token), "en-US", secondMessage, stop.Token);
             Assert.AreEqual("policy_changed", withheld.Failure);
-            var promptOnly = await chat.Send((input, token) => restarted.Preview(id, input, policy, token), "en-US", secondMessage, stop.Token);
+            var promptOnly = await chat.Send((input, token) => restarted.Preview(id, input, policy, token, preferredModel: "fixture-chat"),
+                "en-US", secondMessage, stop.Token);
             Assert.AreEqual("Here’s this week’s progress.", promptOnly.Preview?.Alternatives.Single());
+            Assert.AreEqual("fixture-chat", promptOnly.Model);
 
             var stale = await chat.Send((input, token) => restarted.Preview(id, input,
                 policy with { IsCurrent = () => chatAccountIsCurrent }, token), "en-US", secondMessage, stop.Token);

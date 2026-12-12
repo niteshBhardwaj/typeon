@@ -8,7 +8,10 @@ using TypeOn.Preferences;
 namespace WritingAssistant.Engine;
 
 public sealed record InferenceAttempt(InferencePreview? Preview, string? Failure, TimeSpan? RetryAfter = null,
-    bool PassageRedacted = false);
+    bool PassageRedacted = false)
+{
+    public string? Model { get; init; }
+}
 
 public sealed record InferenceContentPolicy(SensitiveData Redact, CancellationToken Revoked, Func<bool> IsCurrent);
 

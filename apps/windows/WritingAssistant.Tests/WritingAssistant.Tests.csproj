@@ -14,6 +14,7 @@
     <ProjectReference Include="../../../services/preferences-sync/TypeOn.Preferences.Sync.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Content Include="$(AgreementFixture)" Link="agreement.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../fixtures/inline-clarity-review.txt" Link="inline-clarity-review.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../fixtures/snippet-import/mixed-validity.json" Link="snippet-import.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../fixtures/style-guides/task-39.json" Link="organization-guides.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../fixtures/knowledge/task-40-terms.json" Link="knowledge.json" CopyToOutputDirectory="PreserveNewest" />

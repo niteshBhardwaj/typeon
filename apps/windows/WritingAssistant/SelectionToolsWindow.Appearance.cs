@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using WritingAssistant.Engine;
 
 namespace WritingAssistant;
 
@@ -19,35 +20,43 @@ internal sealed partial class SelectionToolsWindow
     {
         dark = isDark;
         bool contrast = SystemInformation.HighContrast;
-        Color paper = contrast ? SystemColors.Window : dark ? Color.FromArgb(33, 35, 47) : Color.FromArgb(249, 249, 253);
-        Color ink = contrast ? SystemColors.WindowText : dark ? Color.FromArgb(243, 241, 255) : Color.FromArgb(25, 22, 44);
-        Color accent = contrast ? SystemColors.Highlight : Color.FromArgb(62, 51, 199);
-        Color onAccent = contrast ? SystemColors.HighlightText : Color.White;
-        Color hover = contrast ? SystemColors.Control : dark ? Color.FromArgb(53, 50, 77) : Color.FromArgb(234, 231, 252);
-        Color subdued = contrast ? ink : dark ? Color.FromArgb(195, 189, 224) : Color.FromArgb(84, 78, 119);
-        stroke = contrast ? ink : dark ? Color.FromArgb(76, 73, 96) : Color.FromArgb(213, 210, 230);
+        var colors = InlineCardPalette.For(dark);
+        Color paper = colors.Surface;
+        Color ink = colors.Ink;
+        stroke = colors.Border;
 
-        BackColor = surface.BackColor = actions.BackColor = extras.BackColor = footer.BackColor = paper;
+        BackColor = surface.BackColor = actions.BackColor = extras.BackColor = footer.BackColor = tonePanel.BackColor = paper;
         headerRule.BackColor = footerRule.BackColor = closeRule.BackColor = stroke;
-        preview.BackColor = language.BackColor = paper;
+        language.BackColor = paper;
+        preview.BackColor = contrast ? paper : colors.Selected;
         preview.ForeColor = language.ForeColor = ink;
-        status.ForeColor = replacement is not null ? subdued : ink;
+        previewModel.ForeColor = colors.Muted;
+        previewModel.BackColor = paper;
+        status.ForeColor = replacement is not null ? colors.Muted : ink;
+        toneSummary.ForeColor = colors.Muted;
+        toneTip.BackColor = colors.Selected;
+        toneTip.ForeColor = ink;
         status.BackColor = paper;
         status.Style(scaleDpi, positive,
             contrast ? ink : dark ? Color.FromArgb(187, 244, 207) : Color.FromArgb(16, 69, 41),
             contrast ? paper : dark ? Color.FromArgb(33, 74, 53) : Color.FromArgb(220, 245, 228),
             contrast ? SystemColors.Highlight : Color.FromArgb(28, 132, 68));
 
-        var activeTab = more ? moreButton : actionButtons[selectedAction];
+        var selectedButton = tabButtons[selectedTab];
+        var activeTab = more || selectedButton.Parent == extras ? moreButton : selectedButton;
+        var activeTone = selectedTone is { } preset ? toneChoices[preset] : null;
         foreach (var button in buttons)
         {
-            bool primary = button == activeTab || button == accept || button == generate || button == launcher;
-            button.ForeColor = primary ? onAccent : ink;
+            bool tone = button == ToneButton || button.Parent == tonePanel;
+            bool selected = tone && (button == activeTab || button == activeTone);
+            bool primary = button == activeTab && !tone || button == accept || button == connect || button == launcher;
+            button.ForeColor = primary ? colors.OnAccent : selected ? colors.Suggestion : ink;
             button.BackColor = paper;
-            Color fill = primary ? button == launcher && !contrast ? Color.FromArgb(65, 83, 218) : accent : paper;
-            button.Style(scaleDpi, button == launcher, fill,
-                primary ? contrast ? accent : Color.FromArgb(51, 43, 172) : hover,
-                button.Parent == extras && button != actionButtons[SelectionAction.Tone] ? stroke : Color.Empty);
+            button.Style(scaleDpi, button == launcher, primary ? colors.Accent : selected ? colors.Selected : paper,
+                primary ? colors.AccentHover : colors.Hover,
+                button == actionButtons[SelectionAction.Proofread] ? stroke : Color.Empty,
+                tone ? selected ? colors.Accent : stroke : Color.Empty,
+                alignLeft: button.Parent == extras);
         }
         Invalidate(true);
     }
@@ -86,8 +95,12 @@ internal sealed partial class SelectionToolsWindow
                 return;
             }
 
-            int width = Math.Min(Px(408), work.Width);
-            int height = LayoutSurface(width, work.Height);
+            CardButton[] header = [.. tabs.Take(SelectionTabs.VisibleCount).Select(tab => tabButtons[tab]), moreButton];
+            int[] preferredWidths = header.Select(button => TextRenderer.MeasureText(button.Text, button.Font,
+                Size.Empty, TextFormatFlags.NoPadding).Width + Px(button == ToneButton ? 34 :
+                    button == actionButtons[SelectionAction.Proofread] || button == actionButtons[SelectionAction.Shorten] ? 46 : 16)).ToArray();
+            int width = Math.Min(Math.Clamp(preferredWidths.Sum() + Px(66 + 3 * header.Length), Px(408), Px(570)), work.Width);
+            int height = LayoutSurface(width, work.Height, header, preferredWidths);
             int nib = Px(8);
             int left = Math.Clamp(selection.FirstLine.Left, work.Left, Math.Max(work.Left, work.Right - width));
             int down = selection.Bounds.Bottom + gap + nib;
@@ -108,6 +121,8 @@ internal sealed partial class SelectionToolsWindow
                 new(tipX + nib - frame.X, edge - frame.Y)];
             launcher.Bounds = Relative(arrow, frame.Location);
             surface.Bounds = card;
+            if (toneTip.Visible)
+                LayoutToneTip();
             // Keep the launcher available while the popup opens so a hover never moves the hit target.
             launcher.BringToFront();
             SetShape(launcher.Bounds);
@@ -116,20 +131,20 @@ internal sealed partial class SelectionToolsWindow
         finally { ResumeLayout(); }
     }
 
-    private int LayoutSurface(int width, int availableHeight)
+    private int LayoutSurface(int width, int availableHeight, CardButton[] header, int[] preferredWidths)
     {
         int pad = Px(16), inner = width - pad * 2;
         int rowHeight = Px(32), spacing = Px(10);
         actions.Bounds = new(pad, Px(10), inner, rowHeight);
-        var tabs = new[] { actionButtons[SelectionAction.Improve], actionButtons[SelectionAction.Rephrase],
-            actionButtons[SelectionAction.Translate], moreButton };
-        int tabSpace = inner - Px(34);
-        int x = 0;
-        for (int i = 0; i < tabs.Length; i++)
+        int totalPreferred = preferredWidths.Sum();
+        int tabSpace = inner - Px(34), available = Math.Max(1, tabSpace - Px(3) * header.Length);
+        int start = 0, preferred = 0;
+        for (int i = 0; i < header.Length; i++)
         {
-            int end = tabSpace * (i + 1) / tabs.Length;
-            tabs[i].Bounds = new(x, 0, end - x - Px(3), rowHeight);
-            x = end;
+            preferred += preferredWidths[i];
+            int end = available * preferred / totalPreferred;
+            header[i].Bounds = new(start + Px(3) * i, 0, Math.Max(1, end - start), rowHeight);
+            start = end;
         }
         close.Bounds = new(inner - Px(27), 0, Px(27), rowHeight);
         closeRule.Bounds = new(tabSpace + Px(3), Px(6), 1, rowHeight - Px(12));
@@ -137,22 +152,36 @@ internal sealed partial class SelectionToolsWindow
 
         int y = actions.Bottom + Px(18);
         extras.Visible = more;
+        bool adjustingTone = !more && selectedAction == SelectionAction.Tone;
+        tonePanel.Visible = adjustingTone;
         if (more)
         {
-            extras.Bounds = new(pad, y - spacing, inner, Px(120));
-            for (int i = 0; i < extras.Controls.Count; i++)
-                extras.Controls[i].Bounds = new(0, i * Px(40), inner, Px(40));
+            int contentHeight = extras.Controls.Count * Px(40);
+            int height = Math.Min(contentHeight, Math.Max(Px(40), availableHeight / 2));
+            int scrollWidth = contentHeight > height ? SystemInformation.VerticalScrollBarWidth : 0;
+            extras.SuspendLayout();
+            extras.Bounds = new(pad, y - spacing, inner, height);
+            foreach (Control button in extras.Controls)
+                button.Size = new(Math.Max(1, inner - scrollWidth), Px(40));
+            extras.ResumeLayout();
         }
-        language.Visible = !more && selectedAction == SelectionAction.Translate;
+        bool chooseLanguage = !more && !needsConnection && selectedAction == SelectionAction.Translate;
+        language.Visible = chooseLanguage;
         status.Visible = !more;
         bool showPreview = receivingText || replacement is not null;
         preview.Visible = !more && showPreview;
-        footer.Visible = !more && !positive;
+        bool showFooter = request is not null || replacement is not null || needsConnection;
+        footer.Visible = !more && showFooter;
         footerRule.Visible = !more && showPreview;
+        bool showModel = !more && previewModel.Text.Length > 0;
+        previewModel.Visible = showModel;
         if (more)
             return extras.Bottom + spacing;
 
-        if (selectedAction == SelectionAction.Translate)
+        if (adjustingTone)
+            y = LayoutTonePanel(pad, y, inner, rowHeight);
+
+        if (chooseLanguage)
         {
             language.SetBounds(pad, y, inner, rowHeight);
             y += Math.Max(rowHeight, language.Height) + Px(8);
@@ -161,9 +190,6 @@ internal sealed partial class SelectionToolsWindow
         int statusHeight = positive ? Px(46) : Px(25);
         status.Bounds = new(pad, y, inner, statusHeight);
         y += statusHeight;
-        if (positive)
-            return y + pad;
-
         if (showPreview)
         {
             int limit = Math.Clamp(availableHeight / 4, Px(52), Px(145));
@@ -173,24 +199,32 @@ internal sealed partial class SelectionToolsWindow
             int previewHeight = receivingText ? Math.Min(Px(100), limit) : Math.Clamp(measured + Px(9), Px(43), limit);
             preview.ScrollBars = receivingText || measured >= limit ? ScrollBars.Vertical : ScrollBars.None;
             preview.Bounds = new(pad, y + Px(2), inner, previewHeight);
-            y = preview.Bottom + Px(15);
+            y = preview.Bottom + Px(8);
         }
-        else
-            y += spacing;
+
+        if (showModel)
+        {
+            previewModel.Bounds = new(pad, y, inner, Px(18));
+            y = previewModel.Bottom + Px(4);
+        }
+        if (!showFooter)
+            return y + pad;
+        y += Px(7);
 
         bool busy = applying || request is not null;
-        generate.Visible = !busy && replacement is null;
-        generate.Text = generate.AccessibleName = selectedAction == SelectionAction.Translate ? "Translate" : "Generate";
-        generate.Enabled = context is not null && (selectedAction != SelectionAction.Translate || language.SelectedIndex >= 0);
-        accept.Visible = (replacement is not null || StreamingAction && request is not null) && context?.Source.CanApply == true;
+        connect.Visible = needsConnection;
+        accept.Visible = replacement is not null && context?.Source.CanApply == true;
         accept.Enabled = !busy && replacement is not null;
+        preview.Cursor = accept.Visible && accept.Enabled ? Cursors.Hand : Cursors.IBeam;
+        preview.AccessibleDescription = accept.Visible && accept.Enabled ? "Click to apply this suggestion to the selected text." : "";
         copy.Visible = replacement is not null;
         copy.Enabled = !busy;
         cancel.Visible = request is not null;
         footer.Bounds = new(pad, y, inner, rowHeight);
         footerRule.Bounds = new(pad, y - Px(7), inner, 1);
         copy.Bounds = cancel.Bounds = new(0, 0, Px(80), rowHeight);
-        accept.Bounds = generate.Bounds = new(inner - Px(92), 0, Px(92), rowHeight);
+        accept.Bounds = new(inner - Px(92), 0, Px(92), rowHeight);
+        connect.Bounds = new(inner - Px(144), 0, Px(144), rowHeight);
         return footer.Bottom + pad;
     }
 
@@ -235,23 +269,32 @@ internal sealed partial class SelectionToolsWindow
         return path;
     }
 
-    private enum Glyph { None, Chevron, Close, Copy, Check, Shorten, Tone }
+    private enum Glyph { None, Chevron, Close, Copy, Check, Shorten }
 
-    private sealed class CardButton : Button
+    private sealed class CardButton : PassiveCardButton
     {
         private readonly Glyph glyph;
         private bool hover;
         private int paintDpi = 96;
         private bool round;
-        private Color accent, hoverFill, divider;
+        private bool alignLeft;
+        private Color accent, hoverFill, divider, border;
+        private Image? emojiArtwork;
 
-        internal void Style(int dpi, bool circular, Color fill, Color mouseFill, Color rule)
+        internal void SetEmoji(Image? emoji)
         {
-            (paintDpi, round, accent, hoverFill, divider) = (dpi, circular, fill, mouseFill, rule);
+            emojiArtwork = emoji;
             Invalidate();
         }
 
-        internal CardButton(string label, Glyph glyph)
+        internal void Style(int dpi, bool circular, Color fill, Color mouseFill, Color rule, Color outline, bool alignLeft)
+        {
+            (paintDpi, round, accent, hoverFill, divider, border) = (dpi, circular, fill, mouseFill, rule, outline);
+            this.alignLeft = alignLeft;
+            Invalidate();
+        }
+
+        internal CardButton(string label, Glyph glyph) : base(form => form is SelectionToolsWindow { CardHasFocus: false })
         {
             this.glyph = glyph;
             Text = AccessibleName = label;
@@ -260,22 +303,6 @@ internal sealed partial class SelectionToolsWindow
             DoubleBuffered = true;
             MouseEnter += (_, _) => { hover = true; Invalidate(); };
             MouseLeave += (_, _) => { hover = false; Invalidate(); };
-        }
-
-        protected override void WndProc(ref Message message)
-        {
-            if (message.Msg is 0x0201 or 0x0203 && // WM_LBUTTONDOWN / WM_LBUTTONDBLCLK
-                FindForm() is SelectionToolsWindow { CardHasFocus: false })
-            {
-                // WinForms otherwise focuses the clicked button even after MA_NOACTIVATE.
-                // Keep native mouse capture and Click handling, and restore keyboard selection immediately.
-                SetStyle(ControlStyles.Selectable, false);
-                try { base.WndProc(ref message); }
-                finally { SetStyle(ControlStyles.Selectable, true); }
-                return;
-            }
-
-            base.WndProc(ref message);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -288,6 +315,12 @@ internal sealed partial class SelectionToolsWindow
             using var outline = Rounded(ClientRectangle, round ? Height / 2 : Px(7));
             g.FillPath(fill, outline);
             Color ink = Enabled ? ForeColor : SystemColors.GrayText;
+            if (!border.IsEmpty && Width > 2 && Height > 2)
+            {
+                using var edge = Rounded(Rectangle.Inflate(ClientRectangle, -1, -1), Px(6));
+                using var stroke = new Pen(border);
+                g.DrawPath(stroke, edge);
+            }
             if (!divider.IsEmpty)
             {
                 using var line = new Pen(divider);
@@ -297,17 +330,36 @@ internal sealed partial class SelectionToolsWindow
                 ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -Px(3), -Px(3)), ink, BackColor);
 
             Rectangle label = ClientRectangle;
-            if (glyph != Glyph.None)
+            var horizontal = TextFormatFlags.HorizontalCenter;
+            if (emojiArtwork is { } emoji)
+            {
+                const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+                int iconWidth = Math.Max(1, Math.Min(Px(18), Math.Min(Width, Height) - Px(4)));
+                int textWidth = Text.Length == 0 ? 0 : TextRenderer.MeasureText(g, Text, Font, Size.Empty, flags).Width + Px(4);
+                int start = Math.Max(0, (Width - iconWidth - textWidth) / 2);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(emoji, new Rectangle(start, (Height - iconWidth) / 2, iconWidth, iconWidth));
+                int textLeft = start + iconWidth + Px(4);
+                label = new(textLeft, 0, Math.Max(1, Width - textLeft), Height);
+                horizontal = TextFormatFlags.Left | TextFormatFlags.NoPadding;
+            }
+            else if (glyph != Glyph.None)
             {
                 int left = Text.Length == 0 ? Width / 2 : Px(17);
                 DrawGlyph(g, glyph, ink, left, Height / 2, paintDpi / 96f);
                 label = new(Px(34), 0, Math.Max(1, Width - Px(40)), Height);
+                horizontal = TextFormatFlags.Left;
+            }
+            else if (alignLeft)
+            {
+                label = new(Px(34), 0, Math.Max(1, Width - Px(40)), Height);
+                horizontal = TextFormatFlags.Left;
             }
             if (Text.Length != 0)
-                TextRenderer.DrawText(g, Text, Font, label, ink, TextFormatFlags.VerticalCenter |
-                    (glyph == Glyph.None ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left) |
+                TextRenderer.DrawText(g, Text, Font, label, ink, TextFormatFlags.VerticalCenter | horizontal |
                     TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
+
     }
 
     private sealed class SuccessLabel : Label
@@ -369,12 +421,6 @@ internal sealed partial class SelectionToolsWindow
                 Line(-6, -4, 6, -4);
                 Line(-6, 0, 3, 0);
                 Line(-6, 4, 0, 4);
-                break;
-            case Glyph.Tone:
-                Line(-6, -4, 6, -4);
-                Line(-6, 4, 6, 4);
-                Line(-2, -6, -2, -2);
-                Line(2, 2, 2, 6);
                 break;
         }
     }

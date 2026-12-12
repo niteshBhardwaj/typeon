@@ -25,6 +25,7 @@ public sealed partial class MainWindow
         ProofreadingLanguage.ItemsSource = PreferenceState.Languages.Select(language => language.Label).ToArray();
         Dialect.SelectionChanged += (_, _) => UpdateEnglishControls();
         ProofreadingLanguage.SelectionChanged += (_, _) => UpdateEnglishControls();
+        SavedAccounts.SelectionChanged += (_, _) => SwitchTypeOnAccount.IsEnabled = SavedAccounts.SelectedIndex >= 0;
         try
         {
             profiles = new PreferenceProfiles(directory);
@@ -85,6 +86,8 @@ public sealed partial class MainWindow
                 "Using preferences stored on this device.";
             SavedAccounts.ItemsSource = profiles.Accounts.Select(account => $"{account.Id} ({new Uri(account.Endpoint).Authority})").ToArray();
             SavedAccounts.SelectedIndex = profiles.Active is { } active ? Array.IndexOf(profiles.Accounts.ToArray(), active) : -1;
+            SavedAccounts.IsEnabled = profiles.Accounts.Count > 0;
+            SyncTypeOnAccount.IsEnabled = DisconnectTypeOnAccount.IsEnabled = profiles.Active is not null;
             ResetAccountTools();
         }
     }

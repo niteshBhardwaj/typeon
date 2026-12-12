@@ -21,7 +21,6 @@ public sealed partial class MainWindow : Window
     private bool exclusionsLoaded;
     private readonly FocusMonitor focusMonitor;
     private readonly ParagraphCheckQueue paragraphChecks;
-    private readonly PassiveBadge? badge;
     private readonly InlineUnderline? underline;
     private readonly FocusTrace? trace;
     private readonly DismissedOccurrences dismissed = new();
@@ -35,14 +34,12 @@ public sealed partial class MainWindow : Window
     private ParagraphPointerClick? pendingParagraphPointer;
     private long paragraphPointerReviewRequest;
     private bool reviewRequested => reviewedParagraph is not null;
-    private string? lastBadgeEditor;
-    private bool updatingBadgePosition;
     private TrayIcon? tray;
     private bool quitting;
     private bool showingAnalysis;
     private ulong revision;
 
-    internal MainWindow(AppExclusions exclusionStore, string[] sessionExclusions, string anchorPath, FocusTrace? trace,
+    internal MainWindow(AppExclusions exclusionStore, string[] sessionExclusions, FocusTrace? trace,
         string preferencesPath, bool checkingEnabled, DomainExclusions sessionDomains, SensitiveData sessionRedaction,
         bool reviewTaskbarForQa)
     {
@@ -56,8 +53,10 @@ public sealed partial class MainWindow : Window
         chatGpt = new(Path.Combine(preferencesPath, "chatgpt"), trace is null ? null : message => trace.Policy("ChatGptResponse", message));
         exclusionsLoaded = exclusionStore.TryLoad(out exclusions);
         InitializeComponent();
+        InitializeAppearance(preferencesPath);
+        InitializeSelectionTabs(preferencesPath);
+        InitializeWritingModels(preferencesPath);
         InitializeDesktop(InitializeFirstUse(preferencesPath));
-        InitializeFloatingWorkspace(preferencesPath);
         shortcutPreferences = new(Path.Combine(preferencesPath,
             reviewTaskbarForQa ? "qa-keyboard-shortcuts.json" : "keyboard-shortcuts.json"), reviewTaskbarForQa);
         InitializeShortcuts();
@@ -82,28 +81,20 @@ public sealed partial class MainWindow : Window
             ExclusionsStatus.Text = "TypeOn couldn’t load your exclusions. Automatic checking is off. Review and save the list to resume.";
         trace?.Policy(exclusionsLoaded ? "ExclusionsLoaded" : "ExclusionsLoadFailed", exclusions.Length.ToString());
         DispatcherQueue queue = DispatcherQueue;
-        reviewThread = new ReviewThread(reviewTaskbarForQa);
-        try
-        {
-            badge = new PassiveBadge(anchorPath, trace is null ? null : trace.Badge,
-                field =>
-                {
-                    long input = Stopwatch.GetTimestamp();
-                    queue.TryEnqueue(DispatcherQueuePriority.High,
-                        () => TryOpenReview(badge?.AtEdge == true ? "EdgeTab" : "Badge", field, input));
-                });
-        }
-        catch (Win32Exception) { }
+        reviewThread = new ReviewThread(reviewTaskbarForQa, DarkAppearance);
+
         try
         {
             underline = new InlineUnderline(trace is null ? null : trace.Underline, hit =>
             {
+                if (reviewThread.IsApplyingSuggestion || launcherReview?.IsApplyingSuggestion == true)
+                    return;
                 long input = Stopwatch.GetTimestamp();
                 if (!hit.IsDocument)
                 {
                     var click = new ParagraphPointerClick(hit, input);
                     Volatile.Write(ref pendingParagraphPointer, click);
-                    trace?.PointerReview("ReviewPointerClick", hit, input);
+                    trace?.PointerReview("ReviewPointerHover", hit, input);
                     if (!queue.TryEnqueue(DispatcherQueuePriority.High, () => OpenParagraphPointerReview(click)))
                         ClearParagraphPointer(click);
                     return;
@@ -130,7 +121,7 @@ public sealed partial class MainWindow : Window
                     request => AnalyzeWithGuide(request, account) : null);
             }
         }, trace is null ? null : trace.Reading,
-            target => queue.TryEnqueue(() => UpdateBadge(target)), invalidated: keepNotepad =>
+            target => queue.TryEnqueue(() => UpdateTarget(target)), invalidated: keepNotepad =>
         {
             paragraphChecks.Invalidate();
             queue.TryEnqueue(() =>
@@ -138,8 +129,6 @@ public sealed partial class MainWindow : Window
                 candidate = null;
                 currentParagraph = null;
                 CancelNotepadUnderlines(keepMarks: keepNotepad);
-                if (!keepNotepad)
-                    badge?.SetAnalysis(null);
                 UpdateFloatingLauncher();
                 if (showingAnalysis && !keepNotepad)
                     ShowFocusStatus(FocusState.Captured);
@@ -149,18 +138,6 @@ public sealed partial class MainWindow : Window
         domainExclusions: () => Volatile.Read(ref workAccess).Domains,
             diagnoseFields: trace is not null, showSelection: selection => queue.TryEnqueue(() => ShowSelectionTools(selection)));
         underline?.KeepFrameWhile(focusMonitor.CanKeepNotepadPointerFrame);
-        Activated += (_, _) => UpdateBadgePosition();
-        EdgeToggle.Toggled += (_, _) => RefreshLauncherMode();
-        BadgePosition.SelectionChanged += (_, _) =>
-        {
-            if (!updatingBadgePosition && lastBadgeEditor is { } editor && BadgePosition.SelectedIndex >= 0 &&
-                badge?.SetCorner(editor, (BadgeCorner)BadgePosition.SelectedIndex) == false)
-            {
-                UpdateBadgePosition();
-                FocusStatus.Text = "TypeOn couldn’t save the badge position.";
-            }
-        };
-
         CheckingToggle.Toggled += (_, _) =>
         {
             EndPause();
@@ -176,10 +153,13 @@ public sealed partial class MainWindow : Window
         _ = LoadChatGptAccounts(preferenceLifetime.Token);
         InitializeWorkspace(preferencesPath);
         InitializeFloatingLauncher(preferencesPath);
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemAppearanceChanged;
+        systemAppearance.ColorValuesChanged += SystemColorsChanged;
         AppWindow.Closing += OnClosing;
         Closed += (_, _) =>
         {
-            workspacePositionTimer?.Stop();
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemAppearanceChanged;
+            systemAppearance.ColorValuesChanged -= SystemColorsChanged;
             pauseTimer.Stop();
             syncTimer?.Stop();
             workPolicyTimer?.Stop();
@@ -197,16 +177,34 @@ public sealed partial class MainWindow : Window
             preferenceLifetime.Cancel();
             CancelNotepadUnderlines();
             _ = reviewThread.Close();
+            ShutdownLauncherHome();
             focusMonitor.Dispose();
             paragraphChecks.Dispose();
             showingAnalysis = false;
             floatingLauncher?.Dispose();
             selectionTools?.Dispose();
-            badge?.Dispose();
             underline?.Dispose();
             trace?.Dispose();
             tray?.Dispose();
         };
+
+        void SystemAppearanceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs args)
+        {
+            if (args.Category is Microsoft.Win32.UserPreferenceCategory.Accessibility or Microsoft.Win32.UserPreferenceCategory.Color)
+                queue.TryEnqueue(() =>
+                {
+                    if (!preferenceLifetime.IsCancellationRequested)
+                        ApplyAppearance();
+                });
+        }
+
+        void SystemColorsChanged(Windows.UI.ViewManagement.UISettings sender, object args) =>
+            queue.TryEnqueue(() =>
+            {
+                if (!preferenceLifetime.IsCancellationRequested && appearanceMode == AppearanceMode.System &&
+                    appearanceTheme != ResolveAppearance())
+                    ApplyAppearance();
+            });
     }
 
     public void InitializeTray()
@@ -253,7 +251,6 @@ public sealed partial class MainWindow : Window
         {
             currentTarget = null;
             previousSnippetParagraph = null;
-            badge?.Update(null);
             underline?.Update(null);
             selectionTools?.UpdateAnchor(null);
         }
@@ -335,28 +332,10 @@ public sealed partial class MainWindow : Window
         return saved;
     }
 
-    private void UpdateBadge(FocusedTarget? target)
+    private void UpdateTarget(FocusedTarget? target)
     {
         currentTarget = target is { } fieldTarget && CanInspectTarget(fieldTarget) ? target : null;
-        if (currentTarget is { } field && field.Executable != lastBadgeEditor)
-        {
-            lastBadgeEditor = field.Executable;
-            UpdateBadgePosition();
-        }
-        badge?.Update(FloatingLauncherActive ? null : currentTarget);
         UpdateFloatingLauncher();
-    }
-
-    private void UpdateBadgePosition()
-    {
-        if (badge is null || lastBadgeEditor is not { } editor)
-            return;
-
-        updatingBadgePosition = true;
-        BadgePosition.Header = $"Badge position for {editor}";
-        BadgePosition.IsEnabled = !EdgeToggle.IsOn && !FloatingLauncherActive;
-        BadgePosition.SelectedIndex = (int)badge.GetCorner(editor);
-        updatingBadgePosition = false;
     }
 
     private void UpdateUnderline(UnderlineGeometry? geometry)
@@ -391,7 +370,6 @@ public sealed partial class MainWindow : Window
 
     private void ObserveFocus(FocusObservation observation)
     {
-        UpdateWorkspacePin();
         FocusedParagraph? literal = null;
         FocusedParagraph? preceding = null;
         bool accepted = false;
@@ -423,6 +401,8 @@ public sealed partial class MainWindow : Window
             TryOpenLiteralSnippets(literal, preceding);
         if (accepted)
         {
+            if (observation.Paragraph is not null)
+                UpdateFloatingLauncher();
             if (reviewedParagraph is { } reviewed && paragraphPointerReviewRequest == reviewRequest &&
                 observation.State != FocusState.Changed)
             {
@@ -462,12 +442,8 @@ public sealed partial class MainWindow : Window
                     tones = [.. tones, new($"Brand tone · {brand.Profile}", brand.Describe())];
                 ImpactNote? impact = result?.Impact;
                 candidate = result is null ? null : new(snapshot, suggestions, tones, impact, result.Guide);
-                UpdateFloatingLauncher();
-                if (result is null || currentTarget is not { } badgeTarget || !ChecksNotepadDocument(snapshot, badgeTarget))
-                {
-                    badge?.SetAnalysis(snapshot.Field, suggestions.Length, tones.Length > 0);
+                if (result is null || currentTarget is not { } activeTarget || !ChecksNotepadDocument(snapshot, activeTarget))
                     TrackParagraphUnderlines(snapshot, suggestions);
-                }
                 if (currentTarget is { } documentTarget && ChecksNotepadDocument(snapshot, documentTarget) && result is not null)
                     return;
                 showingAnalysis = true;
@@ -491,11 +467,14 @@ public sealed partial class MainWindow : Window
         if (published)
         {
             trace?.Analysis(check);
+            OpenRefreshedFloatingReview();
+            CompleteWaitingLauncherReview();
             OpenRefreshedNotepadReview();
-            if ((underline is not null || badge is not null) && check.Result is not null && currentParagraph is { } origin &&
+            if ((underline is not null || floatingLauncher is not null) && check.Result is not null && currentParagraph is { } origin &&
                 origin.Revision == (long)check.Request.Revision && currentTarget is { } target &&
                 ChecksNotepadDocument(origin, target) && CanInspectTarget(target))
                 _ = CheckNotepadUnderlines(origin, target);
+            UpdateFloatingLauncher();
         }
     }
 
@@ -516,23 +495,23 @@ public sealed partial class MainWindow : Window
     }
 
     private bool IsParagraphPointerPending(FieldIdentity field) =>
-        Volatile.Read(ref pendingParagraphPointer)?.Hit.Field == field || underline?.IsPointerClickPending(field, document: false) == true;
+        Volatile.Read(ref pendingParagraphPointer)?.Hit.Field == field;
 
     internal static bool SameReviewedField(FocusedParagraph reviewed, FocusedParagraph next) =>
         reviewed.Field == next.Field && reviewed.NativeWindow == next.NativeWindow && reviewed.CopyOnly == next.CopyOnly;
 
     private bool TryOpenReview(string trigger, FocusedTarget? clicked = null, long input = 0, UnderlineClick? underlineHit = null,
-        ParagraphPointerClick? pointer = null)
+        ParagraphPointerClick? pointer = null, LauncherPopup? launcherPopup = null)
     {
         if (input == 0)
             input = Stopwatch.GetTimestamp();
         if (pointer is null && reviewedParagraph is { } reviewed)
         {
             // A host can reuse the same UI Automation field for another draft.
-            if (trigger != "Underline" && (currentParagraph is not { } active || active.Revision == reviewed.Revision))
+            if (launcherPopup is null && trigger != "Underline" && (currentParagraph is not { } active || active.Revision == reviewed.Revision))
             {
                 if (trigger == "Keyboard")
-                    _ = reviewThread.Run(card => card.CollapseToEdge());
+                    _ = reviewThread.Run(card => card.CloseCard(restoreEditor: true));
                 return true;
             }
 
@@ -564,7 +543,7 @@ public sealed partial class MainWindow : Window
         }
 
         if (candidate is not { } item || currentTarget is not { } target || !CanInspectTarget(target) ||
-            target.Field != item.Snapshot.Field || (clicked is { } badgeTarget && badgeTarget.Field != target.Field))
+            target.Field != item.Snapshot.Field || (clicked is { } clickedTarget && clickedTarget.Field != target.Field))
             return false;
 
         int initialSuggestion = 0;
@@ -584,13 +563,12 @@ public sealed partial class MainWindow : Window
             return false;
 
         trace?.Review("ReviewInput" + trigger, item.Snapshot, input);
-        var edge = underlineHit is null ? badge?.EdgeBounds : null;
         var improve = ImproveAction(item.Snapshot, target);
         if (clicked is not null && underlineHit is null && item.Suggestions.Length == 0 && item.Tones.Length == 0 && item.Impact is null &&
             markedNotepadDocument is { Count: > 0, Document: { } checkedDocument } && checkedDocument.Field == item.Snapshot.Field &&
             checkedDocument.Revision == item.Snapshot.Revision)
         {
-            _ = OpenDocumentReview(item.Snapshot, target, improve: improve, edge: edge);
+            _ = OpenDocumentReview(item.Snapshot, target, improve: improve, popup: launcherPopup);
             return true;
         }
         DispatcherQueue queue = DispatcherQueue;
@@ -610,14 +588,28 @@ public sealed partial class MainWindow : Window
                 OpenChat(item.Snapshot, target);
         }) : null;
         reviewedParagraph = item.Snapshot;
+        reviewedLauncherPopup = launcherPopup;
         void FinishRequest() => queue.TryEnqueue(() =>
         {
             if (request == reviewRequest)
+            {
                 reviewedParagraph = null;
+                reviewedLauncherPopup = null;
+            }
         });
         bool CurrentRequest() => request == Interlocked.Read(ref reviewRequest) && ManagedTargetAllowed(target);
         bool StillActive() => CurrentRequest() && NativeEditHost.IsActive(item.Snapshot) &&
             (pointer is null || ReferenceEquals(Volatile.Read(ref pendingParagraphPointer), pointer));
+        void DismissSuggestions(IReadOnlyCollection<string> occurrences)
+        {
+            dismissed.AddMany(item.Snapshot, occurrences);
+            if (launcherPopup is not null && candidate is { } current && current.Snapshot == item.Snapshot)
+            {
+                candidate = current with { Suggestions = current.Suggestions.Where(suggestion =>
+                    !occurrences.Contains(suggestion.OccurrenceId)).ToArray() };
+                UpdateFloatingLauncher();
+            }
+        }
         Func<Task<bool>>? verifyGuide = item.Guide is { } guide && writingSnapshot.Account is { } guideAccount
             ? () => IsGuideCurrent(guideAccount, guide) : null;
         Action? recordCorrection = CorrectionRecorder(queue);
@@ -625,7 +617,7 @@ public sealed partial class MainWindow : Window
         var dismissAndContinue = DismissAndContinueNotepadReview(item.Snapshot, target, request);
         Action? reviewDocument = target.Executable.Equals("notepad", StringComparison.OrdinalIgnoreCase) &&
             item.Snapshot.NativeWindow != 0 ? () => queue.TryEnqueue(() => _ = OpenDocumentReview(item.Snapshot, target)) : null;
-        _ = reviewThread.Run(card =>
+        _ = UseReviewWindow(launcherPopup, card =>
         {
             try
             {
@@ -634,12 +626,14 @@ public sealed partial class MainWindow : Window
                     if (pointer is not null)
                         trace?.PointerReview("ReviewPointerCancelled", pointer.Hit);
                     FinishRequest();
+                    if (launcherPopup is not null)
+                        queue.TryEnqueue(() => CancelLauncherPopup(launcherPopup));
                     return;
                 }
 
-                void Prepare() => card.Prepare(item.Snapshot, item.Suggestions, item.Tones, item.Impact, target, edge,
-                    (occurrences, _) => Task.FromResult(queue.TryEnqueue(() => dismissed.AddMany(item.Snapshot, occurrences))),
-                    () => queue.TryEnqueue(() => EdgeToggle.IsOn = true), () => queue.TryEnqueue(StartPause),
+                void Prepare() => card.Prepare(item.Snapshot, item.Suggestions, item.Tones, item.Impact, target,
+                    (occurrences, _) => Task.FromResult(queue.TryEnqueue(() => DismissSuggestions(occurrences))),
+                    () => queue.TryEnqueue(StartPause),
                     () => RunReviewSetting(queue, () => CurrentRequest() &&
                         SaveExclusions(AppExclusions.Normalize(exclusions.Append(target.Executable + ".exe")))),
                     word => RunReviewSetting(queue, () => CurrentRequest() && AddReviewWord(word)),
@@ -648,7 +642,10 @@ public sealed partial class MainWindow : Window
                     afterNotepadAccept: afterNotepadAccept, dismissAndContinue: dismissAndContinue, pointerInline: trigger == "Underline",
                     pointerWindow: target.Executable.Equals("notepad", StringComparison.OrdinalIgnoreCase) ?
                         (window, open) => focusMonitor.SetNotepadPointerReviewWindow(target.Field, window, open) : null,
-                    pointerSwitchPending: pointer is not null ? () => IsParagraphPointerPending(target.Field) : null);
+                    pointerSwitchPending: pointer is not null ? () => IsParagraphPointerPending(target.Field) : null,
+                    launcherPopup: launcherPopup, afterLauncherAccept: launcherPopup is not null ?
+                        () => queue.TryEnqueue(() => RefreshFloatingReviewAfterAccept(item.Snapshot, launcherPopup, request)) : null,
+                    previewRedaction: Volatile.Read(ref workAccess).Redact);
 
                 bool retargeted = pointer is not null && card.TryRetargetParagraphPointer(item.Snapshot, Prepare);
                 if (!retargeted)
@@ -657,7 +654,7 @@ public sealed partial class MainWindow : Window
                         card.CloseCard(restoreEditor: false);
                     Prepare();
                 }
-                if (!StillActive())
+                if (!StillActive() && !(launcherPopup is not null && CurrentRequest() && card.OwnsLauncherFocus))
                 {
                     // A newer click will replace an already-visible card using its own validated snapshot.
                     if (!retargeted || !CurrentRequest() || !IsParagraphPointerPending(target.Field) || !NativeEditHost.IsActive(item.Snapshot))
@@ -671,8 +668,8 @@ public sealed partial class MainWindow : Window
                     return;
                 }
                 trace?.Review($"ReviewOpenedFrom{trigger}", item.Snapshot);
-                if (edge is not null)
-                    trace?.Review("ReviewDockedAtEdge", item.Snapshot);
+                if (launcherPopup is not null)
+                    queue.TryEnqueue(() => FloatingReviewOpened(request));
                 card.Open();
             }
             finally
@@ -692,8 +689,10 @@ public sealed partial class MainWindow : Window
             return;
         Interlocked.Increment(ref reviewRequest);
         reviewedParagraph = null;
+        var popup = reviewedLauncherPopup;
+        reviewedLauncherPopup = null;
         documentReviewTarget = null;
-        _ = reviewThread.Run(card => card.CloseCard(restoreEditor, reviewed));
+        _ = UseReviewWindow(popup, card => card.CloseReviewFromWorkspace(restoreEditor, reviewed));
     }
 
     private static Task<bool> RunReviewSetting(DispatcherQueue queue, Func<bool> action)
@@ -717,13 +716,13 @@ public sealed partial class MainWindow : Window
         switch (command)
         {
             case TrayCommand.Open:
-                ShowFloatingWorkspace();
+                OpenLauncherHome(LauncherDestination.Chat);
                 break;
             case TrayCommand.Review:
                 CancelNotepadIssueJump();
                 pendingDocumentShortcut = null;
                 if (!RefreshNotepadReview() && !TryOpenReview("Keyboard"))
-                    Activate();
+                    OpenLauncherHome(LauncherDestination.Suggestions);
                 break;
             case TrayCommand.ReviewDocument:
                 CancelNotepadIssueJump();
@@ -746,9 +745,7 @@ public sealed partial class MainWindow : Window
                 StartPause();
                 break;
             case TrayCommand.Settings:
-                Activate();
-                DesktopNav.SelectedItem = PrivacyDestination;
-                CheckingToggle.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+                OpenLauncherHome(LauncherDestination.Privacy);
                 break;
             case TrayCommand.Snippets:
                 OpenSnippets(CaptureSnippetInsertion(), false);
@@ -776,15 +773,13 @@ public sealed partial class MainWindow : Window
 
     private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        SaveWorkspacePosition();
         if (quitting)
             return;
         if (tray is { IsRegistered: true })
         {
             args.Cancel = true;
             sender.Hide();
-            workspaceHasFocus = false;
-            floatingLauncher?.SetVisible(FloatingLauncherActive);
+            UpdateFloatingLauncherVisibility();
         }
         else if (HasUnsavedDraft || draftCommandRunning)
         {

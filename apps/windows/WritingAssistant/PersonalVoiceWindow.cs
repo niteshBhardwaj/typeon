@@ -10,7 +10,7 @@ using Windows.Graphics;
 
 namespace WritingAssistant;
 
-internal sealed class PersonalVoiceWindow : Window
+internal sealed class PersonalVoiceWindow : LauncherToolWindow
 {
     private readonly Func<CancellationToken, Task<VoiceAccess?>>? load;
     private readonly Func<VoiceUpdate, CancellationToken, Task<VoiceAccess?>>? save;
@@ -41,28 +41,25 @@ internal sealed class PersonalVoiceWindow : Window
         this.delete = delete;
         Title = "TypeOn Personal Voice";
         AppWindow.Resize(new SizeInt32(670, 770));
-        var panel = new StackPanel { Padding = new(24), Spacing = 12, MaxWidth = 620 };
-        panel.Children.Add(new TextBlock { Text = "Personal voice", FontSize = 26 });
-        panel.Children.Add(Description("Use one voice for messages and another for documents. TypeOn analyzes the examples on this device and saves only the traits you choose."));
+        var panel = WorkspaceLayout.ToolPage();
+        panel.Children.Add(WorkspaceLayout.Heading("Personal voice"));
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        panel.Children.Add(status);
-        panel.Children.Add(refresh);
+        panel.Children.Add(WorkspaceLayout.Card(null,
+            WorkspaceLayout.Note("TypeOn analyzes message and document samples on this device and saves only the traits you choose."),
+            status, refresh));
         panel.Children.Add(settings);
         refresh.Click += async (_, _) => await LoadProfile();
         refresh.Visibility = load is null ? Visibility.Collapsed : Visibility.Visible;
-        settings.Children.Add(samples);
+        settings.Children.Add(WorkspaceLayout.Card("Writing samples", samples));
         samples.Children.Add(Description("Use at least two sentences and 20 words per sample."));
         samples.Children.Add(messageSample);
         samples.Children.Add(documentSample);
         samples.Children.Add(permission);
         samples.Children.Add(derive);
-        settings.Children.Add(message.Control);
-        settings.Children.Add(document.Control);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        actions.Children.Add(saveButton);
-        actions.Children.Add(removeButton);
-        settings.Children.Add(actions);
-        Content = new ScrollViewer { Content = panel };
+        saveButton.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
+        settings.Children.Add(WorkspaceLayout.Card("Voice traits", message.Control, document.Control,
+            WorkspaceLayout.Actions(saveButton, removeButton)));
+        Content = WorkspaceLayout.Scroll(panel);
 
         derive.Click += (_, _) => Analyze();
         saveButton.Click += async (_, _) => await SaveProfile();
@@ -81,7 +78,7 @@ internal sealed class PersonalVoiceWindow : Window
         if (closed) return;
         if (load is null)
         {
-            status.Text = "Sign in under Writing preferences to use Personal Voice.";
+            status.Text = "Connect a TypeOn service account in Connections to use Personal Voice.";
             return;
         }
         refresh.IsEnabled = false;
@@ -179,7 +176,7 @@ internal sealed class PersonalVoiceWindow : Window
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary || closed) return;
+        if (await WorkspaceLayout.ThemeDialog(settings, confirm).ShowAsync() != ContentDialogResult.Primary || closed) return;
         SetBusy(true);
         try
         {

@@ -6,17 +6,20 @@ namespace WritingAssistant.Badge;
 internal static class UnderlineLayout
 {
     internal static UnderlineRectangle[] Clip(IEnumerable<UnderlineRectangle> glyphs, Rectangle field, Rectangle host,
-        IReadOnlyList<Rectangle> displays, bool includeTextHitArea = false)
+        IReadOnlyList<Rectangle> displays)
     {
         Rectangle viewport = Rectangle.Intersect(field, host);
         var segments = new List<UnderlineRectangle>();
         foreach (var (span, glyph) in glyphs)
         {
-            if (glyph.Width < 2 || glyph.Height < 3)
+            if (glyph.Width < 2 || glyph.Height < 3 || !glyph.IntersectsWith(viewport))
                 continue;
 
-            int height = Math.Clamp(glyph.Height / 7, 3, 8);
-            Rectangle area = includeTextHitArea ? glyph : new(glyph.X, glyph.Bottom - height, glyph.Width, height);
+            int height = Math.Clamp((glyph.Height + 3) / 4, 5, 12);
+            if (glyph.Bottom - height / 2 > viewport.Bottom)
+                continue;
+            int bottom = Math.Min(glyph.Bottom + height / 2, viewport.Bottom);
+            Rectangle area = new(glyph.X, bottom - height, glyph.Width, height);
             area.Intersect(viewport);
             foreach (Rectangle display in displays)
             {
@@ -29,7 +32,7 @@ internal static class UnderlineLayout
         return segments.ToArray();
     }
 
-    internal static UnderlineRectangle[] Clickable(UnderlineRectangle[] segments) => segments.Where(segment =>
+    internal static UnderlineRectangle[] Unambiguous(UnderlineRectangle[] segments) => segments.Where(segment =>
         !segments.Any(other => other.Span != segment.Span && other.Bounds.IntersectsWith(segment.Bounds))).ToArray();
 
     internal static UnderlineRectangle? Hit(UnderlineRectangle[] segments, Point point)

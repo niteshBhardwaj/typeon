@@ -77,8 +77,6 @@ public sealed partial class MainWindow
                     markedNotepadDocument = new(origin, documentResult, spans, review, result.Guide, settings.Version, redact);
                     focusMonitor.TrackUnderlines(origin.Revision, origin.Field.RuntimeId, spans, documentResult.Snapshot.Text,
                         locateCaret: WantsInlineAtCaret(origin), notepadEditor: (origin.Field, origin.NativeWindow));
-                    bool tone = candidate is { } current && current.Snapshot.Revision == origin.Revision && current.Tones.Length > 0;
-                    badge?.SetAnalysis(origin.Field, spans.Length, tone, documentTotal: true);
                     UpdateFloatingLauncher();
                     showingAnalysis = true;
                     FocusStatus.Text = spans.Length == 1 ? "1 suggestion in this Notepad draft." :
@@ -101,7 +99,11 @@ public sealed partial class MainWindow
         }
         finally
         {
-            if (ReferenceEquals(notepadUnderlineCheck, run)) notepadUnderlineCheck = null;
+            if (ReferenceEquals(notepadUnderlineCheck, run))
+            {
+                notepadUnderlineCheck = null;
+                UpdateFloatingLauncher();
+            }
         }
     }
 
@@ -111,7 +113,6 @@ public sealed partial class MainWindow
         if (candidate is { } current && current.Snapshot.Revision == origin.Revision && current.Snapshot.Field == origin.Field)
         {
             notepadParagraphCountRevision = origin.Revision;
-            badge?.SetAnalysis(origin.Field, current.Suggestions.Length, current.Tones.Length > 0);
             UpdateFloatingLauncher();
             TrackParagraphUnderlines(origin, current.Suggestions);
             showingAnalysis = true;

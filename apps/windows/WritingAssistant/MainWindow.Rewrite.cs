@@ -1,4 +1,5 @@
 using TypeOn.Inference;
+using Microsoft.UI.Xaml;
 using TypeOn.Preferences;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
@@ -54,6 +55,28 @@ public sealed partial class MainWindow
         }
     }
 
+    private async void OpenLauncherDraftTool(object sender, RoutedEventArgs args)
+    {
+        if (activeLauncherPopup is not { } popup || launcherDraftSource is not { } source || !CanRewrite(source.Target))
+        {
+            GuidedWritingStatus.Text = "Focus a draft and open TypeOn with a connected writing account to use this tool.";
+            return;
+        }
+        if (!NativeEditHost.TryRestore(source.Draft, WritingSurfaceHandle) ||
+            !await Task.Run(() => NativeEditHost.WaitForEditorFocus(source.Draft)) || activeLauncherPopup != popup)
+        {
+            GuidedWritingStatus.Text = "Return to the draft and reopen TypeOn to use the current text.";
+            return;
+        }
+        if (source.Draft.Text.Length == 0)
+            OpenDraft(source.Draft, source.Target);
+        else
+            OpenRewrite(source.Draft, source.Target);
+        if (rewriteWindow?.LauncherHost is not > 0 && draftWindow?.LauncherHost is not > 0)
+            GuidedWritingStatus.Text = "TypeOn couldn’t capture this draft. Return to the editor and try again.";
+        ActivateWritingSurface();
+    }
+
     private void OpenDraft(FocusedParagraph snapshot, FocusedTarget target)
     {
         if (!CanRewrite(target) || profiles?.Active is not { } account ||
@@ -79,8 +102,7 @@ public sealed partial class MainWindow
                 draftTarget = null;
             }
         };
-        window.Activate();
-        SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
+        PresentTool(window);
         trace?.Review("DraftOpened", snapshot);
     }
 
@@ -164,8 +186,7 @@ public sealed partial class MainWindow
                 rewriteTarget = null;
             }
         };
-        window.Activate();
-        SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
+        PresentTool(window);
         string opened = improve ? (source.IsSelection ? "ImproveWritingSelectionOpened" : "ImproveWritingOpened") :
             source.IsSelection ? "RewriteSelectionOpened" : "RewriteParagraphOpened";
         trace?.Review(opened, snapshot);

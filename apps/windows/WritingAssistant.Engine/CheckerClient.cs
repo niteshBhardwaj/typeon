@@ -94,7 +94,11 @@ public sealed class CheckerClient : IDisposable
 
 public sealed record AnalysisRequest(uint SchemaVersion, string EditorId, string ParagraphId, ulong Revision,
     string Locale, string Text, ulong PreferencesVersion, WritingOptions? Preferences = null, string? LanguageMode = null,
-    OrganizationGuide? OrganizationGuide = null);
+    OrganizationGuide? OrganizationGuide = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SelectionToneOnly { get; init; }
+}
 
 public sealed record AnalysisResult(uint SchemaVersion, string EditorId, string ParagraphId, ulong Revision,
     ulong PreferencesVersion, Suggestion[] Suggestions, ToneFinding[]? Tones = null, ImpactNote? Impact = null,

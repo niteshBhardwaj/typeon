@@ -11,7 +11,7 @@ using EditorFocus = WritingAssistant.Focus.FocusState;
 
 namespace WritingAssistant;
 
-internal sealed class DraftWindow : Window
+internal sealed class DraftWindow : LauncherToolWindow
 {
     private readonly SnippetInsertion insertion;
     private readonly Func<string, CancellationToken, Task<InferenceAttempt>> generate;
@@ -39,17 +39,16 @@ internal sealed class DraftWindow : Window
     {
         (this.insertion, this.generate, this.permitted, this.trace) = (insertion, generate, permitted, trace);
         Title = "TypeOn Draft";
-        var panel = new StackPanel { Padding = new(20), Spacing = 12, MaxWidth = 580 };
-        panel.Children.Add(new TextBlock { Text = "Draft into a blank field", FontSize = 24 });
-        panel.Children.Add(new TextBlock { Text = "Generate shares your instruction with your account’s writing service.",
-            TextWrapping = TextWrapping.Wrap });
-        panel.Children.Add(prompt);
-        panel.Children.Add(Buttons(submit, retry, cancel));
+        var panel = WorkspaceLayout.ToolPage();
+        panel.Children.Add(WorkspaceLayout.Heading("Draft into a blank field"));
+        submit.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
+        insert.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        panel.Children.Add(status);
-        panel.Children.Add(preview);
-        panel.Children.Add(Buttons(insert, close));
-        Content = new ScrollViewer { Content = panel };
+        panel.Children.Add(WorkspaceLayout.Card(null,
+            WorkspaceLayout.Note("Generate shares your instruction with your account’s writing service."),
+            prompt, WorkspaceLayout.Actions(submit, retry, cancel), status));
+        panel.Children.Add(WorkspaceLayout.Card(null, preview, WorkspaceLayout.Actions(insert, close)));
+        Content = WorkspaceLayout.Scroll(panel);
         watch = NativeEditHost.Watch(insertion.Snapshot, () => DispatcherQueue.TryEnqueue(MarkStale));
         panel.Loaded += (_, _) =>
         {
@@ -84,13 +83,6 @@ internal sealed class DraftWindow : Window
         if (watch is null)
             status.Text = "TypeOn couldn’t watch this field for changes. Open drafting from a supported blank field.";
         Refresh();
-    }
-
-    private static StackPanel Buttons(params Button[] controls)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var control in controls) row.Children.Add(control);
-        return row;
     }
 
     public void Observe(FocusObservation observation)
@@ -141,7 +133,7 @@ internal sealed class DraftWindow : Window
         string text = preview.Text;
         applying = true;
         Refresh();
-        var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var handle = SurfaceHandle;
         EditOutcome result = NativeEditHost.TryRestore(insertion.Snapshot, handle)
             ? await Task.Run(() => insertion.Apply(text)) : EditOutcome.Stale;
         trace("Draft" + result);
@@ -185,7 +177,7 @@ internal sealed class DraftWindow : Window
 
     private void Dismiss()
     {
-        if (!stale) NativeEditHost.TryRestore(insertion.Snapshot, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        if (!stale) NativeEditHost.TryRestore(insertion.Snapshot, SurfaceHandle);
         Close();
     }
 

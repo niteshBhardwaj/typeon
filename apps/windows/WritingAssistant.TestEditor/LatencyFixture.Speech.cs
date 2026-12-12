@@ -72,7 +72,7 @@ internal sealed partial class LatencyFixture
     {
         if (!keyboard)
         {
-            ClickBadge(host, owner);
+            ClickLauncher(host, owner);
             return;
         }
         EnsureForeground(host);

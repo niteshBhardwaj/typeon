@@ -646,6 +646,47 @@ public sealed class FocusMonitorTests
     }
 
     [TestMethod]
+    public async Task ScrollingPastAllMarksKeepsTheVerifiedViewportAvailable()
+    {
+        const string document = "We was ready.";
+        var issue = new UnderlineSpan(3, 6, "was");
+        int glyphTop = -1;
+        var draft = new Field(200, "draft", document)
+        {
+            Bounds = new(0, 0, 100, 100),
+            Measure = (_, _) =>
+            {
+                int top = Volatile.Read(ref glyphTop);
+                return top >= 0 ? [new(issue, new(12, top, 20, 14))] : [];
+            },
+        };
+        var source = new Source(draft, "editor", 201);
+        var events = Channel.CreateUnbounded<FocusObservation>();
+        var geometries = Channel.CreateUnbounded<UnderlineGeometry?>();
+        using var monitor = Open(source, events, showUnderlines: geometry => geometries.Writer.TryWrite(geometry));
+        monitor.Configure(true, []);
+        var captured = await Expect(events, FocusState.Captured);
+        monitor.TrackUnderlines(captured.Revision, "draft", [issue]);
+
+        using var timeout = new CancellationTokenSource(WaitLimit);
+        var offscreen = await geometries.Reader.ReadAsync(timeout.Token);
+        Assert.IsNotNull(offscreen);
+        Assert.IsEmpty(offscreen.TextRects);
+
+        Volatile.Write(ref glyphTop, 24);
+        UnderlineGeometry? onscreen;
+        do { onscreen = await geometries.Reader.ReadAsync(timeout.Token); }
+        while (onscreen is { TextRects.Length: 0 });
+
+        Assert.IsNotNull(onscreen);
+        Assert.AreEqual(offscreen.Field, onscreen.Field);
+        Assert.AreEqual(offscreen.Revision, onscreen.Revision);
+        Assert.IsGreaterThan(offscreen.MeasuredAt, onscreen.MeasuredAt);
+        Assert.AreEqual(new UnderlineRectangle(issue, new(12, 24, 20, 14)), onscreen.TextRects.Single());
+        Assert.AreEqual(1, draft.ReadCalls);
+    }
+
+    [TestMethod]
     public async Task NotepadDocumentUnderlineUsesTheDocumentRangeOutsideTheCaretParagraph()
     {
         const string document = "Clean first line.\rWe was ready.";

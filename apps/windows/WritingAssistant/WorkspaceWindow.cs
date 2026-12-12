@@ -11,11 +11,11 @@ using WritingAssistant.Engine;
 
 namespace WritingAssistant;
 
-internal sealed class WorkspaceWindow : Window
+internal sealed class WorkspaceWindow : LauncherToolWindow
 {
     private readonly Workspace workspace;
     private readonly CancellationTokenSource closing = new();
-    private readonly StackPanel page = new() { Padding = new(22), Spacing = 10, MaxWidth = 700 };
+    private readonly StackPanel page = WorkspaceLayout.ToolPage();
     private readonly StackPanel body = new() { Spacing = 10 };
     private readonly ToggleSwitch enabled = new() { Header = "Enable workspace" };
     private readonly ComboBox agent = new() { Header = "Task type", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -46,27 +46,24 @@ internal sealed class WorkspaceWindow : Window
     private bool updating;
     private bool closed;
     private readonly Dictionary<WritingAgent, WritingAgentWindow> writingAgentsOpen = new();
-    private Window? connectedTools;
-    private Window? mailReview;
+    private LauncherToolWindow? connectedTools;
+    private LauncherToolWindow? mailReview;
 
-    public WorkspaceWindow(Workspace workspace, Action openChat, WorkspaceVoice? voice, Func<Window?> openConnected,
-        Func<Window?> openMailReview)
+    public WorkspaceWindow(Workspace workspace, Action openChat, WorkspaceVoice? voice, Func<LauncherToolWindow?> openConnected,
+        Func<LauncherToolWindow?> openMailReview, Action<LauncherToolWindow> present)
     {
         this.workspace = workspace;
         Title = "TypeOn Workspace";
-        Content = new ScrollViewer { Content = page };
-        page.Children.Add(new TextBlock { Text = "Writing workspace", FontSize = 25 });
-        page.Children.Add(enabled);
-        page.Children.Add(status);
+        Content = WorkspaceLayout.Scroll(page);
+        page.Children.Add(WorkspaceLayout.Heading("Writing workspace"));
+        WorkspaceLayout.CollapseWhenEmpty(status);
+        page.Children.Add(WorkspaceLayout.Card(null, enabled, status));
         page.Children.Add(body);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(taskStatus, AutomationLiveSetting.Polite);
         AutomationProperties.SetName(attachments, "Attachments");
-        body.Children.Add(new TextBlock { Text = "Tasks use the text and files listed here. They run on this device and can continue after a restart.",
-            TextWrapping = TextWrapping.Wrap });
         var chat = new Button { Content = "Open chat" };
         chat.Click += (_, _) => openChat();
-        body.Children.Add(chat);
         var writingAgents = new ComboBox { Header = "Writing agent", MinWidth = 170 };
         writingAgents.ItemsSource = Enum.GetValues<WritingAgent>().Select(WritingAgentWindow.Label).ToArray();
         writingAgents.SelectedIndex = 0;
@@ -82,12 +79,9 @@ internal sealed class WorkspaceWindow : Window
                 writingAgentsOpen.Add(kind, window);
                 window.Closed += (_, _) => writingAgentsOpen.Remove(kind);
             }
-            window.Activate();
+            present(window);
         };
-        var writingTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        writingTools.Children.Add(writingAgents);
-        writingTools.Children.Add(openAgent);
-        var connectors = new Button { Content = "Connected agents", VerticalAlignment = VerticalAlignment.Bottom };
+        var connectors = new Button { Content = "Connected agents" };
         connectors.Click += (_, _) =>
         {
             if (closed || !workspace.Snapshot.Enabled) return;
@@ -102,10 +96,8 @@ internal sealed class WorkspaceWindow : Window
                 connectedTools.Closed += (_, _) => connectedTools = null;
             }
             status.Text = "";
-            connectedTools.Activate();
+            present(connectedTools);
         };
-        writingTools.Children.Add(connectors);
-        body.Children.Add(writingTools);
         var mail = new Button { Content = "Mail review" };
         mail.Click += (_, _) =>
         {
@@ -121,18 +113,17 @@ internal sealed class WorkspaceWindow : Window
                 mailReview.Closed += (_, _) => mailReview = null;
             }
             status.Text = "";
-            mailReview.Activate();
+            present(mailReview);
         };
-        body.Children.Add(mail);
+        body.Children.Add(WorkspaceLayout.Card("Workspace tools", WorkspaceLayout.Actions(writingAgents, openAgent),
+            WorkspaceLayout.Actions(chat, mail, connectors)));
         agent.ItemsSource = new[] { "Writing brief", "Document outline" };
         agent.SelectedIndex = 0;
-        body.Children.Add(agent);
-        body.Children.Add(notes);
 
         var dropZone = new StackPanel { AllowDrop = true, Spacing = 8 };
         dropZone.Children.Add(new TextBlock { Text = "Attachments · Drop up to 4 UTF-8 TXT, MD or DOCX files here.",
             TextWrapping = TextWrapping.Wrap });
-        dropZone.Children.Add(Buttons(add, paste, remove));
+        dropZone.Children.Add(WorkspaceLayout.Actions(add, paste, remove));
         dropZone.Children.Add(attachments);
         dropZone.Children.Add(attachmentScope);
         dropZone.Children.Add(attachmentPreview);
@@ -147,13 +138,12 @@ internal sealed class WorkspaceWindow : Window
             try { await ImportFrom(args.DataView); }
             finally { deferral.Complete(); }
         };
-        body.Children.Add(dropZone);
-        body.Children.Add(start);
-        body.Children.Add(recent);
-        body.Children.Add(taskStatus);
-        body.Children.Add(result);
-        body.Children.Add(Buttons(pause, resume, cancel, approve));
-        body.Children.Add(clear);
+        start.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
+        body.Children.Add(WorkspaceLayout.Card("Create a task",
+            WorkspaceLayout.Note("Tasks run on this device using the text and files you add. They can continue after a restart."),
+            agent, notes, dropZone, start));
+        body.Children.Add(WorkspaceLayout.Card("Task history", recent, taskStatus, result,
+            WorkspaceLayout.Actions(pause, resume, cancel, approve, clear)));
 
         enabled.Toggled += (_, _) =>
         {
@@ -185,7 +175,7 @@ internal sealed class WorkspaceWindow : Window
                 Content = "This removes completed and cancelled tasks from this workspace.",
                 PrimaryButtonText = "Clear finished tasks", CloseButtonText = "Keep tasks", DefaultButton = ContentDialogButton.Close,
             };
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary && !closed)
+            if (await WorkspaceLayout.ThemeDialog(page, dialog).ShowAsync() == ContentDialogResult.Primary && !closed)
                 Execute(() => workspace.ClearFinished());
         };
         attachments.SelectionChanged += (_, _) => { if (!updating) ShowAttachment(); };
@@ -223,14 +213,6 @@ internal sealed class WorkspaceWindow : Window
         MinHeight = height, MaxHeight = height + 25,
     };
 
-    private static StackPanel Buttons(params Button[] buttons)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var button in buttons)
-            row.Children.Add(button);
-        return row;
-    }
-
     private void Place()
     {
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
@@ -247,7 +229,7 @@ internal sealed class WorkspaceWindow : Window
             return;
         await Import(async () =>
         {
-            var picker = new FileOpenPicker(AppWindow.Id);
+            var picker = new FileOpenPicker(SurfaceId);
             foreach (string type in new[] { ".txt", ".md", ".docx" })
                 picker.FileTypeFilter.Add(type);
             var files = await picker.PickMultipleFilesAsync();

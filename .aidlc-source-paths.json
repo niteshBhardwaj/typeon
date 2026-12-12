@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "exclude": [
+    "docs/desktop-build-plan/.workflow/",
+    "engine/target/"
+  ]
+}

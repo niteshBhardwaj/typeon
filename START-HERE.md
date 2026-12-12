@@ -2,6 +2,10 @@
 
 ## Build and test the current checkout
 
+Double-click [Run-TypeOn.cmd](Run-TypeOn.cmd) in File Explorer, or run `bash ./run-typeon.sh` in Git Bash. It builds TypeOn when the Windows sources are newer than the executable's assembly. TypeOn starts at the right edge of the screen. Click the floating icon to open it. Use `bash ./run-typeon.sh --build` to explicitly build before launch.
+
+To build without opening TypeOn, double-click [Build-TypeOn.cmd](Build-TypeOn.cmd) or run `bash ./build-typeon.sh` in Git Bash.
+
 From the Git root, use PowerShell with the .NET 10 SDK, Rust MSVC toolchain, and Windows SDK installed.
 
 ```powershell

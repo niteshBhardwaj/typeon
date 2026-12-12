@@ -8,49 +8,6 @@ namespace WritingAssistant.Tests;
 public sealed class BadgeTests
 {
     [TestMethod]
-    public void BadgeUsesTheSelectedCornerAndFollowsTheField()
-    {
-        var workArea = new Rectangle(0, 0, 1200, 800);
-        var field = new Rectangle(140, 220, 400, 100);
-        var badge = new Size(70, 46);
-        Assert.AreEqual(new Rectangle(470, 164, 70, 46), BadgePlacement.Place(field, workArea, badge, 10, BadgeCorner.TopRight));
-        Assert.AreEqual(new Rectangle(140, 330, 70, 46), BadgePlacement.Place(field, workArea, badge, 10, BadgeCorner.BottomLeft));
-
-        field.Offset(180, 60);
-        Assert.AreEqual(new Rectangle(320, 390, 70, 46), BadgePlacement.Place(field, workArea, badge, 10, BadgeCorner.BottomLeft));
-        Assert.AreEqual(BadgeCorner.BottomLeft, BadgePlacement.ClosestCorner(field, workArea,
-            new(325, 380, 70, 46), 10, BadgeCorner.TopRight));
-    }
-
-    [TestMethod]
-    public void BadgeClampsToTheTargetMonitorAndSkipsFieldsOutsideItsWorkArea()
-    {
-        var monitor = new Rectangle(-1600, -120, 1600, 900);
-        var field = new Rectangle(-1640, -110, 100, 30);
-        var size = new Size(70, 46);
-        var expected = new Rectangle(-1600, -70, 70, 46);
-        Assert.AreEqual(expected, BadgePlacement.Place(field, monitor, size, 10, BadgeCorner.TopLeft));
-        Assert.IsTrue(monitor.Contains(expected));
-        Assert.IsNull(BadgePlacement.Place(new Rectangle(0, 0, 90, 30), monitor, size, 10, BadgeCorner.TopRight));
-    }
-
-    [TestMethod]
-    public void EdgeTabStaysOnTheRightAndRemembersTheRelativeHeightAfterDragging()
-    {
-        var work = new Rectangle(-1600, -100, 1600, 900);
-        var tab = new Size(54, 108);
-        Assert.AreEqual(new Rectangle(-54, 296, 54, 108), BadgePlacement.PlaceAtEdge(work, tab, 0.5));
-        Assert.AreEqual(0, BadgePlacement.EdgePosition(work, tab.Height, -500));
-        Assert.AreEqual(1, BadgePlacement.EdgePosition(work, tab.Height, 900));
-
-        double dragged = BadgePlacement.EdgePosition(work, tab.Height, 494);
-        Assert.AreEqual(new Rectangle(-54, 494, 54, 108), BadgePlacement.PlaceAtEdge(work, tab, dragged));
-        Assert.AreEqual(new Rectangle(1893, 564, 27, 54),
-            BadgePlacement.PlaceAtEdge(new(0, 0, 1920, 806), new(27, 54), dragged));
-        Assert.IsNull(BadgePlacement.PlaceAtEdge(new(0, 0, 130, 28), tab, dragged));
-    }
-
-    [TestMethod]
     public void FloatingIconRemembersItsDropAndStaysInsideAChangedWorkArea()
     {
         var work = new Rectangle(-1600, -100, 1600, 900);
@@ -61,6 +18,65 @@ public sealed class BadgeTests
         Assert.AreEqual(icon, FloatingPlacement.Icon(work, icon.Size, 14, saved));
         Assert.AreEqual(new Rectangle(14, 628, 78, 78),
             FloatingPlacement.Icon(new(0, 0, 1280, 720), new(78, 78), 14, saved));
+    }
+
+    [TestMethod]
+    public void DockedLauncherRevealsInwardFromTheSameRightEdge()
+    {
+        var work = new Rectangle(-1600, -100, 1600, 900);
+        var size = new Size(52, 132);
+        var savedOnLeft = new FloatingPosition("Display 2", 0, 1);
+
+        var compact = FloatingPlacement.DockedIcon(work, size, new(3, 132), 14, savedOnLeft);
+        var revealed = FloatingPlacement.DockedIcon(work, size, size, 14, savedOnLeft);
+
+        Assert.AreEqual(new Rectangle(-3, 654, 3, 132), compact);
+        Assert.AreEqual(new Rectangle(-52, 654, 52, 132), revealed);
+        Assert.IsTrue(revealed.Contains(compact));
+    }
+
+    [TestMethod]
+    public void DockedReviewFillsTheUsableHeightAndTouchesTheRightEdge()
+    {
+        var secondary = new Rectangle(-1600, -100, 1600, 900);
+        var taskbarAtTop = new Rectangle(0, 40, 1280, 760);
+
+        Assert.AreEqual(new Rectangle(-410, -100, 410, 900), FloatingPlacement.DockedPanel(secondary, 410));
+        Assert.AreEqual(new Rectangle(870, 40, 410, 760), FloatingPlacement.DockedPanel(taskbarAtTop, 410));
+        Assert.AreEqual(taskbarAtTop, FloatingPlacement.DockedPanel(taskbarAtTop, 2000));
+    }
+
+    [TestMethod]
+    public void LauncherStaysRevealedForFourAndAHalfSecondsAfterTypingSettles()
+    {
+        var activity = new LauncherActivity();
+        activity.ObserveEdit(TimeSpan.Zero);
+        activity.ObserveEdit(TimeSpan.FromMilliseconds(800));
+        activity.ObserveEdit(TimeSpan.FromSeconds(2));
+
+        Assert.IsTrue(activity.IsTyping(TimeSpan.FromMilliseconds(2999)));
+        Assert.IsFalse(activity.IsTyping(TimeSpan.FromSeconds(3)));
+        Assert.AreEqual(TimeSpan.FromSeconds(4.5), activity.Remaining(TimeSpan.FromSeconds(3)));
+        Assert.IsTrue(activity.Remaining(TimeSpan.FromMilliseconds(7499)) > TimeSpan.Zero);
+        Assert.AreEqual(TimeSpan.Zero, activity.Remaining(TimeSpan.FromSeconds(7.5)));
+        activity.ObserveEdit(TimeSpan.FromSeconds(8));
+        activity.Reset();
+        Assert.AreEqual(TimeSpan.Zero, activity.Remaining(TimeSpan.FromSeconds(8)));
+    }
+
+    [TestMethod]
+    public void DockedLauncherClampsVerticalDraggingAndRestoresTheDrop()
+    {
+        var work = new Rectangle(0, 44, 1280, 720);
+        var size = new Size(78, 198);
+
+        var drop = FloatingPlacement.DockedIcon(work, size, size, 21, null, dragTop: 300);
+        var saved = FloatingPlacement.Remember("Display 1", work, drop, 21);
+
+        Assert.AreEqual(new Rectangle(1202, 300, 78, 198), drop);
+        Assert.AreEqual(new Rectangle(1276, 300, 4, 72), FloatingPlacement.DockedIcon(work, size, new(4, 72), 21, saved));
+        Assert.AreEqual(65, FloatingPlacement.DockedIcon(work, size, size, 21, saved, dragTop: -500).Top);
+        Assert.AreEqual(545, FloatingPlacement.DockedIcon(work, size, size, 21, saved, dragTop: 800).Top);
     }
 
     [TestMethod]
@@ -100,27 +116,5 @@ public sealed class BadgeTests
             FloatingPlacement.Workspace(work, new(500, 420), saved, 76, false));
         Assert.AreEqual(work, FloatingPlacement.Workspace(work, new(900, 780), saved, 76, true));
         Assert.AreEqual(work, FloatingPlacement.WorkspaceHeight(work, new(-400, 400, 900, 360), 780, false));
-    }
-
-    [TestMethod]
-    public void AnchorsSurviveReloadAndRemainIndependentPerApp()
-    {
-        string file = Path.Combine(Path.GetTempPath(), $"typeon-anchors-test-{Guid.NewGuid():N}.json");
-        try
-        {
-            var first = new BadgeAnchors(file);
-            Assert.AreEqual(BadgeCorner.TopRight, first.Get("DraftEditor"));
-            Assert.IsTrue(first.Save("DraftEditor", BadgeCorner.BottomLeft));
-            Assert.IsTrue(first.Save("MailEditor", BadgeCorner.TopLeft));
-
-            var reopened = new BadgeAnchors(file);
-            Assert.AreEqual(BadgeCorner.BottomLeft, reopened.Get("drafteditor"));
-            Assert.AreEqual(BadgeCorner.TopLeft, reopened.Get("MailEditor"));
-            Assert.AreEqual(BadgeCorner.TopRight, reopened.Get("OtherEditor"));
-
-            File.WriteAllText(file, "malformed JSON");
-            Assert.AreEqual(BadgeCorner.TopRight, new BadgeAnchors(file).Get("DraftEditor"));
-        }
-        finally { File.Delete(file); }
     }
 }

@@ -24,6 +24,7 @@
   let pointerAction = false;
   let composing = false;
   let actionPending = false;
+  let restoredDraftSelection;
   const nativeUnavailable = new WeakSet();
   const observer = typeof MutationObserver === "function" ? new MutationObserver(schedule) : null;
 
@@ -37,6 +38,7 @@
     activePolicy = null;
     showCard = false;
     actionPending = false;
+    restoredDraftSelection = null;
     observer?.disconnect();
   }
 
@@ -172,6 +174,7 @@
     navigation.className = "actions navigation";
     navigation.hidden = issues.length < 2;
     const accept = button("Accept", () => perform(true));
+    accept.dataset.testid = "typeon-accept-suggestion";
     const copy = button("Copy suggestion", () => perform(false));
     const previous = button("Previous", () => move(-1));
     const next = button("Next", () => move(1));
@@ -262,7 +265,7 @@
       if (current !== revision || selection.rangeCount !== 1 ||
           selection.anchorNode !== expectedNode || selection.anchorOffset !== expectedStart ||
           selection.focusNode !== expectedNode || selection.focusOffset !== expectedEnd ||
-          !sameSnapshot(snapshot, capture(document, origin, policy)))
+          !sameSnapshot(snapshot, capture(document, origin, policy, snapshot)))
         return;
       if (document.execCommand("insertText", false, issue.replacements[0])) {
         schedule();
@@ -273,8 +276,10 @@
       nativeUnavailable.add(snapshot.field);
       throw error;
     } finally {
-      if (current === revision && sameSnapshot(snapshot, capture(document, origin, policy)))
+      if (current === revision && sameSnapshot(snapshot, capture(document, origin, policy, snapshot))) {
         selection.setBaseAndExtent(...prior);
+        if (snapshot.manual) restoredDraftSelection = { snapshot, policy, prior };
+      }
     }
   }
 
@@ -297,7 +302,19 @@
   document.addEventListener("compositionstart", () => { composing = true; invalidate(); }, true);
   document.addEventListener("compositionend", () => { composing = false; schedule(); }, true);
   document.addEventListener("input", event => { if (!event.isComposing) schedule(); }, true);
-  document.addEventListener("selectionchange", schedule);
+  document.addEventListener("selectionchange", () => {
+    const restored = restoredDraftSelection;
+    restoredDraftSelection = null;
+    if (restored) {
+      // The editor queues selectionchange for our own restoration. Keep Copy available in that draft.
+      const [anchorNode, anchorOffset, focusNode, focusOffset] = restored.prior;
+      const selection = document.getSelection();
+      if (selection?.anchorNode === anchorNode && selection.anchorOffset === anchorOffset &&
+          selection.focusNode === focusNode && selection.focusOffset === focusOffset &&
+          sameScope(restored.snapshot, reviewScope(document, origin, restored.policy))) return;
+    }
+    schedule();
+  });
   document.addEventListener("pointerdown", event => {
     if (active?.host && !event.composedPath().includes(root)) schedule();
   }, true);

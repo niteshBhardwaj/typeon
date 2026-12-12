@@ -306,7 +306,7 @@ public sealed partial class InferenceTests
         Assert.AreEqual("no_corrections", unchanged.Failure);
     }
 
-    private static HttpResponseMessage Response(string status, string type, string text, string? delta = null)
+    private static HttpResponseMessage Response(string status, string type, string text, string? delta = null, string? model = null)
     {
         string json = JsonSerializer.Serialize(new
         {
@@ -314,6 +314,7 @@ public sealed partial class InferenceTests
             response = new
             {
                 status,
+                model,
                 output = new object[]
                 {
                     new { type = "reasoning" },

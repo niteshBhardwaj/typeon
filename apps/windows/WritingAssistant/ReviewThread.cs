@@ -7,11 +7,13 @@ internal sealed class ReviewThread
 {
     private readonly TaskCompletionSource<ReviewWindow> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public ReviewThread(bool taskbarForQa)
+    public bool IsApplyingSuggestion => ready.Task.IsCompletedSuccessfully && ready.Task.Result.IsApplyingSuggestion;
+
+    public ReviewThread(bool taskbarForQa, bool dark)
     {
         var thread = new Thread(() =>
         {
-            using var card = new ReviewWindow(taskbarForQa);
+            using var card = new ReviewWindow(taskbarForQa, dark);
             ready.SetResult(card);
             Application.Run();
         })

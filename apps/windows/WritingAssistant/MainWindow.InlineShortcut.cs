@@ -32,7 +32,7 @@ public sealed partial class MainWindow
 
     private void OpenInlineFromShortcut(UnderlineGeometry geometry)
     {
-        if (geometry.CaretOffset is null || pendingInlineShortcut is not { } pending ||
+        if (geometry.CaretOffset is null || underline?.IsScrollSettling == true || pendingInlineShortcut is not { } pending ||
             currentParagraph is not { } paragraph || paragraph.Revision != geometry.Revision || paragraph.Field != geometry.Field ||
             !WantsInlineAtCaret(paragraph) || pending.JumpedIssue is not null && !geometry.IsDocument)
             return;

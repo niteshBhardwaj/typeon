@@ -67,10 +67,6 @@ internal sealed class FocusTrace : IDisposable
     public void Policy(string kind, string? detail = null) =>
         Write(null, kind, null, null, detail is null ? "" : $"\t{detail}");
 
-    public void Badge(BadgeEvent change) => Write(null, change.Kind, change.Target.Field.Window, change.Target.Field.RuntimeId,
-        $"\t{change.Corner}\t{change.Bounds.X},{change.Bounds.Y},{change.Bounds.Width},{change.Bounds.Height}" +
-        $"\t{change.Target.Bounds.X},{change.Target.Bounds.Y},{change.Target.Bounds.Width},{change.Target.Bounds.Height}");
-
     public void Underline(UnderlineEvent change) => Write(change.Revision, change.Kind, change.Field.Window, change.Field.RuntimeId,
         $"\t{string.Join(';', change.Segments.Select(rect => $"{rect.X},{rect.Y},{rect.Width},{rect.Height}"))}");
 

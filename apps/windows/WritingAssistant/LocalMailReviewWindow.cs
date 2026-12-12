@@ -9,7 +9,7 @@ using WritingAssistant.Engine;
 
 namespace WritingAssistant;
 
-internal sealed class LocalMailReviewWindow : Window
+internal sealed class LocalMailReviewWindow : LauncherToolWindow
 {
     private const int MessageLimit = 16;
     private readonly Func<bool> canUse;
@@ -38,25 +38,16 @@ internal sealed class LocalMailReviewWindow : Window
         this.storageError = storageError;
         dismissals = new(directory);
         Title = "TypeOn Mail Review";
-        var page = new StackPanel { Padding = new(22), Spacing = 9, MaxWidth = 760 };
-        Content = new ScrollViewer { Content = page };
-        page.Children.Add(new TextBlock { Text = "Mail review", FontSize = 25 });
-        page.Children.Add(new TextBlock
-        {
-            Text = "Open exported messages to see TypeOn cues and labels on this device.",
-            TextWrapping = TextWrapping.Wrap,
-        });
-        page.Children.Add(open);
-        page.Children.Add(status);
-        page.Children.Add(inbox);
-        page.Children.Add(subject);
-        page.Children.Add(sender);
-        page.Children.Add(cue);
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
-        controls.Children.Add(dismiss);
-        controls.Children.Add(hideLabel);
-        page.Children.Add(controls);
-        page.Children.Add(body);
+        var page = WorkspaceLayout.ToolPage();
+        Content = WorkspaceLayout.Scroll(page);
+        page.Children.Add(WorkspaceLayout.Heading("Mail review"));
+        open.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
+        WorkspaceLayout.CollapseWhenEmpty(status);
+        page.Children.Add(WorkspaceLayout.Card(null,
+            WorkspaceLayout.Note("Open exported messages to see TypeOn cues and labels on this device."), open, status, inbox));
+        var selectedMessage = WorkspaceLayout.Card(null, subject, sender, cue, WorkspaceLayout.Actions(dismiss, hideLabel), body);
+        selectedMessage.Visibility = Visibility.Collapsed;
+        page.Children.Add(selectedMessage);
         AutomationProperties.SetName(inbox, "Opened mail messages");
         AutomationProperties.SetLiveSetting(cue, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
@@ -65,6 +56,7 @@ internal sealed class LocalMailReviewWindow : Window
         {
             status.Text = "";
             ShowSelected();
+            selectedMessage.Visibility = inbox.SelectedItem is null ? Visibility.Collapsed : Visibility.Visible;
         };
         dismiss.Click += (_, _) => Hide(MailNotice.Cue);
         hideLabel.Click += (_, _) => Hide(MailNotice.Label);
@@ -94,7 +86,7 @@ internal sealed class LocalMailReviewWindow : Window
         open.IsEnabled = false;
         try
         {
-            var picker = new FileOpenPicker(AppWindow.Id);
+            var picker = new FileOpenPicker(SurfaceId);
             picker.FileTypeFilter.Add(".eml");
             var files = await picker.PickMultipleFilesAsync();
             if (closed || !canUse() || files is not { Count: > 0 }) return;
