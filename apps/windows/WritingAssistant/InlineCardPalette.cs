@@ -7,14 +7,14 @@ internal sealed record InlineCardPalette(Color Surface, Color Ink, Color Muted, 
     Color OnAccent, Color AccentHover, Color Hover, Color Selected, Color Suggestion, Color Canvas, Color Inset)
 {
     private static readonly InlineCardPalette Dark = new(
-        Color.FromArgb(30, 38, 51), Color.FromArgb(241, 245, 252), Color.FromArgb(170, 183, 204),
-        Color.FromArgb(65, 75, 95), Color.FromArgb(154, 185, 255), Color.FromArgb(20, 35, 67),
-        Color.FromArgb(178, 202, 255), Color.FromArgb(41, 51, 69), Color.FromArgb(49, 65, 94), Color.FromArgb(181, 205, 255),
-        Color.FromArgb(21, 26, 36), Color.FromArgb(38, 47, 64));
+        Color.FromArgb(25, 39, 41), Color.FromArgb(240, 249, 247), Color.FromArgb(176, 198, 193),
+        Color.FromArgb(57, 79, 80), Color.FromArgb(112, 225, 197), Color.FromArgb(6, 53, 47),
+        Color.FromArgb(144, 235, 212), Color.FromArgb(36, 62, 61), Color.FromArgb(33, 74, 68), Color.FromArgb(142, 232, 212),
+        Color.FromArgb(16, 27, 29), Color.FromArgb(32, 52, 54));
     private static readonly InlineCardPalette Light = new(
-        Color.White, Color.FromArgb(28, 34, 44), Color.FromArgb(74, 86, 105), Color.FromArgb(220, 226, 235),
-        Color.FromArgb(12, 92, 231), Color.White, Color.FromArgb(10, 70, 186), Color.FromArgb(234, 240, 251),
-        Color.FromArgb(230, 240, 255), Color.FromArgb(12, 77, 196), Color.FromArgb(242, 245, 250), Color.FromArgb(244, 247, 252));
+        Color.White, Color.FromArgb(24, 45, 43), Color.FromArgb(73, 100, 96), Color.FromArgb(211, 225, 221),
+        Color.FromArgb(0, 105, 92), Color.White, Color.FromArgb(0, 84, 72), Color.FromArgb(227, 243, 238),
+        Color.FromArgb(206, 237, 228), Color.FromArgb(0, 98, 86), Color.FromArgb(242, 246, 245), Color.FromArgb(234, 244, 241));
 
     internal static InlineCardPalette For(bool dark) => SystemInformation.HighContrast
         ? new(SystemColors.Window, SystemColors.WindowText, SystemColors.WindowText, SystemColors.WindowText,

@@ -74,10 +74,39 @@ pub(crate) fn passages(text: &str) -> Vec<Passage> {
     passages
 }
 
+// A fixed locale skips detection, but must respect the same code and reply
+// boundaries. Keep adjacent prose together for rules that use paragraph context.
+pub(crate) fn fixed_passages(text: &str, language: Option<Language>) -> Vec<Passage> {
+    let mut passages: Vec<Passage> = Vec::new();
+    for (start, line) in unquoted_lines(text) {
+        let end = start + line.len();
+        if let Some(previous) = passages.last_mut().filter(|p| p.range.end == start) {
+            previous.range.end = end;
+        } else {
+            passages.push(Passage {
+                range: start..end,
+                language,
+            });
+        }
+    }
+    // Preserve the requested language even for an empty or entirely protected draft.
+    if passages.is_empty() {
+        passages.push(Passage {
+            range: 0..0,
+            language,
+        });
+    }
+    passages
+}
+
 pub(crate) fn prose_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    unquoted_lines(text).filter(|(_, line)| !line.trim_start().starts_with(['#', '`']))
+}
+
+pub(crate) fn unquoted_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut offset = 0;
     let mut open_fence = None;
-    text.split_inclusive('\n').filter_map(move |line| {
+    text.split_inclusive(['\r', '\n']).filter_map(move |line| {
         let start = offset;
         offset += line.len();
         let trimmed = line.trim_start();
@@ -94,7 +123,7 @@ pub(crate) fn prose_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
             open_fence = fence;
             return None;
         }
-        (!trimmed.starts_with(['#', '>', '`'])).then_some((start, line))
+        (!trimmed.starts_with('>')).then_some((start, line))
     })
 }
 
@@ -311,10 +340,24 @@ fn detect(text: &str) -> Option<Language> {
     let mut scores = [0i32; 3];
     for word in &tokens {
         let weights = match word.lower.as_str() {
+            token if crate::punctuation::first_person_contraction(token) => [3, 0, 0],
             "the" | "we" | "you" | "our" | "your" | "was" | "were" | "is" | "are" | "they"
             | "this" | "with" | "for" | "from" | "have" | "will" | "could" | "would" | "please"
             | "and" | "that" | "what" | "which" | "when" | "teh" | "i" | "other" | "should"
-            | "must" | "does" | "did" | "send" | "ready" | "before" | "cannot" => [2, 0, 0],
+            | "must" | "does" | "did" | "send" | "ready" | "before" | "cannot" | "know"
+            | "advice" | "advise" | "their" | "they're" | "you're" | "doesn't" | "don't"
+            | "can't" | "she" | "let's" | "meet" | "invoice" | "tomorrow" | "thanks" | "my"
+            | "who" | "why" | "where" | "how" | "after" | "about" | "more" | "need" | "needs"
+            | "took" | "bought" | "saw" | "can" | "won't" | "isn't" | "you'll" | "we'll"
+            | "it's" | "we've" | "they've" | "you've" | "youre" | "didnt" | "didn't" | "doesnt"
+            | "could've" | "should've" | "would've" | "might've" | "must've" => [2, 0, 0],
+            "left" | "arrived" | "sent" | "received" | "finished" | "agreed" | "dont" | "lets"
+            | "he" | "cant" | "am" | "an" | "been" | "here" | "there" | "later" | "then"
+            | "take" | "give" | "bring" | "these" | "those" | "great" | "said" | "asked"
+            | "new" | "won" | "now" | "not" | "just" | "too" | "very" | "all" | "some"
+            | "again" | "wait" | "welcome" | "wrote" | "spoke" | "gone" | "went" | "ate"
+            | "ran" | "came" | "gave" | "chose" | "drove" | "catch" | "starts" | "ends"
+            | "begins" | "opens" | "closes" | "arrives" | "leaves" => [1, 0, 0],
             "je" | "nous" | "vous" | "ils" | "elles" | "sont" | "est" | "une" | "des" | "du"
             | "dans" | "avec" | "pour" | "sur" | "mais" | "et" | "ce" | "ces" | "cette" | "par"
             | "chez" | "pas" | "être" | "suis" | "sommes" | "êtes" | "merci" | "elle" | "puis"
@@ -343,7 +386,39 @@ fn detect(text: &str) -> Option<Language> {
     if text.contains(['¿', '¡']) {
         scores[2] += 3;
     }
+    // Connected pronouns and contractions can identify short English replies.
+    // Require a matching English verb or predicate, even for two-word replies.
+    if scores[1] == 0
+        && scores[2] == 0
+        && tokens.windows(2).any(|pair| {
+            let (a, b) = (&pair[0], &pair[1]);
+            crate::text::horizontal(&text[a.end..b.start])
+                && ((a.lower == "i" && crate::punctuation::pronoun_context(&b.lower))
+                    || (a.lower == "great" && matches!(b.lower.as_str(), "news" | "work"))
+                    || (a.start == 0
+                        && matches!(a.lower.as_str(), "lets" | "let's")
+                        && crate::context::invitation_verb(&b.lower))
+                    || crate::context::missing_im(&a.lower, b.text)
+                    || crate::context::missing_contraction(&a.lower, b.text).is_some()
+                    || (a.lower == "its"
+                        && matches!(b.text, "raining" | "snowing" | "been" | "not" | "a" | "an")))
+        })
+    {
+        scores[0] = scores[0].max(3);
+    }
     let extra = additional_scores(&tokens);
+    // A lone weak marker is ambiguous across languages. Require corroboration
+    // from distinct English words and no competing language evidence.
+    if scores == [2, 0, 0] && extra.iter().all(|&score| score < 4) {
+        let mut evidence = tokens.iter().filter(|word| {
+            word.lower.len() >= 3 && word.lower.is_ascii() && crate::spelling::known(&word.lower)
+        });
+        if let Some(first) = evidence.next()
+            && evidence.any(|other| other.lower != first.lower)
+        {
+            scores[0] += 1;
+        }
+    }
     let candidates = [
         (English, scores[0]),
         (French, scores[1]),

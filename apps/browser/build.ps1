@@ -15,6 +15,7 @@ foreach ($browser in 'chromium','firefox') {
     Copy-Item -LiteralPath (Join-Path $repo 'apps/word/checker.mjs') -Destination $out -Force
     Copy-Item -LiteralPath (Join-Path $repo 'engine/target/wasm32-unknown-unknown/release/writing_engine.wasm') -Destination $out -Force
     Copy-Item -LiteralPath (Join-Path $repo 'engine/crates/checker/lexicon/scowl-license.txt') -Destination $out -Force
+    Add-Content -LiteralPath (Join-Path $out 'popup.css') -Value (Get-Content (Join-Path $repo 'shared/review.css') -Raw) -Encoding utf8
     $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') -Raw | ConvertFrom-Json
     if ($browser -eq 'firefox') {
         $manifest.background = [pscustomobject]@{ scripts=@('background.mjs'); type='module' }

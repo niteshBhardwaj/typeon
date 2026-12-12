@@ -1,0 +1,80 @@
+{"id":"transfer-spelling-1","group":"error","text":"We need a reciept for the van.","expected":[{"category":"spelling","original":"reciept","replacement":"receipt"}]}
+{"id":"transfer-spelling-2","group":"error","text":"The suprise party starts at noon.","expected":[{"category":"spelling","original":"suprise","replacement":"surprise"}]}
+{"id":"transfer-spelling-3","group":"error","text":"Please review the attachement before Friday.","expected":[{"category":"spelling","original":"attachement","replacement":"attachment"}]}
+{"id":"transfer-spelling-4","group":"error","text":"I am writting about my order.","expected":[{"category":"spelling","original":"writting","replacement":"writing"}]}
+{"id":"transfer-spelling-5","group":"error","text":"The new route is more convienient.","expected":[{"category":"spelling","original":"convienient","replacement":"convenient"}]}
+{"id":"transfer-spelling-6","group":"error","text":"There is a seperate room for guests.","expected":[{"category":"spelling","original":"seperate","replacement":"separate"}]}
+{"id":"transfer-spelling-7","group":"error","text":"Can you recomend a book?","expected":[{"category":"spelling","original":"recomend","replacement":"recommend"}]}
+{"id":"transfer-spelling-8","group":"error","text":"Our adress changed in June.","expected":[{"category":"spelling","original":"adress","replacement":"address"}]}
+{"id":"transfer-spelling-9","group":"error","text":"They will definetly visit again.","expected":[{"category":"spelling","original":"definetly","replacement":"definitely"}]}
+{"id":"transfer-spelling-10","group":"error","text":"The train arrived eariler than expected.","expected":[{"category":"spelling","original":"eariler","replacement":"earlier"}]}
+{"id":"transfer-spelling-11","group":"error","text":"We have a meeting tomorow.","expected":[{"category":"spelling","original":"tomorow","replacement":"tomorrow"}]}
+{"id":"transfer-spelling-12","group":"error","text":"Thank you for your patiance.","expected":[{"category":"spelling","original":"patiance","replacement":"patience"}]}
+{"id":"transfer-spelling-13","group":"error","text":"He took a diffrent path.","expected":[{"category":"spelling","original":"diffrent","replacement":"different"}]}
+{"id":"transfer-spelling-14","group":"error","text":"The report is availble online.","expected":[{"category":"spelling","original":"availble","replacement":"available"}]}
+{"id":"transfer-spelling-15","group":"error","text":"She bought a new keybaord.","expected":[{"category":"spelling","original":"keybaord","replacement":"keyboard"}]}
+{"id":"transfer-spelling-16","group":"error","text":"We missed the begining of the concert.","expected":[{"category":"spelling","original":"begining","replacement":"beginning"}]}
+{"id":"transfer-grammar-1","group":"error","text":"My friend have a new job.","expected":[{"category":"grammar","original":"have","replacement":"has"}]}
+{"id":"transfer-grammar-2","group":"error","text":"They was waiting by the gate.","expected":[{"category":"grammar","original":"was","replacement":"were"}]}
+{"id":"transfer-grammar-3","group":"error","text":"We needs a few more minutes.","expected":[{"category":"grammar","original":"needs","replacement":"need"}]}
+{"id":"transfer-grammar-4","group":"error","text":"He go to the gym every morning.","expected":[{"category":"grammar","original":"go","replacement":"goes"}]}
+{"id":"transfer-grammar-5","group":"error","text":"She don't work on Mondays.","expected":[{"category":"grammar","original":"don't","replacement":"doesn't"}]}
+{"id":"transfer-grammar-6","group":"error","text":"You has the keys.","expected":[{"category":"grammar","original":"has","replacement":"have"}]}
+{"id":"transfer-grammar-7","group":"error","text":"She ate a orange after lunch.","expected":[{"category":"grammar","original":"a","replacement":"an"}]}
+{"id":"transfer-grammar-8","group":"error","text":"I saw an small bird.","expected":[{"category":"grammar","original":"an","replacement":"a"}]}
+{"id":"transfer-grammar-9","group":"error","text":"We could of taken the bus.","expected":[{"category":"grammar","original":"could of","replacement":"could have"}]}
+{"id":"transfer-grammar-10","group":"error","text":"I am looking forward to see you.","expected":[{"category":"grammar","original":"see","replacement":"seeing"}]}
+{"id":"transfer-grammar-11","group":"error","text":"The dog wagged it's tail.","expected":[{"category":"grammar","original":"it's","replacement":"its"}]}
+{"id":"transfer-grammar-12","group":"error","text":"Please send you're notes today.","expected":[{"category":"grammar","original":"you're","replacement":"your"}]}
+{"id":"transfer-grammar-13","group":"error","text":"Their going to the beach tomorrow.","expected":[{"category":"grammar","original":"Their","replacement":"They're"}]}
+{"id":"transfer-grammar-14","group":"error","text":"The books is on the desk.","expected":[{"category":"grammar","original":"is","replacement":"are"}]}
+{"id":"transfer-grammar-15","group":"error","text":"He did not went home.","expected":[{"category":"grammar","original":"went","replacement":"go"}]}
+{"id":"transfer-grammar-16","group":"error","text":"She can speaks French.","expected":[{"category":"grammar","original":"speaks","replacement":"speak"}]}
+{"id":"transfer-punctuation-1","group":"error","text":"Thanks,I'll call later.","expected":[{"category":"punctuation","original":",","replacement":", "}]}
+{"id":"transfer-punctuation-2","group":"error","text":"The route changed.We took a cab.","expected":[{"category":"punctuation","original":".","replacement":". "}]}
+{"id":"transfer-punctuation-3","group":"error","text":"Is it ready ?","expected":[{"category":"punctuation","original":" ?","replacement":"?"}]}
+{"id":"transfer-punctuation-4","group":"error","text":"Take a seat , please.","expected":[{"category":"punctuation","original":" ,","replacement":","}]}
+{"id":"transfer-punctuation-5","group":"error","text":"Come in!We saved you a seat.","expected":[{"category":"punctuation","original":"!","replacement":"! "}]}
+{"id":"transfer-punctuation-6","group":"error","text":"Great news!!","expected":[{"category":"punctuation","original":"!!","replacement":"!"}]}
+{"id":"transfer-punctuation-7","group":"error","text":"We bought bread,, milk and tea.","expected":[{"category":"punctuation","original":",,","replacement":","}]}
+{"id":"transfer-punctuation-8","group":"error","text":"The rain stopped..","expected":[{"category":"punctuation","original":"..","replacement":"."}]}
+{"id":"transfer-punctuation-9","group":"error","text":"It was quiet ; the lights were off.","expected":[{"category":"punctuation","original":" ;","replacement":";"}]}
+{"id":"transfer-punctuation-10","group":"error","text":"Bring these items:water and fruit.","expected":[{"category":"punctuation","original":":","replacement":": "}]}
+{"id":"transfer-punctuation-11","group":"error","text":"We won !","expected":[{"category":"punctuation","original":" !","replacement":"!"}]}
+{"id":"transfer-punctuation-12","group":"error","text":"The show starts at noon .","expected":[{"category":"punctuation","original":" .","replacement":"."}]}
+{"id":"transfer-punctuation-13","group":"error","text":"Who called?Did you answer?","expected":[{"category":"punctuation","original":"?","replacement":"? "}]}
+{"id":"transfer-punctuation-14","group":"error","text":"I have an idea : try again.","expected":[{"category":"punctuation","original":" :","replacement":":"}]}
+{"id":"transfer-punctuation-15","group":"error","text":"Wait;we can walk.","expected":[{"category":"punctuation","original":";","replacement":"; "}]}
+{"id":"transfer-punctuation-16","group":"error","text":"🌿 After lunch,we planted seeds.","expected":[{"category":"punctuation","original":",","replacement":", "}]}
+{"id":"transfer-clean-1","group":"clean","text":"She has two tickets for the show.","expected":[]}
+{"id":"transfer-clean-2","group":"clean","text":"I am looking forward to seeing you.","expected":[]}
+{"id":"transfer-clean-3","group":"clean","text":"The team is ready for the next round.","expected":[]}
+{"id":"transfer-clean-4","group":"clean","text":"You were the first to arrive.","expected":[]}
+{"id":"transfer-clean-5","group":"clean","text":"There are a few more copies left.","expected":[]}
+{"id":"transfer-clean-6","group":"clean","text":"Please leave your notes here.","expected":[]}
+{"id":"transfer-clean-7","group":"clean","text":"They're bringing their dog along.","expected":[]}
+{"id":"transfer-clean-8","group":"clean","text":"I can see the sea from here.","expected":[]}
+{"id":"transfer-clean-9","group":"clean","text":"We might have to wait.","expected":[]}
+{"id":"transfer-clean-10","group":"clean","text":"It's time for the dog to take its medicine.","expected":[]}
+{"id":"transfer-clean-11","group":"clean","text":"He took an hour to finish.","expected":[]}
+{"id":"transfer-clean-12","group":"clean","text":"She works at a university.","expected":[]}
+{"id":"transfer-clean-13","group":"clean","text":"If I were you, I would wait.","expected":[]}
+{"id":"transfer-clean-14","group":"clean","text":"They read the paper every day.","expected":[]}
+{"id":"transfer-clean-15","group":"clean","text":"We met at the station, then walked home.","expected":[]}
+{"id":"transfer-clean-16","group":"clean","text":"Would you mind opening the window?","expected":[]}
+{"id":"transfer-proper_names-1","group":"proper_names","text":"Priya and Rohan work in Bengaluru.","expected":[]}
+{"id":"transfer-proper_names-2","group":"proper_names","text":"Zoë took the train to Zürich.","expected":[]}
+{"id":"transfer-proper_names-3","group":"proper_names","text":"Meet Dr. Chen in the lobby.","expected":[]}
+{"id":"transfer-proper_names-4","group":"proper_names","text":"O'Connor joined the meeting.","expected":[]}
+{"id":"transfer-proper_names-5","group":"proper_names","text":"Anika lives in New Delhi.","expected":[]}
+{"id":"transfer-proper_names-6","group":"proper_names","text":"The ferry stops at Lake Como.","expected":[]}
+{"id":"transfer-proper_names-7","group":"proper_names","text":"Nadia uses TypeOn for work.","expected":[]}
+{"id":"transfer-proper_names-8","group":"proper_names","text":"I met José at the café.","expected":[]}
+{"id":"transfer-structured-1","group":"structured","text":"Email hello@example.org today.","expected":[]}
+{"id":"transfer-structured-2","group":"structured","text":"Open https://example.com/teh?q=one.","expected":[]}
+{"id":"transfer-structured-3","group":"structured","text":"The total was $42.50 before tax.","expected":[]}
+{"id":"transfer-structured-4","group":"structured","text":"Use version 3.12.4 for this project.","expected":[]}
+{"id":"transfer-structured-5","group":"structured","text":"We start at 09:30 on 2026-12-12.","expected":[]}
+{"id":"transfer-structured-6","group":"structured","text":"Order ID AB-042 is ready.","expected":[]}
+{"id":"transfer-structured-7","group":"structured","text":"Keep the file report_final_v2.csv.","expected":[]}
+{"id":"transfer-structured-8","group":"structured","text":"Run `git status --short` first.","expected":[]}

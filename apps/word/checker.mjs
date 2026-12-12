@@ -1,6 +1,18 @@
 const encode = new TextEncoder();
 const decode = new TextDecoder("utf-8", { fatal: true });
 
+// Share an in-flight download, but let the next explicit check retry a failed load.
+export function loadChecker(url, download = fetch) {
+  let pending;
+  return () => pending ??= download(url).then(async response => {
+    if (!response.ok) throw new Error("Checker unavailable");
+    return openChecker(await response.arrayBuffer());
+  }).catch(error => {
+    pending = undefined;
+    throw error;
+  });
+}
+
 export async function openChecker(bytes) {
   const { instance } = await WebAssembly.instantiate(bytes);
   const wasm = instance.exports;

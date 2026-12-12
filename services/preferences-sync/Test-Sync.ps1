@@ -1,5 +1,5 @@
 # Exercise a live service with two offline replicas and two synthetic accounts.
-param([Parameter(Mandatory)][string]$DataDirectory)
+param([Parameter(Mandatory)][string]$DataDirectory, [string]$DesktopDirectory)
 
 $ErrorActionPreference = 'Stop'
 $DataDirectory = [IO.Path]::GetFullPath($DataDirectory)
@@ -83,6 +83,25 @@ $server = $null
 try {
     $server = Start-SyncService 0
     $origin = $server.Origin
+    if ($DesktopDirectory) {
+        Add-Type -LiteralPath (Join-Path $DesktopDirectory 'TypeOn.Preferences.dll')
+        Add-Type -LiteralPath (Join-Path $DesktopDirectory 'WritingAssistant.Engine.dll')
+        $client = [TypeOn.Preferences.PreferenceSyncClient]::new()
+        $first = [TypeOn.Preferences.PreferenceAccount]::Create($origin, 'one')
+        $second = [TypeOn.Preferences.PreferenceAccount]::Create($origin, 'two')
+        $profilePath = Join-Path $DataDirectory 'desktop-fixture'
+        $profiles = [WritingAssistant.Engine.PreferenceProfiles]::new($profilePath)
+        $profiles.Switch($first)
+        function Invoke-DesktopExchange($account, $key) {
+            $client.ExchangeAsync($account, $key, $profiles.State, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        }
+        try {
+            $null = Invoke-DesktopExchange $first $keyTwo
+            throw 'Wrong account key was accepted.'
+        } catch [System.Net.Http.HttpRequestException] {
+            Assert-Check ([int]$_.Exception.StatusCode -eq 401) 'Desktop client rejects a different account key'
+        }
+    }
     $original = @{ $term = @(@{ clock = @{ $a = 1 }; value = 'Writng' }) }
     $null = Send-Replica one $keyOne $original
     $snapshot = Send-Replica one $keyOne @{}
@@ -95,6 +114,17 @@ try {
         throw 'Stopped service remained reachable.'
     } catch [System.Net.Http.HttpRequestException] {
         'PASS Service unreachable while both replicas edit offline'
+    }
+
+    if ($DesktopDirectory) {
+        $profiles.Set('word:typesync', 'TypeSync')
+        try {
+            $null = Invoke-DesktopExchange $first $keyOne
+            throw 'Desktop sync reached a stopped service.'
+        } catch [System.Net.Http.HttpRequestException] {
+            $profiles = [WritingAssistant.Engine.PreferenceProfiles]::new($profilePath)
+            Assert-Check ($profiles.State.Read().Options.PersonalWords -contains 'TypeSync') 'Desktop profile survives an offline restart'
+        }
     }
 
     $offlineA = @{
@@ -122,6 +152,19 @@ try {
     $null = Send-Replica one $keyOne $restore
     $final = Send-Replica one $keyOne $offlineA
     Assert-Check ($final[$term].Count -eq 1 -and $final[$term][0].value -eq 'Writng') 'Intentional add after receiving the deletion survives stale replay'
+    if ($DesktopDirectory) {
+        $reply = Invoke-DesktopExchange $first $keyOne
+        Assert-Check ($profiles.Merge($first, $reply) -and $profiles.State.Read().Options.PersonalWords -contains 'Writng') 'Desktop merges remote changes after reconnecting'
+        $fromReplica = Send-Replica one $keyOne @{}
+        Assert-Check ($fromReplica['word:typesync'][0].value -eq 'TypeSync') 'Second replica sees the offline desktop edit'
+        $profiles.Switch($second)
+        $otherReply = Invoke-DesktopExchange $second $keyTwo
+        Assert-Check ($profiles.Merge($second, $otherReply) -and !$profiles.Merge($first, $reply) -and
+            $profiles.State.Entries.Count -eq 0) 'Account switch rejects the old sync response'
+        $profiles.Switch($null)
+        $reopened = [WritingAssistant.Engine.PreferenceProfiles]::new($profilePath)
+        Assert-Check ($null -eq $reopened.Active -and $reopened.State.Entries.Count -eq 0) 'Sign-out restores the local profile on restart'
+    }
 } finally {
     Stop-SyncService $server
 }

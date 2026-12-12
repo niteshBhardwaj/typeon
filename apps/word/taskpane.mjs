@@ -1,5 +1,5 @@
 import { WordAdapter } from "./word-adapter.mjs";
-import { ReviewSession } from "./review.mjs";
+import { ReviewSession, createReviewChecker } from "./review.mjs";
 import { connectAuthorship } from "./authorship-pane.mjs";
 import { connectReports } from "./report-pane.mjs";
 import { connectSources } from "./source-match-pane.mjs";
@@ -10,6 +10,7 @@ import { deploymentSensitivity, SensitivityDenied } from "./sensitivity.mjs";
 
 const review = document.querySelector("#review");
 const reviewDocument = document.querySelector("#review-document");
+const undoDismiss = document.querySelector("#undo-dismiss");
 const scopeText = document.querySelector("#scope");
 const status = document.querySelector("#status");
 const list = document.querySelector("#suggestions");
@@ -23,6 +24,7 @@ const webAccess = document.querySelector("#web-review-access");
 const actionStatus = {
   applied: "Change applied. Use Word’s Undo to restore the original.",
   dismissed: "Suggestion dismissed.",
+  restored: "Suggestion restored.",
   stale: "The document or selection changed. Review at the cursor again.",
   unavailable: "Word couldn’t verify the target text. Review at the cursor again.",
   unconfirmed: "Word couldn’t confirm the edit. Check the draft before trying again.",
@@ -44,42 +46,6 @@ const sectionStarts = [0];
 const sensitivity = deploymentSensitivity(document);
 const elements = new Map();
 
-function checkerWorker() {
-  let next = 0;
-  const pending = new Map();
-  let worker = start();
-  function stop(reason) {
-    worker?.terminate();
-    worker = undefined;
-    for (const entry of pending.values()) entry.reject(reason);
-    pending.clear();
-  }
-  function start() {
-    const instance = new Worker(new URL("./checker-worker.mjs", import.meta.url), { type: "module" });
-    instance.onmessage = ({ data: { id, error, result } }) => {
-      const entry = pending.get(id);
-      if (!entry) return;
-      pending.delete(id);
-      if (error) entry.reject(new Error(error));
-      else entry.resolve(result);
-    };
-    instance.onerror = () => {
-      if (worker === instance) stop(new Error("Checker worker stopped"));
-    };
-    return instance;
-  }
-  sensitivity?.onChanged(state => {
-    if (state !== "allowed") stop(new SensitivityDenied());
-  });
-  return request => new Promise((resolve, reject) => {
-    if (sensitivity && !sensitivity.signal) { reject(new SensitivityDenied()); return; }
-    worker ??= start();
-    const id = ++next;
-    pending.set(id, { resolve, reject });
-    worker.postMessage({ id, request });
-  });
-}
-
 function element(tag, text, className) {
   const node = document.createElement(tag);
   node.textContent = text;
@@ -92,8 +58,11 @@ function render(scope) {
   list.replaceChildren();
   consistencyList.replaceChildren();
   brandList.replaceChildren();
+  const last = scope?.dismissed.at(-1);
+  undoDismiss.hidden = !last;
+  undoDismiss.textContent = last?.group ? "Undo group dismissal" : "Undo dismiss";
   if (!scope) {
-    if (webHost) scopeText.textContent = "";
+    scopeText.textContent = "";
     return;
   }
   if (scope.page) lastSection = scope.page;
@@ -120,35 +89,40 @@ function render(scope) {
   for (const item of scope.items) {
     const entry = document.createElement("li");
     entry.tabIndex = -1;
-    const context = item.text.slice(Math.max(0, item.start - 26), item.end + 38);
+    const context = item.text.slice(Math.max(0, item.start - 26), item.end + 38)
+      .replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "");
     entry.append(element("strong", item.source === "organization" ? "Organization style" :
       item.category.charAt(0).toUpperCase() + item.category.slice(1)),
       element("p", `Original · ${item.original}`, "context"));
     if (item.paragraphNumber) entry.prepend(element("p", `Paragraph ${item.paragraphNumber}`, "context"));
-    const [first] = item.replacements;
-    let alternative;
+    const preview = element("p", "", "wording");
+    const showWording = () => {
+      const value = item.replacements[item.selectedAlternative ?? 0];
+      preview.textContent = value ? `Replace with ${value}` : "Remove the highlighted text";
+    };
     if (item.replacements.length > 1) {
       const label = element("label", "Replacement");
-      alternative = document.createElement("select");
-      const preview = element("p", first);
-      for (const index of item.replacements.keys()) {
-        const option = element("option", index === 0 ? "Recommended" : `Alternative ${index}`);
-        option.value = index;
-        alternative.append(option);
-      }
+      const alternative = document.createElement("select");
+      for (const value of item.replacements)
+        alternative.append(element("option", value || "Remove the highlighted text"));
+      alternative.selectedIndex = item.selectedAlternative ?? 0;
+      alternative.addEventListener("change", () => {
+        if (!busy && session.choose(item, alternative.selectedIndex)) showWording();
+        else alternative.selectedIndex = item.selectedAlternative ?? 0;
+      });
+      preview.setAttribute("aria-live", "polite");
       label.append(alternative);
-      alternative.addEventListener("change", () => { preview.textContent = item.replacements[alternative.selectedIndex]; });
-      entry.append(label, preview);
-    } else {
-      entry.append(element("p", `Replacement · ${first}`));
+      entry.append(label);
     }
+    showWording();
+    entry.append(preview);
     if (item.category !== "clarity" && context !== item.original) entry.append(element("p", context, "context"));
     entry.append(element("p", item.explanation));
     const actions = element("div", "", "actions");
     for (const [kind, label] of [["replace", "Accept"], ["dismiss", "Dismiss"], ["select", "Go to text"]]) {
       const button = element("button", label, kind === "replace" ? "accept" : "");
       button.type = "button";
-      button.addEventListener("click", () => act(item, kind, false, alternative?.selectedIndex ?? 0));
+      button.addEventListener("click", () => act(item, kind));
       actions.append(button);
     }
     entry.append(actions);
@@ -187,12 +161,25 @@ function setControlsDisabled(disabled) {
   previousSection.disabled = disabled || sectionStarts.length < 2;
   refreshSection.disabled = disabled;
   nextSection.disabled = disabled || lastSection?.next == null;
+  disabled ||= !session?.scope;
+  undoDismiss.disabled = disabled || !session?.lastDismissal;
+  for (const choice of list.querySelectorAll("select")) choice.disabled = disabled;
   for (const button of document.querySelectorAll("#suggestions button, #consistency button"))
     button.disabled = disabled || readOnly && button.classList.contains("accept");
 }
 
-async function act(item, action, group = false, alternative = 0) {
-  if (busy || !session.scope) return;
+undoDismiss.addEventListener("click", () => {
+  const last = session?.lastDismissal;
+  if (last) void act(last.item, "restore", last.group, last);
+});
+
+async function act(item, action, group = false, dismissal = null) {
+  if (busy || !session.scope || document.hidden) return;
+  const scope = session.scope;
+  let restoreFocus = false;
+  const targetList = group ? consistencyList : list;
+  const index = dismissal?.index ?? (group ? scope.consistency : scope.items).indexOf(item);
+  if (index < 0) return;
   if (action === "replace" && webHost && !webHost.canWrite()) {
     setControlsDisabled(false);
     status.textContent = actionStatus.readonly;
@@ -202,8 +189,11 @@ async function act(item, action, group = false, alternative = 0) {
   setControlsDisabled(true);
   try {
     const permission = await sensitivity?.begin();
-    if (action === "replace" && item.source === "organization" &&
-        !sameGuide(session.scope?.guide, await loadGuide())) {
+    if (session.scope !== scope) return;
+    const verifyGuide = action === "replace" && item.source === "organization";
+    const guide = verifyGuide ? await loadGuide() : null;
+    if (session.scope !== scope) return;
+    if (verifyGuide && !sameGuide(scope.guide, guide)) {
       await session.clear();
       render(null);
       status.textContent = "The style guide changed or is unavailable. Review the document again.";
@@ -212,21 +202,39 @@ async function act(item, action, group = false, alternative = 0) {
     if (permission) await sensitivity.verify(permission);
     const hasFocus = () => document.hasFocus() && !document.hidden && (!webHost || webHost.isCurrent()) &&
       (!sensitivity || sensitivity.current(permission));
-    const outcome = await (group ? session.actOnConsistency(item, action, hasFocus) :
-      session.act(item, action, hasFocus, alternative));
-    if (outcome === "dismissed") render(session.scope);
+    if (session.scope !== scope) return;
+    const outcome = await (dismissal ? session.restore(dismissal, hasFocus) :
+      group ? session.actOnConsistency(item, action, hasFocus) : session.act(item, action, hasFocus));
+    if (action !== "replace" && session.scope !== scope) return;
+    if (outcome === "dismissed" || outcome === "restored") {
+      render(session.scope);
+      restoreFocus = true;
+    }
     if (action === "replace" && outcome !== "readonly" && outcome !== "structured") {
       // Keep the outcome visible and require fresh review before another replacement.
       await session.clear();
       render(null);
     }
-    if (group && outcome === "applied") status.textContent = "Consistency changes applied to the reviewed text.";
+    if (group && outcome === "dismissed") status.textContent = "Consistency group dismissed.";
+    else if (group && outcome === "restored") status.textContent = "Consistency group restored.";
+    else if (group && outcome === "applied") status.textContent = "Consistency changes applied to the reviewed text.";
     else if (actionStatus[outcome]) status.textContent = actionStatus[outcome];
   } catch (error) {
-    if (!(error instanceof SensitivityDenied)) throw error;
+    if (!(error instanceof SensitivityDenied)) {
+      // Even when a host response is lost, a replacement might have reached Word.
+      await session.clear().catch(() => {});
+      render(null);
+      status.textContent = action === "replace" ? actionStatus.unconfirmed : actionStatus.unavailable;
+    }
   } finally {
     busy = false;
     setControlsDisabled(false);
+    if (restoreFocus && session.scope === scope && document.hasFocus() &&
+        (document.activeElement === document.body || document.activeElement === undoDismiss)) {
+      const neighbor = targetList.children[index] ?? targetList.children[index - 1];
+      (neighbor?.querySelector("button:enabled") ?? list.querySelector("button:enabled") ??
+        consistencyList.querySelector("button:enabled") ?? (!undoDismiss.hidden ? undoDismiss : review)).focus();
+    }
     if (refreshRequested && action !== "replace") scheduleRefresh();
     else refreshRequested = false;
   }
@@ -234,15 +242,16 @@ async function act(item, action, group = false, alternative = 0) {
 
 function scheduleRefresh() {
   if (!reviewing || document.hidden || sensitivity && !sensitivity.signal) return;
-  if (webHost && mode === "document") return; // Moving to a suggestion retains the document list.
+  // Go to text can raise DocumentSelectionChanged before Word confirms the
+  // selection. It should not invalidate a full-document review on either host.
+  if (mode === "document") return;
   if (busy) {
     refreshRequested = true;
     session.invalidate();
     return;
   }
-  if (mode === "document") return;
   session.invalidate();
-  for (const button of list.querySelectorAll("button")) button.disabled = true;
+  setControlsDisabled(false);
   clearTimeout(timer);
   timer = setTimeout(refresh, 250);
 }
@@ -267,12 +276,14 @@ async function refresh() {
   render(null);
   status.textContent = mode === "document" ? "Checking the document body…" : "Checking nearby paragraphs…";
   try {
-    const permission = await sensitivity?.begin();
     const account = accountRevision;
+    const permission = await sensitivity?.begin();
+    if (!reviewing || account !== accountRevision || document.hidden) return;
     const guide = await loadGuide();
     if (permission) await sensitivity.verify(permission);
-    if (account !== accountRevision || document.hidden) return;
+    if (!reviewing || account !== accountRevision || document.hidden) return;
     const snapshot = await session.refresh(mode, guide, webHost && mode === "document" ? sectionStarts.at(-1) : 0);
+    if (!reviewing || account !== accountRevision || document.hidden) return;
     if (snapshot) render(snapshot);
     else status.textContent = webHost && mode === "document" ? "Refresh the section to review it again." :
       "Place the cursor in the document body and review again.";
@@ -348,7 +359,7 @@ async function initializeWordFeatures(host, platform) {
   else {
     connectReports(adapter.authorship, sensitivity);
   }
-  session = new ReviewSession(adapter, checkerWorker(), crypto.randomUUID());
+  session = new ReviewSession(adapter, createReviewChecker(sensitivity), crypto.randomUUID());
   loadGuide = connectGuide(() => {
     accountRevision++;
     reviewing = false;
@@ -396,12 +407,11 @@ async function initializeWordFeatures(host, platform) {
     if (document.hidden) {
       clearTimeout(timer);
       session.invalidate();
-      if (webHost) {
-        lastSection = null;
-        render(null);
-        status.textContent = mode === "document" ? "Refresh the section to continue review." : "";
-        if (!busy) void session.clear().catch(() => {});
-      }
+      lastSection = null;
+      render(null);
+      status.textContent = mode === "document" && reviewing ?
+        (webHost ? "Refresh the section to continue review." : "Review the document again to continue.") : "";
+      if (!busy) void session.clear().catch(() => {});
     } else {
       setControlsDisabled(busy);
       scheduleRefresh();

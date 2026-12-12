@@ -17,6 +17,7 @@ public sealed partial class MainWindow
     private PreferenceSnapshot writingSnapshot = new(1, PreferenceState.Empty().Read());
     private int accountGeneration;
     private bool syncing;
+    private bool syncRequested;
     private bool connecting;
 
     private void InitializePreferences(string directory)
@@ -25,7 +26,7 @@ public sealed partial class MainWindow
         ProofreadingLanguage.ItemsSource = PreferenceState.Languages.Select(language => language.Label).ToArray();
         Dialect.SelectionChanged += (_, _) => UpdateEnglishControls();
         ProofreadingLanguage.SelectionChanged += (_, _) => UpdateEnglishControls();
-        SavedAccounts.SelectionChanged += (_, _) => SwitchTypeOnAccount.IsEnabled = SavedAccounts.SelectedIndex >= 0;
+        SavedAccounts.SelectionChanged += (_, _) => UpdateAccountControls();
         try
         {
             profiles = new PreferenceProfiles(directory);
@@ -33,6 +34,7 @@ public sealed partial class MainWindow
         }
         catch (Exception error) when (IsPreferenceError(error))
         {
+            UpdateAccountControls();
             WritingStatus.Text = "TypeOn couldn’t load your saved preferences.";
             return;
         }
@@ -68,6 +70,7 @@ public sealed partial class MainWindow
             revision++;
             InvalidateInference();
             ResetSampleAnalysis();
+            ScheduleLiveCheck();
             underline?.Update(null);
             focusMonitor.Invalidate();
 
@@ -86,8 +89,7 @@ public sealed partial class MainWindow
                 "Using preferences stored on this device.";
             SavedAccounts.ItemsSource = profiles.Accounts.Select(account => $"{account.Id} ({new Uri(account.Endpoint).Authority})").ToArray();
             SavedAccounts.SelectedIndex = profiles.Active is { } active ? Array.IndexOf(profiles.Accounts.ToArray(), active) : -1;
-            SavedAccounts.IsEnabled = profiles.Accounts.Count > 0;
-            SyncTypeOnAccount.IsEnabled = DisconnectTypeOnAccount.IsEnabled = profiles.Active is not null;
+            UpdateAccountControls();
             ResetAccountTools();
         }
     }
@@ -176,17 +178,41 @@ public sealed partial class MainWindow
         }
     }
 
+    private void UpdateAccountControls()
+    {
+        bool available = profiles is not null && !connecting;
+        ConnectTypeOnAccount.IsEnabled = SyncAddress.IsEnabled = AccountId.IsEnabled = AccessKey.IsEnabled = available;
+        SavedAccounts.IsEnabled = available && profiles?.Accounts.Count > 0;
+        SwitchTypeOnAccount.IsEnabled = SavedAccounts.IsEnabled && SavedAccounts.SelectedIndex >= 0;
+        SyncTypeOnAccount.IsEnabled = DisconnectTypeOnAccount.IsEnabled = available && profiles?.Active is not null;
+    }
+
     private async void ConnectPreferenceAccount(object sender, RoutedEventArgs args)
     {
         if (profiles is null || connecting)
             return;
+        string key = AccessKey.Password;
+        AccessKey.Password = "";
+        ConnectionStatus.Visibility = Visibility.Visible;
+        var validation = PreferenceConnection.Validate(SyncAddress.Text, AccountId.Text, key, out var account);
+        if (validation is not null)
+        {
+            ConnectionStatus.Text = validation.Message;
+            Microsoft.UI.Xaml.Controls.Control field = validation.Field switch
+            {
+                ConnectionField.Address => SyncAddress,
+                ConnectionField.AccountId => AccountId,
+                _ => AccessKey,
+            };
+            field.Focus(FocusState.Keyboard);
+            return;
+        }
+        ArgumentNullException.ThrowIfNull(account);
         connecting = true;
+        UpdateAccountControls();
+        ConnectionStatus.Text = "Connecting…";
         try
         {
-            var account = PreferenceAccount.Create(SyncAddress.Text, AccountId.Text.Trim());
-            string key = AccessKey.Password;
-            AccessKey.Password = "";
-            SyncStatus.Text = "Connecting…";
             var remote = await sync.ExchangeAsync(account, key, PreferenceState.Empty(), preferenceLifetime.Token);
             if (preferenceLifetime.IsCancellationRequested)
                 return;
@@ -195,16 +221,19 @@ public sealed partial class MainWindow
             SwitchProfile(account);
             profiles.Merge(account, remote);
             PublishPreferences();
-            SyncStatus.Text = "Account connected.";
+            ConnectionStatus.Visibility = Visibility.Collapsed;
         }
         catch (Exception error) when (IsPreferenceError(error))
         {
             if (!preferenceLifetime.IsCancellationRequested)
-                SyncStatus.Text = "TypeOn couldn’t connect. Check the service address, account ID and access key.";
+                ConnectionStatus.Text = "TypeOn couldn't connect. Check the service address, account ID and access key.";
+            return;
         }
         finally
         {
             connecting = false;
+            if (!preferenceLifetime.IsCancellationRequested)
+                UpdateAccountControls();
         }
         await SyncPreferences();
     }
@@ -259,6 +288,7 @@ public sealed partial class MainWindow
     private void SwitchProfile(PreferenceAccount? account)
     {
         profiles!.Switch(account);
+        ConnectionStatus.Visibility = Visibility.Collapsed;
         accountGeneration++;
         DropSharedDraft("Account changed. Open a shared draft with the current account.");
         guidedWriting?.Close();
@@ -276,8 +306,15 @@ public sealed partial class MainWindow
 
     private async Task SyncPreferences()
     {
-        if (syncing || connecting || profiles?.Active is not { } account || preferenceLifetime.IsCancellationRequested)
+        if (connecting || profiles?.Active is not { } account || preferenceLifetime.IsCancellationRequested)
             return;
+        // Send one fresh snapshot for changes requested during the current exchange.
+        if (syncing)
+        {
+            syncRequested = true;
+            return;
+        }
+        syncRequested = false;
         int generation = accountGeneration;
         syncing = true;
         try
@@ -299,7 +336,7 @@ public sealed partial class MainWindow
         {
             syncing = false;
         }
-        if (generation != accountGeneration)
+        if (syncRequested || generation != accountGeneration)
             await SyncPreferences();
     }
 

@@ -10,6 +10,18 @@ public partial class App : Application
 {
     private MainWindow? window;
     private Mutex? instance;
+    private EventWaitHandle? reopen;
+    private RegisteredWaitHandle? reopenWait;
+
+    private void ReleaseInstance()
+    {
+        reopenWait?.Unregister(null);
+        reopenWait = null;
+        reopen?.Dispose();
+        reopen = null;
+        instance?.Dispose();
+        instance = null;
+    }
 
     public App() => InitializeComponent();
 
@@ -29,11 +41,14 @@ public partial class App : Application
             preferencesArgument["--preferences-dir=".Length..];
         string profile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(preferencesPath)).ToUpperInvariant();
         string identity = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profile)));
+        // Create the signal before taking the instance lock so a launch during
+        // startup is retained. The signal carries no arguments or draft data.
+        reopen = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\TypeOn.Reopen.{identity}");
         instance = new Mutex(initiallyOwned: false, $@"Local\TypeOn.Desktop.{identity}", out bool firstInstance);
         if (!firstInstance)
         {
-            instance.Dispose();
-            instance = null;
+            reopen.Set();
+            ReleaseInstance();
             Exit();
             return;
         }
@@ -54,19 +69,25 @@ public partial class App : Application
             window = new MainWindow(new AppExclusions(exclusionsPath), excludedApps, trace, preferencesPath,
                 checkingEnabled: !arguments.Contains("--checking-off", StringComparer.Ordinal), domains, redact,
                 reviewTaskbarForQa: arguments.Contains("--qa-review-window", StringComparer.Ordinal));
-            window.Closed += (_, _) =>
+            window.Closed += (_, _) => ReleaseInstance();
+            var queue = window.DispatcherQueue;
+            reopenWait = ThreadPool.RegisterWaitForSingleObject(reopen, (_, _) =>
             {
-                instance?.Dispose();
-                instance = null;
-            };
+                queue.TryEnqueue(() =>
+                {
+                    if (instance is not null)
+                        window.ReopenLauncher();
+                });
+            }, null, Timeout.Infinite, executeOnlyOnce: false);
             window.InitializeTray();
             if (arguments.Contains("--workspace", StringComparer.Ordinal))
                 window.OpenWorkspace();
+            else if (arguments.Contains("--write", StringComparer.Ordinal))
+                window.OpenWritingDesk();
         }
         catch (Exception error)
         {
-            instance?.Dispose();
-            instance = null;
+            ReleaseInstance();
             trace?.Policy("AppLaunchFailed", error is Microsoft.UI.Xaml.Markup.XamlParseException
                 ? $"{error.GetType().Name}: {error.Message.Replace('\r', ' ').Replace('\n', ' ')}"
                 : error.GetType().Name);

@@ -19,6 +19,8 @@ internal sealed partial class ReviewWindow
     };
     private readonly Label popupTitle = CreateLabel("PopupTitle", "TypeOn");
     private readonly Label popupMark = CreateLabel("PopupMark", "\uE70F");
+    private readonly Button popupWidth = CreateButton("PopupWidth", "\uE8A7");
+    private bool expandedDesk;
     private readonly Button popupTheme = CreateButton("PopupTheme", "\uE706");
     private readonly Button popupClose = CreateButton("PopupClose", "×");
     private ContextMenuStrip? popupThemeMenu;
@@ -41,7 +43,7 @@ internal sealed partial class ReviewWindow
     {
         Controls.Add(popupSurface);
         popupSurface.Controls.AddRange([popupBody, popupRail, popupHeader]);
-        popupHeader.Controls.AddRange([popupMark, popupTitle, popupTheme, popupClose]);
+        popupHeader.Controls.AddRange([popupMark, popupTitle, popupWidth, popupTheme, popupClose]);
         popupBody.Controls.AddRange([popupSuggestions, popupPageHost]);
         popupSuggestions.Controls.Add(popupEmptyView);
         popupEmptyView.Controls.AddRange([popupEmptyTitle, popupEmptyCard]);
@@ -57,6 +59,14 @@ internal sealed partial class ReviewWindow
             args.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             args.Graphics.DrawPath(stroke, outline);
         };
+        popupWidth.Click += (_, _) =>
+        {
+            if (launcherDock is null || popupNeedsActivation || revealingLauncher)
+                return;
+            expandedDesk = !expandedDesk;
+            RefreshLauncherPlacement();
+        };
+        popupWidth.Paint += PaintHeaderButton;
         popupClose.AccessibleName = "Close TypeOn popup";
         popupTheme.AccessibleName = "Change theme";
         popupHints.SetToolTip(popupClose, popupClose.AccessibleName);
@@ -67,7 +77,7 @@ internal sealed partial class ReviewWindow
         popupTitleFont = new Font(Font.FontFamily, 12, FontStyle.Bold);
         popupIconFont = new Font("Segoe MDL2 Assets", 13);
         popupTitle.Font = popupTitleFont;
-        popupMark.Font = popupTheme.Font = popupIconFont;
+        popupMark.Font = popupWidth.Font = popupTheme.Font = popupIconFont;
         popupHeader.Paint += (_, args) =>
         {
             using var line = new Pen(InlineCardPalette.For(reviewDark).Border);
@@ -80,9 +90,9 @@ internal sealed partial class ReviewWindow
             args.Graphics.DrawLine(line, 0, 0, 0, popupRail.ClientSize.Height);
         };
 
-        Add(LauncherDestination.Chat, "Chat", '\uE8BD');
-        Add(LauncherDestination.Suggestions, "Suggestions", '\uE9D5');
         Add(LauncherDestination.Proofread, "Proofread", '\uE70F');
+        Add(LauncherDestination.Suggestions, "Suggestions", '\uE9D5');
+        Add(LauncherDestination.Chat, "Chat", '\uE8BD');
         Add(LauncherDestination.WritingTools, "Writing tools", '\uE8A5');
         popupRail.Controls.Add(popupRailDivider);
         Add(LauncherDestination.Preferences, "Preferences", '\uE713');
@@ -178,10 +188,10 @@ internal sealed partial class ReviewWindow
         launcherCategory = "";
         UpdateThemeHint(next.GetAppearance());
         popupPage = LauncherDestination.Suggestions;
+        popupTitle.Text = "TypeOn";
         launcherDock = next.Anchor;
         popupEmpty.Text = "No suggestions in the current draft.";
         Text = "TypeOn Floating Popup";
-        popupIcons[LauncherDestination.GetStarted].Visible = next.ShowGetStarted;
         popupSurface.Visible = popupHeader.Visible = popupRail.Visible = popupBody.Visible = true;
     }
 
@@ -319,6 +329,9 @@ internal sealed partial class ReviewWindow
         if (DeferUntilLauncherEntranceEnds(() => SelectLauncherPage(page, focus, navigate)))
             return;
         popupPage = page;
+        popupTitle.Text = "TypeOn   /   " + popupIcons[page].AccessibleName;
+        foreach (var (destination, button) in popupIcons)
+            button.AccessibleDescription = page == destination ? "Current page" : null;
         bool suggestionsPage = page == LauncherDestination.Suggestions;
         popupSuggestions.Visible = suggestionsPage;
         ReviewSurface.Visible = open && suggestionsPage;
@@ -348,6 +361,15 @@ internal sealed partial class ReviewWindow
         SetForegroundWindow(Handle);
     }
 
+    internal void RefreshLauncherPlacement()
+    {
+        if (IsDisposed || popup is null || launcherDock is not { } anchor)
+            return;
+        PlaceLauncherPopup(anchor);
+        if (open)
+            FitContents(Math.Max(1, ClientSize.Width - popupRail.Width), Math.Max(96, GetDpiForWindow(Handle)));
+    }
+
     private void PlaceLauncherPopup(Rectangle anchor)
     {
         var display = Screen.FromRectangle(anchor);
@@ -356,7 +378,12 @@ internal sealed partial class ReviewWindow
             Location = work.Location;
         uint dpi = Math.Max(96, GetDpiForWindow(Handle));
         int Scale(int dip) => (int)((dip * dpi + 48) / 96);
-        Bounds = FloatingPlacement.DockedPanel(work, Scale(585));
+        popupWidth.Visible = work.Width > Scale(585);
+        popupWidth.AutoSize = false;
+        popupWidth.Text = expandedDesk ? "\uE92E" : "\uE8A7";
+        popupWidth.AccessibleName = expandedDesk ? "Use compact view" : "Expand workspace";
+        popupHints.SetToolTip(popupWidth, popupWidth.AccessibleName);
+        Bounds = FloatingPlacement.DockedPanel(work, Scale(expandedDesk ? 1080 : 585));
         popupSurface.Bounds = ClientRectangle;
         popupHeader.Height = Scale(42);
         popupRail.Width = Scale(54);
@@ -376,6 +403,11 @@ internal sealed partial class ReviewWindow
         popupClose.SetBounds(ClientSize.Width - Scale(41), Scale(6), Scale(31), Scale(29));
         popupTheme.AutoSize = false;
         popupTheme.SetBounds(popupClose.Left - Scale(37), popupClose.Top, popupClose.Width, popupClose.Height);
+        popupWidth.SetBounds(popupTheme.Left - Scale(37), popupTheme.Top, popupTheme.Width, popupTheme.Height);
+        popupTitle.AutoSize = false;
+        popupTitle.AutoEllipsis = true;
+        int firstControl = work.Width > Scale(585) ? popupWidth.Left : popupTheme.Left;
+        popupTitle.Size = new Size(Math.Max(1, firstControl - popupTitle.Left - Scale(6)), Scale(24));
         popupRailDivider.Size = new Size(Scale(30), Scale(1));
         popupRailDivider.Margin = new Padding(Scale(3), Scale(2), 0, Scale(8));
         foreach (Button icon in popupIcons.Values)
@@ -397,6 +429,8 @@ internal sealed partial class ReviewWindow
         popupTitle.ForeColor = popupMark.ForeColor = popupEmptyTitle.ForeColor = colors.Ink;
         popupEmpty.ForeColor = colors.Muted;
         StyleInlineButton(popupClose, primary: false, outline: false, colors);
+        StyleInlineButton(popupWidth, primary: false, outline: false, colors);
+        SetRoundedAction(popupWidth);
         StyleInlineButton(popupTheme, primary: false, outline: false, colors);
         SetRoundedAction(popupClose);
         SetRoundedAction(popupTheme);

@@ -5,7 +5,7 @@ use crate::{
     dialect::Dialect,
     text::{Word, preserve_case},
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const MAX_REPLACEMENTS: usize = 4;
 const MAX_SUGGESTION_TIER: u8 = 60;
@@ -45,14 +45,61 @@ fn lookup(word: &str) -> Option<&'static Lexeme> {
     Some(&entries[index])
 }
 
-fn known(word: &str) -> bool {
-    lookup(word).is_some()
+// Accept modern terms without promoting them as corrections for other words.
+fn modern_term(word: &str) -> bool {
+    matches!(
+        word,
+        "app"
+            | "apps"
+            | "asap"
+            | "faq"
+            | "faqs"
+            | "backend"
+            | "backends"
+            | "frontend"
+            | "frontends"
+            | "repo"
+            | "repos"
+            | "wifi"
+            | "bio"
+            | "bios"
+            | "vpn"
+            | "vpns"
+            | "api"
+            | "apis"
+            | "usb"
+            | "url"
+            | "urls"
+            | "otp"
+            | "otps"
+            | "json"
+            | "yaml"
+            | "csv"
+            | "css"
+            | "ios"
+            | "sdk"
+            | "sdks"
+            | "pdf"
+            | "pdfs"
+            | "html"
+            | "xml"
+            | "http"
+            | "https"
+            | "sql"
+    )
+}
+
+pub(crate) fn known(word: &str) -> bool {
+    modern_term(word.strip_suffix("'s").unwrap_or(word))
+        || lookup(word).is_some()
         || word
             .strip_suffix("'s")
             .is_some_and(|base| lookup(base).is_some())
 }
 
 pub fn check(
+    text: &str,
+    punctuation: bool,
     words: &[Word<'_>],
     dialect: Dialect,
     personal_words: &[String],
@@ -62,7 +109,20 @@ pub fn check(
         .iter()
         .map(|word| word.to_lowercase().replace('’', "'"))
         .collect();
-    for token in words {
+    // Never retain user terms across requests or between profiles. Cache misses too.
+    let mut cache = HashMap::<&str, Vec<String>>::new();
+    for (index, token) in words.iter().enumerate() {
+        let previous = index.checked_sub(1).map(|i| &words[i]);
+        let starts_sentence = previous
+            .is_some_and(|p| crate::punctuation::starts_sentence(&text[p.end..token.start], p));
+        // A title-cased form inside prose may be a surname (for example, Dr. Teh).
+        if !token.is_lowercase()
+            && token.start != 0
+            && !text[..token.start].ends_with(['\n', '\r'])
+            && !starts_sentence
+        {
+            continue;
+        }
         if personal.contains(&token.lower) || dialect.local_word(&token.lower) {
             continue;
         }
@@ -79,7 +139,79 @@ pub fn check(
                 continue;
             }
         }
-        if !(3..=32).contains(&token.text.len())
+        if let Some(preferred) = common_typo(&token.lower)
+            && (token.is_lowercase() || token.text == crate::text::capitalize(&token.lower))
+        {
+            let cased = |candidate: &str| {
+                if punctuation && starts_sentence {
+                    crate::text::capitalize(candidate)
+                } else {
+                    preserve_case(token.text, candidate)
+                }
+            };
+            let mut ranked = vec![cased(preferred)];
+            let alternatives = cache
+                .entry(&token.lower)
+                .or_insert_with(|| replacements(&token.lower, dialect));
+            ranked.extend(
+                alternatives
+                    .iter()
+                    .filter(|candidate| candidate.as_str() != preferred)
+                    .take(MAX_REPLACEMENTS - 1)
+                    .map(|candidate| cased(candidate)),
+            );
+            edits.push(Edit {
+                range: token.range(),
+                rule: "spelling.unknown-word",
+                category: "spelling",
+                replacements: ranked,
+                explanation: if preferred == "a lot" {
+                    "Write “a lot” as two words when describing an amount."
+                } else {
+                    "This looks like a common misspelling. Check the suggested spelling."
+                }
+                .into(),
+            });
+            continue;
+        }
+        // A disabled apostrophe fix must not return as a spelling edit, including
+        // unrelated alternatives such as "five" for "ive".
+        if crate::context::modal_contraction(&token.lower).is_some()
+            || !punctuation
+                && matches!(
+                    token.lower.as_str(),
+                    "ive"
+                        | "youve"
+                        | "weve"
+                        | "theyve"
+                        | "youre"
+                        | "theyre"
+                        | "hows"
+                        | "dont"
+                        | "didnt"
+                        | "doesnt"
+                        | "couldnt"
+                        | "shouldnt"
+                        | "wouldnt"
+                        | "isnt"
+                        | "arent"
+                        | "wasnt"
+                        | "werent"
+                        | "hasnt"
+                        | "havent"
+                        | "hadnt"
+                        | "mustnt"
+                        | "mightnt"
+                        | "neednt"
+                )
+        {
+            continue;
+        }
+        // First-person contractions are corrected by the capitalization rule.
+        // Never turn "i'll" into "ill" or "i'd" into "id" when that rule is off.
+        if crate::punctuation::first_person_contraction(&token.lower)
+            || token.lower == "cafe"
+            || !(3..=32).contains(&token.text.len())
             || !token.is_lowercase()
             || !token
                 .lower
@@ -90,10 +222,23 @@ pub fn check(
             continue;
         }
 
-        let mut ranked = replacements(&token.lower, dialect);
+        let mut ranked = if let Some(previous) = cache.get(token.lower.as_str()) {
+            previous.clone()
+        } else {
+            let candidates = replacements(&token.lower, dialect);
+            if cache.len() < 256 {
+                cache.insert(&token.lower, candidates.clone());
+            }
+            candidates
+        };
         if token.text.contains('’') {
             for replacement in &mut ranked {
                 *replacement = replacement.replace('\'', "’");
+            }
+        }
+        if punctuation && starts_sentence {
+            for candidate in &mut ranked {
+                *candidate = crate::text::capitalize(candidate);
             }
         }
         if !ranked.is_empty() {
@@ -103,15 +248,41 @@ pub fn check(
                 category: "spelling",
                 replacements: ranked,
                 explanation:
-                    "Check this spelling. Alternatives are ranked by similarity and word-list tier."
+                    "This spelling is unfamiliar. Choose a similar word or add it to your dictionary."
                         .into(),
             });
         }
     }
 }
 
+// Only extend checking to title case for high-confidence errors. Preserve names and acronyms.
+fn common_typo(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "alot" => "a lot",
+        "teh" => "the",
+        "maintanance" | "maintenence" => "maintenance",
+        "definately" | "definatly" | "definetly" => "definitely",
+        "seperate" => "separate",
+        "recipts" => "receipts",
+        "occured" => "occurred",
+        "embarass" => "embarrass",
+        "accomodate" | "acommodate" => "accommodate",
+        "neccessary" | "necesary" => "necessary",
+        "sucessful" | "successfull" => "successful",
+        "tommorow" | "tomorow" => "tomorrow",
+        "writting" => "writing",
+        _ => return None,
+    })
+}
+
 fn replacements(word: &str, dialect: Dialect) -> Vec<String> {
     let original = word.as_bytes();
+    // Productive verbs are often missing from the word list. Keep a plausible
+    // stem intact unless there is a strong typo signal, such as a doubled letter.
+    let derived_ing = word
+        .strip_suffix("ing")
+        .is_some_and(|stem| stem.len() >= 4 && !stem.ends_with('e') && known(stem));
+    let past_tense = word.len() >= 6 && word.ends_with("ed");
     let mut candidates = Vec::new();
     let mut buffer = Vec::with_capacity(original.len() + 1);
     let mut consider = |bytes: &[u8], cost: u8| {
@@ -122,7 +293,22 @@ fn replacements(word: &str, dialect: Dialect) -> Vec<String> {
                     || (entry.regions & dialect as u8 != 0
                         && dialect.spelling(candidate).is_none()))
         }) {
-            candidates.push((entry.tier + cost, cost, entry.word));
+            // Avoid obscure guesses based only on a weak substitution or deletion.
+            if (cost >= 6 && entry.tier >= 50) || (derived_ing && cost > 2) {
+                return;
+            }
+            // A literal "ed" also occurs in roots such as "need" and "succeed".
+            // Prefer a genuine inflection over those roots on ambiguous edits.
+            let regular_past = past_tense
+                && candidate.ends_with("ed")
+                && (candidate.strip_suffix("ed").is_some_and(known)
+                    || candidate.strip_suffix('d').is_some_and(known));
+            let suffix_penalty = if past_tense && !regular_past && cost > 0 {
+                12
+            } else {
+                0
+            };
+            candidates.push((entry.tier + cost + suffix_penalty, cost, entry.word));
         }
     };
 

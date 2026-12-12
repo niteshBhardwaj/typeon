@@ -6,6 +6,8 @@ Publish the self-contained x64 app. Sign the Windows release binaries before cre
 dotnet publish apps/windows/WritingAssistant/WritingAssistant.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -o ./payload
 ```
 
+Signing, installation and detection all check the self-contained .NET desktop runtime, application assemblies, compiled XAML, both WinUI theme dictionaries, accessibility client and bundled notices. A missing or empty required file fails the check. Detection also checks the XBF headers and runtime configuration. To repair an incomplete installation, install the same approved version again. The installer verifies the publisher and the signed inventory before replacing any files.
+
 On the signing machine, pass the code-signing certificate with its private key available through the approved signing provider. The script creates an embedded CMS signature in `payload/TypeOn.release.p7m` that binds the release version to the SHA-256 inventory of every payload file.
 
 ```powershell

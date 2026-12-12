@@ -14,6 +14,39 @@ public sealed class PreferenceTests
     private static readonly string Word = PreferenceState.DictionaryKey("Writng")!;
 
     [TestMethod]
+    public void InvalidConnectionShowsTheFieldToFixAndNeverReturnsAnAccount()
+    {
+        string validKey = new('x', 43);
+        foreach (var (address, id, key, field) in new[]
+        {
+            ("", "", "", ConnectionField.Address),
+            (First.Endpoint, "Upper Case", validKey, ConnectionField.AccountId),
+            ("http://sync.example.test", "first", validKey, ConnectionField.Address),
+            ("https://sync.example.test/path", "first", validKey, ConnectionField.Address),
+            (First.Endpoint, "first", "", ConnectionField.AccessKey),
+            (First.Endpoint, "first", validKey + " ", ConnectionField.AccessKey),
+        })
+        {
+            var error = PreferenceConnection.Validate(address, id, key, out var account);
+            Assert.IsNull(account);
+            Assert.IsNotNull(error);
+            Assert.AreEqual(field, error.Field);
+            Assert.DoesNotContain(validKey, error.Message);
+        }
+    }
+
+    [TestMethod]
+    public void ConnectionTrimsAddressAndIdAndDoesNotRetainTheKey()
+    {
+        string key = new('x', 43);
+        var error = PreferenceConnection.Validate(" " + First.Endpoint + " ", " first ", key, out var account);
+        Assert.IsNull(error);
+        Assert.IsNotNull(account);
+        Assert.AreEqual(First, account);
+        Assert.DoesNotContain(key, account.ToString());
+    }
+
+    [TestMethod]
     public void WindowsProfilesPersistSeparatelyAndLateAccountRepliesAreIgnored()
     {
         using var sandbox = new ProfileDirectory();

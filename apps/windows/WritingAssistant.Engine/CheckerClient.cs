@@ -75,7 +75,10 @@ public sealed class CheckerClient : IDisposable
 
         foreach (Suggestion suggestion in result.Suggestions)
         {
-            if (suggestion.Start < 0 || suggestion.End <= suggestion.Start || suggestion.End > request.Text.Length ||
+            if (suggestion is null || suggestion.Replacements is not { Length: > 0 } ||
+                suggestion.Replacements.Any(item => item is null) ||
+                suggestion.Start < 0 || suggestion.End <= suggestion.Start || suggestion.End > request.Text.Length ||
+                char.IsLowSurrogate(request.Text[suggestion.Start]) || char.IsHighSurrogate(request.Text[suggestion.End - 1]) ||
                 !request.Text.AsSpan(suggestion.Start, suggestion.End - suggestion.Start).SequenceEqual(suggestion.Original))
             {
                 throw new InvalidDataException("The checker returned a suggestion outside its original text.");

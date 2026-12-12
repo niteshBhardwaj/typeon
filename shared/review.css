@@ -1,0 +1,72 @@
+/* Shared by packaged Word, Docs and browser companion pages. */
+:root {
+  color-scheme: light dark;
+  --canvas: #f2f6f5;
+  --card: white;
+  --ink: #182d2b;
+  --muted: #496460;
+  --line: #bdceca;
+  --control-line: #728985;
+  --accent: #00695c;
+  --accent-text: white;
+  font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+  accent-color: var(--accent);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #101b1d;
+    --card: #192729;
+    --ink: #f0f9f7;
+    --muted: #b0c6c1;
+    --line: #526b6b;
+    --control-line: #839b96;
+    --accent: #70e1c5;
+    --accent-text: #06352f;
+  }
+}
+body { background: var(--canvas); color: var(--ink); overflow-wrap: anywhere; }
+h1, h2 { text-wrap: balance; line-height: 1.25; letter-spacing: -.02em; }
+.typeon-label { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: .1em; margin: 0 0 6px; }
+button, select, textarea, input:not([type=checkbox],[type=radio]) {
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  padding: .44rem .74rem;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+button { cursor: pointer; font-weight: 600; }
+button:disabled { cursor: default; opacity: .65; }
+button:enabled:hover { border-color: var(--accent); }
+button.primary, button#review, button.accept, button#enable {
+  background: var(--accent); color: var(--accent-text); border-color: var(--accent);
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#results > li, #suggestions > li, #consistency > li, .review-box {
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  margin: 12px 0; padding: 14px; overflow-wrap: anywhere;
+}
+#scope, .context, .category, #status, #authorship small { color: var(--muted); }
+.category { font-weight: 650; }
+:is(#results, #suggestions) label { display: block; font-weight: 600; margin: .6rem 0; }
+:is(#results, #suggestions) select { display: block; width: 100%; margin-top: .25rem; font-weight: 400; }
+:is(#results, #suggestions) .wording { white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(#results, #suggestions) .wording[aria-live] { border-inline-start: 3px solid var(--accent); padding-inline-start: .65rem; }
+summary { padding-block: 4px; cursor: pointer; }
+@media (prefers-reduced-motion: no-preference) {
+  button { transition: transform .12s ease-out, border-color .12s, filter .12s; }
+  button:enabled:active { transform: scale(.97); }
+  button:enabled:hover { filter: brightness(.95); }
+  #results > li, #suggestions > li, details[open] > :not(summary), .review-box {
+    animation: typeon-enter .16s ease-out;
+  }
+  @keyframes typeon-enter { from { opacity: .6; transform: translateY(3px); } }
+}
+@media (forced-colors: active) {
+  button, button.primary, button.accept, button#review, button#enable { border-color: ButtonText; }
+  button:disabled { color: GrayText; opacity: 1; }
+  :focus-visible { outline-color: Highlight; }
+}

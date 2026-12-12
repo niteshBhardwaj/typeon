@@ -31,7 +31,7 @@ public sealed partial class MainWindow
     private LauncherPopup CreateLauncherPopup(Rectangle anchor)
     {
         LauncherPopup popup = null!;
-        popup = new(anchor, DesktopNav.MenuItems.Contains(FirstUseDestination),
+        popup = new(anchor,
             DisplayLauncherPage, () => appearanceMode, SelectAppearance, () => LauncherPopupClosed(popup));
         return popup;
     }
@@ -65,8 +65,8 @@ public sealed partial class MainWindow
         {
             if (destination == LauncherDestination.Chat)
                 OpenChat();
-            else if (ItemForLauncherPage(destination) is { } item)
-                ShowDesktopPage(item);
+            else
+                ShowDesktopPage(destination);
         }
         finally { navigatingLauncher = false; }
     }
@@ -99,31 +99,6 @@ public sealed partial class MainWindow
     {
         launcherShuttingDown = true;
         launcherReview?.Destroy();
-    }
-
-    private NavigationViewItem? ItemForLauncherPage(LauncherDestination destination) => destination switch
-    {
-        LauncherDestination.Proofread => ProofreadDestination,
-        LauncherDestination.WritingTools => ToolsDestination,
-        LauncherDestination.Preferences => PreferencesDestination,
-        LauncherDestination.Privacy => PrivacyDestination,
-        LauncherDestination.Connections => ConnectionsDestination,
-        LauncherDestination.GetStarted => FirstUseDestination,
-        _ => null,
-    };
-
-    private void SyncLauncherPage(NavigationViewItem item)
-    {
-        if (launcherIsland is null || navigatingLauncher)
-            return;
-        foreach (var destination in Enum.GetValues<LauncherDestination>())
-        {
-            if (ReferenceEquals(ItemForLauncherPage(destination), item))
-            {
-                launcherReview?.SelectLauncherPage(destination, focus: false, navigate: false);
-                return;
-            }
-        }
     }
 
     private nint WritingSurfaceHandle => launcherReview is { HasLauncherPopup: true } popup

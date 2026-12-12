@@ -1,4 +1,5 @@
 import { sameGuide } from "./guide-pane.mjs";
+import { SensitivityDenied } from "./sensitivity.mjs";
 
 const RESULT_KEYS = ["schemaVersion", "editorId", "paragraphId", "revision", "preferencesVersion"];
 const MAX_GROUP_CHANGES = 48;
@@ -8,6 +9,62 @@ export const CONSISTENCY_LABELS = {
   "consistency.quotation-marks": "Quotation marks",
   "consistency.email-hyphenation": "Email spelling",
 };
+
+// A stalled worker must release the pane so the next review can start fresh.
+// Never retry a captured paragraph automatically after losing the worker.
+export function createReviewChecker(sensitivity,
+    createWorker = () => new Worker(new URL("./checker-worker.mjs", import.meta.url), { type: "module" }),
+    timeoutMs = 15_000) {
+  let next = 0;
+  const pending = new Map();
+  let worker;
+
+  function stop(reason) {
+    const old = worker;
+    worker = undefined;
+    old?.terminate();
+    for (const entry of pending.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(reason);
+    }
+    pending.clear();
+  }
+
+  function start() {
+    const instance = createWorker();
+    instance.onmessage = ({ data }) => {
+      if (worker !== instance) return;
+      const entry = pending.get(data?.id);
+      if (!entry) return;
+      pending.delete(data.id);
+      clearTimeout(entry.timer);
+      if (data.error || !data.result) entry.reject(new Error("Checker could not analyze the paragraph"));
+      else entry.resolve(data.result);
+    };
+    instance.onerror = instance.onmessageerror = () => {
+      if (worker === instance) stop(new Error("Checker worker stopped"));
+    };
+    return instance;
+  }
+
+  sensitivity?.onChanged(state => {
+    if (state !== "allowed") stop(new SensitivityDenied());
+  });
+  return request => new Promise((resolve, reject) => {
+    if (sensitivity && !sensitivity.signal) { reject(new SensitivityDenied()); return; }
+    worker ??= start();
+    const id = ++next;
+    const timer = setTimeout(() => {
+      if (pending.has(id)) stop(new Error("Checker timed out"));
+    }, timeoutMs);
+    pending.set(id, { resolve, reject, timer });
+    try {
+      worker.postMessage({ id, request });
+    } catch (error) {
+      stop(error);
+    }
+  });
+}
 
 export class ReviewSession {
   #revision = 0;
@@ -71,8 +128,9 @@ export class ReviewSession {
         }
         supportsEnglishConsistency &&= !result.language || result.language === "en" || result.language === "und";
         for (const suggestion of result.suggestions) {
+          if (!validSpan(text, suggestion) || includesDeletion(deleted, suggestion.start, suggestion.end)) continue;
           const replacements = usableReplacements(suggestion);
-          if (validSpan(text, suggestion) && replacements.length && !includesDeletion(deleted, suggestion.start, suggestion.end)) {
+          if (replacements.length) {
             items.push({ ...suggestion, replacements, key: `${id}:${suggestion.occurrenceId}`, paragraph, text,
               paragraphNumber: scope.page ? Number(id) + 1 : undefined });
           }
@@ -89,9 +147,9 @@ export class ReviewSession {
         const text = ranges.map(range => range.text).join("\n");
         const result = await analyze({ ...requestFor("document-consistency", text), consistencyOnly: true });
         for (const suggestion of result.suggestions) {
-          const label = CONSISTENCY_LABELS[suggestion.ruleId];
-          if (suggestion.category !== "consistency" || !Object.hasOwn(CONSISTENCY_LABELS, suggestion.ruleId) ||
+          if (suggestion?.category !== "consistency" || !Object.hasOwn(CONSISTENCY_LABELS, suggestion.ruleId) ||
             !validSpan(text, suggestion)) continue;
+          const label = CONSISTENCY_LABELS[suggestion.ruleId];
           const range = ranges.find(range => suggestion.start >= range.start && suggestion.end <= range.end);
           const [replacement] = usableReplacements(suggestion);
           if (!range || replacement === undefined ||
@@ -109,7 +167,7 @@ export class ReviewSession {
         const annotationState = await this.adapter.annotate(scope, items, current);
         if (current()) {
           const consistency = [...groups.values()].filter(group => group.changes.length <= MAX_GROUP_CHANGES);
-          Object.assign(scope, { revision, items, annotationState, consistency, brandTones, guide,
+          Object.assign(scope, { revision, items, annotationState, consistency, brandTones, guide, dismissed: [],
             oversizedGroups: groups.size - consistency.length });
           this.#scope = scope;
           return scope;
@@ -121,47 +179,84 @@ export class ReviewSession {
     return null;
   }
 
-  async act(item, action, hasFocus, alternative = 0) {
+  get lastDismissal() {
+    return this.scope?.dismissed.at(-1);
+  }
+
+  async restore(dismissal, hasFocus) {
+    const scope = this.scope;
+    const current = () => this.scope === scope && hasFocus();
+    if (!scope || !dismissal || this.lastDismissal !== dismissal || !current()) return "stale";
+    const { group, item, index, annotated } = scope.dismissed.pop();
+    // Keep the claim until the underline is back or the list-only fallback is ready.
+    if (annotated) {
+      const state = await this.adapter.annotate(scope, [item], current);
+      if (this.scope !== scope) {
+        await this.adapter.removeAnnotations(scope, item);
+        return "stale";
+      }
+      scope.annotationState = state === "unavailable" ? state :
+        scope.annotations.size === scope.items.length + 1 ? "available" : "partial";
+    }
+    const entries = group ? scope.consistency : scope.items;
+    entries.splice(index, 0, item);
+    this.#claimed.delete(item.key);
+    return "restored";
+  }
+
+  choose(item, index) {
+    if (!this.scope?.items.includes(item) || this.#claimed.has(item.key) ||
+        !Number.isInteger(index) || index < 0 || index >= item.replacements.length) return false;
+    item.selectedAlternative = index;
+    return true;
+  }
+
+  async act(item, action, hasFocus, alternative = item.selectedAlternative ?? 0) {
     const scope = this.scope;
     const isCurrent = () => scope && this.scope === scope && hasFocus();
     if (!isCurrent() || !scope.items.includes(item) || this.#claimed.has(item.key)) return "stale";
     if (action === "select") return this.adapter.edit(item, isCurrent, "select");
 
+    if (action !== "dismiss" && (action !== "replace" || !this.choose(item, alternative))) return "unavailable";
     this.#claimed.add(item.key);
     if (action === "dismiss") {
+      const index = scope.items.indexOf(item);
+      const annotated = [...scope.annotations.values()].includes(item);
+      if (annotated) await this.adapter.removeAnnotations(scope, item);
+      if (this.scope !== scope) return "stale";
       scope.items = scope.items.filter(entry => entry !== item);
-      await this.adapter.removeAnnotations(scope, item);
+      scope.dismissed.push({ item, index, annotated, group: false });
       return "dismissed";
     }
 
     const replacement = item.replacements[alternative];
-    if (replacement === undefined) return "unavailable";
     const outcome = await this.adapter.edit({ ...item, replacement }, isCurrent);
-    if (outcome === "readonly" || outcome === "structured") {
-      this.#claimed.delete(item.key);
-      return outcome;
-    }
-    // A request may have reached Word even when the response was lost. Refresh before offering another edit.
-    this.invalidate();
-    return outcome;
+    return this.#finishEdit(scope, item.key, outcome);
   }
 
   async actOnConsistency(group, action, hasFocus) {
     const scope = this.scope;
     const isCurrent = () => scope && this.scope === scope && hasFocus();
     if (!isCurrent() || !scope.consistency.includes(group) || this.#claimed.has(group.key)) return "stale";
+    if (action !== "dismiss" && action !== "replace") return "unavailable";
     this.#claimed.add(group.key);
     if (action === "dismiss") {
+      scope.dismissed.push({ item: group, index: scope.consistency.indexOf(group), group: true });
       scope.consistency = scope.consistency.filter(entry => entry !== group);
       return "dismissed";
     }
     const result = await this.adapter.editGroup(group.changes, scope, isCurrent);
-    if (result === "readonly" || result === "structured") {
-      this.#claimed.delete(group.key);
-      return result;
+    return this.#finishEdit(scope, group.key, result);
+  }
+
+  #finishEdit(scope, key, outcome) {
+    // A new review owns its own claims, even when its occurrence keys are identical.
+    if (this.scope === scope) {
+      if (outcome === "readonly" || outcome === "structured") this.#claimed.delete(key);
+      // Word may have received the edit even when the response was lost.
+      else this.invalidate();
     }
-    this.invalidate();
-    return result;
+    return outcome;
   }
 
   annotationClicked(id) {
@@ -174,14 +269,18 @@ export class ReviewSession {
 }
 
 function usableReplacements({ replacements, original }) {
-  return Array.isArray(replacements) ? replacements.filter(value => typeof value === "string" && value !== original) : [];
+  return Array.isArray(replacements) ? [...new Set(replacements.filter(value =>
+    typeof value === "string" && value !== original && !/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(value)))] : [];
 }
 
 function includesDeletion(deleted, start, end) {
   return deleted && start < deleted.end && end > deleted.start;
 }
 
-function validSpan(text, { start, end, original }) {
-  return Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= text.length &&
-    text.slice(start, end) === original;
+function validSpan(text, suggestion) {
+  if (!suggestion) return false;
+  const { start, end, original, category, occurrenceId } = suggestion;
+  return typeof occurrenceId === "string" && occurrenceId.length > 0 &&
+    typeof category === "string" && category.length > 0 && Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= text.length &&
+    text.slice(start, end) === original && !/\p{Cs}/u.test(original);
 }

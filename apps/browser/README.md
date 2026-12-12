@@ -4,6 +4,18 @@ The companion runs the same Rust checker as TypeOn for Windows. It checks the
 focused paragraph on sites you enable. Text stays in the browser's extension
 process and is neither saved nor sent to an online checker.
 
+## Review from the keyboard
+
+Keep the caret in the editor. When the TypeOn badge appears, press Alt+Shift+R to
+open review or to request a Gmail check. With the card open, hold Alt+Shift and
+press Left or Right to navigate, O for another option, D to dismiss, U to
+restore, C to copy, or Enter to accept when available. Escape closes the card.
+Each occurrence keeps your chosen wording while you navigate, dismiss and
+restore suggestions in the current review. The card lists the available
+shortcuts and announces the selected wording and option number. For a removal,
+Accept deletes just the reviewed occurrence in a supported editor. If direct
+deletion is unavailable, remove the text manually in the editor.
+
 ## Build and load
 
 From the repository root, run `.\apps\browser\build.ps1`. It builds the Wasm
@@ -25,9 +37,19 @@ checker and creates `apps/browser/dist/chromium` and `apps/browser/dist/firefox`
    origin. Other origins stay off until you enable them. If you return the
    browser to desktop checking, first clear the checkbox in the companion.
 
+If the page, site exclusion or permissions change during setup, open the
+companion again and review the current site. If preferences cannot load, use
+**Retry loading preferences**. After a failed save, check the displayed state
+before continuing. A failed exclusion can leave checking enabled.
+
 The browser's permission dialog can cover every port on the hostname. The
 companion still checks only the exact enabled scheme, host, and port. The
 desktop exclusion is configured separately from the companion.
+
+Before reading an eligible field, the companion asks its background process
+to verify the host permission and saved site preferences. This request contains
+no editor text. If permission cannot be verified, checking stops. TypeOn
+checks again before displaying a result, copying a suggestion or making an edit.
 
 With the companion off, desktop checking in Chrome, Edge, and Firefox requires
 a verified multiline writing field. TypeOn skips single-line and unverified
@@ -44,7 +66,18 @@ the browser's native text edit command. Suggestions that cross formatting
 boundaries, edit links, or lack an available native edit route use **Copy
 suggestion**. Text inputs and textareas keep the badge and Copy action. The
 companion rechecks focus, site permission, and the text range before either
-action. Live formatting and Undo checks are pending. [Browser edit command](https://developer.mozilla.org/en-US/docs/Web/API/Document/execCommand)
+action. Copy keeps the current review open. In ordinary fields, moving the
+caret within the same unchanged line keeps your choices and dismissals.
+
+After you accept an edit in an ordinary rich text field, TypeOn checks the
+line again. If the text, formatting runs and site settings still match the
+expected change, the card remembers your choices for the remaining
+suggestions. Undo dismiss restores them in reverse dismissal order, even
+when an earlier correction moved the text. If a dismissed replacement is
+no longer offered, you can review the new suggestion. Typing, moving to
+another line or switching fields starts a fresh review. Gmail and Slack
+keep their separate draft rules. Live formatting and browser Undo checks
+are pending. [Browser edit command](https://developer.mozilla.org/en-US/docs/Web/API/Document/execCommand)
 
 Passwords, one-time codes, read-only and disabled fields, ignored elements,
 and embedded frames are outside automatic review. The companion skips a rich
@@ -55,8 +88,12 @@ Canvas editors still require a separate integration.
 
 | Host | How to open review | Available actions |
 | --- | --- | --- |
-| Gmail in English | Focus a supported compose body and choose **Check draft**. TypeOn reads the current line after that click. | Review and Copy. The route skips recipient and subject fields, signatures, quoted messages, and drafts with a recognized confidential-mode indicator. |
+| Gmail in English | Focus a supported compose body and choose **Check draft**. TypeOn reads the current line after that click. | Review, Accept for eligible text, and Copy. The route skips recipient and subject fields, signatures, quoted messages, and drafts with a recognized confidential-mode indicator. |
 | Slack in the browser | Focus the message field on `app.slack.com` after enabling the site. | Review and Copy. The route skips search, sent-message editing, and recognized mention and emoji controls. |
+
+Gmail shows **Checking draft…** while the checker is working. If it fails or
+takes longer than 15 seconds, choose **Check draft** to try again. TypeOn
+does not retry automatically or carry a result into a different draft.
 
 This build uses host-provided page markers to recognize the compose fields. If
 the markers are unavailable, TypeOn leaves the field unchecked. It checks the
@@ -67,7 +104,8 @@ thread composers is pending. [Gmail compose](https://support.google.com/mail/ans
 · [Gmail confidential mode](https://support.google.com/mail/answer/7674059?hl=en)
 · [Slack message fields](https://slack.com/help/articles/201457107-Send-and-read-messages-in-Slack)
 
-Run `node --test apps/browser/policy.test.mjs` after the build.
+After building, run `node --test apps/browser/*.test.mjs` for the content script,
+popup and packaged background checks.
 
 [Chrome unpacked extensions](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world)
 · [Edge extension sideloading](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)

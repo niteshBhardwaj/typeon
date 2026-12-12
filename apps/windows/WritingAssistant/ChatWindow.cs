@@ -82,8 +82,7 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
     internal void SetTheme(bool dark)
     {
         var colors = InlineCardPalette.For(dark);
-        canvas.Color = dark || System.Windows.Forms.SystemInformation.HighContrast
-            ? InlineCardPalette.ToXamlColor(colors.Canvas) : Color.FromArgb(255, 246, 248, 251);
+        canvas.Color = InlineCardPalette.ToXamlColor(colors.Canvas);
         surface.Color = InlineCardPalette.ToXamlColor(colors.Surface);
         inset.Color = InlineCardPalette.ToXamlColor(colors.Inset);
         stroke.Color = InlineCardPalette.ToXamlColor(colors.Border);

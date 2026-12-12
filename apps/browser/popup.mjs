@@ -1,54 +1,98 @@
 import { enableOrigin, excludeOrigin, hostPattern } from "./sites.mjs";
 
-const api = globalThis.browser ?? chrome;
-const { getOrigin, allowed, managedAllows, readSettings } = globalThis.TypeOnBrowserPolicy;
-const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-const origin = getOrigin(tab?.url);
-const desktop = document.querySelector("#desktop");
-const enable = document.querySelector("#enable");
-const exclude = document.querySelector("#exclude");
-const status = document.querySelector("#status");
-document.querySelector("#origin").textContent = origin ?? "This page is unavailable for review.";
+export async function connectPopup(api, document) {
+  const { getOrigin, allowed, managedAllows, readSettings, settingKeys, managedKeys } = globalThis.TypeOnBrowserPolicy;
+  const desktop = document.querySelector("#desktop");
+  const enable = document.querySelector("#enable");
+  const exclude = document.querySelector("#exclude");
+  const retry = document.querySelector("#retry");
+  const status = document.querySelector("#status");
+  const site = document.querySelector("#origin");
+  let tab, origin, excluded, busy = false, version = 0;
 
-async function refresh() {
-  const settings = await readSettings(api);
-  const organizationAllows = origin && managedAllows(origin, settings.managed);
-  desktop.checked = settings.desktopExcluded === true;
-  enable.disabled = !organizationAllows || !desktop.checked || allowed(origin, settings);
-  exclude.disabled = !origin || settings.excludedOrigins?.includes(origin) === true;
-  status.textContent = origin && !organizationAllows ? "Checking is off on this site under your organization policy." :
-    allowed(origin, settings) ? "Checking is enabled on this site." :
-    settings.excludedOrigins?.includes(origin) ? "This site is excluded." :
-      desktop.checked ? "Checking is off on this site." : "Exclude this browser in TypeOn for Windows first.";
+  function lock(message) {
+    busy = true;
+    desktop.disabled = enable.disabled = exclude.disabled = true;
+    retry.hidden = true;
+    status.textContent = message;
+  }
+
+  async function refresh(message = "") {
+    lock("Checking site preferences…");
+    const current = version;
+    try {
+      [tab] = await api.tabs.query({ active: true, currentWindow: true });
+      origin = getOrigin(tab?.url);
+      site.textContent = origin ?? "This page is unavailable for review.";
+      const settings = await readSettings(api);
+      const permitted = origin && managedAllows(origin, settings.managed);
+      const enabled = allowed(origin, settings) &&
+        await api.permissions.contains({ origins: [hostPattern(origin)] });
+      if (version !== current) return await refresh(message);
+      desktop.checked = settings.desktopExcluded === true;
+      desktop.disabled = false;
+      enable.disabled = !permitted || !desktop.checked || enabled;
+      excluded = settings.excludedOrigins?.includes(origin) === true;
+      exclude.disabled = !origin || excluded;
+      status.textContent = message || (!origin ? "Open a regular web page to enable checking." :
+        !permitted ? "Checking is off on this site under your organization policy." :
+        enabled ? "Checking is enabled on this site." :
+        excluded ? "This site is excluded." :
+        desktop.checked ? "Checking is off on this site." : "Exclude this browser in TypeOn for Windows first.");
+    } catch {
+      status.textContent = "Couldn't read site preferences. Try again.";
+      retry.hidden = false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function changed() {
+    version++;
+    if (!busy) return refresh();
+  }
+  api.storage.onChanged.addListener((changes, area) => {
+    const keys = area === "local" ? settingKeys : area === "managed" ? managedKeys : [];
+    if (keys.some(key => Object.hasOwn(changes, key))) return changed();
+  });
+  api.permissions.onRemoved.addListener(({ origins }) => {
+    if (origins?.length) return changed();
+  });
+
+  async function save(action, progress, failure) {
+    lock(progress);
+    let message;
+    try {
+      message = await action();
+    } catch {
+      message = failure;
+    }
+    await refresh(message);
+  }
+
+  desktop.addEventListener("change", () => {
+    if (busy || desktop.disabled) return;
+    return save(() => api.storage.local.set({ desktopExcluded: desktop.checked }),
+      "Saving preferences…", "Couldn't save the desktop setting. Try again.");
+  });
+  enable.addEventListener("click", () => {
+    if (busy || enable.disabled || !origin) return;
+    const current = version;
+    return save(async () => {
+      // Start the permission request in the click handler, before any asynchronous reads.
+      if (!await api.permissions.request({ origins: [hostPattern(origin)] }))
+        return "Site access was declined.";
+      if (!await enableOrigin(api, origin, tab.id, excluded, () => current === version))
+        return "The page or permissions changed. Review the site before enabling it.";
+    }, "Waiting for site access…", "Couldn't enable this page. Check site access and try again.");
+  });
+  exclude.addEventListener("click", () => {
+    if (busy || exclude.disabled || !origin) return;
+    return save(() => excludeOrigin(api, origin), "Excluding this site…",
+      "Couldn't save the exclusion. Checking may still be on. Try again.");
+  });
+  retry.addEventListener("click", () => { if (!busy) return refresh(); });
+  await refresh();
 }
 
-desktop.addEventListener("change", async () => {
-  await api.storage.local.set({ desktopExcluded: desktop.checked });
-  await refresh();
-});
-
-enable.addEventListener("click", async () => {
-  if (!origin || !managedAllows(origin, (await readSettings(api)).managed)) {
-    await refresh();
-    return;
-  }
-  const pattern = hostPattern(origin);
-  try {
-    if (!await api.permissions.request({ origins: [pattern] })) {
-      status.textContent = "Site access was declined.";
-      return;
-    }
-    await enableOrigin(api, origin, tab.id);
-    await refresh();
-  } catch {
-    // Keep the site unavailable when the browser prevents script injection.
-    await excludeOrigin(api, origin);
-    status.textContent = "This page could not be enabled.";
-  }
-});
-
-exclude.addEventListener("click", async () => {
-  await excludeOrigin(api, origin);
-  await refresh();
-});
-await refresh();
+if (globalThis.document) await connectPopup(globalThis.browser ?? chrome, document);

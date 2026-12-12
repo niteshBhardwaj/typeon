@@ -25,3 +25,17 @@ Pass `-WithoutAppTrace` to measure the same work with TypeOn's diagnostic file w
 
 Pass `-AppPath` to use a published or installed candidate for either timing run. `-ExcludedApps` adds executable names to the fixture session’s exclusions.
 Pass `-WaitForFixtureFocus` if the desktop needs time to bring the synthetic editor to the foreground. Measurements start after the editor has focus.
+
+## Draft review and sign-in
+
+Run `./apps/windows/qa/Test-DraftReview.ps1 -AppPath <path-to-WritingAssistant.exe> -Theme Light` and repeat with Dark in a Windows test session. The script uses a fresh profile, verifies names and keyboard focus, and tests draft dismissal, bulk acceptance, undo, redo and live checks. After both sample suggestions are dismissed, **Undo last dismissal** should focus the grammar correction and leave the spelling correction hidden. Dismiss the grammar correction again and **Restore all** should bring back both cards. The invalid account inputs should stay local and focus the field that needs correction. This test does not exercise a real credential vault connection.
+
+The desktop sync integration is separate. After building the Release service, run `pwsh -File ./services/preferences-sync/Test-Sync.ps1 -DataDirectory <new-directory> -DesktopDirectory <desktop-output-directory>` with a PowerShell runtime supporting .NET 10. The desktop directory must contain TypeOn.Preferences.dll and WritingAssistant.Engine.dll. This test uses a local service and temporary keys.
+
+## Launcher recovery and display changes
+
+Use an isolated profile. With TypeOn running, launch it again with the same preferences directory. Confirm that it raises the current workspace and leaves any unsaved draft intact. A second profile must not change the first profile's foreground page.
+
+Verify keyboard review while the notification area is unavailable. Once the shell is ready, check that a single tray icon appears, its menu and keyboard activation work, and the status no longer says it is unavailable. Check exit with a retry pending. Registration retries stop after six delays unless Windows broadcasts a new taskbar.
+
+Test the floating control at 100%, 125%, 150%, 175%, 200%, 250% and 300%. Move it to the bottom of a secondary screen, change the work area, then disconnect that screen. Repeat with the compact and expanded launcher open. Check that the title, close button, keyboard focus and review actions remain reachable.

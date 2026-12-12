@@ -26,6 +26,7 @@ foreach ($file in @('taskpane.html','taskpane.css','taskpane.mjs','review.mjs','
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $output -Force
 }
 
+Add-Content -LiteralPath (Join-Path $output 'taskpane.css') -Value (Get-Content (Join-Path $repo 'shared/review.css') -Raw) -Encoding utf8
 $officeManifest = [xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'manifest.xml') -Raw)
 $officeNamespace = $officeManifest.DocumentElement.NamespaceURI
 $officeManifest.GetElementsByTagName('SourceLocation', $officeNamespace)[0].SetAttribute('DefaultValue', [uri]::new($WebOrigin, 'taskpane.html').AbsoluteUri)

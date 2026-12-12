@@ -53,10 +53,11 @@ public sealed partial class MainWindow : Window
         chatGpt = new(Path.Combine(preferencesPath, "chatgpt"), trace is null ? null : message => trace.Policy("ChatGptResponse", message));
         exclusionsLoaded = exclusionStore.TryLoad(out exclusions);
         InitializeComponent();
+        bool firstUse = InitializeFirstUse(preferencesPath);
         InitializeAppearance(preferencesPath);
         InitializeSelectionTabs(preferencesPath);
         InitializeWritingModels(preferencesPath);
-        InitializeDesktop(InitializeFirstUse(preferencesPath));
+        InitializeDesktop(firstUse);
         shortcutPreferences = new(Path.Combine(preferencesPath,
             reviewTaskbarForQa ? "qa-keyboard-shortcuts.json" : "keyboard-shortcuts.json"), reviewTaskbarForQa);
         InitializeShortcuts();
@@ -145,6 +146,7 @@ public sealed partial class MainWindow : Window
         };
         Sample.TextChanged += OnDraftChanged;
         InitializeDraftLibrary(preferencesPath);
+        InitializeReviewOptions(preferencesPath);
         dismissedDocument = new(Path.Combine(preferencesPath,
             reviewTaskbarForQa ? "qa-notepad-dismissals.json" : "notepad-dismissals.json"));
         InitializePreferences(preferencesPath);
@@ -154,13 +156,18 @@ public sealed partial class MainWindow : Window
         InitializeWorkspace(preferencesPath);
         InitializeFloatingLauncher(preferencesPath);
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemAppearanceChanged;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
         systemAppearance.ColorValuesChanged += SystemColorsChanged;
+        systemAppearance.TextScaleFactorChanged += TextScaleChanged;
         AppWindow.Closing += OnClosing;
         Closed += (_, _) =>
         {
             Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemAppearanceChanged;
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
             systemAppearance.ColorValuesChanged -= SystemColorsChanged;
+            systemAppearance.TextScaleFactorChanged -= TextScaleChanged;
             pauseTimer.Stop();
+            liveTimer?.Stop();
             syncTimer?.Stop();
             workPolicyTimer?.Stop();
             workRefresh?.Cancel();
@@ -188,8 +195,19 @@ public sealed partial class MainWindow : Window
             tray?.Dispose();
         };
 
+        void DisplaySettingsChanged(object? sender, EventArgs args) =>
+            queue.TryEnqueue(() =>
+            {
+                if (launcherShuttingDown || preferenceLifetime.IsCancellationRequested)
+                    return;
+                floatingLauncher?.RefreshPlacement();
+                launcherReview?.RefreshLauncherPlacement();
+            });
+
         void SystemAppearanceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs args)
         {
+            if (args.Category is Microsoft.Win32.UserPreferenceCategory.Desktop or Microsoft.Win32.UserPreferenceCategory.General)
+                DisplaySettingsChanged(sender, args);
             if (args.Category is Microsoft.Win32.UserPreferenceCategory.Accessibility or Microsoft.Win32.UserPreferenceCategory.Color)
                 queue.TryEnqueue(() =>
                 {
@@ -197,6 +215,15 @@ public sealed partial class MainWindow : Window
                         ApplyAppearance();
                 });
         }
+
+        void TextScaleChanged(Windows.UI.ViewManagement.UISettings sender, object args) =>
+            queue.TryEnqueue(() =>
+            {
+                if (launcherShuttingDown || preferenceLifetime.IsCancellationRequested)
+                    return;
+                ArrangeProofreading(ProofreadLayout.ActualWidth);
+                ArrangeShortcutFields(ShortcutFields.ActualWidth);
+            });
 
         void SystemColorsChanged(Windows.UI.ViewManagement.UISettings sender, object args) =>
             queue.TryEnqueue(() =>
@@ -219,8 +246,9 @@ public sealed partial class MainWindow : Window
                 else
                     DispatcherQueue.TryEnqueue(() => HandleTrayCommand(command));
             }, shortcutPreferences, reviewTaskbarForQa);
+        if (tray is not null)
+            tray.RegistrationChanged += UpdateShortcutHints;
         RefreshShortcutEditor();
-        UpdateShortcutHints();
         UpdateCheckingState();
         RefreshLauncherMode();
     }
@@ -233,6 +261,7 @@ public sealed partial class MainWindow : Window
         revision++;
         InvalidateInference();
         ResetSampleAnalysis();
+        ScheduleLiveCheck();
         PauseChecking.IsEnabled = CheckingToggle.IsOn;
         PauseChecking.Content = pause.IsActive ? "Resume checking" : "Pause for one hour";
         CheckingStatus.Text = pause.IsActive && pause.Until is { } end ? $"Checking paused until {end.ToLocalTime():t}" :
@@ -716,7 +745,7 @@ public sealed partial class MainWindow : Window
         switch (command)
         {
             case TrayCommand.Open:
-                OpenLauncherHome(LauncherDestination.Chat);
+                OpenWritingDesk();
                 break;
             case TrayCommand.Review:
                 CancelNotepadIssueJump();

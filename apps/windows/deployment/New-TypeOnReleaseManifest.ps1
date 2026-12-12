@@ -15,6 +15,7 @@ if (-not $root.PSIsContainer -or (Test-Path -LiteralPath (Join-Path $root.FullNa
 }
 $manifestPath = Join-Path $root.FullName $releaseManifestName
 if (Test-Path -LiteralPath $manifestPath) { throw 'The payload already has a TypeOn release manifest.' }
+Assert-TypeOnPayload $root.FullName
 Assert-TypeOnSigningCertificate $SigningCertificate
 if (-not $SigningCertificate.HasPrivateKey) { throw 'The signing certificate must have an accessible private key.' }
 

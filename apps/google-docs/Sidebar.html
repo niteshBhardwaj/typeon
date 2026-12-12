@@ -23,10 +23,12 @@
     details { margin-bottom: 12px; }
     input { box-sizing: border-box; width: 100%; margin-bottom: 8px; }
     textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+    /* TYPEON_STYLES */
   </style>
 </head>
 <body>
   <main>
+    <p class="typeon-label">TYPEON</p>
     <h2>Review selected text</h2>
     <p>Select text within one paragraph or list item, then choose Check selection.</p>
     <details id="native-connection" hidden>
@@ -40,6 +42,7 @@
     </details>
     <div class="actions">
       <button id="check" class="primary" type="button" disabled>Check selection</button>
+      <button id="restore" type="button" hidden disabled>Undo dismiss</button>
       <button id="clear" type="button" disabled>Clear review</button>
     </div>
     <p id="status" role="status" aria-live="polite">Loading TypeOn…</p>

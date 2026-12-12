@@ -14,10 +14,10 @@ internal sealed partial class FloatingLauncher
         internal static Palette For(bool dark) => SystemInformation.HighContrast
             ? new(SystemColors.Window, SystemColors.WindowText, SystemColors.WindowText, SystemColors.GrayText, SystemColors.HighlightText,
                 SystemColors.Highlight, SystemColors.Highlight)
-            : dark ? new(Color.FromArgb(27, 33, 46), Color.FromArgb(65, 75, 95), Color.FromArgb(241, 245, 252),
-                Color.FromArgb(170, 183, 204), Color.White, Color.FromArgb(78, 126, 247), Color.FromArgb(43, 78, 200))
+            : dark ? new(Color.FromArgb(25, 39, 41), Color.FromArgb(57, 79, 80), Color.FromArgb(241, 245, 252),
+                Color.FromArgb(170, 183, 204), Color.White, Color.FromArgb(15, 139, 122), Color.FromArgb(0, 86, 78))
             : new(Color.FromArgb(250, 252, 255), Color.FromArgb(213, 223, 238), Color.FromArgb(24, 34, 53),
-                Color.FromArgb(77, 93, 119), Color.White, Color.FromArgb(76, 127, 252), Color.FromArgb(38, 76, 200));
+                Color.FromArgb(77, 93, 119), Color.White, Color.FromArgb(10, 135, 117), Color.FromArgb(0, 83, 74));
     }
 
     private abstract class LauncherSurface : Form
@@ -242,9 +242,10 @@ internal sealed partial class FloatingLauncher
             if (progress == 1)
                 revealStarted = 0;
 
-            motion.Interval = animate && (revealStarted != 0 || showingAnalysis) ? 15 : showingAnalysis ? 90 :
+            bool animating = animate && (revealStarted != 0 || showingAnalysis);
+            motion.Interval = animating ? 15 :
                 Math.Max(15, (int)Math.Ceiling(remaining.TotalMilliseconds));
-            motion.Enabled = Visible && (revealStarted != 0 || showingAnalysis || remaining > TimeSpan.Zero);
+            motion.Enabled = Visible && (animating || remaining > TimeSpan.Zero);
             Invalidate();
         }
 

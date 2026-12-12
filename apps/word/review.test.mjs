@@ -2,18 +2,130 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { openChecker } from "./checker.mjs";
-import { ReviewSession } from "./review.mjs";
+import { ReviewSession, createReviewChecker } from "./review.mjs";
 import { WordAdapter } from "./word-adapter.mjs";
 import { Authorship } from "./authorship.mjs";
 
 const checker = await openChecker(await readFile(new URL("./dist/writing_engine.wasm", import.meta.url)));
 const fixture = JSON.parse(await readFile(new URL("../../fixtures/agreement.json", import.meta.url)));
 
+test("a stalled Word checker releases tracked paragraphs and retries only on a new review", async () => {
+  const workers = [];
+  const analyze = createReviewChecker(null, () => {
+    const worker = {
+      terminate() { this.stopped = true; },
+      postMessage(message) { this.message = message; },
+    };
+    workers.push(worker);
+    return worker;
+  }, 50);
+  const host = new FakeWord(["We was ready."]);
+  const session = new ReviewSession(new WordAdapter(host, false), analyze, "timeout");
+  await assert.rejects(session.refresh(), /timed out/);
+  assert.equal(host.tracked.size, 0);
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].stopped, true);
+  const retry = session.refresh();
+  await new Promise(resolve => setImmediate(resolve));
+  const { id, request } = workers[1].message;
+  workers[0].onmessage({ data: { id, result: {} } });
+  workers[0].onerror();
+  workers[1].onmessage({ data: { id, result: checker(request) } });
+  assert.equal((await retry).items[0].original, "was");
+  await session.clear();
+});
+
+test("Word checker rejects pending work on label changes and recovers from a failed dispatch", async () => {
+  let notify;
+  const access = { signal: {}, onChanged(callback) { notify = callback; } };
+  const workers = [];
+  const analyze = createReviewChecker(access, () => {
+    const worker = {
+      terminate() { this.stopped = true; },
+      postMessage() { if (workers.length === 2) throw new Error("dispatch failed"); },
+    };
+    workers.push(worker);
+    return worker;
+  });
+  const pending = analyze(fixture.request);
+  access.signal = null;
+  notify("restricted");
+  await assert.rejects(pending, { name: "SensitivityDenied" });
+  await assert.rejects(analyze(fixture.request), { name: "SensitivityDenied" });
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].stopped, true);
+  access.signal = {};
+  notify("allowed");
+  await assert.rejects(analyze(fixture.request), /dispatch failed/);
+  assert.equal(workers[1].stopped, true);
+  const next = analyze(fixture.request);
+  workers[2].onmessageerror();
+  await assert.rejects(next, /worker stopped/);
+  assert.equal(workers[2].stopped, true);
+});
+
 test("Word uses the real Rust checker and returns both UTF-16 offsets after the emoji", () => {
   const result = checker({ ...fixture.request, text: "😀 We was ready. We was ready." });
   assert.equal(result.revision, fixture.request.revision);
   assert.deepEqual(result.suggestions.map(({ start, end, original }) => [start, end, original]),
     [[6, 9, "was"], [20, 23, "was"]]);
+});
+
+test("an old Word edit result cannot invalidate a later review", async () => {
+  const host = new FakeWord(["We was ready."]);
+  const adapter = new WordAdapter(host, false);
+  const session = new ReviewSession(adapter, checker, "delayed-edit");
+  let finish;
+  adapter.edit = () => new Promise(resolve => { finish = resolve; });
+  const first = await session.refresh();
+  const pending = session.act(first.items[0], "replace", () => true);
+  const fresh = await session.refresh();
+  finish("stale");
+  assert.equal(await pending, "stale");
+  assert.equal(session.scope, fresh);
+  assert.equal(session.choose(fresh.items[0], 0), true);
+  await session.clear();
+  assert.equal(host.tracked.size, 0);
+});
+
+test("late Word consistency results cannot release a newer edit with the same key", async () => {
+  const host = new FakeWord(["Send an email.", "Log an email.", "Read an e-mail, then save the e-mail."]);
+  const adapter = new WordAdapter(host, false);
+  const session = new ReviewSession(adapter, checker, "delayed-consistency");
+  const replies = [];
+  adapter.editGroup = () => new Promise(resolve => { replies.push(resolve); });
+  const replace = scope => session.actOnConsistency(scope.consistency[0], "replace", () => true);
+  const pending = replace(await session.refresh("document"));
+  const fresh = await session.refresh("document");
+  const current = replace(fresh);
+  replies[0]("readonly");
+  assert.equal(await pending, "readonly");
+  const duplicate = replace(fresh);
+  assert.equal(replies.length, 2);
+  assert.equal(await duplicate, "stale");
+  replies[1]("applied");
+  assert.equal(await current, "applied");
+  assert.equal(session.scope, null);
+  await session.clear();
+});
+
+test("Word ignores malformed entries and split emoji while keeping the verified correction", async () => {
+  const host = new FakeWord(["😀 We was ready."]);
+  const session = new ReviewSession(new WordAdapter(host, true), request => {
+    const result = checker(request);
+    const item = result.suggestions[0];
+    result.suggestions.unshift(null,
+      { ...item, start: 0, end: 1, original: request.text[0] },
+      { ...item, start: 1, end: 2, original: request.text[1] },
+      { ...item, category: null }, { ...item, occurrenceId: "" });
+    return result;
+  }, "malformed");
+  const scope = await session.refresh();
+  assert.deepEqual(scope.items.map(item => [item.original, item.start, item.end]), [["was", 6, 9]]);
+  assert.equal(host.annotations.size, 1);
+  assert.equal(await session.act(scope.items[0], "replace", () => true), "applied");
+  assert.equal(host.lines[0], "😀 We were ready.");
+  await session.clear();
 });
 
 test("the Word adapter only captures five nearby paragraphs and omits overlong analysis", async () => {
@@ -177,6 +289,121 @@ test("a superseded checker reply is released without publishing or annotating", 
   assert.equal(host.tracked.size, 0);
 });
 
+test("Word keeps the chosen wording on a surviving card and rejects stale or invalid choices", async () => {
+  const host = new FakeWord(["We was ready. We was ready."], 0, true);
+  const session = new ReviewSession(new WordAdapter(host, false), request => {
+    const result = checker(request);
+    for (const suggestion of result.suggestions) suggestion.replacements.push("bad\ntext", "were", "had been");
+    return result;
+  }, "choose-wording");
+  const [first, second] = (await session.refresh()).items;
+  assert.deepEqual(second.replacements, ["were", "had been"]);
+  assert.equal(session.choose(second, 1), true);
+  assert.equal(await session.act(first, "dismiss", () => true), "dismissed");
+  assert.equal(session.choose(first, 0), false);
+  assert.equal(session.scope.items[0].selectedAlternative, 1);
+  assert.equal(await session.act(second, "replace", () => true, -1), "unavailable");
+  assert.equal(host.history.length, 0);
+  assert.equal(await session.act(second, "replace", () => true), "applied");
+  assert.equal(host.lines[0], "We was ready. We had been ready.");
+  assert.equal(session.choose(second, 0), false);
+});
+
+test("Undo dismiss restores the exact Word occurrence, selected wording and inline mark", async () => {
+  const host = new FakeWord(["We was ready. We was ready."]);
+  const session = new ReviewSession(new WordAdapter(host, true), request => {
+    const result = checker(request);
+    for (const issue of result.suggestions) issue.replacements.push("had been");
+    return result;
+  }, "undo-word");
+  const scope = await session.refresh();
+  const [first, second] = scope.items;
+  assert.equal(session.choose(second, 1), true);
+  assert.equal(await session.act(second, "dismiss", () => true), "dismissed");
+  assert.equal(host.annotations.size, 1);
+  const last = session.lastDismissal;
+  assert.equal(await session.restore(last, () => false), "stale");
+  assert.equal(session.lastDismissal, last);
+  assert.equal(await session.restore(last, () => true), "restored");
+  assert.equal(await session.restore(last, () => true), "stale");
+  assert.deepEqual(scope.items, [first, second]);
+  assert.equal(scope.annotationState, "available");
+  assert.equal(host.annotations.size, 2);
+  assert.equal(session.annotationClicked("own-2"), second);
+  assert.equal(host.history.length, 0);
+  assert.equal(await session.act(second, "replace", () => true), "applied");
+  assert.equal(host.lines[0], "We was ready. We had been ready.");
+  await session.clear();
+  assert.equal(host.annotations.size, 0);
+});
+
+test("Word restores group and individual dismissals in order and drops history on refresh", async () => {
+  const host = new FakeWord(["We was ready.", "Send an email.", "Log an email.", "Read an e-mail, then save the e-mail."]);
+  const session = new ReviewSession(new WordAdapter(host, false), checker, "undo-group");
+  const scope = await session.refresh("document");
+  const original = scope.items.slice();
+  const group = scope.consistency[0];
+  await session.act(original[0], "dismiss", () => true);
+  const card = session.lastDismissal;
+  await session.actOnConsistency(group, "dismiss", () => true);
+  assert.equal(scope.consistency.length, 0);
+  assert.equal(await session.restore(card, () => true), "stale");
+  assert.equal(await session.restore(session.lastDismissal, () => true), "restored");
+  assert.equal(scope.consistency[0], group);
+  assert.equal(await session.restore(card, () => true), "restored");
+  assert.deepEqual(scope.items, original);
+  assert.equal(session.lastDismissal, undefined);
+  await session.actOnConsistency(group, "dismiss", () => true);
+  const obsolete = session.lastDismissal;
+  const fresh = await session.refresh("document");
+  assert.equal(await session.restore(obsolete, () => true), "stale");
+  assert.equal(fresh.consistency.length, 1);
+  assert.equal(host.history.length, 0);
+  await session.clear();
+});
+
+test("a late annotation reply during undo cannot change the new Word review", async () => {
+  const host = new FakeWord(["We was ready."]);
+  const adapter = new WordAdapter(host, true);
+  const session = new ReviewSession(adapter, checker, "undo-refresh");
+  const original = await session.refresh();
+  await session.act(original.items[0], "dismiss", () => true);
+  let finish;
+  const annotate = adapter.annotate.bind(adapter);
+  adapter.annotate = () => new Promise(resolve => { finish = resolve; });
+  const restoring = session.restore(session.lastDismissal, () => true);
+  adapter.annotate = annotate;
+  const fresh = await session.refresh();
+  const current = fresh.items[0];
+  await session.act(current, "dismiss", () => true);
+  const latest = session.lastDismissal;
+  finish("available");
+  assert.equal(await restoring, "stale");
+  assert.equal(session.scope, fresh);
+  assert.equal(session.lastDismissal, latest);
+  assert.equal(fresh.items.length, 0);
+  assert.equal(await session.restore(latest, () => true), "restored");
+  assert.equal(fresh.items[0], current);
+  await session.clear();
+  assert.equal(host.annotations.size, 0);
+});
+
+test("a restored Word card cannot apply old wording to changed text", async () => {
+  const host = new FakeWord(["We was ready."]);
+  const session = new ReviewSession(new WordAdapter(host, true), checker, "changed");
+  const scope = await session.refresh();
+  const item = scope.items[0];
+  await session.act(item, "dismiss", () => true);
+  host.lines[0] = "They were ready.";
+  assert.equal(await session.restore(session.lastDismissal, () => true), "restored");
+  assert.equal(scope.annotationState, "partial");
+  assert.equal(host.annotations.size, 0);
+  assert.equal(await session.act(item, "replace", () => true), "stale");
+  assert.equal(host.history.length, 0);
+  assert.equal(host.lines[0], "They were ready.");
+  await session.clear();
+});
+
 test("a ranked clarity alternative preserves the request, deadline and adjacent text in one edit", async () => {
   const before = "Header. In the event that Mira approves, send 12 kits by 9 a.m. in order to meet the deadline. Footer.";
   const host = new FakeWord([before], 0, true);
@@ -318,6 +545,7 @@ class FakeWord {
   history = [];
   pending = [];
   annotations = new Map();
+  nextAnnotation = 0;
   CritiqueColorScheme = { red: "Red" };
   syncs = 0;
 
@@ -372,7 +600,7 @@ class FakeWord {
       untrack: () => this.tracked.delete(index),
       insertAnnotations: ({ critiques }) => {
         if (this.denyAnnotations) throw new Error("No annotation service");
-        const ids = critiques.map((_, i) => `own-${i}`);
+        const ids = critiques.map(() => `own-${this.nextAnnotation++}`);
         ids.forEach(id => this.annotations.set(id, index));
         return { value: ids };
       },

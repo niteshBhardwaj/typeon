@@ -8,6 +8,7 @@ public static class FloatingPlacement
 {
     public static Rectangle Icon(Rectangle work, Size size, int margin, FloatingPosition? position)
     {
+        size = Fit(work, size);
         Rectangle area = Inset(work, size, margin);
         int x = area.Left + (int)Math.Round(Math.Clamp(position?.X ?? 1, 0, 1) * (area.Width - size.Width));
         int y = area.Top + (int)Math.Round(Math.Clamp(position?.Y ?? 0.64, 0, 1) * (area.Height - size.Height));
@@ -40,6 +41,7 @@ public static class FloatingPlacement
 
     public static Rectangle Panel(Rectangle work, Rectangle icon, Size size, int gap)
     {
+        size = Fit(work, size);
         bool preferLeft = icon.Left + icon.Width / 2 >= work.Left + work.Width / 2;
         int left = icon.Left - gap - size.Width;
         int right = icon.Right + gap;
@@ -80,9 +82,16 @@ public static class FloatingPlacement
         return Clamp(new(current.Left, top, width, height), work);
     }
 
-    private static Rectangle Clamp(Rectangle bounds, Rectangle work) => new(
-        Math.Clamp(bounds.X, work.Left, work.Right - bounds.Width),
-        Math.Clamp(bounds.Y, work.Top, work.Bottom - bounds.Height), bounds.Width, bounds.Height);
+    private static Size Fit(Rectangle work, Size size) =>
+        new(Math.Min(work.Width, size.Width), Math.Min(work.Height, size.Height));
+
+    private static Rectangle Clamp(Rectangle bounds, Rectangle work)
+    {
+        // A panel can keep its high-DPI dimensions briefly after moving displays.
+        var size = Fit(work, bounds.Size);
+        return new(Math.Clamp(bounds.X, work.Left, work.Right - size.Width),
+            Math.Clamp(bounds.Y, work.Top, work.Bottom - size.Height), size.Width, size.Height);
+    }
 
     private static Rectangle Inset(Rectangle work, Size size, int margin)
     {

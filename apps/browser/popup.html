@@ -5,12 +5,18 @@
 <title>TypeOn Companion</title>
 <link rel="stylesheet" href="popup.css">
 <main>
-  <h1>TypeOn Companion</h1>
+  <p class="typeon-label">TYPEON</p>
+  <h1>Site preferences</h1>
+  <section class="review-box">
   <p id="origin"></p>
-  <label><input id="desktop" type="checkbox"> This browser is excluded in TypeOn for Windows</label>
-  <button id="enable" disabled>Enable this site</button>
-  <button id="exclude" disabled>Exclude this site</button>
-  <p id="status" role="status"></p>
+  <label><input id="desktop" type="checkbox" disabled> This browser is excluded in TypeOn for Windows</label>
+  <div class="actions">
+    <button id="enable" disabled>Enable this site</button>
+    <button id="exclude" disabled>Exclude this site</button>
+  </div>
+  </section>
+  <p id="status" role="status" aria-atomic="true">Checking site preferences…</p>
+  <button id="retry" hidden>Retry loading preferences</button>
 </main>
 <script src="policy.js"></script>
 <script type="module" src="popup.mjs"></script>

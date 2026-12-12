@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.UI.Dispatching;
 using WritingAssistant.Engine;
 
 namespace WritingAssistant;
@@ -55,6 +56,9 @@ internal sealed class TrayIcon : IDisposable
     private readonly ShortcutBindings shortcuts;
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private bool hasSubclass;
+    private readonly DispatcherQueueTimer retry;
+    private int failures;
+    public event Action? RegistrationChanged;
 
     public bool IsRegistered { get; private set; }
     public bool HasAlternateReview { get; private set; }
@@ -64,6 +68,9 @@ internal sealed class TrayIcon : IDisposable
         this.window = window;
         this.onCommand = onCommand;
         subclass = ProcessMessage;
+        retry = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        retry.IsRepeating = false;
+        retry.Tick += RetryRegistration;
         shortcuts = new(RegisterShortcut, id => UnregisterHotKey(window, id));
     }
 
@@ -71,8 +78,10 @@ internal sealed class TrayIcon : IDisposable
     {
         var icon = new TrayIcon(window, onCommand);
         icon.hasSubclass = SetWindowSubclass(window, icon.subclass, IconId, 0);
-        if (icon.hasSubclass && icon.Register())
+        // Hotkeys only need the window subclass. Explorer may still be starting.
+        if (icon.hasSubclass)
         {
+            icon.RegisterOrRetry();
             if (!reviewForQa)
                 icon.HasAlternateReview = icon.RegisterShortcut(AlternateReviewId, ShortcutPreferences.AlternateReview) == ShortcutChange.Applied;
             foreach (ShortcutAction action in preferences.Actions)
@@ -109,18 +118,42 @@ internal sealed class TrayIcon : IDisposable
         InfoTitle = "",
     };
 
+    private void RetryRegistration(DispatcherQueueTimer sender, object args)
+    {
+        if (hasSubclass && !IsRegistered)
+            RegisterOrRetry();
+    }
+
+    private void RegisterOrRetry()
+    {
+        retry.Stop();
+        bool wasRegistered = IsRegistered;
+        IsRegistered = Register();
+        if (IsRegistered)
+            failures = 0;
+        else if (failures < 6)
+        {
+            // Retry after 1, 2, 4, 8, 16 and 32 seconds. A new shell resets the budget.
+            retry.Interval = TimeSpan.FromSeconds(1 << failures++);
+            retry.Start();
+        }
+        if (wasRegistered != IsRegistered)
+            RegistrationChanged?.Invoke();
+    }
+
     private bool Register()
     {
         NotifyIconData data = IconData();
         data.Flags = NifMessage | NifIcon | NifTip | NifShowTip;
         data.Callback = CallbackMessage;
         data.Icon = LoadIcon(0, 32512); // IDI_APPLICATION is a shared system icon.
-        if (data.Icon == 0 || !ShellNotifyIcon(NimAdd, ref data))
+        // A taskbar broadcast can also arrive while the original icon still exists.
+        if (data.Icon == 0 || (!ShellNotifyIcon(NimAdd, ref data) && !ShellNotifyIcon(NimModify, ref data)))
             return false;
 
         data.Version = 4;
         if (ShellNotifyIcon(NimSetVersion, ref data))
-            return IsRegistered = true;
+            return true;
 
         ShellNotifyIcon(NimDelete, ref data);
         return false;
@@ -128,7 +161,7 @@ internal sealed class TrayIcon : IDisposable
 
     private nint ProcessMessage(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint reference)
     {
-        if (message == CallbackMessage)
+        if (message == CallbackMessage && IsRegistered && (((uint)lparam >> 16) & 0xffff) == IconId)
         {
             switch ((uint)lparam & 0xffff)
             {
@@ -168,8 +201,8 @@ internal sealed class TrayIcon : IDisposable
 
         if (taskbarCreated != 0 && message == taskbarCreated)
         {
-            IsRegistered = false;
-            Register();
+            failures = 0;
+            RegisterOrRetry();
         }
         return DefSubclassProc(hwnd, message, wparam, lparam);
     }
@@ -219,6 +252,9 @@ internal sealed class TrayIcon : IDisposable
 
     public void Dispose()
     {
+        retry.Stop();
+        retry.Tick -= RetryRegistration;
+        RegistrationChanged = null;
         if (IsRegistered)
         {
             NotifyIconData data = IconData();

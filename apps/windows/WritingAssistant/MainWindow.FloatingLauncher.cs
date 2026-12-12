@@ -46,6 +46,7 @@ public sealed partial class MainWindow
 
     private void RefreshLauncherMode()
     {
+        UpdateShortcutHints();
         if (!FloatingLauncherActive && activeLauncherPopup is { } popup)
             CancelLauncherPopup(popup);
         UpdateFloatingLauncherVisibility();
@@ -174,7 +175,9 @@ public sealed partial class MainWindow
                 return;
             }
         }
-        ShowLauncherPage(popup, chat: true, CanCheck ? null : "Checking is off.");
+        UpdateFloatingLauncherVisibility();
+        GetLauncherReview().ShowLauncherPage(popup,
+            welcomePending ? LauncherDestination.GetStarted : LauncherDestination.Proofread, null);
     }
 
     private void ShowLauncherPage(LauncherPopup popup, bool chat, string? notice = null)
@@ -239,6 +242,16 @@ public sealed partial class MainWindow
         else if (candidate is not { Suggestions.Length: > 0 } || !TryOpenReview("FloatingLauncher", target, launcherPopup: pending.Popup))
             ShowLauncherPage(pending.Popup, chat: false);
         CaptureLauncherDraftSource();
+    }
+
+    internal void ReopenLauncher()
+    {
+        if (quitting || launcherShuttingDown)
+            return;
+        if (launcherReview is { HasLauncherPopup: true } review)
+            review.RaiseLauncherPopup();
+        else
+            OpenWritingDesk();
     }
 
     private bool OpenLauncherHome(LauncherDestination destination)

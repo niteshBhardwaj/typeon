@@ -2,23 +2,32 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TypeOn for Google Docs</title>
+  <link rel="stylesheet" href="review.css">
   <style>
-    :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
-    body { width: 280px; margin: 0; padding: 16px; }
-    h1 { font-size: 16px; margin: 0 0 12px; }
-    input { box-sizing: border-box; width: 100%; margin: 8px 0; }
-    button { font: inherit; padding: 6px 10px; }
+    body { margin: 0; }
+    main { width: 290px; padding: 18px; }
+    h1 { margin: 0; font-size: 21px; }
+    input { width: 100%; margin: 6px 0 10px; }
+    label { font-weight: 600; }
+    #status { margin: 0; }
   </style>
   <script type="module" src="popup.mjs"></script>
 </head>
 <body>
-  <h1>TypeOn for Google Docs</h1>
-  <button id="pair" type="button">Get pairing code</button>
-  <div id="code-panel" hidden>
-    <label for="code">Pairing code</label>
-    <input id="code" readonly>
-  </div>
-  <p id="status" role="status">Open the TypeOn review sidebar in the document you want to pair.</p>
+  <main>
+    <p class="typeon-label">TYPEON</p>
+    <h1>Connect Google Docs</h1>
+    <div class="review-box">
+      <div id="code-panel" hidden>
+        <label for="code">Pairing code</label>
+        <input id="code" readonly autocomplete="off" spellcheck="false">
+        <button id="copy" class="primary" type="button">Copy code</button>
+      </div>
+      <button id="pair" class="primary" type="button">Get pairing code</button>
+    </div>
+    <p id="status" role="status">Open the TypeOn sidebar in the document you want to connect.</p>
+  </main>
 </body>
 </html>

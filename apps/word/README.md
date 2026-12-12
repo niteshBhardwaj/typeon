@@ -2,7 +2,9 @@
 
 The Word task pane owns review in Word. The Windows assistant skips Word before requesting text or drawing an overlay. Open the pane and choose **Review at cursor** to start a session in that document window.
 
-Review covers the body paragraph at the cursor and up to two on either side. Paragraphs longer than 4,096 UTF-16 units are skipped and reported in the pane. The checker runs in a WebAssembly worker in the pane. **Go to text** selects the checked occurrence. **Accept** uses one Word range replacement and preserves the document’s Track Changes setting. Focus the Word document body to use native **Ctrl+Z**.
+Choose a replacement from the list to preview the full wording. **Undo dismiss** restores a card and its selected wording. **Undo group dismissal** brings back a consistency group. You can undo more than one dismissal, most recent first. A fresh review clears this history. Accepting an edit requires another review before making a second edit.
+
+Review covers the body paragraph at the cursor and up to two on either side. Paragraphs longer than 4,096 UTF-16 units are skipped and reported in the pane. The checker runs in a WebAssembly worker in the pane. If the worker stops responding for 15 seconds, the check ends. Start a new review to try again. **Go to text** selects the checked occurrence. **Accept** uses one Word range replacement and preserves the document’s Track Changes setting. Focus the Word document body to use native **Ctrl+Z**.
 
 The pane automatically selects a proofreading language per passage. See the [language coverage table](../../evidence/TASK-23-language-coverage.md) for the available checks and their evaluation.
 

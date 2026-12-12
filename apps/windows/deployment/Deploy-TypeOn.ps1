@@ -30,8 +30,6 @@ if ($Scope -eq 'Machine' -and $UserProgramsDirectory) { throw 'Machine deploymen
 $base = [IO.Path]::GetFullPath($base)
 $install = Join-Path $base 'TypeOn'
 $marker = $installVersionMarker
-$required = @('WritingAssistant.exe', 'WritingAssistant.dll', 'WritingAssistant.pri', 'App.xbf', 'MainWindow.xbf',
-    'writing_engine.dll', 'hostfxr.dll', 'Microsoft.UI.Xaml.dll')
 
 function Get-InstalledVersion([string] $Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return }
@@ -55,9 +53,7 @@ if ($Action -eq 'Detect') {
         $installed = Get-InstalledVersion $install
         if (-not $installed -or ($Version -and $installed -lt $Version)) { exit 1 }
         Assert-NoLinks $install
-        foreach ($name in $required) {
-            if (-not (Test-Path -LiteralPath (Join-Path $install $name) -PathType Leaf)) { exit 1 }
-        }
+        Assert-TypeOnPayload $install
         Write-Output "TypeOn $installed is installed ($Scope)."
         exit 0
     } catch { exit 1 }
@@ -93,11 +89,7 @@ try {
     if ($source -eq $install -or $source.StartsWith($install + '\', [StringComparison]::OrdinalIgnoreCase) -or
         $source -eq $base -or $base.StartsWith($source.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
         (Test-Path -LiteralPath (Join-Path $source $marker))) { throw 'Use an unpacked release as the payload.' }
-    foreach ($name in $required) {
-        if (-not (Test-Path -LiteralPath (Join-Path $source $name) -PathType Leaf)) {
-            throw "Publish the complete self-contained TypeOn release. Missing $name."
-        }
-    }
+    Assert-TypeOnPayload $source
     $id = [Guid]::NewGuid().ToString('N')
     $stage = Join-Path $base "TypeOn.stage-$id"
     $previous = Join-Path $base "TypeOn.previous-$id"

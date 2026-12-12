@@ -124,7 +124,7 @@ public sealed partial class MainWindow
     private async void ConnectFirstUseChatGpt(object sender, RoutedEventArgs args)
     {
         if (activeChatGpt is { CanUsePlan: true })
-            DesktopNav.SelectedItem = ConnectionsDestination;
+            ShowDesktopPage(LauncherDestination.Connections);
         else
             await StartChatGptSignIn(activeChatGpt?.Id);
     }

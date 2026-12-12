@@ -7,6 +7,20 @@ namespace WritingAssistant;
 
 internal static class WorkspaceLayout
 {
+    // Animate opacity on the compositor. No layout passes or delayed input.
+    internal static void Reveal(FrameworkElement element)
+    {
+        if (!element.IsLoaded || !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled ||
+            System.Windows.Forms.SystemInformation.HighContrast)
+            return;
+        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(element);
+        var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0, 0.68f);
+        fade.InsertKeyFrame(1, 1);
+        fade.Duration = TimeSpan.FromMilliseconds(145);
+        visual.StartAnimation("Opacity", fade);
+    }
+
     internal static Style Style(string key) => (Style)Application.Current.Resources[key];
 
     internal static Thickness PageGutter => (Thickness)Application.Current.Resources["PageGutter"];

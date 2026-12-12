@@ -114,6 +114,12 @@ internal sealed partial class FloatingLauncher : IDisposable
         icon.SetRevealed(value);
     }
 
+    internal void RefreshPlacement()
+    {
+        if (!icon.IsDisposed && icon.Visible && press is null)
+            PlaceIcon();
+    }
+
     private void PlaceIcon(Screen? display = null, int? dragTop = null)
     {
         display ??= Screen.AllScreens.FirstOrDefault(screen => screen.DeviceName == settings.Position?.Display) ??

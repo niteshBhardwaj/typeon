@@ -166,11 +166,17 @@ public sealed partial class MainWindow
     {
         ShortcutChord? review = tray?.ActiveShortcut(ShortcutAction.Review) ??
             (tray?.HasAlternateReview == true ? ShortcutPreferences.AlternateReview : null);
-        TrayStatus.Text = review is { } chord ? $"Quick review in other apps · {chord}" :
-            tray is null ? "The TypeOn notification icon is unavailable." : "Open review from the floating TypeOn icon.";
-        FirstUseNotepadHint.Text = review is { } key
-            ? $"Open the sample, then click the floating TypeOn icon or press {key} in Notepad."
-            : "Open the sample, then click the floating TypeOn icon.";
+        string route = review is { } chord ? $"Quick review in other apps · {chord}" :
+            FloatingLauncherActive ? "Open review from the floating TypeOn icon." :
+            "Set a review shortcut or enable the floating icon.";
+        TrayStatus.Text = tray is { IsRegistered: true } ? route : $"The notification icon is unavailable. {route}";
+        FirstUseNotepadHint.Text = (FloatingLauncherActive, review) switch
+        {
+            (true, { } key) => $"Open the sample, then click the floating TypeOn icon or press {key} in Notepad.",
+            (false, { } key) => $"Open the sample, then press {key} in Notepad.",
+            (true, null) => "Open the sample, then click the floating TypeOn icon.",
+            _ => "Enable the floating icon or set a keyboard shortcut before trying review in Notepad.",
+        };
 
         var snippets = new List<string>();
         if (tray?.ActiveShortcut(ShortcutAction.PickSnippet) is { } pick)

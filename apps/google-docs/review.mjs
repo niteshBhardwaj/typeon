@@ -1,4 +1,5 @@
 const checkButton = document.getElementById("check");
+const restoreButton = document.getElementById("restore");
 const clearButton = document.getElementById("clear");
 const status = document.getElementById("status");
 const results = document.getElementById("results");
@@ -23,14 +24,28 @@ let selecting = false;
 let pendingPaste = null;
 let native = null;
 
+// Apps Script and extension callbacks can disappear if a connection closes.
+// Settle the pending operation once, without replaying an edit or changing a later review.
+async function hostReply(start) {
+  let timer;
+  try {
+    return await new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("No response from the editor")), 15_000);
+      start(resolve, reject);
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function docsCall(name, ...args) {
-  return new Promise((resolve, reject) => {
+  return hostReply((resolve, reject) => {
     google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[name](...args);
   });
 }
 
 function nativeCall(id, message) {
-  return new Promise((resolve, reject) => {
+  return hostReply((resolve, reject) => {
     chrome.runtime.sendMessage(id, message, response => {
       if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
       else resolve(response);
@@ -38,38 +53,51 @@ function nativeCall(id, message) {
   });
 }
 
-if (globalThis.chrome) {
+if (typeof globalThis.chrome?.runtime?.sendMessage === "function") {
   nativeConnection.hidden = false;
   nativeForm.addEventListener("submit", async event => {
     event.preventDefault();
-    if (!event.isTrusted || selecting) return;
+    if (!event.isTrusted || document.hidden || checking || selecting || pendingPaste) return;
     const pair = nativeCode.value.trim().match(/^([a-p]{32})\.([a-f0-9]{32})$/);
     if (!pair) { nativeStatus.textContent = "Enter the code from the extension popup."; return; }
-    nativeConnect.disabled = true;
+    // Pairing changes which actions each result offers. Serialize it with review actions.
+    selecting = true;
+    updateControls();
+    nativeStatus.textContent = "Connecting to this document…";
     try {
       const target = await docsCall("typeOnDocumentTarget");
+      if (document.hidden) {
+        nativeStatus.textContent = "Return to this document and connect again.";
+        return;
+      }
       const response = target && await nativeCall(pair[1], { type: "connect", documentId: target.documentId, code: pair[2] });
-      if (response?.status !== "connected") {
+      if (response?.status !== "connected" || typeof response.token !== "string" || !response.token) {
         nativeStatus.textContent = "Get a fresh pairing code from this Google Docs tab.";
         return;
       }
       native = { id: pair[1], token: response.token };
       nativeCode.value = "";
       clearResults();
+      status.textContent = "Select text in the document to check again.";
       nativeStatus.textContent = "Connected to this document. Check a selection to use one-click Accept.";
     } catch {
       nativeStatus.textContent = "Open the TypeOn for Google Docs extension on this tab and try again.";
     } finally {
-      nativeConnect.disabled = false;
+      selecting = false;
+      updateControls();
     }
   });
 }
 
 function updateControls() {
+  nativeConnect.disabled = nativeCode.disabled = checking || selecting || Boolean(pendingPaste);
   checkButton.disabled = !analyze || checking || selecting;
   clearButton.disabled = selecting || (!active && !checking);
   returnToCorrection.disabled = selecting || !pendingPaste?.copied;
-  results.querySelectorAll("button").forEach(button => { button.disabled = selecting || Boolean(pendingPaste); });
+  restoreButton.hidden = !active?.dismissed.length;
+  restoreButton.disabled = restoreButton.hidden || selecting || Boolean(pendingPaste);
+  for (const selector of ["button", "select"])
+    results.querySelectorAll(selector).forEach(control => { control.disabled = selecting || Boolean(pendingPaste); });
 }
 
 function clearClipboard() {
@@ -93,6 +121,7 @@ function countMessage(count) {
 }
 
 async function checkSelection() {
+  if (!analyze || checking || selecting || document.hidden) return;
   clearResults();
   const current = revision;
   checking = true;
@@ -114,11 +143,15 @@ async function checkSelection() {
       status.textContent = "TypeOn couldn’t verify the result. Check the selection again.";
       return;
     }
-    const suggestions = analysis.suggestions.filter(issue => Number.isInteger(issue.start) &&
+    const suggestions = analysis.suggestions.filter(issue => Number.isInteger(issue?.start) &&
       Number.isInteger(issue.end) && issue.start >= 0 && issue.end > issue.start && issue.end <= selection.text.length &&
-      issue.original === selection.text.slice(issue.start, issue.end) &&
-      typeof issue.replacements?.[0] === "string" && issue.replacements[0] !== issue.original);
-    active = { scope: selection.review, selectionKey: selection.review.key };
+      issue.original === selection.text.slice(issue.start, issue.end) && !/\p{Cs}/u.test(issue.original) &&
+      Array.isArray(issue.replacements))
+      .map(issue => ({ ...issue, replacements: [...new Set(issue.replacements.filter(value =>
+        typeof value === "string" && value !== issue.original && value.length <= 4096 &&
+        !/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(value)))] }))
+      .filter(issue => issue.replacements.length);
+    active = { scope: selection.review, selectionKey: selection.review.key, dismissed: [] };
     const scope = active;
     for (const issue of suggestions) renderSuggestion(scope, selection.text, issue);
     status.textContent = countMessage(suggestions.length);
@@ -148,37 +181,71 @@ function action(label, invoke, className) {
 
 function renderSuggestion(scope, text, issue) {
   const entry = document.createElement("li");
-  const proposed = issue.replacements[0];
+  let proposed = issue.replacements[0];
   const category = typeof issue.category === "string" && issue.category.length ?
     issue.category[0].toUpperCase() + issue.category.slice(1) : "Suggestion";
-  const before = Math.max(0, issue.start - 28);
-  const after = issue.end + 28;
+  let before = Math.max(0, issue.start - 28);
+  let after = Math.min(text.length, issue.end + 28);
+  if (/[\uDC00-\uDFFF]/.test(text[before])) before++;
+  if (/[\uD800-\uDBFF]/.test(text[after - 1])) after--;
   const context = element("p", text.slice(before, issue.start), "wording");
   context.append(element("strong", issue.original), text.slice(issue.end, after));
+  entry.append(element("p", category, "category"), context);
+  const preview = element("p", "", "wording");
   const buttons = document.createElement("div");
   buttons.className = "actions";
-  if (!/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(proposed) && proposed.length <= 4096) {
-    if (native) {
-      buttons.append(action("Accept", event => event.isTrusted ? applyNativeCorrection(scope, issue, proposed) : undefined, "primary"));
-      buttons.append(action("Paste manually", () => acceptCorrection(scope, issue, proposed)));
-    } else {
-      buttons.append(action("Accept…", () => acceptCorrection(scope, issue, proposed), "primary"));
-    }
+  const copy = action("Copy suggestion", () => copySuggestion(scope, proposed));
+  function showWording() {
+    preview.textContent = proposed ? `Replace with ${proposed}` : "Remove the highlighted text";
+    copy.hidden = !proposed;
   }
-  buttons.append(action("Go to text", () => selectCorrection(scope, issue)));
-  if (proposed) buttons.append(action("Copy suggestion", () => copySuggestion(scope, proposed)));
+  if (issue.replacements.length > 1) {
+    const label = element("label", "Replacement");
+    const choices = document.createElement("select");
+    for (const value of issue.replacements)
+      choices.append(element("option", value || "Remove the highlighted text"));
+    choices.addEventListener("change", () => {
+      if (scope !== active || selecting || pendingPaste) return;
+      proposed = issue.replacements[choices.selectedIndex] ?? issue.replacements[0];
+      clearClipboard();
+      showWording();
+    });
+    preview.setAttribute("aria-live", "polite");
+    label.append(choices);
+    entry.append(label);
+  }
+  showWording();
+  if (native) {
+    buttons.append(action("Accept", event => event.isTrusted ? applyNativeCorrection(scope, issue, proposed) : undefined, "primary"));
+    buttons.append(action("Paste manually", () => acceptCorrection(scope, issue, proposed)));
+  } else {
+    buttons.append(action("Prepare edit", () => acceptCorrection(scope, issue, proposed), "primary"));
+  }
+  buttons.append(action("Go to text", () => selectCorrection(scope, issue)), copy);
   buttons.append(action("Dismiss", () => {
+    if (scope !== active || selecting || pendingPaste) return;
+    const next = entry.nextElementSibling;
+    const neighbor = next ?? entry.previousElementSibling;
+    scope.dismissed.push({ entry, next });
     entry.remove();
     clearClipboard();
-    status.textContent = countMessage(results.children.length);
-    const next = results.querySelector("button");
-    (next ?? checkButton).focus();
+    updateControls();
+    status.textContent = results.children.length ? countMessage(results.children.length) : "All suggestions dismissed.";
+    (neighbor?.querySelector("button") ?? checkButton).focus();
   }));
-  entry.append(element("p", category, "category"), context,
-    element("p", proposed ? `Replace with ${proposed}` : "Remove the highlighted text", "wording"),
-    element("p", typeof issue.explanation === "string" ? issue.explanation : ""), buttons);
+  entry.append(preview, element("p", typeof issue.explanation === "string" ? issue.explanation : ""), buttons);
   results.append(entry);
 }
+
+restoreButton.addEventListener("click", () => {
+  if (selecting || pendingPaste || !active?.dismissed.length) return;
+  const { entry, next } = active.dismissed.pop();
+  results.insertBefore(entry, next);
+  clearClipboard();
+  updateControls();
+  status.textContent = "Suggestion restored. " + countMessage(results.children.length);
+  entry.querySelector("button").focus();
+});
 
 async function applyNativeCorrection(scope, issue, wording) {
   if (scope !== active || selecting || pendingPaste || !native) return;
@@ -214,10 +281,18 @@ async function applyNativeCorrection(scope, issue, wording) {
       issuedAt: Date.now(), id: crypto.randomUUID().replaceAll("-", ""), text: wording,
     });
     if (scope !== active || document.hidden) return;
-    if (!["dispatched", "unconfirmed"].includes(result?.status)) {
+    if (result?.status === "focus-changed") {
+      clearResults();
+      status.textContent = "The editor lost focus. Select the passage and check again.";
+      return;
+    }
+    if (result?.status === "unavailable" || result?.status === "busy") {
       status.textContent = "TypeOn couldn’t use the native editor. Try Paste manually.";
       return;
     }
+    // A lost or unfamiliar response can still mean the change reached Docs.
+    // Verify the document before offering any further edit.
+    status.textContent = "Confirming the change in Docs…";
     let confirmation;
     for (let attempt = 0; attempt < 4; attempt++) {
       if (scope !== active || document.hidden) return;
@@ -231,7 +306,7 @@ async function applyNativeCorrection(scope, issue, wording) {
       "TypeOn couldn’t confirm the edit. Check the document before trying again.";
   } catch {
     if (scope === active) {
-      if (requested) clearResults();
+      clearResults();
       status.textContent = requested ? "TypeOn couldn’t confirm the edit. Check the document before trying again." :
         "TypeOn couldn’t prepare the correction. Check the selection again.";
     }
@@ -331,7 +406,7 @@ returnToCorrection.addEventListener("click", async () => {
 });
 
 async function selectCorrection(scope, issue) {
-  if (scope !== active || selecting) return;
+  if (scope !== active || selecting || pendingPaste) return;
   selecting = true;
   updateControls();
   clearClipboard();
@@ -347,6 +422,7 @@ async function selectCorrection(scope, issue) {
     status.textContent = "Correction selected in the document.";
     google.script.host.editor.focus();
   } catch {
+    if (scope !== active) return;
     clearResults();
     status.textContent = "TypeOn couldn’t select that correction. Select the passage and check again.";
   } finally {
@@ -356,8 +432,10 @@ async function selectCorrection(scope, issue) {
 }
 
 async function copySuggestion(scope, wording) {
-  if (scope !== active || selecting) return;
+  if (scope !== active || selecting || pendingPaste || !wording) return;
+  selecting = true;
   clearClipboard();
+  updateControls();
   try {
     await navigator.clipboard.writeText(wording);
     if (scope === active) status.textContent = "Suggestion copied.";
@@ -368,6 +446,9 @@ async function copySuggestion(scope, wording) {
     replacement.focus();
     replacement.select();
     status.textContent = "Press Ctrl+C to copy the selected replacement.";
+  } finally {
+    selecting = false;
+    updateControls();
   }
 }
 

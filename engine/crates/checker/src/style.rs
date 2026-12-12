@@ -18,6 +18,55 @@ const WORD_CHOICE: &str = "Use a more familiar expression in this context.";
 
 const RULES: &[Rule] = &[
     Rule {
+        phrase: "at a later date",
+        replacement: "later",
+        category: "clarity",
+        id: "clarity.sentence",
+        reason: CLARITY,
+    },
+    Rule {
+        phrase: "for the reason that",
+        replacement: "because",
+        category: "clarity",
+        id: "clarity.sentence",
+        reason: CLARITY,
+    },
+    Rule {
+        phrase: "prior to the meeting",
+        replacement: "before the meeting",
+        category: "vocabulary",
+        id: "vocabulary.familiar-word",
+        reason: WORD_CHOICE,
+    },
+    Rule {
+        phrase: "in the near future",
+        replacement: "soon",
+        category: "clarity",
+        id: "clarity.sentence",
+        reason: CLARITY,
+    },
+    Rule {
+        phrase: "at the present time",
+        replacement: "now",
+        category: "clarity",
+        id: "clarity.sentence",
+        reason: CLARITY,
+    },
+    Rule {
+        phrase: "for the purpose of",
+        replacement: "for",
+        category: "clarity",
+        id: "clarity.sentence",
+        reason: CLARITY,
+    },
+    Rule {
+        phrase: "due to the fact that",
+        replacement: "because",
+        category: "clarity",
+        id: "clarity.sentence",
+        reason: CLARITY,
+    },
+    Rule {
         phrase: "in order to",
         replacement: "to",
         category: "clarity",
@@ -131,7 +180,7 @@ const RULES: &[Rule] = &[
     },
 ];
 
-pub fn check(text: &str, words: &[Word<'_>], correctness: &[Edit]) -> Vec<Edit> {
+pub fn check(text: &str, words: &[Word<'_>], correctness: &crate::Occupied) -> Vec<Edit> {
     let mut edits = Vec::new();
     for sentence in prose_sentences(text) {
         let first = words.partition_point(|word| word.start < sentence.start);
@@ -143,16 +192,96 @@ pub fn check(text: &str, words: &[Word<'_>], correctness: &[Edit]) -> Vec<Edit> 
     edits
 }
 
+fn location_request(text: &str, sentence: &Range<usize>, words: &[Word<'_>]) -> Option<Edit> {
+    let start = usize::from(words.first()?.text == "Please");
+    let phrase = words.get(start..)?;
+    if !(6..=7).contains(&phrase.len())
+        || words[0].start != sentence.start
+        || !matches!(&text[words.last()?.end..sentence.end], "." | "!" | "?")
+        || !words
+            .windows(2)
+            .all(|w| horizontal(&text[w[0].end..w[1].start]))
+        || phrase[0].lower != "ascertain"
+        || phrase[1].text != "the"
+        || phrase[2].text != "location"
+        || phrase[3].text != "of"
+        || !matches!(phrase[4].text, "the" | "your" | "our" | "my" | "their")
+        || (phrase.len() == 7
+            && !matches!(
+                phrase[5].text,
+                "spare" | "missing" | "new" | "original" | "nearest" | "main"
+            ))
+    {
+        return None;
+    }
+    let last = phrase.last()?;
+    let verb = match last.text {
+        "key" | "document" | "file" | "package" | "office" | "entrance" | "meeting" | "station"
+        | "exit" => "is",
+        "keys" | "documents" | "files" | "packages" | "offices" | "exits" => "are",
+        _ => return None,
+    };
+    let object = &text[phrase[4].start..last.end];
+    Some(Edit::one(
+        phrase[0].start..last.end,
+        "vocabulary.familiar-word",
+        "vocabulary",
+        preserve_case(phrase[0].text, &format!("find out where {object} {verb}")),
+        WORD_CHOICE,
+    ))
+}
+
 fn check_sentence(
     text: &str,
     sentence: Range<usize>,
     words: &[Word<'_>],
-    correctness: &[Edit],
+    correctness: &crate::Occupied,
     edits: &mut Vec<Edit>,
 ) {
+    // Standalone, simple noun phrases only. A following modifier, compound
+    // subject or relative clause would make verb placement ambiguous.
+    if let Some(edit) = location_request(text, &sentence, words) {
+        edits.push(edit);
+    }
     let mut clarity = Vec::new();
     let mut local = Vec::new();
+    let fire_response = words.iter().any(|w| {
+        matches!(
+            w.text,
+            "blaze"
+                | "wildfire"
+                | "fire"
+                | "rescue"
+                | "drill"
+                | "flames"
+                | "evacuation"
+                | "firehouse"
+        )
+    });
     for (index, word) in words.iter().enumerate() {
+        // A fireman may also tend a furnace or locomotive.
+        if fire_response
+            && matches!(word.text, "firemen" | "fireman")
+            && !words.iter().any(|w| {
+                matches!(
+                    w.lower.as_str(),
+                    "stoker" | "train" | "locomotive" | "furnace" | "railway" | "boiler"
+                )
+            })
+        {
+            local.push(Edit::one(
+                word.range(),
+                "fluency.inclusive",
+                "fluency",
+                if word.text == "firemen" {
+                    "firefighters"
+                } else {
+                    "firefighter"
+                }
+                .to_owned(),
+                "Use a gender-neutral term for someone who fights fires.",
+            ));
+        }
         for rule in RULES {
             let mut terms = rule.phrase.split_whitespace();
             if terms.next() != Some(word.lower.as_str()) {
@@ -186,11 +315,7 @@ fn check_sentence(
     }
 
     // Keep clarity edits narrow when another fix needs part of the sentence.
-    if clarity.is_empty()
-        || correctness
-            .iter()
-            .any(|edit| edit.range.start < sentence.end && sentence.start < edit.range.end)
-    {
+    if clarity.is_empty() || correctness.overlaps(&sentence) {
         edits.extend(clarity);
         edits.extend(local);
         return;

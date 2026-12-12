@@ -130,6 +130,17 @@ public sealed class ParagraphCheckQueueTests
         Assert.IsFalse(checks.IsPending(request.Revision, request.PreferencesVersion));
     }
 
+    [TestMethod]
+    public async Task FailedGuideLookupDoesNotStopFutureChecks()
+    {
+        var posted = Channel.CreateUnbounded<ParagraphCheck>();
+        using var checks = new ParagraphCheckQueue(check => posted.Writer.TryWrite(check), ReplyFor, TimeSpan.Zero);
+        checks.Schedule(Request(1), _ => Task.FromException<AnalysisResult>(new HttpRequestException()));
+        Assert.IsTrue(checks.TryPublish(await Next(posted), check => Assert.IsNull(check.Result)));
+        checks.Schedule(Request(2));
+        Assert.IsTrue(checks.TryPublish(await Next(posted), check => Assert.IsNotNull(check.Result)));
+    }
+
     private static AnalysisRequest Request(ulong revision) =>
         new(CheckerClient.SupportedSchemaVersion, "editor", "draft-a", revision, "en-US", "We was ready.", 1);
 

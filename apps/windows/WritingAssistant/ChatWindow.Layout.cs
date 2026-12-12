@@ -181,8 +181,8 @@ internal sealed partial class ChatWindow
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        emptyMarkInk.GradientStops.Add(new GradientStop { Offset = 0, Color = Color.FromArgb(255, 130, 109, 248) });
-        emptyMarkInk.GradientStops.Add(new GradientStop { Offset = 1, Color = Color.FromArgb(255, 77, 196, 207) });
+        emptyMarkInk.GradientStops.Add(new GradientStop { Offset = 0, Color = Color.FromArgb(255, 8, 137, 116) });
+        emptyMarkInk.GradientStops.Add(new GradientStop { Offset = 1, Color = Color.FromArgb(255, 75, 186, 175) });
         var content = new StackPanel
         {
             Spacing = 19, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,

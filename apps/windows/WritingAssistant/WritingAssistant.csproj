@@ -28,11 +28,21 @@
     <Content Include="Assets/SelectionTone/fluent-emoji-license.txt" Link="fluent-emoji-license.txt"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="ExportTypeOnThemes" AfterTargets="Build"
+          Condition="'$(WindowsPackageType)' == 'None' and '$(DesignTimeBuild)' != 'true'"
+          Inputs="$(ProjectPriFullPath);$(MSBuildProjectDirectory)/Export-ThemeResources.ps1"
+          Outputs="$(TargetDir)Microsoft.UI.Xaml/Themes/generic.xbf;$(TargetDir)Microsoft.UI.Xaml/Themes/themeresources.xbf">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)\Export-ThemeResources.ps1&quot; -MakePri &quot;$(MakePriExeFullPath)&quot; -IndexPath &quot;$(ProjectPriFullPath)&quot; -OutputDirectory &quot;$(TargetDir)Microsoft.UI.Xaml\Themes&quot;" />
+  </Target>
   <!-- Unpackaged WinUI leaves the generated application resource index and XAML in the build output. -->
   <Target Name="PublishTypeOnXamlResources" BeforeTargets="ComputeResolvedFilesToPublishList"
           Condition="'$(WindowsPackageType)' == 'None'">
     <Error Condition="!Exists('$(ProjectPriFullPath)')" Text="The TypeOn WinUI resource index is missing from the build." />
     <ItemGroup>
+      <ResolvedFileToPublish Include="$(TargetDir)Microsoft.UI.Xaml/Themes/generic.xbf"
+                             RelativePath="Microsoft.UI.Xaml/Themes/generic.xbf" CopyToPublishDirectory="PreserveNewest" />
+      <ResolvedFileToPublish Include="$(TargetDir)Microsoft.UI.Xaml/Themes/themeresources.xbf"
+                             RelativePath="Microsoft.UI.Xaml/Themes/themeresources.xbf" CopyToPublishDirectory="PreserveNewest" />
       <ResolvedFileToPublish Include="$(ProjectPriFullPath)" RelativePath="$(ProjectPriFileName)"
                              CopyToPublishDirectory="PreserveNewest" />
       <ResolvedFileToPublish Include="$(TargetDir)App.xbf" RelativePath="App.xbf" CopyToPublishDirectory="PreserveNewest" />

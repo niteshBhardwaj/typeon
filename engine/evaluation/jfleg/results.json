@@ -1,0 +1,257 @@
+{
+  "date": "2026-12-12",
+  "modes": [
+    "auto",
+    "defaultEnUS"
+  ],
+  "diagnosticBefore": {
+    "engineSha256": "4420849846d04245f231577bbe1d0829d9e9fef72760f8a1991361debaaf9fcc",
+    "stats": {
+      "sentences": 132,
+      "exactBefore": 47,
+      "exactAfter": 47,
+      "newExact": 3,
+      "lostExact": 3,
+      "consensusUnchanged": 13,
+      "changedConsensusUnchanged": 1,
+      "changed": 27,
+      "closer": 16,
+      "farther": 9,
+      "changedAtEqualDistance": 2,
+      "distanceBefore": 349,
+      "distanceAfter": 336,
+      "applied": {
+        "spelling": 31,
+        "grammar": 1,
+        "punctuation": 1
+      },
+      "skippedOtherSuggestions": 0
+    },
+    "fartherLines": [
+      31,
+      43,
+      48,
+      86,
+      244,
+      303,
+      359,
+      362,
+      735
+    ]
+  },
+  "diagnostic": {
+    "engineSha256": "e9d5a49e4dd4007eec7f660fa6c74ae44b17cf73afa58c130ec745dda946e362",
+    "stats": {
+      "sentences": 132,
+      "exactBefore": 47,
+      "exactAfter": 49,
+      "newExact": 4,
+      "lostExact": 2,
+      "consensusUnchanged": 13,
+      "changedConsensusUnchanged": 0,
+      "changed": 25,
+      "closer": 17,
+      "farther": 5,
+      "changedAtEqualDistance": 3,
+      "distanceBefore": 349,
+      "distanceAfter": 332,
+      "applied": {
+        "spelling": 27,
+        "grammar": 1,
+        "punctuation": 1
+      },
+      "skippedOtherSuggestions": 0
+    },
+    "fartherLines": [
+      43,
+      48,
+      86,
+      244,
+      303
+    ]
+  },
+  "unseen": {
+    "engineSha256": "e9d5a49e4dd4007eec7f660fa6c74ae44b17cf73afa58c130ec745dda946e362",
+    "stats": {
+      "sentences": 172,
+      "exactBefore": 14,
+      "exactAfter": 16,
+      "newExact": 3,
+      "lostExact": 1,
+      "consensusUnchanged": 6,
+      "changedConsensusUnchanged": 1,
+      "changed": 64,
+      "closer": 45,
+      "farther": 14,
+      "changedAtEqualDistance": 5,
+      "distanceBefore": 2023,
+      "distanceAfter": 1964,
+      "applied": {
+        "spelling": 87,
+        "grammar": 2,
+        "punctuation": 3
+      },
+      "skippedOtherSuggestions": 0
+    },
+    "fartherLines": [
+      8,
+      34,
+      37,
+      47,
+      75,
+      96,
+      232,
+      287,
+      319,
+      378,
+      397,
+      718,
+      728,
+      747
+    ]
+  },
+  "repeat": {
+    "engineSha256": "229b00940472ec0832602910aa789dcdc94d739334a6f269f33cc26c4e5dca12",
+    "diagnostic": {
+      "stats": {
+        "sentences": 132,
+        "exactBefore": 47,
+        "exactAfter": 49,
+        "newExact": 4,
+        "lostExact": 2,
+        "consensusUnchanged": 13,
+        "changedConsensusUnchanged": 0,
+        "changed": 25,
+        "closer": 18,
+        "farther": 5,
+        "changedAtEqualDistance": 2,
+        "distanceBefore": 349,
+        "distanceAfter": 331,
+        "applied": {
+          "spelling": 27,
+          "grammar": 2,
+          "punctuation": 1
+        },
+        "skippedOtherSuggestions": 0
+      },
+      "fartherLines": [
+        43,
+        48,
+        86,
+        244,
+        303
+      ]
+    },
+    "unseen": {
+      "stats": {
+        "sentences": 172,
+        "exactBefore": 14,
+        "exactAfter": 16,
+        "newExact": 3,
+        "lostExact": 1,
+        "consensusUnchanged": 6,
+        "changedConsensusUnchanged": 1,
+        "changed": 64,
+        "closer": 45,
+        "farther": 14,
+        "changedAtEqualDistance": 5,
+        "distanceBefore": 2023,
+        "distanceAfter": 1964,
+        "applied": {
+          "spelling": 87,
+          "grammar": 2,
+          "punctuation": 3
+        },
+        "skippedOtherSuggestions": 0
+      },
+      "fartherLines": [
+        8,
+        34,
+        37,
+        47,
+        75,
+        96,
+        232,
+        287,
+        319,
+        378,
+        397,
+        718,
+        728,
+        747
+      ]
+    }
+  },
+  "shortReplies": {
+    "engineSha256": "54411d6be69cb6e538b1d952eaac3462ebe830f8641d9222a44f154294909dba",
+    "diagnostic": {
+      "stats": {
+        "sentences": 132,
+        "exactBefore": 47,
+        "exactAfter": 49,
+        "newExact": 4,
+        "lostExact": 2,
+        "consensusUnchanged": 13,
+        "changedConsensusUnchanged": 0,
+        "changed": 25,
+        "closer": 18,
+        "farther": 5,
+        "changedAtEqualDistance": 2,
+        "distanceBefore": 349,
+        "distanceAfter": 331,
+        "applied": {
+          "spelling": 27,
+          "grammar": 2,
+          "punctuation": 1
+        },
+        "skippedOtherSuggestions": 0
+      },
+      "fartherLines": [
+        43,
+        48,
+        86,
+        244,
+        303
+      ]
+    },
+    "unseen": {
+      "stats": {
+        "sentences": 172,
+        "exactBefore": 14,
+        "exactAfter": 16,
+        "newExact": 3,
+        "lostExact": 1,
+        "consensusUnchanged": 6,
+        "changedConsensusUnchanged": 1,
+        "changed": 65,
+        "closer": 46,
+        "farther": 14,
+        "changedAtEqualDistance": 5,
+        "distanceBefore": 2023,
+        "distanceAfter": 1964,
+        "applied": {
+          "spelling": 87,
+          "grammar": 2,
+          "punctuation": 5
+        },
+        "skippedOtherSuggestions": 0
+      },
+      "fartherLines": [
+        8,
+        34,
+        37,
+        47,
+        75,
+        96,
+        232,
+        287,
+        319,
+        378,
+        397,
+        718,
+        728,
+        747
+      ]
+    }
+  }
+}

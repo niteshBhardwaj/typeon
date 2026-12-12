@@ -136,7 +136,18 @@ class PaneElement {
   listeners = new Map();
 
   constructor(name) { this.name = name; }
-  append(...children) { this.children.push(...children); }
+  append(...children) {
+    for (const child of children) if (child instanceof PaneElement) child.parent = this;
+    this.children.push(...children);
+  }
+  setAttribute(key, value) { this[key] = value; }
+  get nextElementSibling() { return this.parent.children[this.parent.children.indexOf(this) + 1] ?? null; }
+  get previousElementSibling() { return this.parent.children[this.parent.children.indexOf(this) - 1] ?? null; }
+  remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
+  insertBefore(entry, next) {
+    entry.parent = this;
+    this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, entry);
+  }
   replaceChildren() { this.children = []; }
   addEventListener(event, callback) { this.listeners.set(event, callback); }
   async emit(event, args) { await this.listeners.get(event)?.(args); }
@@ -149,8 +160,8 @@ class PaneElement {
   select() { this.selectionStart = 0; this.selectionEnd = this.value.length; }
 }
 
-async function fakeSidebar(app, writeText, sendMessage) {
-  const pane = new Map(["check", "clear", "status", "results", "clipboard", "replacement", "return-to-correction",
+async function fakeSidebar(app, writeText, sendMessage, replacements = ["were"], clock = { setTimeout, clearTimeout }, extraSuggestions = []) {
+  const pane = new Map(["check", "clear", "status", "results", "restore", "clipboard", "replacement", "return-to-correction",
     "native-connection", "native-form", "native-code", "native-connect", "native-status"]
     .map(id => [id, new PaneElement(id)]));
   const get = id => pane.get(id);
@@ -169,12 +180,12 @@ async function fakeSidebar(app, writeText, sendMessage) {
       },
     },
     navigator: { clipboard: { writeText } },
-    atob, Blob, DecompressionStream, Response, setTimeout, crypto,
+    atob, Blob, DecompressionStream, Response, ...clock, crypto,
     chrome: sendMessage && { runtime: { sendMessage } },
     typeOnEngine: gzipSync(Buffer.from([0])).toString("base64"),
     openChecker: async () => request => {
-      const start = request.text.indexOf("was");
-      return { ...request, suggestions: [{ start, end: start + 3, original: "was", replacements: ["were"] }] };
+      return { ...request, suggestions: extraSuggestions.concat([...request.text.matchAll(/was/g)].map(({ index: start }) =>
+        ({ start, end: start + 3, original: "was", replacements }))) };
     },
   });
   if (sendMessage) {
@@ -182,9 +193,185 @@ async function fakeSidebar(app, writeText, sendMessage) {
     await get("native-form").emit("submit", { isTrusted: true, preventDefault() {} });
   }
   await get("check").emit("click");
-  const accept = get("results").querySelectorAll("button").find(button => button.textContent === (sendMessage ? "Accept" : "Accept…"));
+  const accept = get("results").querySelectorAll("button").find(button => button.textContent === (sendMessage ? "Accept" : "Prepare edit"));
   return { get, accept, focuses: () => focuses };
 }
+
+function sidebarClock() {
+  const pending = new Set();
+  return {
+    setTimeout(action, delay) {
+      assert.equal(delay, 15_000);
+      pending.add(action);
+      return action;
+    },
+    clearTimeout(action) { pending.delete(action); },
+    expire() {
+      assert.equal(pending.size, 1);
+      [...pending][0]();
+    },
+    idle() { assert.equal(pending.size, 0); },
+  };
+}
+
+test("a timed-out Docs read releases Check and a late reply cannot erase the retry", async () => {
+  const { app } = fakeDocs("We was ready.");
+  const clock = sidebarClock();
+  let complete;
+  const read = app.readTypeOnSelection;
+  const pane = await fakeSidebar(app, null, null, ["were"], clock);
+  clock.idle();
+  app.readTypeOnSelection = () => new Promise(resolve => { complete = resolve; });
+  const pending = pane.get("check").emit("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pane.get("check").disabled, true);
+  clock.expire();
+  await pending;
+  clock.idle();
+  assert.equal(pane.get("check").disabled, false);
+  assert.match(pane.get("status").textContent, /couldn’t check/);
+  app.readTypeOnSelection = read;
+  await pane.get("check").emit("click");
+  complete({ status: "empty" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pane.get("results").children.length, 1);
+  assert.equal(pane.get("status").textContent, "1 suggestion");
+  clock.idle();
+});
+
+test("a lost Docs edit reply blocks duplicate writes and tells the user to verify the document", async () => {
+  const { app } = fakeDocs("We was ready.");
+  const clock = sidebarClock();
+  const attempts = [];
+  const pane = await fakeSidebar(app, null, (_, request, reply) => {
+    if (request.type === "connect") reply({ status: "connected", token: "paired" });
+    else attempts.push(reply);
+  }, ["were"], clock);
+  const pending = pane.accept.emit("click", { isTrusted: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(attempts.length, 1);
+  clock.expire();
+  await pending;
+  clock.idle();
+  assert.equal(pane.get("check").disabled, false);
+  assert.equal(pane.get("results").children.length, 0);
+  assert.match(pane.get("status").textContent, /Check the document before trying again/);
+  attempts[0]({ status: "dispatched" });
+  await pane.accept.emit("click", { isTrusted: true });
+  assert.equal(attempts.length, 1);
+  assert.match(pane.get("status").textContent, /couldn’t confirm/);
+});
+
+test("Docs checks the actual edit when the extension returns an empty reply", async () => {
+  const { app, host } = fakeDocs("We was ready.");
+  let applied = 0;
+  const pane = await fakeSidebar(app, null, (_, request, reply) => {
+    if (request.type === "connect") return reply({ status: "connected", token: "paired" });
+    applied++;
+    host.text = "We were ready.";
+    reply(undefined);
+  });
+  await pane.accept.emit("click", { isTrusted: true });
+  assert.match(pane.get("status").textContent, /Correction applied/);
+  assert.equal(pane.get("results").children.length, 0);
+  assert.equal(applied, 1);
+});
+
+test("Docs clears a moved selection but keeps manual paste available on a declined dispatch", async () => {
+  for (const status of ["focus-changed", "unavailable", "busy"]) {
+    const { app } = fakeDocs("We was ready.");
+    const pane = await fakeSidebar(app, null, (_, request, reply) => {
+      reply(request.type === "connect" ? { status: "connected", token: "paired" } : { status });
+    });
+    await pane.accept.emit("click", { isTrusted: true });
+    const moved = status === "focus-changed";
+    assert.equal(pane.get("results").children.length, moved ? 0 : 1);
+    assert.match(pane.get("status").textContent, moved ? /lost focus/ : /Paste manually/);
+    assert.equal(pane.get("check").disabled, false);
+  }
+});
+
+test("Docs ignores broken suggestions and keeps emoji intact at preview edges", async () => {
+  const prefix = "a".repeat(27);
+  const suffix = "b".repeat(27);
+  const text = "😀" + prefix + "was" + suffix + "😀";
+  const { app } = fakeDocs(text);
+  const invalid = { original: text[0], start: 0, end: 1, replacements: ["broken"] };
+  const pane = await fakeSidebar(app, null, null, ["were"], undefined, [null, invalid]);
+  assert.equal(pane.get("results").children.length, 1);
+  const context = pane.get("results").querySelector("strong").parent;
+  assert.equal(context.textContent, prefix);
+  assert.equal(context.children[1], suffix);
+  assert.equal(pane.get("status").textContent, "1 suggestion");
+});
+
+test("Docs serializes pairing, including keyboard resubmission, with review actions", async () => {
+  const { app } = fakeDocs("We was ready.");
+  let connections = 0;
+  let finish;
+  const { get, accept } = await fakeSidebar(app, () => {}, (_, request, callback) => {
+    assert.equal(request.type, "connect");
+    if (++connections === 1) callback({ status: "connected", token: "first" });
+    else finish = callback;
+  });
+  get("native-code").value = "abcdefghijklmnopabcdefghijklmnop." + "b".repeat(32);
+  const connect = () => get("native-form").emit("submit", { isTrusted: true, preventDefault() {} });
+  const pending = connect();
+  assert.equal(get("check").disabled, true);
+  assert.equal(get("native-code").disabled, true);
+  assert.equal(accept.disabled, true);
+  await connect();
+  await get("check").emit("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(connections, 2);
+  finish({ status: "expired" });
+  await pending;
+  assert.equal(get("check").disabled, false);
+  assert.equal(get("native-code").disabled, false);
+  assert.equal(accept.disabled, false);
+  assert.equal(get("results").querySelector("button"), accept);
+  assert.match(get("native-status").textContent, /fresh pairing code/);
+});
+
+test("Docs restores the right occurrence and uses its chosen alternative in copy and paste", async () => {
+  const { app, host } = fakeDocs("We was ready. We was ready.");
+  const copies = [];
+  const { get } = await fakeSidebar(app, value => copies.push(value), null,
+    ["were", null, "was", "bad\nvalue", "had been", "had been"]);
+  const results = get("results");
+  const [first, second] = results.children;
+  const find = (entry, label) => entry.querySelectorAll("button").find(button => button.textContent === label);
+  const choice = second.querySelector("select");
+  assert.deepEqual(choice.children.map(node => node.textContent), ["were", "had been"]);
+  choice.selectedIndex = 1;
+  await choice.emit("change");
+  assert.equal(second.querySelectorAll("p").find(node => node["aria-live"]).textContent, "Replace with had been");
+  await find(first, "Dismiss").emit("click");
+  await find(second, "Dismiss").emit("click");
+  assert.equal(results.children.length, 0);
+  await get("restore").emit("click");
+  await get("restore").emit("click");
+  assert.equal(results.children[1], second);
+  assert.equal(get("restore").hidden, true);
+  await find(second, "Copy suggestion").emit("click");
+  await find(second, "Prepare edit").emit("click");
+  assert.deepEqual(copies, ["had been", "had been"]);
+  assert.deepEqual(host.target, { from: 17, to: 20 });
+});
+
+test("Docs discards previous dismissals and supports deletion without copying empty text", async () => {
+  const { app } = fakeDocs("We was ready.");
+  const { get } = await fakeSidebar(app, () => assert.fail("should not copy"), null, ["were", ""]);
+  await get("results").querySelectorAll("button").find(node => node.textContent === "Dismiss").emit("click");
+  await get("check").emit("click");
+  assert.equal(get("restore").disabled, true);
+  const choice = get("results").querySelector("select");
+  choice.selectedIndex = 1;
+  await choice.emit("change");
+  assert.equal(get("results").querySelectorAll("button").find(node => node.textContent === "Copy suggestion").hidden, true);
+  await get("results").querySelector("button").emit("click");
+  assert.match(get("status").textContent, /Press Delete/);
+});
 
 test("the sidebar stages a verified clipboard correction and returns focus for native paste", async () => {
   const original = "We was ready.";
@@ -253,13 +440,16 @@ test("paired Accept dispatches exactly once and checks the edit without touching
     assert.equal(request.docsTab, "tab-a");
     host.text = host.text.slice(0, host.start) + request.text + host.text.slice(host.end);
     callback({ status: "dispatched" });
-  });
+  }, ["were", "had been"]);
+  const choice = sidebar.get("results").querySelector("select");
+  choice.selectedIndex = 1;
+  await choice.emit("change");
   await sidebar.accept.emit("click", { isTrusted: false });
   assert.equal(messages.length, 1);
   await sidebar.accept.emit("click", { isTrusted: true });
   assert.deepEqual(messages.map(request => request.type), ["connect", "apply"]);
-  assert.equal(messages[1].text, "were");
-  assert.equal(host.text, "We were ready.");
+  assert.equal(messages[1].text, "had been");
+  assert.equal(host.text, "We had been ready.");
   assert.equal(sidebar.focuses(), 1);
   assert.match(sidebar.get("status").textContent, /Correction applied.*Ctrl\+Z/);
 });

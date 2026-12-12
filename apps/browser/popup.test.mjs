@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import "./policy.js";
+import { connectPopup } from "./popup.mjs";
+import { removeRevokedOrigins } from "./sites.mjs";
+
+const origin = "https://editor.example:4040";
+const other = "https://editor.example:5050";
+
+async function openPopup(options = {}) {
+  const tab = { id: 7, url: origin + "/draft" };
+  const settings = { desktopExcluded: true, allowedOrigins: [other], excludedOrigins: [], ...options.local };
+  const managed = { ...options.managed };
+  const controls = Object.fromEntries(["desktop", "enable", "exclude", "retry", "status", "origin"].map(name =>
+    [name, { addEventListener(type, handler) { this[type] = handler; } }]));
+  let changed;
+  const calls = [];
+  const api = {
+    tabs: { query: async () => [{ ...tab }] },
+    permissions: {
+      onRemoved: { addListener(handler) { this.fire = handler; } },
+      contains: async () => true,
+      request: async ({ origins }) => { calls.push(["request", ...origins]); return true; },
+    },
+    scripting: {
+      getRegisteredContentScripts: async () => [],
+      registerContentScripts: async scripts => { calls.push(["register", scripts[0].matches[0]]); },
+      insertCSS: async () => { calls.push(["styles"]); },
+      executeScript: async () => { calls.push(["scripts"]); },
+    },
+    storage: {
+      local: {
+        get: async () => {
+          if (options.failRead) throw new Error("unavailable");
+          return structuredClone(settings);
+        },
+        set: async patch => {
+          if (options.failWrite) throw new Error("storage full");
+          Object.assign(settings, patch);
+          changed(patch, "local");
+        },
+      },
+      managed: { get: async () => structuredClone(managed) },
+      onChanged: { addListener(handler) { changed = handler; } },
+    },
+  };
+  await connectPopup(api, { querySelector: selector => controls[selector.slice(1)] });
+  return { ...controls, api, calls, settings, managed, changed, tab };
+}
+
+test("the popup requests access directly on click and enables only the selected origin", async () => {
+  const p = await openPopup({ local: { excludedOrigins: [origin] } });
+  const pending = p.enable.click();
+  assert.deepEqual(p.calls, [["request", "https://editor.example/*"]]);
+  assert.ok(p.desktop.disabled && p.enable.disabled && p.exclude.disabled);
+  p.enable.click();
+  await pending;
+  assert.equal(p.calls.length, 4);
+  assert.deepEqual(p.settings.allowedOrigins, [other, origin]);
+  assert.deepEqual(p.settings.excludedOrigins, []);
+  assert.match(p.status.textContent, /enabled/);
+  await p.exclude.click();
+  assert.deepEqual(p.settings.allowedOrigins, [other]);
+  assert.deepEqual(p.settings.excludedOrigins, [origin]);
+});
+
+test("a declined permission leaves existing decisions intact and the button usable", async () => {
+  const p = await openPopup();
+  p.api.permissions.request = async () => false;
+  await p.enable.click();
+  assert.deepEqual(p.calls, []);
+  assert.deepEqual(p.settings.allowedOrigins, [other]);
+  assert.match(p.status.textContent, /declined/);
+  assert.equal(p.enable.disabled, false);
+});
+
+test("managed policy and desktop exclusion block the permission prompt", async () => {
+  for (const options of [{ managed: { excludedDomains: ["editor.example"] } }, { local: { desktopExcluded: false } }]) {
+    const p = await openPopup(options);
+    assert.ok(p.enable.disabled);
+    await p.enable.click();
+    assert.deepEqual(p.calls, []);
+  }
+});
+
+test("navigation during the permission prompt cancels activation before injection", async () => {
+  const p = await openPopup();
+  p.api.permissions.request = async () => { p.tab.url = other; return true; };
+  await p.enable.click();
+  assert.deepEqual(p.calls, []);
+  assert.deepEqual(p.settings.allowedOrigins, [other]);
+  assert.match(p.status.textContent, /changed/);
+});
+
+test("an exclusion applied while scripts load wins over the pending activation", async () => {
+  const p = await openPopup();
+  p.api.scripting.executeScript = async () => p.api.storage.local.set({ excludedOrigins: [origin] });
+  await p.enable.click();
+  assert.deepEqual(p.settings.allowedOrigins, [other]);
+  assert.deepEqual(p.settings.excludedOrigins, [origin]);
+  assert.ok(p.exclude.disabled);
+});
+
+test("a policy change or permission loss stops an activation even before its event arrives", async () => {
+  for (const change of ["managed", "permission", "desktop", "exclusion"]) {
+    const p = await openPopup();
+    p.api.scripting.executeScript = async () => {
+      if (change === "managed") p.managed.block = true;
+      if (change === "permission") p.api.permissions.contains = async () => false;
+      if (change === "desktop") p.settings.desktopExcluded = false;
+      if (change === "exclusion") p.settings.excludedOrigins.push(origin);
+    };
+    await p.enable.click();
+    assert.deepEqual(p.settings.allowedOrigins, [other], change);
+  }
+});
+
+test("settings read failures are retryable and failed writes show the actual state", async () => {
+  const options = { failRead: true, failWrite: true, local: { allowedOrigins: [origin] } };
+  const p = await openPopup(options);
+  assert.ok(p.enable.disabled && p.desktop.disabled && !p.retry.hidden);
+  options.failRead = false;
+  await p.retry.click();
+  assert.equal(p.retry.hidden, true);
+  await p.exclude.click();
+  assert.match(p.status.textContent, /may still be on/);
+  assert.equal(p.exclude.disabled, false);
+  p.desktop.checked = false;
+  await p.desktop.change();
+  assert.equal(p.desktop.checked, true);
+  assert.match(p.status.textContent, /Couldn't save/);
+});
+
+test("revocation cleanup does not re-add a removed origin or lose a new one", async () => {
+  const removed = "https://unavailable.example";
+  const added = "https://new.example";
+  const p = await openPopup({ local: { allowedOrigins: [origin, removed] } });
+  p.api.permissions.contains = async ({ origins }) => {
+    p.settings.allowedOrigins = [removed, added];
+    return origins[0] !== removed + "/*";
+  };
+  await removeRevokedOrigins(p.api);
+  assert.deepEqual(p.settings.allowedOrigins, [added]);
+});
+
+test("an exclusion during the host prompt wins even if storage notifications arrive late", async () => {
+  const p = await openPopup();
+  p.api.permissions.request = async () => { p.settings.excludedOrigins.push(origin); return true; };
+  await p.enable.click();
+  assert.deepEqual(p.calls, []);
+  assert.deepEqual(p.settings.excludedOrigins, [origin]);
+  assert.deepEqual(p.settings.allowedOrigins, [other]);
+  assert.ok(p.exclude.disabled);
+  assert.match(p.status.textContent, /changed/);
+});
+
+test("an open popup follows desktop, policy and host permission changes", async () => {
+  const p = await openPopup({ local: { allowedOrigins: [origin] } });
+  assert.match(p.status.textContent, /enabled/);
+  p.api.permissions.contains = async () => false;
+  await p.api.permissions.onRemoved.fire({ origins: ["https://editor.example/*"] });
+  assert.equal(p.enable.disabled, false);
+  p.managed.block = true;
+  await p.changed({ block: {} }, "managed");
+  assert.ok(p.enable.disabled);
+  assert.match(p.status.textContent, /organization policy/);
+  p.managed.block = false;
+  p.settings.desktopExcluded = false;
+  await p.changed({ desktopExcluded: {} }, "local");
+  assert.ok(p.enable.disabled);
+  assert.equal(p.desktop.checked, false);
+  assert.match(p.status.textContent, /Windows first/);
+});
+
+test("a failed enable does not display success and can be retried", async () => {
+  const options = { failWrite: true };
+  const p = await openPopup(options);
+  await p.enable.click();
+  assert.match(p.status.textContent, /Couldn't enable/);
+  assert.deepEqual(p.settings.allowedOrigins, [other]);
+  assert.equal(p.enable.disabled, false);
+  options.failWrite = false;
+  await p.enable.click();
+  assert.match(p.status.textContent, /enabled/);
+  assert.deepEqual(p.settings.allowedOrigins, [other, origin]);
+});

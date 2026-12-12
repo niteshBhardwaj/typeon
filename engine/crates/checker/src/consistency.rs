@@ -32,19 +32,14 @@ pub fn check(text: &str) -> Vec<Edit> {
     let mut dates = Vec::new();
     let mut quotes = Vec::new();
     let mut email = Vec::new();
-    let mut offset = 0;
-    let mut in_fence = false;
-    for line in text.split_inclusive(['\r', '\n']) {
-        if line.trim_start().starts_with("```") {
-            in_fence = !in_fence;
-        } else if !in_fence && !line.contains('`') {
+    for (offset, line) in crate::language::unquoted_lines(text) {
+        if !line.contains('`') {
             let protected = quote_pairs(line, offset, &mut quotes);
             if !line.contains(" '") && !line.contains('‘') && !line.trim_start().starts_with('\'')
             {
                 check_prose(line, offset, &protected, &mut dates, &mut email);
             }
         }
-        offset += line.len();
     }
     let mut edits = Vec::new();
     add_edits(

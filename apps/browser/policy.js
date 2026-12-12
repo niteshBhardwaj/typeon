@@ -113,13 +113,19 @@
   }
 
   function safeSuggestions(result, original, ranges) {
-    return (result.suggestions ?? []).filter(item =>
-      Number.isInteger(item.start) && Number.isInteger(item.end) && item.start >= 0 &&
+    if (!Array.isArray(result?.suggestions)) return [];
+    return result.suggestions.filter(item =>
+      Number.isInteger(item?.start) && Number.isInteger(item.end) && item.start >= 0 &&
       item.end > item.start && item.end <= original.length &&
       characterBoundary(original, item.start) && characterBoundary(original, item.end) &&
       !ranges.some(range => item.start < range.end && item.end > range.start) &&
       original.slice(item.start, item.end) === item.original &&
-      typeof item.replacements?.[0] === "string" && !item.replacements[0].includes("█"));
+      Array.isArray(item.replacements) && typeof item.replacements[0] === "string" &&
+      !item.replacements[0].includes("█"))
+      .map(item => ({ ...item, replacements: [...new Set(item.replacements.filter(value =>
+        typeof value === "string" && value !== item.original && value.length <= maxLength &&
+        !/[█\p{Cc}\p{Cs}\u2028\u2029]/u.test(value)))] }))
+      .filter(item => item.replacements.length > 0);
   }
 
   function characterBoundary(text, index) {
@@ -309,9 +315,10 @@
   function nativeEditRange(document, snapshot, issue) {
     // Editing across runs or at a formatting boundary risks inheriting the neighboring style.
     const wording = issue.replacements[0];
-    if (!wording || (snapshot.host && snapshot.host !== "gmail") || snapshot.field.editContext ||
+    if (typeof wording !== "string" || issue.end <= issue.start ||
+        (snapshot.host && snapshot.host !== "gmail") || snapshot.field.editContext ||
         /[\p{Cc}\u2028\u2029]/u.test(wording) ||
-        !document.queryCommandSupported?.("insertText"))
+        !document.queryCommandSupported?.(wording === "" ? "delete" : "insertText"))
       return null;
     const run = snapshot.runs?.find(item => issue.start >= item.start && issue.end <= item.end);
     if (!run || run.parent.closest("a,code,[role=button],[role=link]")) return null;

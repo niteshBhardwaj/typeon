@@ -124,11 +124,8 @@ pub unsafe extern "C" fn checker_destroy(handle: *mut Checker) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn round_trips_the_shared_fixture_and_frees_the_output() {
-        let fixture: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../fixtures/agreement.json")).unwrap();
-        let input = fixture["request"].to_string();
+    fn round_trip(request: &serde_json::Value) -> serde_json::Value {
+        let input = request.to_string();
         let mut handle = ptr::null_mut();
         let mut output = CheckerBytes::EMPTY;
         unsafe {
@@ -142,26 +139,60 @@ mod tests {
             let response = slice::from_raw_parts(output.data, output.len).to_vec();
             checker_bytes_free(output);
             checker_destroy(handle);
-            let reply: serde_json::Value = serde_json::from_slice(&response).unwrap();
-            for key in [
-                "schemaVersion",
-                "editorId",
-                "paragraphId",
-                "revision",
-                "preferencesVersion",
-            ] {
-                assert_eq!(reply[key], fixture["request"][key]);
-            }
-            let suggestions = reply["suggestions"].as_array().unwrap();
-            assert_eq!(suggestions.len(), 1);
-            for key in ["ruleId", "start", "end", "original"] {
-                assert_eq!(suggestions[0][key], fixture["expected"][key]);
-            }
+            serde_json::from_slice(&response).unwrap()
+        }
+    }
+
+    #[test]
+    #[ignore = "requires Node.js and a local release Wasm build, see engine/evaluation/README.md"]
+    fn matches_release_wasm() {
+        let output = std::process::Command::new("node")
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .arg("../../evaluation/parity.mjs")
+            .output()
+            .expect("could not run Node.js");
+        assert!(
+            output.status.success(),
+            "Wasm fixture run failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let cases: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(!cases.is_empty());
+        for case in &cases {
+            let request = &case["request"];
             assert_eq!(
-                suggestions[0]["replacements"][0],
-                fixture["expected"]["replacement"]
+                round_trip(request),
+                case["response"],
+                "native and Wasm responses differ for {}",
+                request["paragraphId"]
             );
         }
+        println!("Checked {} complete native and Wasm responses", cases.len());
+    }
+
+    #[test]
+    fn round_trips_the_shared_fixture_and_frees_the_output() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../fixtures/agreement.json")).unwrap();
+        let reply = round_trip(&fixture["request"]);
+        for key in [
+            "schemaVersion",
+            "editorId",
+            "paragraphId",
+            "revision",
+            "preferencesVersion",
+        ] {
+            assert_eq!(reply[key], fixture["request"][key]);
+        }
+        let suggestions = reply["suggestions"].as_array().unwrap();
+        assert_eq!(suggestions.len(), 1);
+        for key in ["ruleId", "start", "end", "original"] {
+            assert_eq!(suggestions[0][key], fixture["expected"][key]);
+        }
+        assert_eq!(
+            suggestions[0]["replacements"][0],
+            fixture["expected"]["replacement"]
+        );
     }
 
     #[test]

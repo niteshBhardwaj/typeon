@@ -4,6 +4,40 @@ $releaseDigest = '2.16.840.1.101.3.4.2.1' # SHA-256
 $codeSigningUsage = '1.3.6.1.5.5.7.3.3'
 $installVersionMarker = '.typeon-install-version'
 
+# Keep the unpackaged WinUI assets and the runtime together at every release step.
+$typeOnRequiredFiles = @(
+    'WritingAssistant.exe', 'WritingAssistant.dll', 'WritingAssistant.pri', 'App.xbf', 'MainWindow.xbf',
+    'writing_engine.dll', 'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll', 'Microsoft.UI.Xaml.dll',
+    'WritingAssistant.runtimeconfig.json', 'WritingAssistant.deps.json', 'WinRT.Runtime.dll',
+    'WritingAssistant.Engine.dll', 'WritingAssistant.Badge.dll', 'WritingAssistant.Focus.dll', 'TypeOn.Preferences.dll',
+    'Microsoft.UI.Xaml/Themes/generic.xbf', 'Microsoft.UI.Xaml/Themes/themeresources.xbf',
+    'nvdaControllerClient.dll', 'nvda-controller-license.txt', 'nvda-controller-source.md',
+    'scowl-license.txt', 'fluent-emoji-license.txt'
+)
+
+function Assert-TypeOnPayload([string] $Root) {
+    foreach ($name in $typeOnRequiredFiles) {
+        $file = Get-Item -LiteralPath (Join-Path $Root $name) -Force -ErrorAction SilentlyContinue
+        if (-not $file -or $file.PSIsContainer) { throw "Publish the complete self-contained TypeOn release. Missing $name." }
+        if (-not $file.Length) { throw "Empty TypeOn release file: $name." }
+        if ($name.EndsWith('.xbf')) {
+            $stream = $file.OpenRead()
+            try {
+                $header = [byte[]]::new(3)
+                if ($stream.Read($header, 0, 3) -ne 3 -or [Text.Encoding]::ASCII.GetString($header) -cne 'XBF' -or $stream.Length -lt 4) {
+                    throw "Invalid compiled TypeOn resource: $name."
+                }
+            } finally { $stream.Dispose() }
+        }
+    }
+    $config = Get-Content -LiteralPath (Join-Path $Root 'WritingAssistant.runtimeconfig.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($config.runtimeOptions.framework -or $config.runtimeOptions.frameworks -or
+        'Microsoft.NETCore.App' -notin $config.runtimeOptions.includedFrameworks.name -or
+        'Microsoft.WindowsDesktop.App' -notin $config.runtimeOptions.includedFrameworks.name) {
+        throw 'TypeOn requires a self-contained Windows desktop publish.'
+    }
+}
+
 function Import-TypeOnCms {
     if ($PSVersionTable.PSEdition -eq 'Desktop') {
         Add-Type -AssemblyName System.Security
@@ -59,6 +93,7 @@ function Get-TypeOnPayloadFiles([string] $Root) {
 
 function Assert-TypeOnRelease([string] $Root, [version] $Version, [string] $PublisherCertificateSha256) {
     Assert-NoLinks $Root
+    Assert-TypeOnPayload $Root
     $manifestFile = Get-Item -LiteralPath (Join-Path $Root $releaseManifestName) -ErrorAction SilentlyContinue
     if (-not $manifestFile -or $manifestFile.PSIsContainer -or $manifestFile.Length -gt 4MB) {
         throw 'A signed TypeOn release manifest is required (maximum 4 MiB).'

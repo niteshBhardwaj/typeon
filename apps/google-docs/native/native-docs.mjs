@@ -68,8 +68,9 @@ export function createNativeDocs(api, { now = Date.now, randomToken = () => cryp
     running.add(page.tabId);
     try {
       const code = randomToken();
-      await save(page.tabId, { code, expires: now() + PAIR_WINDOW, document: page.documentId });
-      return { status: "code", code: `${api.runtime.id}.${code}` };
+      const expires = now() + PAIR_WINDOW;
+      await save(page.tabId, { code, expires, document: page.documentId });
+      return { status: "code", code: `${api.runtime.id}.${code}`, expires };
     } finally {
       running.delete(page.tabId);
     }

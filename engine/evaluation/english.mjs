@@ -4,9 +4,13 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { openChecker } from "../../apps/word/checker.mjs";
 
-const corpusPath = new URL("../../fixtures/english-heldout.jsonl", import.meta.url);
+const transfer = process.argv.includes("--transfer");
+const mode = process.argv.includes("--auto") ? "auto" : undefined;
+const corpus = transfer ? "fixtures/english-transfer.jsonl" : "fixtures/english-heldout.jsonl";
+const corpusPath = new URL("../../" + corpus, import.meta.url);
 const enginePath = new URL("../target/wasm32-unknown-unknown/release/writing_engine.wasm", import.meta.url);
-const destination = resolve(process.argv[2] ?? "evidence/TASK-19-evaluation.json");
+const destination = resolve(process.argv.slice(2).find(arg => !arg.startsWith("--")) ??
+  (transfer ? `evidence/transfer-${mode ?? "en"}.json` : "evidence/TASK-19-evaluation.json"));
 const [data, wasm] = await Promise.all([readFile(corpusPath), readFile(enginePath)]);
 const check = await openChecker(wasm);
 const cases = data.toString("utf8").trim().split(/\r?\n/).map(line => JSON.parse(line));
@@ -34,6 +38,23 @@ function span(text, { original, tokenOccurrence = 1 }) {
   throw new Error("Corpus label is missing from a passage: " + original);
 }
 
+// Compare the text a writer would get after accepting every correctness edit.
+// Keep exact span and category scoring independent of this comparison.
+function applyEdits(text, edits) {
+  let end = 0;
+  let result = "";
+  for (const edit of [...edits].sort((a, b) => a.start - b.start)) {
+    assert.ok(edit.start >= end && edit.end > edit.start && edit.end <= text.length);
+    assert.equal(text.slice(edit.start, edit.end), edit.original);
+    const replacement = edit.replacement ?? edit.replacements[0];
+    assert.equal(typeof replacement, "string");
+    result += text.slice(end, edit.start) + replacement;
+    end = edit.end;
+  }
+  return result + text.slice(end);
+}
+
+const wording = { passagesWithErrors: 0, exact: 0, equivalentEdits: [], differences: [] };
 const ids = new Set();
 const outcomes = [];
 for (const [revision, sample] of cases.entries()) {
@@ -42,7 +63,7 @@ for (const [revision, sample] of cases.entries()) {
   const expected = sample.expected.map(error => ({ ...error, ...span(sample.text, error) }));
   const result = check({
     schemaVersion: 1, editorId: "english-evaluation", paragraphId: sample.id,
-    revision, locale: "en-US", text: sample.text, preferencesVersion: 1,
+    revision, locale: "en-US", text: sample.text, preferencesVersion: 1, languageMode: mode,
   });
   assert.equal(result.revision, revision);
   let previousEnd = 0;
@@ -78,6 +99,19 @@ for (const [revision, sample] of cases.entries()) {
     if (!matches.has(index)) metric[item.category].missed++;
   }
 
+  if (expected.length) {
+    wording.passagesWithErrors++;
+    const reference = applyEdits(sample.text, expected);
+    const actual = applyEdits(sample.text, predictions);
+    if (actual === reference) {
+      wording.exact++;
+      if (predictions.length !== expected.length || predictions.some(p => p.rank !== 1))
+        wording.equivalentEdits.push(sample.id);
+    } else {
+      wording.differences.push({ id: sample.id, reference, actual });
+    }
+  }
+
   if (sample.group in groupStats) {
     const group = groupStats[sample.group];
     assert.equal(expected.length, 0);
@@ -99,17 +133,19 @@ for (const row of Object.values(metric)) {
 }
 
 const report = {
-  corpus: { path: "fixtures/english-heldout.jsonl", sha256: createHash("sha256").update(data).digest("hex"), passages: cases.length },
-  engine: { sha256: createHash("sha256").update(wasm).digest("hex"), abi: 1 },
+  corpus: { path: corpus, sha256: createHash("sha256").update(data).digest("hex"), passages: cases.length },
+  engine: { sha256: createHash("sha256").update(wasm).digest("hex"), abi: 1, languageMode: mode ?? "default" },
   scoring: {
     detection: "A prediction matches one gold label by exact category and UTF-16 span.",
     ranking: "Rank 1 is the first replacement. Rank 0 indicates the intended correction was absent; null is a detection false positive.",
     controls: "A flagged passage has one or more predictions in a group with no gold errors.",
+    wording: "Exact full text after applying the first choice of every correctness edit to a passage with errors. Equivalent edits produce identical text with different labels or ranges.",
   },
   results: metric,
+  wording,
   controls: groupStats,
   outcomes,
 };
 await mkdir(dirname(destination), { recursive: true });
 await writeFile(destination, JSON.stringify(report, null, 2) + "\n");
-console.log(JSON.stringify({ corpus: report.corpus, results: metric, controls: groupStats }, null, 2));
+console.log(JSON.stringify({ corpus: report.corpus, results: metric, controls: groupStats, wording }, null, 2));

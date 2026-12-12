@@ -340,6 +340,15 @@ test("companion fails closed for a managed read error and preserves unmanaged Fi
   assert.equal(allowed(origin, await settings("Managed storage manifest not found")), true);
 });
 
+test("the card discards unsafe alternatives without dropping valid removals or emoji", () => {
+  const text = "😀 We was ready.";
+  const valid = { start: 6, end: 9, original: "was",
+    replacements: ["were", "line\nbreak", "a\u2028b", "\ud800", "x".repeat(maxLength + 1), "😀", "", "were"] };
+  const partial = { ...valid, start: 0, end: 1, original: text[0] };
+  const issues = safeSuggestions({ suggestions: [null, partial, valid] }, text, []);
+  assert.deepEqual(issues.map(item => item.replacements), [["were", "😀", ""]]);
+});
+
 test("the packaged checker identifies adjacent ranges after masking, including UTF-16 after emoji", async () => {
   const redacted = redactText(fixture.text, kinds);
   assert.equal(redacted.text, expectedMasked);
@@ -369,7 +378,9 @@ function reviewElement() {
     append(...children) { this.children.push(...children); },
     attachShadow() { this.shadow = reviewElement(); return this.shadow; },
     addEventListener(name, listener) { this.listeners[name] = listener; },
-    setAttribute() {},
+    attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+    click() { return this.listeners.click(); },
     remove() { this.removed = true; },
   };
 }
@@ -382,13 +393,21 @@ function reviewControl(element, name) {
   }
 }
 
-async function openGmailReview(commandSucceeds = true) {
-  const draftText = "😀 We was ready. We was ready.";
+function openGmailReview(commandSucceeds = true, replacements = ["were"], deletion = false, firstCheck = null) {
+  return openReview({ commandSucceeds, replacements, deletion, firstCheck, gmailDraftMode: true });
+}
+
+async function openReview({ commandSucceeds = true, replacements = ["were", "had been"], deletion = false,
+    firstCheck = null, gmailDraftMode = false, afterEdit = text => text, repeat = 2,
+    updatedChoices = replacements, textarea = false, access = () => true, readLocal = async () => gmailDraftMode ? enabled(gmail) : on } = {}) {
+  let draftText = "😀 " + Array(repeat).fill("We was ready.").join(" ");
   const body = writing(draftText);
   let reads = 0;
   Object.defineProperty(body, "data", { get() { reads++; return draftText; } });
-  const { page, compose } = gmailDraft(body, body,
-    markup("DIV", { classes: ["gmail_signature"] }, unreadable()));
+  const { page, compose } = gmailDraftMode ? gmailDraft(body, body,
+    markup("DIV", { classes: ["gmail_signature"] }, unreadable())) : { page: { ...richPage(body, body), URL: origin } };
+  if (textarea) page.activeElement = input({ tagName: "TEXTAREA", value: draftText + "\n" + draftText, selectionStart: 4 });
+  if (deletion) page.queryCommandSupported = command => command === "delete" || command === "insertText";
   page.activeElement.getBoundingClientRect = () => ({ top: 20, bottom: 60, left: 20, right: 260 });
   const selection = {
     anchorNode: body, anchorOffset: 3, focusNode: body, focusOffset: 3, rangeCount: 1,
@@ -420,6 +439,11 @@ async function openGmailReview(commandSucceeds = true) {
       execCommand(name, showUI, text) {
         const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
         commands.push({ name, showUI, text, anchorNode, anchorOffset, focusNode, focusOffset });
+        if (!gmailDraftMode && commandSucceeds) {
+          draftText = afterEdit(draftText.slice(0, anchorOffset) + (text ?? "") + draftText.slice(focusOffset));
+          body.length = draftText.length;
+          listeners.input({ isComposing: false });
+        }
         return commandSucceeds;
       },
     },
@@ -427,33 +451,370 @@ async function openGmailReview(commandSucceeds = true) {
     navigator: { clipboard: { writeText: async text => { copied.push(text); } } },
     setTimeout: callback => { runScheduled = callback; }, clearTimeout() {},
     chrome: {
-      storage: { local: { get: async () => enabled(gmail) }, managed: { get: async () => ({}) },
+      storage: { local: { get: readLocal }, managed: { get: async () => ({}) },
         onChanged: { addListener() {} } },
       runtime: { sendMessage: async message => {
+        if (message.type === "typeon-access") return access(message);
         checks.push(message.text);
+        if (firstCheck && checks.length === 1) return firstCheck(message);
         return { revision: message.revision, suggestions: [...message.text.matchAll(/was/gu)].map(match => ({
-          start: match.index, end: match.index + 3, original: match[0], replacements: ["were"],
+          start: match.index, end: match.index + 3, original: match[0], ruleId: "agreement",
+          replacements: checks.length === 1 ? replacements : updatedChoices,
         })) };
       } },
     },
   });
   await runScheduled();
-  const checkDraft = reviewControl(root.shadow, "Check draft");
-  checkDraft.listeners.click({ isTrusted: false });
-  assert.deepEqual(checks, []);
-  assert.equal(reads, 0);
-  checkDraft.listeners.click({ isTrusted: true });
-  await new Promise(resolve => setImmediate(resolve));
+  if (gmailDraftMode) {
+    const checkDraft = reviewControl(root.shadow, "Check draft");
+    checkDraft.listeners.click({ isTrusted: false });
+    assert.deepEqual(checks, []);
+    assert.equal(reads, 0);
+    checkDraft.listeners.click({ isTrusted: true });
+    await new Promise(resolve => setImmediate(resolve));
+  }
   assert.deepEqual(checks, [draftText]);
   function control(name) {
     const button = reviewControl(root.shadow, name);
     assert.ok(button, `expected ${name}`);
     return button;
   }
-  control("TypeOn · 2").listeners.click();
-  return { body, compose, root, selection, control, checks, commands, copied,
-    selectionChanged: listeners.selectionchange, runScheduled: () => runScheduled(), get reads() { return reads; } };
+  if (!firstCheck) control("TypeOn · " + repeat).listeners.click();
+  return { body, field: page.activeElement, compose, get root() { return root; }, selection, control, checks, commands, copied, keydown: listeners.keydown,
+    selectionChanged: listeners.selectionchange, input: () => listeners.input({ isComposing: false }),
+    runScheduled: () => runScheduled(), get reads() { return reads; } };
 }
+
+test("an ordinary rich editor keeps a dismissal and its wording after an earlier edit shifts it", async () => {
+  const review = await openReview();
+  review.control("Next").click();
+  review.control("Option 1 of 2 · Next").click();
+  review.control("Dismiss").click();
+  const oldUndo = review.control("Undo dismiss");
+  await review.control("typeon-accept-suggestion").click();
+  review.selectionChanged();
+  await review.runScheduled();
+  assert.equal(review.checks.length, 2);
+  oldUndo.click();
+  assert.equal(review.control("Undo dismiss").hidden, false);
+  review.control("All suggestions dismissed.");
+  review.control("Undo dismiss").click();
+  review.control("Option 2 of 2 · Next");
+  await review.control("typeon-accept-suggestion").click();
+  assert.equal(review.commands[1].anchorOffset, 21);
+  assert.equal(review.commands[1].text, "had been");
+});
+
+test("ordinary rich text keeps a chosen alternative when the caret moves or a later edit is applied", async () => {
+  const review = await openReview();
+  review.control("Option 1 of 2 · Next").click();
+  review.selection.focusOffset = 7;
+  review.selectionChanged();
+  assert.ok(!review.root.removed);
+  review.control("Next").click();
+  await review.control("typeon-accept-suggestion").click();
+  await review.runScheduled();
+  await review.control("Copy suggestion").click();
+  assert.deepEqual(review.copied, ["had been"]);
+});
+
+test("an unexpected host edit starts a fresh review even if another occurrence still matches", async () => {
+  const review = await openReview({ afterEdit: text => text + " More." });
+  review.control("Dismiss").click();
+  await review.control("typeon-accept-suggestion").click();
+  await review.runScheduled();
+  assert.equal(review.control("Undo dismiss").hidden, true);
+  assert.equal(review.control("TypeOn · 1").attributes["aria-expanded"], "false");
+});
+
+test("deleting a repeated occurrence preserves both dismissals in reverse order at their new offsets", async () => {
+  const review = await openReview({ replacements: ["", "were"], deletion: true, repeat: 3 });
+  review.control("Next").click();
+  review.control("Next").click();
+  review.control("Option 1 of 2 · Next").click();
+  review.control("Dismiss").click();
+  review.control("Dismiss").click();
+  await review.control("typeon-accept-suggestion").click();
+  await review.runScheduled();
+  review.control("All suggestions dismissed.");
+  review.control("Undo dismiss").click();
+  review.control("Option 1 of 2 · Next");
+  review.control("Undo dismiss").click();
+  review.control("Suggestion 2 of 2");
+  await review.control("typeon-accept-suggestion").click();
+  assert.equal(review.commands[0].name, "delete");
+  assert.equal(review.commands[1].anchorOffset, 31);
+  assert.equal(review.commands[1].text, "were");
+});
+
+test("new wording for a previously dismissed issue is visible after an edit", async () => {
+  const review = await openReview({ updatedChoices: ["are"] });
+  review.control("Dismiss").click();
+  await review.control("typeon-accept-suggestion").click();
+  await review.runScheduled();
+  assert.equal(review.control("Undo dismiss").hidden, true);
+  await review.control("Copy suggestion").click();
+  assert.deepEqual(review.copied, ["are"]);
+});
+
+test("a new input event cancels pending decisions even if the final text is identical", async () => {
+  const review = await openReview();
+  review.control("Dismiss").click();
+  await review.control("typeon-accept-suggestion").click();
+  review.input();
+  await review.runScheduled();
+  assert.equal(review.control("Undo dismiss").hidden, true);
+  assert.equal(review.control("TypeOn · 1").attributes["aria-expanded"], "false");
+});
+
+test("a reordered replacement list preserves wording rather than its previous index", async () => {
+  const review = await openReview({ updatedChoices: ["had been", "were"] });
+  review.control("Option 1 of 2 · Next").click();
+  review.control("Next").click();
+  await review.control("typeon-accept-suggestion").click();
+  await review.runScheduled();
+  await review.control("Copy suggestion").click();
+  assert.deepEqual(review.copied, ["had been"]);
+});
+
+test("textarea caret moves preserve choices only on the same unchanged line", async () => {
+  const review = await openReview({ textarea: true });
+  review.control("Option 1 of 2 · Next").click();
+  review.control("Dismiss").click();
+  review.field.selectionStart = 12;
+  review.selectionChanged();
+  await review.runScheduled();
+  assert.equal(review.checks.length, 1);
+  review.control("Undo dismiss").click();
+  review.control("Option 2 of 2 · Next");
+  review.field.selectionStart = review.field.value.length;
+  review.selectionChanged();
+  await review.runScheduled();
+  assert.equal(review.checks.length, 2);
+  assert.equal(review.control("Undo dismiss").hidden, true);
+  review.control("Option 1 of 2 · Next");
+});
+
+test("a programmatic textarea edit without an input event clears decisions on selection change", async () => {
+  const review = await openReview({ textarea: true });
+  review.control("Dismiss").click();
+  review.field.value = review.field.value.replace("ready", "early");
+  review.selectionChanged();
+  await review.runScheduled();
+  assert.equal(review.root.removed, true);
+  await review.runScheduled();
+  assert.equal(review.checks.length, 2);
+  assert.match(review.checks[1], /early/);
+  assert.equal(review.control("Undo dismiss").hidden, true);
+});
+
+test("host permission loss blocks re-reading, copying and applying even with stale settings", async () => {
+  for (const action of ["Copy suggestion", "Accept", "caret", "input"]) {
+    let permitted = true;
+    const review = await openReview({ textarea: action === "caret", access(message) {
+      assert.deepEqual(Object.keys(message).sort(), ["policyKey", "type"]);
+      return permitted;
+    } });
+    permitted = false;
+    const before = review.reads;
+    let valueReads = 0;
+    if (action === "caret") {
+      Object.defineProperty(review.field, "value", { get() { valueReads++; return "private"; } });
+      review.selectionChanged();
+      await review.runScheduled();
+    } else if (action === "input") {
+      review.input();
+      await review.runScheduled();
+    } else {
+      review.control(action).click();
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    assert.equal(review.root.removed, true, action);
+    assert.equal(review.reads, before, action);
+    assert.equal(valueReads, 0);
+    assert.equal(review.checks.length, 1);
+    assert.deepEqual(review.commands, []);
+    assert.deepEqual(review.copied, []);
+  }
+});
+
+test("a revoked site cannot reread a textarea while validating a caret move", async () => {
+  let settings = on;
+  const review = await openReview({ textarea: true, readLocal: async () => settings });
+  settings = { ...on, allowedOrigins: [] };
+  let reads = 0;
+  Object.defineProperty(review.field, "value", { get() { reads++; return "private"; } });
+  review.selectionChanged();
+  await review.runScheduled();
+  assert.equal(review.root.removed, true);
+  await review.runScheduled();
+  assert.equal(reads, 0);
+  assert.equal(review.checks.length, 1);
+});
+
+test("Gmail restores the manual check after a missing, rejected or mismatched reply", async () => {
+  for (const firstCheck of [() => null, () => Promise.reject(new Error("offline")),
+    ({ revision }) => ({ revision }), ({ revision }) => ({ revision: revision - 1, suggestions: [] })]) {
+    const review = await openGmailReview(true, ["were"], false, firstCheck);
+    review.control("TypeOn couldn’t check this line. Choose Check draft to retry.");
+    assert.equal(review.reads, 1);
+    assert.equal(review.checks.length, 1);
+    review.control("Check draft").listeners.click({ isTrusted: true });
+    await new Promise(resolve => setImmediate(resolve));
+    review.control("TypeOn · 2");
+    assert.equal(review.checks.length, 2);
+  }
+});
+
+test("a late Gmail reply cannot overwrite a successful retry", async () => {
+  let finish;
+  const review = await openGmailReview(true, ["were"], false, ({ revision }) =>
+    new Promise(resolve => { finish = () => resolve({ revision, suggestions: [] }); }));
+  const progress = review.control("Checking draft…");
+  assert.equal(progress.disabled, true);
+  progress.listeners.click({ isTrusted: true });
+  assert.equal(review.checks.length, 1);
+  await review.runScheduled();
+  await new Promise(resolve => setImmediate(resolve));
+  review.control("Check draft").listeners.click({ isTrusted: true });
+  await new Promise(resolve => setImmediate(resolve));
+  const current = review.root;
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(review.root, current);
+  review.control("TypeOn · 2");
+  assert.equal(review.checks.length, 2);
+});
+
+test("Gmail never restores a failed review into a different draft", async () => {
+  let finish;
+  const review = await openGmailReview(true, ["were"], false, () =>
+    new Promise(resolve => { finish = resolve; }));
+  const progress = review.root;
+  review.compose.attributes["data-draft-id"] = "draft-b";
+  finish(null);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(progress.removed, true);
+  assert.equal(review.root, progress);
+  assert.equal(review.reads, 1);
+  assert.equal(review.checks.length, 1);
+});
+
+test("Keyboard review is scoped to trusted actions on the current editor and respects IME", async () => {
+  const review = await openGmailReview();
+  function key(code, extra = {}) {
+    let handled = false;
+    review.keydown({ code, key: code, altKey: true, shiftKey: true, isTrusted: true,
+      preventDefault() { handled = true; }, stopPropagation() {}, ...extra });
+    return handled;
+  }
+  assert.equal(key("Enter", { isTrusted: false }), false);
+  assert.equal(key("Enter", { isComposing: true }), false);
+  assert.equal(key("Enter", { altKey: false }), false);
+  assert.equal(key("ArrowRight"), true);
+  assert.equal(key("KeyD"), true);
+  assert.equal(key("KeyU"), true);
+  assert.equal(key("Escape", { shiftKey: false, altKey: false }), true);
+  assert.equal(key("Enter"), false);
+  assert.equal(key("KeyR"), true);
+  assert.equal(key("Enter"), true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(review.commands.length, 1);
+  assert.equal(review.commands[0].anchorOffset, 20);
+  review.selectionChanged();
+  assert.equal(key("Enter"), false);
+});
+
+test("a retired card cannot dismiss, restore, copy or edit in a later Gmail review", async () => {
+  const review = await openGmailReview(true, ["were", "had been"]);
+  const old = ["Dismiss", "Undo dismiss", "Copy suggestion", "typeon-accept-suggestion", "Next"]
+    .map(label => review.control(label));
+  old[0].click();
+  review.selectionChanged();
+  await review.runScheduled();
+  review.control("Check draft").listeners.click({ isTrusted: true });
+  await new Promise(resolve => setImmediate(resolve));
+  review.control("TypeOn · 2").click();
+  for (const control of old) await control.click();
+  assert.equal(review.commands.length, 0);
+  assert.deepEqual(review.copied, []);
+  review.control("Suggestion 1 of 2");
+  assert.equal(review.control("Undo dismiss").hidden, true);
+  await review.control("typeon-accept-suggestion").click();
+  assert.equal(review.commands[0].anchorOffset, 6);
+});
+
+test("copy keeps the active review, wording and undo history until the editor changes", async () => {
+  const review = await openGmailReview(false, ["were", "had been"]);
+  review.control("Dismiss").click();
+  review.control("Option 1 of 2 · Next").click();
+  await review.control("Copy suggestion").click();
+  assert.deepEqual(review.copied, ["had been"]);
+  assert.equal(review.root.removed, undefined);
+  review.control("Suggestion copied.");
+  review.control("Undo dismiss").click();
+  review.control("Next").click();
+  review.control("was → had been");
+  assert.equal(review.checks.length, 1);
+  review.selectionChanged();
+  assert.equal(review.root.removed, true);
+});
+
+test("Companion dismissals undo in place and keep the selected occurrence", async () => {
+  const review = await openGmailReview();
+  review.control("Next").listeners.click();
+  review.control("Dismiss").listeners.click();
+  review.control("Dismiss").listeners.click();
+  assert.equal(review.control("typeon-accept-suggestion").hidden, true);
+  review.control("Undo dismiss").listeners.click();
+  review.control("Undo dismiss").listeners.click();
+  await review.control("typeon-accept-suggestion").listeners.click();
+  assert.equal(review.commands[0].anchorOffset, 20);
+  assert.equal(review.checks.length, 1);
+});
+
+test("Companion applies a chosen alternative and resets it for the next issue", async () => {
+  const review = await openGmailReview(true, ["were", "\u2588", null, "had been"]);
+  review.control("Option 1 of 2 · Next").listeners.click();
+  review.control("Next").listeners.click();
+  review.control("Option 1 of 2 · Next").listeners.click();
+  await review.control("typeon-accept-suggestion").listeners.click();
+  assert.equal(review.commands[0].text, "had been");
+  assert.equal(review.commands[0].anchorOffset, 20);
+});
+
+test("Review announces the selected wording and only offers available shortcuts", async () => {
+  const review = await openGmailReview(false, ["were", "had been"]);
+  const option = review.control("Option 1 of 2 · Next");
+  assert.equal(option.attributes["aria-keyshortcuts"], "Alt+Shift+O");
+  option.click();
+  const announcement = review.root.shadow.children.find(node => node.attributes["aria-atomic"] === "true");
+  assert.equal(announcement.textContent, 'Suggestion 1 of 2. Replace "was" with "had been". Option 2 of 2');
+  await review.control("typeon-accept-suggestion").click();
+  const card = review.root.shadow.children.find(node => node.attributes["aria-label"] === "TypeOn suggestion");
+  const hint = card.children.find(node => node.textContent?.includes("Esc closes"));
+  assert.match(hint.textContent, /C copy/);
+  assert.doesNotMatch(hint.textContent, /Enter accept/);
+  review.control("Dismiss").click();
+  review.control("Dismiss").click();
+  assert.equal(announcement.textContent, "All suggestions dismissed.");
+  assert.equal(hint.textContent, "Alt + Shift with U restore. Esc closes.");
+});
+
+test("Companion remembers each occurrence's alternative after navigation and dismissal", async () => {
+  const review = await openGmailReview(true, ["were", "had been"]);
+  review.control("Option 1 of 2 · Next").listeners.click();
+  review.control("Next").listeners.click();
+  assert.equal(review.control("Option 1 of 2 · Next").hidden, false);
+  review.control("Previous").listeners.click();
+  assert.equal(review.control("Option 2 of 2 · Next").hidden, false);
+  review.control("Dismiss").listeners.click();
+  review.control("Undo dismiss").listeners.click();
+  await review.control("typeon-accept-suggestion").listeners.click();
+  assert.equal(review.commands.length, 1);
+  assert.equal(review.commands[0].text, "had been");
+  assert.equal(review.commands[0].anchorOffset, 6);
+});
 
 test("Gmail Accept sends one native edit for the selected occurrence without requesting another check", async () => {
   const review = await openGmailReview();
@@ -465,6 +826,41 @@ test("Gmail Accept sends one native edit for the selected occurrence without req
     anchorNode: review.body, anchorOffset: 20, focusNode: review.body, focusOffset: 23 }]);
   await review.runScheduled();
   assert.equal(review.checks.length, 1);
+});
+
+test("An explicit removal only deletes the checked range and never copies an empty value", async () => {
+  const review = await openGmailReview(true, ["were", "", "were", "was", null], true);
+  review.control("Next").click();
+  review.control("Option 1 of 2 · Next").click();
+  const accept = review.control("typeon-accept-suggestion");
+  assert.equal(accept.attributes["aria-label"], 'Accept removal of "was"');
+  assert.equal(accept.hidden, false);
+  assert.equal(review.control("Copy suggestion").hidden, true);
+  await accept.click();
+  assert.equal(review.commands.length, 1);
+  const [cmd] = review.commands;
+  assert.deepEqual([cmd.name, cmd.anchorOffset, cmd.focusOffset], ["delete", 20, 23]);
+  assert.deepEqual(review.copied, []);
+});
+
+test("Unsupported or declined removals keep the caret and give manual instructions", async () => {
+  const unsupported = await openGmailReview(true, [""]);
+  assert.equal(unsupported.control("typeon-accept-suggestion").hidden, true);
+  unsupported.control("Remove this text manually in your editor.");
+  assert.deepEqual(unsupported.commands, []);
+  const rejected = await openGmailReview(false, [""], true);
+  await rejected.control("typeon-accept-suggestion").click();
+  assert.deepEqual([rejected.selection.anchorOffset, rejected.selection.focusOffset], [3, 3]);
+  rejected.control("Remove this text manually in your editor.");
+  assert.equal(rejected.control("Copy suggestion").hidden, true);
+});
+
+test("No browser edit runs on an unexpectedly collapsed range", async () => {
+  const review = await openGmailReview(true, [""], true);
+  review.selection.isCollapsed = true;
+  await review.control("typeon-accept-suggestion").click();
+  assert.deepEqual(review.commands, []);
+  assert.deepEqual([review.selection.anchorOffset, review.selection.focusOffset], [3, 3]);
 });
 
 test("Gmail Accept revalidates an unchanged draft before and after setting the native selection", async () => {
@@ -512,6 +908,39 @@ test("a real caret move or new draft still invalidates a restored Gmail review",
   assert.equal(switched.root.removed, true);
 });
 
+test("an unavailable or stale host grant prevents the first read or the post-analysis reread", async () => {
+  for (const mode of ["denied", "unavailable", "malformed", "revoked after analysis"]) {
+    let reads = 0;
+    let scheduled;
+    const messages = [];
+    const field = input({});
+    Object.defineProperty(field, "value", { get() { reads++; return "We was ready."; } });
+    runInNewContext(policyScript + "\n" + contentScript, {
+      URL, location: { href: origin }, CSS: {},
+      document: { ...doc(field), addEventListener() {} },
+      window: { addEventListener() {} },
+      setTimeout: callback => { scheduled = callback; }, clearTimeout() {},
+      chrome: {
+        storage: { local: { get: async () => on }, managed: { get: async () => ({}) },
+          onChanged: { addListener() {} } },
+        runtime: { sendMessage: async message => {
+          messages.push(message);
+          if (message.type === "typeon-check") return { revision: message.revision, suggestions: [] };
+          if (mode === "unavailable") throw new Error("background unavailable");
+          if (mode === "malformed") return { allowed: true };
+          return mode === "revoked after analysis" && messages.length === 1;
+        } },
+      },
+    });
+    await scheduled();
+    const initialGrant = mode === "revoked after analysis";
+    assert.equal(reads, initialGrant ? 1 : 0, mode);
+    assert.deepEqual(messages.map(m => m.type), initialGrant
+      ? ["typeon-access", "typeon-check", "typeon-access"] : ["typeon-access"], mode);
+    assert.ok(messages.every(m => m.type === "typeon-check" || !("text" in m)));
+  }
+});
+
 test("the content script sends only masked text and discards a reply when policy is revoked", async () => {
   let settings = { redact: kinds };
   let valueReads = 0;
@@ -534,6 +963,7 @@ test("the content script sends only masked text and discards a reply when policy
       storage: { local: { get: async () => on }, managed: { get: async () => settings },
         onChanged: { addListener: callback => { policyChanged = callback; } } },
       runtime: { sendMessage: message => {
+        if (message.type === "typeon-access") return true;
         sent(message);
         return new Promise(resolve => { resolveReply = resolve; });
       } },

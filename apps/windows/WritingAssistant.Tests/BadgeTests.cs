@@ -8,6 +8,25 @@ namespace WritingAssistant.Tests;
 public sealed class BadgeTests
 {
     [TestMethod]
+    public void LauncherFitsWhenMovingFromHighDpiToASmallerWorkArea()
+    {
+        var work = new Rectangle(-360, 44, 360, 420);
+        var oversized = new Size(880, 960);
+        Assert.AreEqual(work, FloatingPlacement.Drag(work, new Rectangle(1200, 900, 880, 960), 14));
+        Assert.AreEqual(work, FloatingPlacement.Icon(work, oversized, 14, new("removed", 1, 1)));
+        Assert.AreEqual(work, FloatingPlacement.Panel(work, new(-60, 80, 60, 80), oversized, 12));
+        foreach (int scale in new[] { 100, 125, 150, 175, 200, 250, 300 })
+        {
+            Size size = new(42 * scale / 100, 132 * scale / 100);
+            var icon = FloatingPlacement.DockedIcon(work, size, size, 14, new("removed", 1, 1));
+            Assert.IsTrue(work.Contains(icon));
+            Assert.AreEqual(work.Right, icon.Right);
+            var panel = FloatingPlacement.DockedPanel(work, 585 * scale / 100);
+            Assert.IsTrue(work.Contains(panel));
+        }
+    }
+
+    [TestMethod]
     public void FloatingIconRemembersItsDropAndStaysInsideAChangedWorkArea()
     {
         var work = new Rectangle(-1600, -100, 1600, 900);

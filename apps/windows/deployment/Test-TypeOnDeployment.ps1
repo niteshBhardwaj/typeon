@@ -11,6 +11,7 @@ if (Test-Path -LiteralPath $outputPath) { throw 'Use a new deployment test outpu
 $null = New-Item -ItemType Directory -Path $outputPath
 $deploy = Join-Path $PSScriptRoot 'Deploy-TypeOn.ps1'
 $sign = Join-Path $PSScriptRoot 'New-TypeOnReleaseManifest.ps1'
+. (Join-Path $PSScriptRoot 'ReleaseManifest.ps1')
 
 function New-TestCertificate([Security.Cryptography.RSA] $Key) {
     $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=TypeOn Release QA', $Key,
@@ -24,9 +25,15 @@ function New-TestCertificate([Security.Cryptography.RSA] $Key) {
 
 function New-Fixture([string] $Name, [string] $Version) {
     $root = (New-Item -ItemType Directory -Path (Join-Path $outputPath $Name)).FullName
-    foreach ($name in 'WritingAssistant.exe', 'WritingAssistant.dll', 'WritingAssistant.pri', 'App.xbf', 'MainWindow.xbf',
-        'writing_engine.dll', 'hostfxr.dll', 'Microsoft.UI.Xaml.dll') {
-        [IO.File]::WriteAllText((Join-Path $root $name), "Fixture $Name $Version $name")
+    foreach ($fileName in $typeOnRequiredFiles) {
+        $path = Join-Path $root $fileName
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+        $content = "Fixture $Name $Version $fileName"
+        if ($fileName.EndsWith('.xbf')) { $content = 'XBF' + $content }
+        if ($fileName -eq 'WritingAssistant.runtimeconfig.json') {
+            $content = '{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App"},{"name":"Microsoft.WindowsDesktop.App"}]}}'
+        }
+        [IO.File]::WriteAllText($path, $content)
     }
     $resources = (New-Item -ItemType Directory -Path (Join-Path $root 'resources')).FullName
     [IO.File]::WriteAllText((Join-Path $resources 'labels.txt'), "Fixture labels $Version")
@@ -95,6 +102,24 @@ try {
     Remove-Item -LiteralPath (Join-Path $missing 'resources/labels.txt')
     $incomplete = Copy-Fixture $next 'missing-runtime'
     Remove-Item -LiteralPath (Join-Path $incomplete 'hostfxr.dll')
+    $missingTheme = Copy-Fixture $next 'missing-theme'
+    Remove-Item -LiteralPath (Join-Path $missingTheme 'Microsoft.UI.Xaml/Themes/generic.xbf')
+    $brokenTheme = Copy-Fixture $next 'broken-theme'
+    [IO.File]::WriteAllText((Join-Path $brokenTheme 'Microsoft.UI.Xaml/Themes/themeresources.xbf'), 'invalid')
+    $emptyClient = Copy-Fixture $next 'empty-client'
+    [IO.File]::WriteAllText((Join-Path $emptyClient 'nvdaControllerClient.dll'), '')
+    $dependent = Copy-Fixture $next 'framework-dependent'
+    [IO.File]::WriteAllText((Join-Path $dependent 'WritingAssistant.runtimeconfig.json'),
+        '{"runtimeOptions":{"frameworks":[{"name":"Microsoft.NETCore.App"}]}}')
+    $unsignedIncomplete = New-Fixture 'incomplete-before-signing' '1.2.0'
+    Remove-Item -LiteralPath (Join-Path $unsignedIncomplete 'Microsoft.UI.Xaml/Themes/themeresources.xbf')
+    try {
+        $null = & $sign -Payload $unsignedIncomplete -Version 1.2.0 -SigningCertificate $approvedSigner
+        throw 'An incomplete publish was signed.'
+    } catch {
+        if ($_.Exception.Message -notmatch 'Missing Microsoft.UI.Xaml/Themes/themeresources.xbf') { throw }
+    }
+    if (Test-Path -LiteralPath (Join-Path $unsignedIncomplete $releaseManifestName)) { throw 'Invalid payload received a manifest.' }
     $alteredManifest = Copy-Fixture $next 'altered-manifest'
     $manifestPath = Join-Path $alteredManifest 'TypeOn.release.p7m'
     $bytes = [IO.File]::ReadAllBytes($manifestPath)
@@ -132,6 +157,10 @@ try {
             Invoke-Check 'Reject file omitted from signed inventory' Install '1.2.0' $added 'Unsigned file in the TypeOn release: resources/extra.txt'
             Invoke-Check 'Reject missing signed file' Install '1.2.0' $missing 'Files are missing from the TypeOn release: resources/labels.txt'
             Invoke-Check 'Reject incomplete runtime' Install '1.2.0' $incomplete 'Missing hostfxr.dll'
+            Invoke-Check 'Reject missing WinUI theme' Install '1.2.0' $missingTheme 'Missing Microsoft.UI.Xaml/Themes/generic.xbf'
+            Invoke-Check 'Reject damaged WinUI theme' Install '1.2.0' $brokenTheme 'Invalid compiled TypeOn resource'
+            Invoke-Check 'Reject empty accessibility client' Install '1.2.0' $emptyClient 'Empty TypeOn release file'
+            Invoke-Check 'Reject framework-dependent publish' Install '1.2.0' $dependent 'requires a self-contained'
             Invoke-Check 'Reject correctly signed downgrade' Install '1.0.0' $prior 'newer than 1.0.0'
             Invoke-Check 'Reject relabeled signed downgrade' Install '1.2.0' $prior 'does not describe requested version 1.2.0'
 
@@ -149,6 +178,12 @@ try {
             }
             Invoke-Check 'Retry same approved package after failure' Install '1.2.0' $next
             Invoke-Check 'Detect v1.2.0 after retry' Detect '1.2.0'
+            $theme = Join-Path $install 'Microsoft.UI.Xaml/Themes/generic.xbf'
+            Remove-Item -LiteralPath $theme
+            $baseline = Get-TreeSnapshot $install
+            Invoke-Check 'Detect missing compiled theme' Detect '1.2.0' $null '^$'
+            Invoke-Check 'Repair same version' Install '1.2.0' $next
+            Invoke-Check 'Detect restored theme' Detect '1.2.0'
             Invoke-Check 'Uninstall application and keep settings' Uninstall
             if (Test-Path -LiteralPath $install) { throw 'Uninstall left the test application in place.' }
         } finally {

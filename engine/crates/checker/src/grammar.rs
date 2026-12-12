@@ -26,7 +26,87 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
             continue;
         }
 
-        if let Some((correct, reason)) = agreement(first, second, possible_subjunctive, text)
+        let prior = index
+            .checked_sub(1)
+            .map(|n| &words[n])
+            .filter(|prior| horizontal(&text[prior.end..first.start]));
+        // Inverted questions and coordinated subjects do not follow the usual
+        // pronoun + finite verb pattern. "Did she have" and "you and he have"
+        // must not become "she has" and "he has".
+        let mandative = prior.is_some_and(|p| {
+            let trigger = if p.lower == "that"
+                && index >= 2
+                && horizontal(&text[words[index - 2].end..p.start])
+            {
+                &words[index - 2]
+            } else {
+                p
+            };
+            matches!(
+                trigger.lower.as_str(),
+                "suggest"
+                    | "suggests"
+                    | "suggested"
+                    | "recommend"
+                    | "recommends"
+                    | "recommended"
+                    | "insist"
+                    | "insists"
+                    | "insisted"
+                    | "require"
+                    | "requires"
+                    | "required"
+                    | "demand"
+                    | "demands"
+                    | "demanded"
+                    | "propose"
+                    | "proposed"
+                    | "essential"
+                    | "important"
+                    | "necessary"
+                    | "crucial"
+                    | "vital"
+                    | "imperative"
+            )
+        });
+        let dependent = mandative
+            || prior.is_some_and(|p| {
+                matches!(
+                    p.lower.as_str(),
+                    "and"
+                        | "or"
+                        | "nor"
+                        | "did"
+                        | "do"
+                        | "does"
+                        | "can"
+                        | "could"
+                        | "will"
+                        | "would"
+                        | "shall"
+                        | "should"
+                        | "may"
+                        | "might"
+                        | "must"
+                        | "didnt"
+                        | "doesnt"
+                        | "dont"
+                        | "cant"
+                        | "didn't"
+                        | "doesn't"
+                        | "don't"
+                        | "can't"
+                        | "couldn't"
+                        | "won't"
+                        | "wouldn't"
+                        | "shouldn't"
+                        | "let"
+                )
+            });
+        let direct = index == 0 || sentence_boundary(&text[words[index - 1].end..first.start]);
+        if let Some((correct, reason)) = (!dependent)
+            .then(|| agreement(first, second, possible_subjunctive, text, direct))
+            .flatten()
             .map(|correct| {
                 let subject = first.text;
                 let reason = format!(
@@ -35,6 +115,7 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
                 (correct, reason)
             })
             .or_else(|| noun_agreement(index, words, text))
+            .or_else(|| singular_agreement(index, words, text))
         {
             edits.push(Edit::one(
                 second.range(),
@@ -45,7 +126,83 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
             ));
         }
 
-        if let Some(correct) = article(left, second, dialect) {
+        if matches!(left, "he" | "she" | "it" | "we" | "i" | "they" | "you")
+            && !text[..first.start].ends_with(['"', '“', '\'', '\x60'])
+            // In "what I did went wrong", did ends the preceding clause.
+            && (!matches!(right, "did" | "does") || direct || prior.is_none_or(|p|
+                matches!(p.lower.as_str(), "and" | "but" | "because" | "when" | "if" | "then" | "so")))
+            && matches!(
+                right,
+                "did"
+                    | "didnt" | "doesnt" | "dont" | "cant"
+                    | "didn't"
+                    | "does"
+                    | "doesn't"
+                    | "don't"
+                    | "can"
+                    | "can't"
+                    | "could"
+                    | "couldn't"
+                    | "would"
+                    | "wouldn't"
+                    | "will"
+                    | "won't"
+                    | "should"
+                    | "shouldn't"
+                    | "must"
+                    | "might"
+            )
+        {
+            check_base_verb(text, second, second.end, &words[index + 2..], edits);
+        }
+
+        let embedded = embedded_question(text, words, index);
+        let inverted = embedded.is_some();
+        if let Some(edit) = embedded {
+            let includes_main_verb = edit.range.end > second.end;
+            edits.push(edit);
+            if includes_main_verb {
+                continue;
+            }
+        }
+
+        // A reordered modal may still need a separate base verb correction.
+        if matches!(
+            left,
+            "did"
+                | "didnt"
+                | "doesnt"
+                | "dont"
+                | "cant"
+                | "didn't"
+                | "does"
+                | "doesn't"
+                | "do"
+                | "don't"
+                | "can"
+                | "can't"
+                | "could"
+                | "couldn't"
+                | "will"
+                | "would"
+                | "should"
+        ) && matches!(right, "he" | "she" | "it" | "we" | "i" | "they" | "you")
+            && (inverted
+                || direct
+                || prior.is_some_and(|p| {
+                    matches!(
+                        p.lower.as_str(),
+                        "what" | "when" | "where" | "why" | "who" | "how" | "which"
+                    )
+                }))
+            && !text[..first.start].ends_with(['"', '“', '\'', '\x60'])
+        {
+            check_base_verb(text, first, second.end, &words[index + 2..], edits);
+        }
+
+        if left != right
+            && let Some(correct) = article(left, second, dialect)
+        {
             let sound = if correct == "a" { "consonant" } else { "vowel" };
             let word = second.text;
             edits.push(Edit::one(
@@ -72,21 +229,93 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
             ));
         }
 
-        if matches!(left, "could" | "should" | "would" | "might" | "must")
-            && right == "of"
-            && words.get(index + 2).is_some_and(|next| {
-                horizontal(&text[second.end..next.start]) && participle(&next.lower)
-            })
+        if right == "of"
+            && let Some(edit) = modal_have(text, words, index + 1)
         {
-            edits.push(Edit::one(
-                second.range(),
-                "grammar.modal-have",
-                "grammar",
-                preserve_case(second.text, "have"),
-                "Use ‘have’ before a past participle after this modal verb.",
-            ));
+            edits.push(edit);
         }
     }
+}
+
+pub(super) fn modal_before(text: &str, words: &[Word<'_>], index: usize) -> Option<usize> {
+    let mut m = index.checked_sub(1)?;
+    if words[m].lower == "not" {
+        m = m.checked_sub(1)?;
+    }
+    (matches!(
+        words[m].lower.as_str(),
+        "could"
+            | "should"
+            | "would"
+            | "might"
+            | "must"
+            | "couldn't"
+            | "shouldn't"
+            | "wouldn't"
+            | "mightn't"
+            | "mustn't"
+    ) && words[m..=index]
+        .windows(2)
+        .all(|p| horizontal(&text[p[0].end..p[1].start])))
+    .then_some(m)
+}
+
+pub(super) fn perfect_modifier(word: &str) -> bool {
+    matches!(
+        word,
+        "not" | "never" | "already" | "just" | "easily" | "probably" | "also"
+    )
+}
+
+fn modal_have(text: &str, words: &[Word<'_>], index: usize) -> Option<Edit> {
+    let modal = modal_before(text, words, index)?;
+    let of = &words[index];
+    let mut verb = index + 1;
+    if perfect_modifier(&words.get(verb)?.lower) {
+        verb += 1;
+    }
+    let main = words.get(verb)?;
+    if !words[index..=verb]
+        .windows(2)
+        .all(|p| horizontal(&text[p[0].end..p[1].start]))
+    {
+        return None;
+    }
+    // In "we saved what we could of damaged goods", "of" starts a new phrase.
+    if modal >= 2
+        && matches!(
+            words[modal - 2].lower.as_str(),
+            "what" | "all" | "as" | "everything"
+        )
+        && words[modal - 2..=modal]
+            .windows(2)
+            .all(|p| horizontal(&text[p[0].end..p[1].start]))
+        && main.lower.ends_with("ed")
+    {
+        return None;
+    }
+    let following = words
+        .get(verb + 1)
+        .filter(|w| horizontal(&text[main.end..w.start]))
+        .map_or("", |w| w.lower.as_str());
+    let have = preserve_case(of.text, "have");
+    let (range, replacement) = if let Some(form) = past_participle(main.text, following) {
+        (
+            of.start..main.end,
+            format!("{have}{}{form}", &text[of.end..main.start]),
+        )
+    } else if participle(&main.lower) {
+        (of.range(), have)
+    } else {
+        return None;
+    };
+    Some(Edit::one(
+        range,
+        "grammar.modal-have",
+        "grammar",
+        replacement,
+        "Use “have” and a past participle after this modal verb.",
+    ))
 }
 
 fn agreement(
@@ -94,17 +323,48 @@ fn agreement(
     verb: &Word<'_>,
     subjunctive: bool,
     text: &str,
+    direct: bool,
 ) -> Option<&'static str> {
     if text[..subject.start].ends_with(['\'', '"', '‘', '“']) {
         return None;
     }
 
     let subject = subject.lower.as_str();
+    let curly = verb.text.contains('’');
     let verb = verb.lower.as_str();
+    // Match negative auxiliaries without changing an apostrophe’s style.
     let singular = matches!(subject, "he" | "she" | "it");
     let plural = matches!(subject, "we" | "you" | "they");
     let first = subject == "i";
     let correction = match verb {
+        "don't" if singular => {
+            if curly {
+                "doesn’t"
+            } else {
+                "doesn't"
+            }
+        }
+        "doesn't" if plural || first => {
+            if curly {
+                "don’t"
+            } else {
+                "don't"
+            }
+        }
+        "hasn't" if plural || first => {
+            if curly {
+                "haven’t"
+            } else {
+                "haven't"
+            }
+        }
+        "haven't" if singular => {
+            if curly {
+                "hasn’t"
+            } else {
+                "hasn't"
+            }
+        }
         "was" if plural => "were",
         "were" if (singular || first) && !subjunctive => "was",
         "am" | "are" if singular => "is",
@@ -114,15 +374,293 @@ fn agreement(
         "has" if plural || first => "have",
         "do" if singular => "does",
         "does" if plural || first => "do",
+        "go" if singular && direct => "goes",
+        "need" if singular && direct => "needs",
+        "want" if singular && direct => "wants",
+        "goes" if plural || first => "go",
+        "needs" if plural || first => "need",
+        "wants" if plural || first => "want",
         _ => return None,
     };
     Some(correction)
 }
 
+// In an embedded question the subject precedes the auxiliary. Keep pronouns
+// and tense intact and never infer a verb form from an unknown word.
+fn embedded_question(text: &str, words: &[Word<'_>], index: usize) -> Option<Edit> {
+    let auxiliary = &words[index];
+    let subject = &words[index + 1];
+    if index < 2
+        || !matches!(
+            subject.text,
+            "you" | "he" | "she" | "it" | "they" | "we" | "I"
+        )
+    {
+        return None;
+    }
+    let mut trigger = match (words[index - 2].text, words[index - 1].text) {
+        (_, "when" | "what" | "where" | "why" | "how" | "who" | "whether") => index - 2,
+        ("what", "time")
+        | ("how", "much" | "long" | "far" | "often" | "soon" | "old" | "late" | "early") => {
+            index.checked_sub(3)?
+        }
+        _ => return None,
+    };
+    let object = matches!(
+        words[trigger].lower.as_str(),
+        "me" | "us" | "him" | "her" | "them" | "you"
+    );
+    if object {
+        trigger = trigger.checked_sub(1)?;
+    }
+    let reporting = words[trigger].lower.as_str();
+    if !(matches!(
+        reporting,
+        "ask" | "asked" | "asks" | "asking" | "tell" | "told"
+    ) || !object
+        && matches!(
+            reporting,
+            "know"
+                | "knows"
+                | "knew"
+                | "wonder"
+                | "wondering"
+                | "wondered"
+                | "explain"
+                | "understand"
+        ))
+        || !words[trigger..=index + 1]
+            .windows(2)
+            .all(|pair| horizontal(&text[pair[0].end..pair[1].start]))
+    {
+        return None;
+    }
+    let plural = matches!(subject.text, "you" | "we" | "they");
+    let singular = matches!(subject.text, "she" | "he" | "it");
+    let mut end = subject.end;
+    let verb = match auxiliary.text {
+        "am" if subject.text == "I" => "am",
+        "are" if plural => "are",
+        "is" | "has" if singular => auxiliary.text,
+        "was" if !plural => "was",
+        "were" if plural => "were",
+        "have" if !singular => "have",
+        "had" | "can" | "could" | "will" | "would" | "should" | "might" | "must" => auxiliary.text,
+        "do" | "does" | "did" => {
+            let main = words.get(index + 2)?;
+            if !horizontal(&text[subject.end..main.start]) {
+                return None;
+            }
+            // Resolve a doubled past tense ("where did she went") in this edit
+            // so a second pass is not needed to fix the word order.
+            let &(base, past, third) = EMBEDDED_VERBS.iter().find(|&&(base, past, _)| {
+                main.text == base || auxiliary.text == "did" && main.text == past
+            })?;
+            end = main.end;
+            match auxiliary.text {
+                "did" => past,
+                "does" if singular => third,
+                "do" if !singular => base,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    Some(Edit::one(
+        auxiliary.start..end,
+        "grammar.embedded-question",
+        "grammar",
+        format!("{} {verb}", subject.text),
+        "In an indirect question, put the subject before the verb.",
+    ))
+}
+
+const EMBEDDED_VERBS: &[(&str, &str, &str)] = &[
+    ("arrive", "arrived", "arrives"),
+    ("bring", "brought", "brings"),
+    ("buy", "bought", "buys"),
+    ("call", "called", "calls"),
+    ("come", "came", "comes"),
+    ("cost", "cost", "costs"),
+    ("do", "did", "does"),
+    ("end", "ended", "ends"),
+    ("find", "found", "finds"),
+    ("finish", "finished", "finishes"),
+    ("get", "got", "gets"),
+    ("go", "went", "goes"),
+    ("have", "had", "has"),
+    ("leave", "left", "leaves"),
+    ("live", "lived", "lives"),
+    ("make", "made", "makes"),
+    ("mean", "meant", "means"),
+    ("meet", "met", "meets"),
+    ("need", "needed", "needs"),
+    ("pay", "paid", "pays"),
+    ("read", "read", "reads"),
+    ("say", "said", "says"),
+    ("see", "saw", "sees"),
+    ("send", "sent", "sends"),
+    ("start", "started", "starts"),
+    ("take", "took", "takes"),
+    ("tell", "told", "tells"),
+    ("think", "thought", "thinks"),
+    ("want", "wanted", "wants"),
+    ("work", "worked", "works"),
+    ("write", "wrote", "writes"),
+];
+
+fn check_base_verb(
+    text: &str,
+    auxiliary: &Word<'_>,
+    after: usize,
+    phrase: &[Word<'_>],
+    edits: &mut Vec<Edit>,
+) {
+    let Some(mut verb) = phrase.first() else {
+        return;
+    };
+    if !horizontal(&text[after..verb.start]) {
+        return;
+    }
+    if verb.lower == "not" {
+        let Some(next) = phrase.get(1) else { return };
+        if !horizontal(&text[verb.end..next.start]) {
+            return;
+        }
+        verb = next;
+    }
+    // "We did visits" and "we did starts and stops" have plural objects.
+    let possible_object = auxiliary.end == after
+        && matches!(auxiliary.lower.as_str(), "did" | "does")
+        && phrase[0].lower != "not";
+    if possible_object
+        && matches!(
+            verb.text,
+            "visits" | "starts" | "works" | "likes" | "finishes" | "takes"
+        )
+    {
+        return;
+    }
+    let base = match verb.text {
+        "went" | "goes" => "go",
+        "spoke" | "speaks" => "speak",
+        "wrote" | "writes" => "write",
+        "knew" | "knows" => "know",
+        "came" | "comes" => "come",
+        "bought" | "buys" => "buy",
+        "gave" | "gives" => "give",
+        "took" | "takes" => "take",
+        "ate" | "eats" => "eat",
+        "sent" | "sends" => "send",
+        "brought" | "brings" => "bring",
+        "forgot" | "forgets" => "forget",
+        "chose" | "chooses" => "choose",
+        "understood" | "understands" => "understand",
+        "received" | "receives" => "receive",
+        "liked" | "likes" => "like",
+        "called" => "call",
+        "replied" => "reply",
+        "worked" => "work",
+        "wanted" | "wants" => "want",
+        "needed" | "needs" => "need",
+        "asked" | "asks" => "ask",
+        "arrived" | "arrives" => "arrive",
+        "finished" | "finishes" => "finish",
+        "checked" => "check",
+        "helped" | "helps" => "help",
+        "emailed" => "email",
+        "missed" | "misses" => "miss",
+        "changed" => "change",
+        "started" | "starts" => "start",
+        "tried" | "tries" => "try",
+        "played" => "play",
+        "visited" | "visits" => "visit",
+        "watched" => "watch",
+        "enjoyed" | "enjoys" => "enjoy",
+        "works" => "work",
+        "met" => "meet",
+        "ran" => "run",
+        "drove" => "drive",
+        "has" => "have",
+        _ => return,
+    };
+    edits.push(Edit::one(
+        verb.range(),
+        "grammar.base-verb",
+        "grammar",
+        base.to_owned(),
+        format!("Use the base form “{base}” after “{}”.", auxiliary.text),
+    ));
+}
+
+fn singular_agreement(
+    index: usize,
+    words: &[Word<'_>],
+    text: &str,
+) -> Option<(&'static str, String)> {
+    let noun = &words[index];
+    if !matches!(
+        noun.text,
+        "friend"
+            | "colleague"
+            | "teacher"
+            | "manager"
+            | "neighbor"
+            | "neighbour"
+            | "brother"
+            | "sister"
+            | "customer"
+            | "client"
+            | "student"
+            | "doctor"
+    ) {
+        return None;
+    }
+    let det = &words[index.checked_sub(1)?];
+    if !matches!(
+        det.lower.as_str(),
+        "my" | "our" | "your" | "their" | "his" | "her" | "the" | "this" | "that"
+    ) || !horizontal(&text[det.end..noun.start])
+        || index > 1 && !sentence_boundary(&text[words[index - 2].end..det.start])
+        || text[..det.start].ends_with(['"', '“', '\'', '\x60'])
+    {
+        return None;
+    }
+    let correct = match words[index + 1].text {
+        "have" => "has",
+        "are" => "is",
+        "were" => "was",
+        "need" => "needs",
+        "want" => "wants",
+        _ => return None,
+    };
+    Some((
+        correct,
+        format!("“{}” is singular. Use “{correct}” here.", noun.text),
+    ))
+}
+
 fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<(&'static str, String)> {
     let noun = &words[index];
     let verb = words[index + 1].lower.as_str();
-    if !matches!(verb, "is" | "are")
+    let plural = match verb {
+        "is" => "are",
+        "was" => "were",
+        "has" => "have",
+        "does" => "do",
+        "holds" => "hold",
+        "belongs" => "belong",
+        "needs" => "need",
+        "contains" => "contain",
+        "includes" => "include",
+        "requires" => "require",
+        "shows" => "show",
+        "looks" => "look",
+        "seems" => "seem",
+        "are" => "are", // also check a singular head before “of”
+        _ => return None,
+    };
+    if !words[index + 1].is_lowercase()
         || !noun.is_lowercase()
         || !matches!(
             noun.lower.as_str(),
@@ -141,6 +679,22 @@ fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<(&'sta
                 | "reports"
                 | "requests"
                 | "results"
+                | "tasks"
+                | "books"
+                | "tickets"
+                | "meetings"
+                | "examples"
+                | "students"
+                | "answers"
+                | "proposals"
+                | "projects"
+                | "friends"
+                | "shelves"
+                | "receipts"
+                | "colleagues"
+                | "tables"
+                | "folders"
+                | "customers"
         )
     {
         return None;
@@ -161,15 +715,18 @@ fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<(&'sta
             .all(|pair| horizontal(&text[pair[0].end..pair[1].start]))
     };
 
-    if verb == "is"
+    if verb != plural
         && let Some(start) = index.checked_sub(1)
-        && matches!(words[start].lower.as_str(), "the" | "these" | "those")
+        && matches!(
+            words[start].lower.as_str(),
+            "the" | "these" | "those" | "my" | "your" | "his" | "her" | "our" | "their"
+        )
         && start_of_sentence(start)
         && joined(start)
     {
         return Some((
-            "are",
-            format!("‘{}’ is plural, so use ‘are’ here.", noun.text),
+            plural,
+            format!("‘{}’ is plural, so use ‘{plural}’ here.", noun.text),
         ));
     }
     if verb == "are"
@@ -205,6 +762,16 @@ fn article(article: &str, next: &Word<'_>, dialect: Dialect) -> Option<&'static 
         return None;
     }
     let word = next.lower.as_str();
+    // Lowercase initialisms may start with a different sound than the letter suggests.
+    let sound = match word {
+        "usb" | "vpn" | "pdf" | "csv" | "css" | "json" => Some("a"),
+        "api" | "ios" | "otp" | "sdk" | "xml" | "html" => Some("an"),
+        "url" | "sql" => return None,
+        _ => None,
+    };
+    if let Some(expected) = sound {
+        return (article != expected).then_some(expected);
+    }
     let silent_h = ["heir", "honest", "honor", "honour", "hour"]
         .iter()
         .any(|prefix| word.starts_with(prefix))
@@ -244,11 +811,63 @@ fn article(article: &str, next: &Word<'_>, dialect: Dialect) -> Option<&'static 
     (correct != article).then_some(correct)
 }
 
-fn participle(word: &str) -> bool {
+pub(super) fn past_participle(word: &str, next: &str) -> Option<&'static str> {
+    Some(match word {
+        // "Saw" is also a noun in phrases such as "have saw blades".
+        "saw"
+            if matches!(
+                next,
+                "me" | "us"
+                    | "you"
+                    | "him"
+                    | "her"
+                    | "them"
+                    | "it"
+                    | "this"
+                    | "that"
+                    | "the"
+                    | "a"
+                    | "an"
+            ) =>
+        {
+            "seen"
+        }
+        "went" => "gone",
+        "wrote" => "written",
+        "took" => "taken",
+        "ate" => "eaten",
+        "spoke" => "spoken",
+        "ran" => "run",
+        "came" => "come",
+        "gave" => "given",
+        "chose" => "chosen",
+        "knew" => "known",
+        "drove" => "driven",
+        "began" => "begun",
+        "fell" => "fallen",
+        "grew" => "grown",
+        "threw" => "thrown",
+        _ => return None,
+    })
+}
+
+pub(super) fn participle(word: &str) -> bool {
     word.len() > 3 && word.ends_with("ed")
         || matches!(
             word,
             "been"
+                | "bought"
+                | "brought"
+                | "built"
+                | "caught"
+                | "chosen"
+                | "forgotten"
+                | "given"
+                | "kept"
+                | "sold"
+                | "spent"
+                | "taught"
+                | "understood"
                 | "begun"
                 | "come"
                 | "done"

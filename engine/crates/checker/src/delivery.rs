@@ -42,7 +42,12 @@ struct RequestCue {
     deadline: bool,
 }
 
-pub fn check(text: &str, tone_enabled: bool, impact_enabled: bool, selected: bool) -> Feedback {
+pub enum ReviewScope {
+    Selection,
+    Document { punctuation: bool },
+}
+
+pub fn check(text: &str, tone_enabled: bool, impact_enabled: bool, scope: ReviewScope) -> Feedback {
     let mut feedback = Feedback::default();
     if !tone_enabled && !impact_enabled {
         return feedback;
@@ -87,12 +92,17 @@ pub fn check(text: &str, tone_enabled: bool, impact_enabled: bool, selected: boo
                             | "don't make me ask again."
                     )
             });
-            let emphatic = sentence.text.ends_with('!');
+            let statement = sentence.text.trim_end_matches('!');
+            let emphatic = statement.len() < sentence.text.len();
             direct = direct.max(u8::from(cue.imperative) * 3 + u8::from(cue.deadline) * 2);
             urgent = urgent.max(u8::from(cue.deadline) * 2 + u8::from(pressure || emphatic) * 3);
 
             // Leave ordinary imperatives alone. A checked rewrite changes only the request's lead-in.
-            if cue.imperative && cue.deadline && (pressure || emphatic) {
+            if cue.imperative
+                && cue.deadline
+                && (pressure || emphatic)
+                && !statement.ends_with(['?', ',', ';', ':', ' '])
+            {
                 let (prefix, command) = sentence.text.split_at(cue.verb_offset);
                 let polite = if prefix.is_empty() {
                     "Please"
@@ -100,7 +110,7 @@ pub fn check(text: &str, tone_enabled: bool, impact_enabled: bool, selected: boo
                     "please"
                 };
                 let (verb, body) = command.split_once(' ').expect("checked command");
-                let tail = body.strip_suffix('!').unwrap_or(body);
+                let tail = body.trim_end_matches('!');
                 let period = if emphatic && !tail.ends_with('.') {
                     "."
                 } else {
@@ -120,8 +130,38 @@ pub fn check(text: &str, tone_enabled: bool, impact_enabled: bool, selected: boo
             }
         }
 
+        // A repeated mark can be intentional. Offer a quieter version only
+        // as tone feedback and never alongside a full rewrite of that request.
+        if matches!(scope, ReviewScope::Document { punctuation: true }) {
+            for sentence in &sentences {
+                let Some(mark @ ('!' | '?')) = sentence.text.chars().next_back() else {
+                    continue;
+                };
+                let stem = sentence.text.trim_end_matches(mark);
+                let run = sentence.text.len() - stem.len();
+                if run < 2
+                    || !stem.ends_with(char::is_alphabetic)
+                    || !stem.contains(' ')
+                    || stem.contains(['!', '?', '=', '_', '{', '}'])
+                    || feedback
+                        .edits
+                        .iter()
+                        .any(|edit| edit.range == sentence.range)
+                {
+                    continue;
+                }
+                feedback.edits.push(Edit::one(
+                    sentence.range.end - run..sentence.range.end,
+                    "delivery.repeated-emphasis",
+                    "delivery",
+                    mark.to_string(),
+                    "A single punctuation mark can make this sound calmer.",
+                ));
+            }
+        }
+
         // An explicit selection can be a single sentence. Keep the same evidence threshold.
-        if chars >= MIN_TONE_CHARS || selected {
+        if chars >= MIN_TONE_CHARS || matches!(scope, ReviewScope::Selection) {
             let thanks = sentences
                 .iter()
                 .any(|sentence| sentence.lower.starts_with("thank you for "));
@@ -184,11 +224,10 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
         return Feedback::default();
     }
     // Keep the narrow rewrite rules and use additional cues only for the selection's tone label.
-    let mut feedback = check(text, true, false, true);
-    let normalized = text.replace('\r', "\n");
+    let mut feedback = check(text, true, false, ReviewScope::Selection);
     let (mut direct, mut urgent, mut appreciative, mut friendly, mut professional, mut neutral) =
         (false, false, false, false, false, false);
-    for (_, line) in language::prose_lines(&normalized) {
+    for (_, line) in language::prose_lines(text) {
         for (range, finished) in language::sentences(line) {
             let utterance = line[range.clone()].trim();
             if !utterance.starts_with(char::is_alphabetic)

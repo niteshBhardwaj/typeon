@@ -4,7 +4,6 @@ namespace WritingAssistant;
 
 internal sealed record LauncherPopup(
     Rectangle Anchor,
-    bool ShowGetStarted,
     Action<LauncherDestination, nint> Navigate,
     Func<AppearanceMode> GetAppearance,
     Action<AppearanceMode> SelectAppearance,

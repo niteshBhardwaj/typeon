@@ -2,7 +2,9 @@
 
 ## Build and test the current checkout
 
-Double-click [Run-TypeOn.cmd](Run-TypeOn.cmd) in File Explorer, or run `bash ./run-typeon.sh` in Git Bash. It builds TypeOn when the Windows sources are newer than the executable's assembly. TypeOn starts at the right edge of the screen. Click the floating icon to open it. Use `bash ./run-typeon.sh --build` to explicitly build before launch.
+Double-click [Run-TypeOn.cmd](Run-TypeOn.cmd) in File Explorer, or run `bash ./run-typeon.sh` in Git Bash. It checks the desktop components and Rust engine against their respective build outputs and rebuilds if files are stale or missing. TypeOn starts at the right edge of the screen. Click the floating icon to open it. Use `bash ./run-typeon.sh --build` to explicitly build before launch.
+
+For a read-only check, run `bash ./run-typeon.sh --check`. It reports the first missing, empty or stale output and exits with status 1 when a build is needed. It never launches TypeOn or starts a build. Opening TypeOn a second time brings the existing profile's workspace forward.
 
 To build without opening TypeOn, double-click [Build-TypeOn.cmd](Build-TypeOn.cmd) or run `bash ./build-typeon.sh` in Git Bash.
 
@@ -27,6 +29,22 @@ node --test $nodeTests
 ```
 
 Local test reports, recordings, and protected profiles go in the ignored `evidence/` directory.
+
+## Review a draft
+
+Open the floating icon and select **Proofread**, or launch the executable with `--write` to go straight to the writing desk on startup. A new profile opens the welcome sample first. Use **Expand workspace** in the title bar for side-by-side review on wide displays.
+
+**Check as I type** runs on this device. For documents above 32,768 UTF-16 units use **Check now**. Check now can also refresh a connected organization's guide. Online proofreading is a separate action.
+
+**Accept all shown** applies only the visible category and skips dismissed suggestions. Use Ctrl+Z and Ctrl+Y in the editor to undo and redo text edits.
+
+Choose **Undo last dismissal** to return to the most recently dismissed suggestion. If you dismissed more than one, **Restore all** brings them all back. After a correction, TypeOn keeps your choices when the same wording is still available. Typing or changing profiles clears temporary decisions. Add a spelling exception to the dictionary to keep it across checks.
+
+After a solution build, run the desktop review test with a disposable profile. The test opens its own window and closes it on completion.
+
+```powershell
+.\apps\windows\qa\Test-DraftReview.ps1 -AppPath .\apps\windows\WritingAssistant\bin\Release\net10.0-windows10.0.19041.0\win-x64\WritingAssistant.exe
+```
 
 ## Starter workflow for an empty checkout
 

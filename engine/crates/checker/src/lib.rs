@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 mod consistency;
+mod context;
 mod delivery;
 mod dialect;
 mod grammar;
@@ -135,10 +136,7 @@ pub fn analyze(request: Request) -> Result<Analysis, UnsupportedSchema> {
     let passages = if mode == "auto" {
         language::passages(text)
     } else {
-        vec![language::Passage {
-            range: 0..text.len(),
-            language: Language::from_tag(mode),
-        }]
+        language::fixed_passages(text, Language::from_tag(mode))
     };
     let mut languages = passages.iter().filter_map(|passage| passage.language);
     let first = languages.next();
@@ -186,7 +184,9 @@ pub fn analyze(request: Request) -> Result<Analysis, UnsupportedSchema> {
             text,
             brand_requested || preferences.tone && dialect != dialect::Dialect::Neutral,
             preferences.impact && dialect == dialect::Dialect::Us,
-            false,
+            delivery::ReviewScope::Document {
+                punctuation: preferences.punctuation,
+            },
         );
         if !preferences.tone {
             feedback.edits.clear();
@@ -253,30 +253,56 @@ fn english_edits(
 ) -> Vec<Edit> {
     let words = text::words(text);
     let mut edits = Vec::new();
+    context::check(text, &words, preferences, &mut edits);
     if preferences.grammar {
         grammar::check(text, &words, dialect, &mut edits);
+    }
+    if preferences.spelling {
+        spelling::check(
+            text,
+            preferences.punctuation,
+            &words,
+            dialect,
+            &preferences.personal_words,
+            &mut edits,
+        );
     }
     if preferences.punctuation {
         punctuation::check(text, &words, dialect, &mut edits);
     }
-    if preferences.spelling {
-        spelling::check(&words, dialect, &preferences.personal_words, &mut edits);
-    }
     // Prefer specific correctness fixes over a rewrite that covers the same text.
+    let occupied = Occupied::new(&edits);
     let style_edits = delivery_edits
         .into_iter()
-        .chain(style::check(text, &words, &edits));
-    edits.extend(
-        style_edits
-            .into_iter()
-            .filter(|edit| {
-                !edits.iter().any(|other| {
-                    edit.range.start < other.range.end && other.range.start < edit.range.end
-                })
-            })
-            .collect::<Vec<_>>(),
-    );
+        .chain(style::check(text, &words, &occupied));
+    edits.extend(style_edits.filter(|edit| !occupied.overlaps(&edit.range)));
     edits
+}
+
+// Sorted, merged intervals make both sentence and phrase checks logarithmic.
+struct Occupied(Vec<Range<usize>>);
+
+impl Occupied {
+    fn new(edits: &[Edit]) -> Self {
+        let mut ranges: Vec<_> = edits.iter().map(|e| e.range.clone()).collect();
+        ranges.sort_unstable_by_key(|r| r.start);
+        let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+        for range in ranges {
+            if let Some(last) = merged.last_mut()
+                && range.start <= last.end
+            {
+                last.end = last.end.max(range.end);
+            } else {
+                merged.push(range);
+            }
+        }
+        Self(merged)
+    }
+
+    fn overlaps(&self, range: &Range<usize>) -> bool {
+        let i = self.0.partition_point(|r| r.end <= range.start);
+        self.0.get(i).is_some_and(|r| r.start < range.end)
+    }
 }
 
 fn serialize_edits(text: &str, mut edits: Vec<Edit>) -> Vec<Suggestion> {
@@ -328,6 +354,600 @@ mod tests {
             language_mode: None,
             organization_guide: None,
         }
+    }
+
+    #[test]
+    fn protects_code_and_quoted_replies_in_both_language_modes() {
+        for newline in ["\n", "\r\n", "\r"] {
+            let prefix = [
+                "👋 Here is the example.",
+                "  ~~~~text",
+                "I recieved a file.",
+                "~~~",
+                "I recieved another file.",
+                "```",
+                "I recieved this file.",
+                "~~~~~",
+                "   > I recieved your message.",
+                "",
+            ]
+            .join(newline);
+            let text = format!("{prefix}I recieved your letter.");
+            for mode in [None, Some("auto")] {
+                let mut snapshot = request(&text);
+                snapshot.language_mode = mode.map(str::to_owned);
+                let changes = analyze(snapshot).unwrap().suggestions;
+                assert_eq!(changes.len(), 1, "{mode:?} {newline:?}");
+                assert_eq!(changes[0].start, prefix.encode_utf16().count() + 2);
+                assert_eq!(changes[0].replacements[0], "received");
+            }
+        }
+        for fence in ["~~~", "````"] {
+            let text = format!("{fence}\nI recieved the file.\n```\nI recieved it.");
+            assert!(analyze(request(&text)).unwrap().suggestions.is_empty());
+        }
+    }
+
+    #[test]
+    fn protects_code_in_consistency_and_selection_reviews() {
+        let mut dates = request(
+            "We met on 2026-04-16.\n~~~\nWe met on April 18, 2026.\n~~~\n> We met on April 20, 2026.",
+        );
+        dates.consistency_only = true;
+        assert!(analyze(dates).unwrap().suggestions.is_empty());
+        let mut selection = request("~~~\nSend the report by Friday!!\n~~~");
+        selection.selection_tone_only = true;
+        selection.preferences = Some(CheckerPreferences {
+            tone: true,
+            ..Default::default()
+        });
+        let result = analyze(selection).unwrap();
+        assert!(result.suggestions.is_empty() && result.tones.is_empty());
+    }
+
+    #[test]
+    fn checks_real_words_with_local_context_and_utf16_spans() {
+        let text =
+            "📝 Please advice us. She don’t know. I dont have your email. Check my calender.";
+        let changes = analyze(request(text)).unwrap().suggestions;
+        let expected = ["advise", "doesn’t", "don’t", "calendar"];
+        assert_eq!(
+            changes
+                .iter()
+                .map(|s| s.replacements[0].as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        for item in changes {
+            assert_eq!(
+                String::from_utf16(&text.encode_utf16().collect::<Vec<_>>()[item.start..item.end])
+                    .unwrap(),
+                item.original
+            );
+        }
+    }
+
+    #[test]
+    fn short_english_phrases_work_in_automatic_mode() {
+        for (text, expected) in [
+            ("I dont know.", "don't"),
+            ("We need teh map.", "the"),
+            ("I saw an red kite.", "a"),
+            ("Please call,soon.", ", "),
+            ("He dont know.", "doesn't"),
+            ("Please advice us.", "advise"),
+            ("We left. teh invoice was late.", "The"),
+        ] {
+            let mut snapshot = request(text);
+            snapshot.language_mode = Some("auto".into());
+            let result = analyze(snapshot).unwrap();
+            assert_eq!(result.language, "en", "{text}");
+            assert_eq!(result.suggestions.len(), 1, "{text}");
+            assert_eq!(result.suggestions[0].replacements[0], expected, "{text}");
+        }
+        for text in [
+            "Your invited guests arrived.",
+            "We met Dr. Teh.",
+            "Meet Jane Teh today.",
+        ] {
+            assert!(
+                analyze(request(text)).unwrap().suggestions.is_empty(),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn preserves_technical_vocabulary_and_still_corrects_neighboring_typos() {
+        for text in [
+            "Please check the app's wifi connection.",
+            "The frontend and backend share an api.",
+            "The file contains json and yaml.",
+            "I have a usb drive and a vpn.",
+            "Please check the url in the repo.",
+            "The app uses an sdk and sends an otp.",
+            "The css and csv files are ready.",
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                result.suggestions.is_empty(),
+                "{text}: {:?}",
+                result
+                    .suggestions
+                    .iter()
+                    .map(|s| &s.original)
+                    .collect::<Vec<_>>()
+            );
+        }
+        let result = analyze(request("Please open teh app.")).unwrap();
+        assert_eq!(result.suggestions.len(), 1);
+        assert_eq!(result.suggestions[0].replacements[0], "the");
+    }
+
+    #[test]
+    fn tone_punctuation_obeys_both_preferences_and_selection_scope() {
+        for (tone, punctuation, selection, expect_edit) in [
+            (true, true, false, true),
+            (false, true, false, false),
+            (true, false, false, false),
+            (true, true, true, false),
+        ] {
+            let mut snapshot = request("Great news!!");
+            snapshot.language_mode = Some("auto".into());
+            snapshot.selection_tone_only = selection;
+            snapshot.preferences = Some(CheckerPreferences {
+                tone,
+                punctuation,
+                ..Default::default()
+            });
+            let edits = analyze(snapshot).unwrap().suggestions;
+            assert_eq!(edits.len(), usize::from(expect_edit));
+            if expect_edit {
+                assert_eq!(edits[0].category, "delivery");
+                assert_eq!(edits[0].original, "!!");
+                assert_eq!(edits[0].replacements[0], "!");
+            }
+        }
+    }
+
+    #[test]
+    fn everyday_edits_compose_at_utf16_offsets_in_both_language_modes() {
+        let cases = include_str!("../../../../fixtures/everyday-english.tsv");
+        for row in cases.lines().skip(1) {
+            let (text, expected) = row.split_once('\t').unwrap();
+            for mode in [None, Some("auto".into())] {
+                let mut snapshot = request(text);
+                snapshot.language_mode = mode;
+                let result = analyze(snapshot).unwrap();
+                if text == expected {
+                    assert!(result.suggestions.is_empty(), "{text}");
+                }
+                let mut output: Vec<_> = text.encode_utf16().collect();
+                for edit in result.suggestions.iter().rev() {
+                    assert_eq!(
+                        String::from_utf16(&output[edit.start..edit.end]).unwrap(),
+                        edit.original,
+                        "{text}"
+                    );
+                    output.splice(edit.start..edit.end, edit.replacements[0].encode_utf16());
+                }
+                assert_eq!(String::from_utf16(&output).unwrap(), expected, "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn spelling_does_not_reintroduce_disabled_contractions() {
+        for text in [
+            "I dont know. I think ive seen teh file.",
+            "He didnt call. It doesnt work. Read teh email.",
+            "I hope youre ready. I think theyre on teh way.",
+            "I couldnt find teh report. I guess weve finished.",
+            "We wouldve found teh report. She shouldve called.",
+        ] {
+            let mut snapshot = request(text);
+            snapshot.preferences = Some(CheckerPreferences {
+                punctuation: false,
+                ..Default::default()
+            });
+            let edits = analyze(snapshot).unwrap().suggestions;
+            assert_eq!(edits.len(), 1, "{text}");
+            assert_eq!(edits[0].original, "teh");
+            assert_eq!(edits[0].replacements[0], "the");
+        }
+    }
+
+    #[test]
+    fn inflects_questions_and_perfect_verbs_in_context() {
+        for (text, original, correction) in [
+            ("Did you went there?", "went", "go"),
+            ("Why did she wrote that?", "wrote", "write"),
+            ("Did you not took the bus?", "took", "take"),
+            ("Who did she met?", "met", "meet"),
+            ("Did he has a ticket?", "has", "have"),
+            ("We have ran out of time.", "ran", "run"),
+            ("He has wrote a letter.", "wrote", "written"),
+            ("She has already ate lunch.", "ate", "eaten"),
+            ("We've spoke before.", "spoke", "spoken"),
+            ("I should of went home.", "of went", "have gone"),
+            ("The team has began the project.", "began", "begun"),
+            ("Thanks for youre help.", "youre", "your"),
+            ("Your welcome.", "Your", "You're"),
+            ("Your welcome to join us.", "Your", "You're"),
+        ] {
+            let mut snapshot = request(text);
+            snapshot.language_mode = Some("auto".into());
+            let result = analyze(snapshot).unwrap();
+            assert_eq!(result.suggestions.len(), 1, "{text}");
+            let suggestion = &result.suggestions[0];
+            assert_eq!(suggestion.original, original, "{text}");
+            assert_eq!(suggestion.replacements[0], correction, "{text}");
+        }
+        for text in [
+            "What I did went wrong.",
+            "Everything she did has consequences.",
+            "The offer I had went away.",
+            "Did you have time?",
+            "Did you? We went yesterday.",
+            "I have `had` lunch.",
+            "I could of course send the message.",
+            "Your welcome message arrived.",
+            "Your welcome to the team was warm.",
+            "She wrote the letter yesterday.",
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                !result.suggestions.iter().any(|s| s.category == "grammar"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn spelling_respects_inflections_and_avoids_weak_guesses() {
+        for (word, expected) in [
+            ("succeded", "succeeded"),
+            ("recieved", "received"),
+            ("planingg", "planing"),
+            ("begining", "beginning"),
+        ] {
+            let result = analyze(request(&format!("We tried {word} yesterday."))).unwrap();
+            let edit = result
+                .suggestions
+                .iter()
+                .find(|s| s.original == word)
+                .unwrap();
+            assert_eq!(edit.replacements[0], expected, "{word}");
+        }
+
+        for text in [
+            "We finished disking the field.",
+            "She speaks chinese at home.",
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(!result.suggestions.iter().any(|s| {
+                s.replacements
+                    .iter()
+                    .any(|r| matches!(r.as_str(), "risking" | "chines"))
+            }));
+        }
+    }
+
+    #[test]
+    fn combines_sentence_case_and_contraction() {
+        let edits = analyze(request("All done. lets meet soon."))
+            .unwrap()
+            .suggestions;
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].replacements[0], "Let's");
+    }
+
+    #[test]
+    fn corrects_finite_and_base_verbs_without_changing_inverted_questions() {
+        for (text, original, expected) in [
+            ("My sister have the answer.", "have", "has"),
+            ("We needs more room.", "needs", "need"),
+            ("He go home early.", "go", "goes"),
+            ("We want too go now.", "too", "to"),
+            ("I am trying too finish.", "too", "to"),
+            ("She can speaks clearly.", "speaks", "speak"),
+            ("We did not went there.", "went", "go"),
+            ("I didn’t knew that.", "knew", "know"),
+            ("They should brings lunch.", "brings", "bring"),
+            ("Please send you're notes.", "you're", "your"),
+        ] {
+            let result = analyze(request(text)).unwrap();
+            let change = result
+                .suggestions
+                .iter()
+                .find(|s| s.original == original)
+                .unwrap_or_else(|| panic!("No correction for {text}"));
+            assert_eq!(change.replacements[0], expected, "{text}");
+        }
+        for text in [
+            "Did she have a choice?",
+            "Does he go home early?",
+            "Will she have time?",
+            "Could he need help?",
+            "Can he do this?",
+            "Should she go now?",
+            "I suggest he go home.",
+            "You and he have a meeting.",
+            "They look forward to work tomorrow.",
+            "I look forward to work.",
+            "He did not. Went home.",
+            "She can `write` notes.",
+            "The can holds water.",
+            "We did tests yesterday.",
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                !result.suggestions.iter().any(|s| s.category == "grammar"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn preserves_first_person_contractions_and_routes_short_replies() {
+        for (text, expected) in [
+            ("i'm happy.", "I'm"),
+            ("i’ll call you.", "I’ll"),
+            ("i'd like to know.", "I'd"),
+            ("i've done it.", "I've"),
+            ("i agree.", "I"),
+            ("i think so.", "I"),
+            ("i won't go.", "I"),
+            ("im fine.", "I'm"),
+            ("Im ready.", "I'm"),
+            ("its raining.", "it's"),
+        ] {
+            let mut snapshot = request(text);
+            snapshot.language_mode = Some("auto".into());
+            let result = analyze(snapshot).unwrap();
+            assert_eq!(result.suggestions.len(), 1, "{text}");
+            assert_eq!(result.suggestions[0].replacements[0], expected, "{text}");
+        }
+        for text in [
+            "The variable i was zero.",
+            "Item i was correct.",
+            "I'm happy.",
+            "I'll call later.",
+        ] {
+            assert!(
+                analyze(request(text)).unwrap().suggestions.is_empty(),
+                "{text}"
+            );
+        }
+        let mut r = request("i'm happy. i'll call and i'd love to talk.");
+        r.preferences = Some(CheckerPreferences {
+            punctuation: false,
+            ..Default::default()
+        });
+        assert!(analyze(r).unwrap().suggestions.is_empty());
+    }
+
+    #[test]
+    fn recognizes_embedded_subjunctives_and_complete_plans() {
+        for text in [
+            "I suggest that she have a rest.",
+            "We insisted that he do the work.",
+            "It is crucial that he have a key.",
+            "Their going to the beach tomorrow was a surprise.",
+            "I object to their going to the park tonight.",
+            "Their going to the office today matters.",
+            "Their going to visit their parents was unexpected.",
+            "They want too much.",
+            "I am going too fast.",
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                !result.suggestions.iter().any(|s| s.category == "grammar"),
+                "{text}"
+            );
+        }
+        for text in [
+            "Their going to the beach tomorrow.",
+            "Their going to the office today!",
+        ] {
+            assert!(
+                analyze(request(text))
+                    .unwrap()
+                    .suggestions
+                    .iter()
+                    .any(|s| s.original == "Their" && s.replacements[0] == "They're"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn checks_prose_boundaries_and_pronouns_without_editing_code_or_domains() {
+        for (text, original, expected) in [
+            ("🍀 The rain stopped.We left.", ".", ". "),
+            ("They are ready.I can start.", ".", ". "),
+            ("I am going home.I'll call later.", ".", ". "),
+            ("The rain stopped..", "..", "."),
+            ("It was cold.. We went home.", "..", "."),
+            ("i agree with you.", "i", "I"),
+            ("Thanks, i appreciate it.", "i", "I"),
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                result
+                    .suggestions
+                    .iter()
+                    .any(|s| s.original == original && s.replacements[0] == expected),
+                "{text}"
+            );
+        }
+        for text in [
+            "See https://example.org/ready.We for details.",
+            "Open changed.We in the editor.",
+            "Visit indeed.It for details.",
+            "Use `done.We are ready..` here.",
+            "It was late... We waited.",
+            "Great news!!",
+            "Use the file ready.txt in this folder.",
+            "He met Dr.Smith yesterday.",
+            "We met at 5 p.m. on Friday.",
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                !result
+                    .suggestions
+                    .iter()
+                    .any(|s| s.category == "punctuation"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn separates_clauses_without_touching_timestamps_or_emphasis() {
+        for (text, original, expected) in [
+            ("When we arrive will you call?", "arrive", "arrive,"),
+            ("Who called?Did anyone answer?", "?", "? "),
+            ("Come in!We saved a seat.", "!", "! "),
+            ("Hello!I am here.", "!", "! "),
+            ("Can I come in?I need help.", "?", "? "),
+            ("Bring two things:water and fruit.", ":", ": "),
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                result
+                    .suggestions
+                    .iter()
+                    .any(|s| s.original == original && s.replacements[0] == expected),
+                "{text}"
+            );
+        }
+        for text in [
+            "We start at 09:30.",
+            "Yes!!",
+            "Use the file data.csv.",
+            "We met Dr. Chen.",
+            "Wait... I have an idea.",
+            "Use the value name::field.",
+            "Before we leave the room, check the lock.",
+            "When we meet again, will you stay?",
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                !result
+                    .suggestions
+                    .iter()
+                    .any(|s| s.category == "punctuation"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn optional_rewrites_keep_number_and_avoid_ambiguous_referents() {
+        for (text, expected) in [
+            (
+                "Please ascertain the location of our files.",
+                "find out where our files are",
+            ),
+            (
+                "Ascertain the location of the nearest exit.",
+                "Find out where the nearest exit is",
+            ),
+            ("The fireman helped with the rescue.", "firefighter"),
+            ("We called the firemen to the blaze.", "firefighters"),
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                result
+                    .suggestions
+                    .iter()
+                    .any(|s| s.replacements[0] == expected),
+                "{text}"
+            );
+        }
+        for text in [
+            "The fireman tended the boiler during the drill.",
+            "Please ascertain the location of the file on the server.",
+            "Please ascertain the location of the key and the document.",
+            "The record said “firemen” in the report on the blaze.",
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                !result
+                    .suggestions
+                    .iter()
+                    .any(|s| matches!(s.category, "fluency" | "vocabulary")),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn handles_complements_plural_subjects_and_dialogue() {
+        let text = "Our colleagues needs help. Lets talk. I look forward to meeting you. She said “Wait!” They have went home.";
+        let a = analyze(request(text)).unwrap();
+        assert_eq!(
+            a.suggestions
+                .iter()
+                .map(|s| s.replacements[0].as_str())
+                .collect::<Vec<_>>(),
+            ["need", "Let's", "said,", "gone"]
+        );
+        for text in [
+            "He lets me go.",
+            "Their going to college was a surprise.",
+            "The list of requests is long.",
+            "No files were lost.",
+            "We moved forward to see the stage.",
+        ] {
+            assert!(
+                analyze(request(text)).unwrap().suggestions.is_empty(),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn context_respects_boundaries_and_preferences() {
+        for text in [
+            "Your advice is helpful. Please advise us.",
+            "We use a calender at the mill.",
+            "Your email is ready. It’s raining.",
+            "Your wrong answer was a surprise.",
+            "Please `advice` us. My\ncalender is new.",
+            "A cafe near the station.",
+        ] {
+            assert!(
+                analyze(request(text)).unwrap().suggestions.is_empty(),
+                "{text}"
+            );
+        }
+        let mut r = request("Please advice me. I dont agree. Use teh file.");
+        r.preferences = Some(CheckerPreferences {
+            grammar: false,
+            punctuation: false,
+            personal_words: vec!["teh".into(), "dont".into()],
+            ..Default::default()
+        });
+        assert!(analyze(r).unwrap().suggestions.is_empty());
+    }
+
+    #[test]
+    fn spelling_cache_keeps_case_and_occurrences_independent() {
+        let changes = analyze(request(
+            "Maintanance takes alot of time. Teh team sent teh recipts.",
+        ))
+        .unwrap()
+        .suggestions;
+        assert_eq!(
+            changes
+                .iter()
+                .map(|s| s.replacements[0].as_str())
+                .collect::<Vec<_>>(),
+            ["Maintenance", "a lot", "The", "the", "receipts"]
+        );
+        assert!(changes.windows(2).all(|p| p[0].end <= p[1].start));
     }
 
     #[test]

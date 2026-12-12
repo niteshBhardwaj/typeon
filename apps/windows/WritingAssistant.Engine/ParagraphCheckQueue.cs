@@ -95,7 +95,8 @@ public sealed class ParagraphCheckQueue : IDisposable
                     ? await withGuide(work.Request).ConfigureAwait(false) : analyze(work.Request);
             }
             catch (Exception error) when (error is InvalidOperationException or InvalidDataException or
-                DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or NotSupportedException or JsonException)
+                DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or NotSupportedException or JsonException or
+                OperationCanceledException or HttpRequestException or IOException or TimeoutException)
             {
                 result = null;
             }

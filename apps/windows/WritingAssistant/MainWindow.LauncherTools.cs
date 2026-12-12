@@ -103,6 +103,7 @@ public sealed partial class MainWindow
         launcherToolContent!.Content = view;
         WorkspaceRoot.Visibility = Visibility.Collapsed;
         launcherToolPage.Visibility = Visibility.Visible;
+        WorkspaceLayout.Reveal(launcherToolPage);
         window.FocusHostedTool();
     }
 

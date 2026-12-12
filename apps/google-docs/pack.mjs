@@ -16,7 +16,9 @@ const [template, checker, review, binary] = await Promise.all([
   readFile(join(project, "engine/target/wasm32-unknown-unknown/release/writing_engine.wasm")),
 ]);
 const encoded = gzipSync(binary).toString("base64");
+const styles = await readFile(join(project, "shared/review.css"), "utf8");
 const html = template
+  .replace("/* TYPEON_STYLES */", () => styles)
   .replace("/* TYPEON_CHECKER */", () => checker)
   .replace("/* TYPEON_BINARY */", () => `const typeOnEngine = "${encoded}";`)
   .replace("/* TYPEON_REVIEW */", () => review);
@@ -27,6 +29,7 @@ new Script(server, { filename: "Code.gs" });
 await Promise.all([mkdir(dist, { recursive: true }), mkdir(companion, { recursive: true })]);
 await Promise.all([
   writeFile(join(dist, "Sidebar.html"), html),
+  writeFile(join(companion, "review.css"), styles),
   copyFile(join(here, "Code.gs"), join(dist, "Code.gs")),
   copyFile(join(here, "appsscript.json"), join(dist, "appsscript.json")),
   copyFile(join(project, "engine/crates/checker/lexicon/scowl-license.txt"), join(dist, "scowl-license.txt")),

@@ -1,0 +1,150 @@
+# TypeOn redesign roadmap
+
+The Windows launcher hosts WinUI inside a WinForms review surface. The DLL and browser, Word and Docs Wasm clients share Rust. External focus capture is separate from the draft editor. Findings below come from source, tests and the existing English evaluation.
+
+| Order | Finding | Implementation and verification |
+| --- | --- | --- |
+| 1 | Launcher, chat, selection, inline review and tool windows mix fixed colors and shared styles. | Align surfaces, typography, interaction states and system motion preferences. Build the Windows client. |
+| 2 | English spelling regenerates candidates per occurrence and style overlap scans scale poorly. Some real words and omitted apostrophes escape detection. | Bound reuse to one request, index ranges, add conservative contextual rules and negative controls. Compare native and Wasm results. |
+| 3 | Draft review requires manual checks, loses dismissals on correction and builds a new string per bulk edit. The paragraph worker can stop on transport errors. | Validate snapshots, bound live checks, test atomic edits and dismissal tracking. |
+| 4 | New users see chat instead of practice. The example differs from its preview. Filters omit style. Account options compete with writing. | Lead with an offline sample, put review actions, dictionary and insights next to the draft, and group settings. Keep draft versions, sharing, snippets, voice, guided writing, workspace, agents, connectors and mail. |
+| 5 | Browser popup and in-page review assume light mode. Add-ins differ in hierarchy. | Coordinate focus, layout and motion across companion surfaces. Build assets and run host tests. |
+
+Keep automatic draft checks local. Require explicit action for online rewrites. Avoid silent autocorrect, duplicate dashboards and a second persistent store for draft text. Keep the existing privacy, sync and storage contracts.
+
+The synthetic English baseline detected 28/30 spelling, 23/31 grammar and 23/28 punctuation errors with one false positive. Treat subsequent scores as regression measurements because these gaps are known.
+
+## Implementation and verification
+
+- The launcher now routes directly to WinUI pages, with a compact view and a wider side-by-side workspace. Setup offers an offline sample. Writing preferences are grouped into six sections. The launcher, editor, tool pages, chat and companion panes share a teal palette. Transitions respect system motion preferences.
+- Live checks wait 360 ms after typing or 800 ms above 4,096 UTF-16 units. They use the existing local checker without a remote guide request. Manual checks remain available. The draft library's existing 32,768-unit limit is the cutoff for automatic checks. Stale results must match text, revision and preference version. A failed guide transport no longer terminates the paragraph worker.
+- DraftReview validates a complete batch, builds one replacement, and shifts the positions of untouched dismissals. The editor applies the result as one undoable change. Manual edits and preference changes clear temporary decisions. Only the live-check preference is newly persisted. Browser alternatives and dismissal history stay in the current review.
+- Removing the redundant hidden navigation pane simplified routing. Unpackaged Windows builds also export two compiled dictionaries from the existing WinUI index. This fixed a reproducible theme resource lookup failure in the test session. The SDK index is still shipped.
+- Release solution build passed with zero errors and zero warnings. Windows tests passed 290/290, Rust 27/27, and JavaScript 98/98. Browser, Word and Docs bundles built. The published Windows app opened in an isolated profile and switched through all launcher destinations. Native automation exercised setup, dismissal, restore, bulk acceptance, undo, redo, live checking and navigation. The test session reported the tray icon unavailable.
+- English fixture detections were 30/30 spelling, 31/31 grammar and 26/28 punctuation, with zero unmatched detections. Top-ranked replacements matched 86/89 labels. One contraction receives a combined apostrophe and capitalization fix where the label requests capitalization alone. The style fixture matched 18/21 changes. Multilingual, delivery and brand-tone checks passed.
+- Warm Wasm median times in ms before and after were 26.13 to 1.89 for repeated typos, 4.21 to 3.87 for mixed edits, 2.38 to 2.45 for clean long text, and 0.06 to 0.07 for a short paragraph. These are local measurements and exclude rendering.
+- Remaining release checks include live hosted Word, Docs and browser sessions, connected account flows, assistive technology, multiple display scales and a fresh independent writing corpus. Rust formatting passed. Clippy was unavailable in this toolchain.
+
+## Follow-up verification on 12 December 2026
+
+Spelling now avoids weak substitutions for productive verb forms and favors plausible past-tense corrections. The independent sentence comparison, sampling method, and first and subsequent results are recorded under engine/evaluation/jfleg. On the separate 172-row development sample, 45 changes reduced distance to a reference, 14 increased it and five had equal distance. The two language modes agreed. The original 89-error set still had 87 exact-span detections with 86 correct first choices and zero extra detections.
+
+A connection attempt now has its own status and validates address, account ID and key locally. Multiple requests during an exchange trigger one fresh sync. Seven direct validation cases passed against the compiled library. We checked the three field names in the XAML separately. The earlier local service and group runs passed 18 checks, including six with desktop profile and client code.
+
+Rust passed 28 tests, Node passed 110, multilingual checks passed 358 and delivery passed 27. Brand tone passed 66 assessments. The latest packaged Word and Docs review panes passed 240 and 300 px layout checks at 100%, 150% and 200% text with simulated hosts. Browser corrections, native undo and exclusion passed on the local page.
+
+The follow-up Windows build log reached zero errors and three warnings, including two test assertion warnings addressed in source and a XAML checksum mismatch during editing. Automatic approval review rejected Windows automation, the build/test command and both local QA server sessions after Visual Studio telemetry requests with unverified contents. The browser reported its results before those sessions stopped. The final label and test edits still need a clean Windows run. Live external accounts, native assistive technology and installed add-ins remain unverified.
+
+## Draft alternatives and contextual checks on 12 December 2026
+
+Windows draft review uses the chosen wording for individual and bulk edits. It shifts unaffected decisions after accepted edits and validates the complete batch before writing. Browser review remembers each choice during navigation, dismissal and restoration. Its help lists available shortcuts and its status describes the current option.
+
+The checker now handles more agreement, auxiliary verbs, spelling, punctuation and clarity cases. The original synthetic set matched 88 of 89 spans with 87 correct first choices. Automatic language mode matched 43 of 48 spans on the second synthetic set, up from 32. The strict style result was 20 of 21. A grammar rule supplied the remaining expected sentence. Both human-reference samples were reused for regression checks. See engine/evaluation/jfleg for the results, including changes that increased distance.
+
+All 31 Rust and 112 JavaScript tests passed. The Chromium, Firefox, Word and Google Docs packages rebuilt offline. Isolated draft engine checks passed for multiple choices, dismiss and restore, batch acceptance, offset adjustment, clearing choices and emoji boundaries. The Windows build, integrated tests and local QA server remain on hold at the user's request. Installed add-ins, real account sign-in and spoken screen-reader output still require live verification.
+
+## Companion review and short replies on 12 December 2026
+
+Word keeps the chosen alternative when another card is dismissed. It rejects invalid choices before claiming an edit. Google Docs previews all usable alternatives and remembers their wording when dismissals are undone. Copy, manual paste, and paired Accept use the chosen wording. Without the companion, Prepare edit describes the manual handoff.
+
+The English engine now preserves first-person contractions, handles short replies in automatic mode, and skips variable labels and mandative subjunctives. Prose spacing checks recognize selected sentence boundaries inside dotted tokens and accidental double periods. Deliberate emphatic punctuation and ellipses remain intact.
+
+Offline results were 34 Rust tests, 115 JavaScript tests, 358 multilingual checks, 27 delivery checks and 66 brand tone assessments, all passing. The packaged engines in Word, Docs, Chromium and Firefox matched the evaluation hash and passed the same short editing example. The original set matched 88/89 exact spans. The second set matched 46/48 with no flagged control passages. One mismatch corrects “of” to “have” within “could of” and the other preserves “!!”. The separate 172-sentence regression sample changed 65 sentences. Of these, 46 moved closer, 14 moved farther away and five remained equally distant. The earlier live verification limits still apply.
+
+## Offline recovery and writing checks on 12 December 2026
+
+Tray registration retries independently from global shortcut registration. Reopening TypeOn raises the current workspace for that profile. The launcher repositions on display and work-area changes. Isolated checks with a simulated shell passed startup failure, exponential retries, repeat broadcasts, recovery, hotkey dispatch, icon selection and disposal. The placement calculation passed 84 cases across seven scales. A separate isolated signal check passed launch during startup, reopening, profile separation and shutdown. These checks exclude the live Windows shell and visual layout.
+
+The checker protects technical terms and handles additional past participles, inverted questions, contractions and modal errors. New regression cases include clean relative clauses. The earlier human-reference results describe a previous engine hash. Only the summary counts and line selections were available offline, so no fresh human-reference score is claimed.
+
+Rust passed 36 tests and Node passed 118. Multilingual, delivery and brand tone passed 358, 27 and 66 cases. English exact-span scores stayed at 88/89 and 46/48. Chromium, Firefox, Word and Docs packaged checkers matched the release Wasm hash and produced the same five example outputs. The Docs pairing popup now uses shared styling, offers a manual copy fallback and clears expired codes. The Windows build, native UI checks and local QA server remain paused. Real account sign-in, installed hosts and assistive technology still require live verification.
+
+## Release checks and accessible review on 12 December 2026
+
+The signing, deployment and detection scripts now share a required-file check for the desktop runtime, managed DLLs, app resources, WinUI themes, accessibility files and notices. The deployment driver uses throwaway directories and test certificates. PowerShell 7.7 reported 24 checks passed before automatic approval review stopped the deployment command because of a Visual Studio telemetry request with unverifiable contents. There is no confirmed second-shell result. Keep that run on hold with the Windows build, desktop UI automation and QA server. No production installation or signing was performed.
+
+The read-only launch check found the native Windows checker older than the Rust sources. The launcher checks each component independently. The Windows review changes revalidate selected wording after a guide check, give removals a visible alternative label, and announce a numbered preview when navigating. Both sample corrections matched the packaged checker in automatic and US English modes. The XAML parsed and the 85 declared event bindings inspected resolved to handlers in the partial class. These are source checks. The new UI automation assertions and Windows tests still require an approved run.
+
+The browser can accept a removal only for a nonempty verified range in a supported editor. Unsupported removals have manual instructions. JavaScript passed 121 tests. The Chromium, Firefox, Word and Google Docs package verification passed.
+
+## Everyday English and delayed review actions on 12 December 2026
+
+The shared English fixture covers 29 corrections and 19 clean passages. It checks the final wording and UTF-16 ranges for verb forms, contractions, possessives and phrasal verbs. It includes names, abbreviations, technical text and plural nouns that should stay unchanged. Turning off punctuation now suppresses spelling suggestions for common missing apostrophes while ordinary spelling suggestions remain available.
+
+A delayed Word reply can no longer clear a newer review or unlock a pending group edit with the same key. Two tests reproduced these failures before the change. Docs pairing now blocks repeated submissions and concurrent selection actions. A failed connection leaves the previous review available.
+
+All 38 Rust and 124 JavaScript tests passed offline. Chromium, Firefox, Word and Docs matched the release checker and passed 53 examples in each of two language modes. The Docs pairing extension passed its package checks. The simulated hosts do not verify live editor behavior.
+
+Synthetic English exact spans stayed at 88/89 and 46/48. The second set includes a narrower edit for “could of” that produces the expected wording. Direct speech and repeated exclamation marks remain open punctuation cases. Style matched 20/21 by category and 21/21 by wording. Multilingual, delivery and brand tone passed 358, 27 and 66 cases. Clippy was unavailable locally. The native Windows checker still needs a rebuild. Windows builds and tests, UI automation, the QA server and deployment verification stayed on hold.
+
+## Reported questions, emphasis and local samples on 12 December 2026
+
+The English checker now uses statement word order in supported indirect questions. It checks inline speech for a matching pair of quotation marks on one line and preserves quoted terms. Repeated exclamation or question marks in a sentence can receive a tone suggestion when tone and punctuation are both enabled. The diplomatic request rewrite now ends in a single period even when the original deadline had multiple exclamation marks.
+
+The shared fixture now has 75 cases. Package verification runs 85 examples per mode on Chromium, Firefox, Word and Docs, including preference switches and a second check after applying edits. All 680 combinations passed. The pairing extension passed its separate checks. Rust passed 39 tests and JavaScript passed 124. Multilingual, delivery and brand tone passed 358, 37 and 66 cases. The delivery set includes ten new regression examples.
+
+Exact-span matching stayed at 88/89 and 46/48. The first set now counts one unmatched grammar edit because its frozen punctuation label asks for a comma after “asked” in “He asked where are you going.” The shared fixture verifies “He asked where you are going.” The second set still counts the narrower modal edit and expects a change to “Great news!!” without tone enabled. The original benchmark labels remain unchanged.
+
+Source inspection showed that the practice sample and accepted inference previews could fetch a signed-in account's style guide. Both now request a local check. The explicit Check action can request a guide, and accepting a suggestion continues an existing guide review. The XAML parsed and source routing checks passed. Native Windows builds and tests, UI automation, the QA server, deployment and live editor checks remain unverified. Automatic review stopped a workspace search over a Visual Studio telemetry request. The search was left stopped.
+
+## Undo dismissal and review recovery on 12 December 2026
+
+Word can undo individual and group dismissals in reverse order within the current review. Restoring a suggestion preserves its chosen wording and attempts to restore its original inline mark after checking the paragraph. A late annotation response cannot change a later review. Navigation to a suggestion keeps the document list active. The pane drops stale results when hidden. If the checker worker fails or a request runs longer than 15 seconds, Word releases the pending review and starts a fresh worker on the next request.
+
+The browser ignores delayed clicks from a previous card. Copy confirms success and keeps the review open until the editor changes. The previous code failed both regression tests.
+
+All 132 JavaScript tests and 680 packaged checker combinations passed offline. The package check found all 16 Word control IDs referenced by the pane. The simulated Word tests covered pending requests, retries, annotation cleanup, permissions, stale edits and alternative wording. The keyboard and focus checks in the local QA page were updated but remain unrun. Windows builds and UI automation, the local QA server, deployment verification and live editor checks remain on hold.
+
+## Companion recovery and validation on 12 December 2026
+
+Gmail shows a pending check and asks for another click after a failed or timed-out reply. It checks draft identity before showing the retry prompt. Google Docs releases controls after an unanswered host or extension call. When an edit reply is empty, Docs verifies the resulting text before reporting success. Losing focus clears the old actions. A timeout after dispatch asks the writer to verify the document and never replays the edit.
+
+Word and Docs discard malformed entries and avoid clipping emoji at the edges of suggestion previews. Browser alternatives exclude control characters, unpaired surrogates, redaction markers and oversized replacements. Package verification now compares browser policy and background scripts as well as content scripts against source.
+
+The 142 JavaScript tests and all 680 packaged checker combinations passed offline. Recovery tests used simulated editors and delayed callbacks. Windows and live host verification, the local QA server, UI automation and deployment remain paused.
+
+## Windows text scaling and accessible draft review on 12 December 2026
+
+The draft outline has its own theme brush. Its contrast against the editor increased from 1.35 to 3.73 in light mode and from 1.77 to 4.35 in dark mode. Contrast themes use the system window text color and keep the editor on a single native text layer. The review uses a static status instead of a moving progress bar when motion is disabled. The suggestion card uses one guarded fade.
+
+The editor and review pane now stack based on available width and Windows text scale. Shortcut modifiers and the key field follow the same approach. The compact review shortcut stays available when all suggestions are dismissed and routes focus to the restore action. Draft actions check the current card and page so a delayed activation cannot target a previous selection.
+
+The offline source audit in apps/qa/verify-workspace-source.ps1 checked 123 control labels, 86 event handler references, six page headings, six live statuses and ten color combinations. A separate calculation covered 216 combinations of available width and text scaling from 100% through 200%. Both PowerShell files parsed. These checks do not establish compilation, actual rendering, keyboard focus or spoken output. The compact layout focus scenario was added to the pending automation script. The Windows build, native UI checks, QA server, deployment and installed editor runs stayed on hold.
+
+## Native and web checker comparison on 12 December 2026
+
+The native Rust interface and release Wasm checker returned identical complete responses for 1,136 local requests. The opt-in test and reproduction instructions are in engine/evaluation/README.md. It exercises the Rust interface in the test process. Windows DLL loading remains unverified.
+
+Fixed-language review now excludes fenced code and quoted reply lines. Consistency and selection review share the same fence handling. Two regression tests failed before the fix and passed afterward. They cover mismatched markers, unclosed fences, emoji offsets and LF, CRLF and CR line endings. Organization terminology was tested inside and after protected blocks.
+
+Automatic language detection recognizes more short invitations and schedule notices. Both modes matched 87 of 89 exact first choices on the English set and 46 of 48 on the transfer set. Neither flagged any of the 100 combined control passages. The four differences are the apostrophe in “Let's”, indirect question word order, a narrower edit to “could of” and keeping doubled emphasis with tone disabled. The fixtures and expected labels in the two evaluation sets stayed unchanged. These are synthetic regression scores.
+
+All 41 regular Rust tests, the separate comparison, 142 JavaScript tests and 736 packaged cases passed. The rebuilt Chromium, Firefox, Word and Docs packages use the same release Wasm. Multilingual checks passed 358/358, delivery 37/37 and brand tone 66/66. Style matched 21/21 expected wordings and 20/21 categories because “look forward to meeting” is supplied by grammar. Windows builds, UI automation, the QA server, deployment and live host checks remain on hold.
+
+## Modal verbs and indirect questions on 12 December 2026
+
+The checker handles negated modal verbs, common missing apostrophes and intervening adverbs, including “shouldn't of went” and “could of easily taken”. Disabling punctuation also suppresses spelling suggestions for missing modal apostrophes. Indirect questions support “how much”, “what time” and other short phrases. The checker can correct word order and tense together. The 36 additional everyday examples include protected text, valid uses of “of”, direct speech and mixed errors.
+
+The English evaluator now reports complete passage wording alongside the original exact category and span scores. Both language modes matched 86/88 and 47/48 passages with errors and flagged none of the 100 controls. The strict results remain 87/89 and 46/48 edits. The smaller “of” edit produces the same full sentence. The three remaining differences are “Let's” instead of “Lets”, indirect question word order instead of a comma, and keeping “Great news!!” when tone review is off. Neither reference set was modified.
+
+All 41 regular Rust tests, 142 JavaScript tests, 1,208 native and Wasm response comparisons and 1,024 packaged checks passed offline. Multilingual checks passed 358/358, delivery 37/37 and brand tone 66/66. The release checker was rebuilt for the browser, Word and Docs packages. Windows application and installed host checks remain pending.
+
+## Browser review continuity on 12 December 2026
+
+Ordinary rich text reviews now retain choices and dismissal history across an accepted correction when a fresh result matches the expected text, DOM runs, field and policy. Reconciliation uses the rule, original text and adjusted UTF-16 start. It looks up the chosen wording in the new alternatives. A replacement that disappeared cannot keep a new suggestion hidden. Fresh input cancels pending decisions. No history is written to storage.
+
+Moving the caret within an unchanged line preserves review state in ordinary editors. Text inputs and textareas recheck permission before reading the current line. A different line starts a new review even when the wording is identical. Gmail still requires an explicit request after editing and Slack retains its composer checks.
+
+Ten new simulated browser cases passed, including repeated occurrences, deletion, stale controls, programmatic edits and permission revocation. All 45 browser tests, 152 total JavaScript tests and 1,024 package cases passed offline. The Chromium and Firefox bundles were rebuilt. Installed editor behavior, real browser Undo, Windows builds, UI automation, the QA server and deployment remain unverified for this revision.
+
+## Windows draft dismissal history on 12 December 2026
+
+Undo last dismissal restores the latest remaining occurrence, selects its card and keeps the current filter when possible. Restore all appears when more than one suggestion is dismissed. The compact review shortcut targets the undo action when every suggestion is dismissed. Rechecking drops decisions for missing suggestions or changed wording, source, category or rule. The selected replacement survives changes to candidate order and offsets after accepted edits.
+
+The isolated in-memory decision check passed 128 assertions across eight variations of replacement length and dismissal order. The source audit checked 124 control labels, 87 handler references, page headings, live status attributes and ten contrast pairs. Four edited C# files and the updated automation script parsed. Three regression tests and an expanded keyboard focus scenario were added for the pending Windows run. No Windows app build, native UI automation, QA server or deployment was run.
+
+## Browser permissions and offline package verification on 12 December 2026
+
+The popup checks the site decision displayed before requesting access. An exclusion made while the permission prompt is open cancels activation, including when storage events arrive late. Read failures offer a retry and failed saves reload the stored state. The content script verifies host permission through a text-free message before capturing a field, rechecking an analysis result or performing a correction. The background process checks the sender, site and current permission again before and after checker startup.
+
+In a separate working copy, all 60 simulated browser tests, 167 JavaScript tests overall and 1,024 packaged checker cases passed offline. Six intentionally stale copies were rejected across the browser, Word and Docs packages. The Windows source checks passed for 124 labels, 87 event references and ten contrast pairs. Live browser and installed editor tests, the Windows build, native accessibility and UI testing, the QA server and deployment remain pending.

@@ -26,10 +26,39 @@ metrics additionally require the intended replacement at the first or any
 returned rank. Controls track false positives in original clean prose,
 proper-name passages, and technical text.
 
-The corpus is original and synthetic. It was frozen before the first
-evaluation and the pack was left unchanged after scoring. The reported
-rates describe this corpus. See the [evaluation report](../../evidence/TASK-19-english.txt)
-for the observed mistakes and gaps.
+The separate `wording` result compares each passage containing errors after
+applying all first-choice spelling, grammar and punctuation edits with the
+text produced by all reference edits. A smaller edit can give the same
+sentence, as when replacing “of” with “have” in “could of taken”. Such cases
+appear in `equivalentEdits`. The strict scores still require the labeled
+range and category. The report lists both sentences for remaining differences.
+
+The original synthetic corpus was frozen before the first evaluation.
+Both synthetic sets have informed subsequent development. These scores
+measure regression on those examples. See the [original evaluation report](../../evidence/TASK-19-english.txt)
+for the initial mistakes and gaps.
+
+## Compare native and WebAssembly responses offline
+
+With the dependencies cached, build the release Wasm checker and run the
+opt-in Rust test from the repository root.
+
+```powershell
+cargo build --manifest-path engine/Cargo.toml -p checker-ffi --target wasm32-unknown-unknown --release --locked --offline
+cargo test --manifest-path engine/Cargo.toml -p checker-ffi --offline --locked --lib tests::matches_release_wasm -- --exact --ignored --nocapture
+```
+
+The test invokes Node.js to run local fixtures through the Word WebAssembly
+adapter. It replays each request through the native Rust C interface in the
+test process and compares the complete JSON responses, including replacement
+order, UTF-16 ranges, occurrence IDs, explanations, language, tone, impact
+and style guide results. The fixture runner also checks the returned spans
+against the original text and checks for duplicate or unchanged alternatives.
+
+This comparison measures agreement. Use the individual evaluations to check
+correctness. Run `node apps/qa/verify-packages.mjs` after rebuilding the
+companion packages to verify their checker hashes and exercise their edits.
+The native test does not load the installed Windows DLL or launch an editor.
 
 ## Bundled word list
 
@@ -40,3 +69,19 @@ The generator verifies the source archive's SHA-256 and preserves its
 Run `python engine/crates/checker/lexicon/generate.py <archive>` to
 reproduce the file. The lexicon accepts common regional forms. The
 current checker ranks with SCOWL tiers and one-edit similarity.
+
+## Regression and latency checks
+
+The original English evaluation predates the contextual rules. Its error analysis informed subsequent work, so the same passages now serve as a regression set. The evaluator and gold labels have not changed. Use an independent sample to estimate generalization.
+
+After the release Wasm build, run `node engine/evaluation/latency.mjs` for the median and p95 over 21 checks per scenario following a warm-up. This includes serialization and decoding. Compare timings on the same machine, with the same Node runtime. The script verifies stable counts and the revision on each pass.
+
+Candidate reuse is scoped to a single English passage. The engine prioritizes contextual and grammatical edits, then spelling, then standalone punctuation. Sentence-initial spelling candidates include casing where appropriate. Overlapping style edits yield to correctness edits.
+
+## Style review
+
+Run `node engine/evaluation/style.mjs` against the release Wasm. The strict `matched` count requires the expected style rule family and the expected first-choice sentence. The additional `wordingMatched` count includes a first choice from any category that produces the expected sentence in one edit. Inspect `wordingRule` for the rule responsible. The additional count leaves category misses and false positives unchanged.
+
+## Review complete sentences
+
+Use [the JFLEG evaluator](jfleg/README.md) to compare first choices with independent human revisions. Whole-sentence comparison gives equivalent corrections the same credit even if the checker edits a narrower span. The original English test remains strict about UTF-16 offsets. Pass `--transfer --auto` to `english.mjs` for the additional 80 synthetic passages in automatic mode. Run without `--auto` to compare the en-US default. Both synthetic sets have informed development.

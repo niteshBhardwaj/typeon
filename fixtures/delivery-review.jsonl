@@ -25,3 +25,13 @@
 {"id":"V18","split":"validation","kind":"negative directive remains intact","text":"Do not send the draft before Monday. The legal team is checking the attachments this week, and someone from the group will let us know when they are finished.","labels":[],"impactEnabled":true}
 {"id":"V19","split":"validation","kind":"ineligible vague timing","text":"The planning team pulled the notes from the previous call and matched them to the calendar. The complete list is also in the shared folder under the April dates. Could you send the summary soon?","labels":[],"impactEnabled":true}
 {"id":"V20","split":"validation","kind":"regional English","locale":"en-AU","text":"Thank you for checking the attendance records and following up on the missing entries. We appreciate the time you spent going through the notes from the earlier sessions.","labels":["Appreciative"]}
+{"id":"R1","split":"regression","kind":"repeated emphasis","text":"Great news!!","labels":[],"rewrite":{"original":"!!","replacement":"!"}}
+{"id":"R2","split":"regression","kind":"repeated question","text":"Are you sure??","labels":[],"rewrite":{"original":"??","replacement":"?"}}
+{"id":"R3","split":"regression","kind":"deadline with emphasis","text":"Send the report by Friday!!","labels":[],"rewrite":{"original":"Send the report by Friday!!","replacement":"Please send the report by Friday."}}
+{"id":"R4","split":"regression","kind":"preserve single word","text":"Yes!!","labels":[]}
+{"id":"R5","split":"regression","kind":"preserve mixed marks","text":"Are you sure?!","labels":[]}
+{"id":"R6","split":"regression","kind":"preserve mixed request","text":"Send the report by Friday?!","labels":[]}
+{"id":"R7","split":"regression","kind":"preserve quote","text":"She said, “Great news!!”","labels":[]}
+{"id":"R8","split":"regression","kind":"preserve command","text":"Use the command !!","labels":[]}
+{"id":"R9","split":"regression","kind":"preserve code","text":"Use `ready!!` here.","labels":[]}
+{"id":"R10","split":"regression","kind":"tone disabled","text":"Great news!!","labels":[],"toneEnabled":false}

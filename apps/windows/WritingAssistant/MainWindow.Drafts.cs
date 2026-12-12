@@ -71,12 +71,16 @@ public sealed partial class MainWindow
         if (measuredText == Sample.Text)
             return;
         measuredText = Sample.Text;
+        DraftInsights.Visibility = measuredText.Length is > 0 and <= DraftLibrary.MaxLength ? Visibility.Visible : Visibility.Collapsed;
         if (measuredText.Length > DraftLibrary.MaxLength)
         {
             DocumentMetrics.Text = "This draft is too long to save or share. To keep it, split it into smaller drafts.";
             return;
         }
         var metrics = DraftMetrics.Measure(measuredText);
+        int minutes = Math.Max(1, (metrics.Words + 199) / 200);
+        ReadingEstimate.Text = metrics.Words == 0 ? "Start writing to estimate reading time." :
+            $"About {minutes:N0} {(minutes == 1 ? "minute" : "minutes")} to read at 200 words per minute.";
         DocumentMetrics.Text = $"{metrics.Words:N0} {(metrics.Words == 1 ? "word" : "words")}  ·  " +
             $"{metrics.Characters:N0} {(metrics.Characters == 1 ? "character" : "characters")}  ·  " +
             $"{metrics.Paragraphs:N0} {(metrics.Paragraphs == 1 ? "paragraph" : "paragraphs")}";
@@ -283,6 +287,7 @@ public sealed partial class MainWindow
     {
         revision++;
         ResetSampleAnalysis();
+        ScheduleLiveCheck();
         InvalidateInference();
     }
 

@@ -50,8 +50,7 @@ public sealed partial class MainWindow
                 () => AllowsFeature(ManagedFeature.Ai) && chatSource is { } source && CanInspectTarget(source),
                 kind => trace?.Policy(kind), plan, () => tray?.ActiveShortcut(ShortcutAction.ChatWithSelection)?.ToString(), () =>
                 {
-                    ShowDesktopPage(ConnectionsDestination);
-                    SyncLauncherPage(ConnectionsDestination);
+                    ShowDesktopPage(LauncherDestination.Connections);
                     ActivateWritingSurface();
                 }, ReturnToWritingTools);
             window.SetTheme(DarkAppearance);

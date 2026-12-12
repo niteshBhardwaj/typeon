@@ -87,6 +87,7 @@ public sealed partial class MainWindow
         if (launcherWorkspaceRoot is { } host)
             host.RequestedTheme = appearanceTheme;
         RefreshAppearance();
+        WorkspaceLayout.Reveal(WorkspaceRoot);
     }
 
     private void RefreshAppearance()

@@ -22,7 +22,10 @@ pub fn words(text: &str) -> Vec<Word<'_>> {
     let mut offset = 0;
     let mut code = false;
     for chunk in text.split_inclusive(char::is_whitespace) {
-        if !code && !chunk.contains('\x60') && !structured(chunk) {
+        if !code
+            && !chunk.contains('\x60')
+            && (!structured(chunk) || joined_sentences(text, offset, chunk, words.last()))
+        {
             scan_chunk(text, offset, chunk, &mut words);
         }
         if chunk.bytes().filter(|byte| *byte == b'\x60').count() % 2 != 0 {
@@ -31,6 +34,69 @@ pub fn words(text: &str) -> Vec<Word<'_>> {
         offset += chunk.len();
     }
     words
+}
+
+// Dotted tokens are usually addresses or identifiers. Only reopen a plain
+// sentence ending followed by a recognizable capitalized opening in prose.
+fn joined_sentences(text: &str, offset: usize, chunk: &str, prior: Option<&Word<'_>>) -> bool {
+    let Some((end, start)) = chunk.trim_end().split_once('.') else {
+        return false;
+    };
+    let Some(prev) = prior else { return false };
+    if end.len() < 3
+        || !end.bytes().all(|b| b.is_ascii_lowercase())
+        || !horizontal(&text[prev.end..offset])
+        || matches!(
+            prev.lower.as_str(),
+            "visit" | "open" | "see" | "file" | "domain" | "url" | "website" | "at" | "from"
+        )
+        || !(end.ends_with("ed")
+            || end.ends_with("ing")
+            || matches!(
+                end,
+                "ready"
+                    | "here"
+                    | "there"
+                    | "home"
+                    | "late"
+                    | "now"
+                    | "today"
+                    | "tomorrow"
+                    | "yesterday"
+                    | "done"
+                    | "fine"
+                    | "soon"
+                    | "time"
+                    | "report"
+                    | "work"
+                    | "back"
+            ))
+    {
+        return false;
+    }
+    if matches!(start, "Thanks!" | "Thanks.") {
+        return true;
+    }
+    matches!(
+        start,
+        "I" | "We"
+            | "They"
+            | "You"
+            | "He"
+            | "She"
+            | "It"
+            | "The"
+            | "This"
+            | "That"
+            | "Please"
+            | "I'll"
+            | "We'll"
+            | "I'm"
+            | "We're"
+            | "They'll"
+            | "You'll"
+            | "It's"
+    ) && text[offset + chunk.len()..].starts_with(char::is_lowercase)
 }
 
 fn structured(chunk: &str) -> bool {
@@ -81,7 +147,11 @@ fn scan_chunk<'a>(text: &'a str, offset: usize, chunk: &str, words: &mut Vec<Wor
             start,
             end,
             text: spelling,
-            lower: spelling.to_lowercase().replace('’', "'"),
+            lower: if spelling.is_ascii() {
+                spelling.to_ascii_lowercase()
+            } else {
+                spelling.to_lowercase().replace('’', "'")
+            },
         });
     }
 }
@@ -103,17 +173,11 @@ pub fn sentence_boundary(gap: &str) -> bool {
 
 pub fn prose_sentences(text: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
-    let mut offset = 0;
-    let mut in_fence = false;
-    for line in text.split_inclusive(['\r', '\n']) {
+    for (offset, line) in crate::language::unquoted_lines(text) {
         let trimmed = line.trim_start();
-        if trimmed.starts_with("```") {
-            in_fence = !in_fence;
-        } else if !in_fence
-            && !line.contains([
-                '"', '“', '”', '‘', '«', '»', '`', '@', '<', '>', '\\', '/', '\t',
-            ])
-            && !line.contains(" '")
+        if !line.contains([
+            '"', '“', '”', '‘', '«', '»', '`', '@', '<', '>', '\\', '/', '\t',
+        ]) && !line.contains(" '")
             && !trimmed.starts_with(['\'', '#', '*', '-', '•'])
         {
             let mut start = 0;
@@ -142,7 +206,6 @@ pub fn prose_sentences(text: &str) -> Vec<Range<usize>> {
                 start = end;
             }
         }
-        offset += line.len();
     }
     ranges
 }

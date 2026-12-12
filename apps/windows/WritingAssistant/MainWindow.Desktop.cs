@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
@@ -16,9 +17,9 @@ public sealed partial class MainWindow
     private string observedDraft = "";
     private AnalysisResult? sampleAnalysis;
     private string sampleSuggestionFilter = "all";
-    private readonly HashSet<(int Start, int End, string Original, string Category)> dismissedSampleSuggestions = [];
     private void InitializeDesktop(bool showFirstUse)
     {
+        welcomePending = showFirstUse;
         foreach (var status in new[] { GuidedWritingStatus, WorkspaceStatus, ManagedStatus, KnowledgeStatus, ProgressStatus,
             ProgressSummary, ExclusionsStatus, SyncStatus, ShortcutStatus, WritingStatus })
             WorkspaceLayout.CollapseWhenEmpty(status);
@@ -27,31 +28,32 @@ public sealed partial class MainWindow
             Sample.ClearValue(Control.ForegroundProperty);
             SampleDecorationOverlay.Visibility = Visibility.Collapsed;
         };
+        Sample.SizeChanged += (_, _) => UpdateSampleDecorationOverlay(sampleAnalysis);
         Sample.LostFocus += (_, _) => UpdateSampleDecorationOverlay(sampleAnalysis);
-        DesktopNav.SelectedItem = showFirstUse ? FirstUseDestination : ProofreadDestination;
+        ShowDesktopPage(showFirstUse ? LauncherDestination.GetStarted : LauncherDestination.Proofread);
     }
 
-    private void NavigateDesktop(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    private void ShowDesktopPage(LauncherDestination destination)
     {
-        if (args.SelectedItem is not NavigationViewItem item || ConnectionsPage is null)
-            return;
-        ShowDesktopPage(item);
-        SyncLauncherPage(item);
-    }
-
-    private void ShowDesktopPage(NavigationViewItem item)
-    {
-        bool openingPreferences = item == PreferencesDestination && PreferencesPage.Visibility != Visibility.Visible;
-        if (!ReferenceEquals(DesktopNav.SelectedItem, item))
-            DesktopNav.SelectedItem = item;
-        FirstUsePage.Visibility = item == FirstUseDestination ? Visibility.Visible : Visibility.Collapsed;
-        ProofreadPage.Visibility = item == ProofreadDestination ? Visibility.Visible : Visibility.Collapsed;
-        ToolsPage.Visibility = item == ToolsDestination ? Visibility.Visible : Visibility.Collapsed;
-        PreferencesPage.Visibility = item == PreferencesDestination ? Visibility.Visible : Visibility.Collapsed;
-        PrivacyPage.Visibility = item == PrivacyDestination ? Visibility.Visible : Visibility.Collapsed;
-        ConnectionsPage.Visibility = item == ConnectionsDestination ? Visibility.Visible : Visibility.Collapsed;
+        var page = destination switch
+        {
+            LauncherDestination.Proofread => ProofreadPage,
+            LauncherDestination.WritingTools => ToolsPage,
+            LauncherDestination.Preferences => PreferencesPage,
+            LauncherDestination.Privacy => PrivacyPage,
+            LauncherDestination.Connections => ConnectionsPage,
+            LauncherDestination.GetStarted => FirstUsePage,
+            _ => throw new ArgumentOutOfRangeException(nameof(destination)),
+        };
+        bool entering = page.Visibility != Visibility.Visible;
+        foreach (var view in new[] { FirstUsePage, ProofreadPage, ToolsPage, PreferencesPage, PrivacyPage, ConnectionsPage })
+            view.Visibility = page == view ? Visibility.Visible : Visibility.Collapsed;
         ChatPageHost.Visibility = Visibility.Collapsed;
-        if (openingPreferences)
+        if (launcherIsland != null && !navigatingLauncher)
+            launcherReview?.SelectLauncherPage(destination, focus: false, navigate: false);
+        if (entering)
+            WorkspaceLayout.Reveal(page);
+        if (entering && page == PreferencesPage && ModelSettings.Visibility == Visibility.Visible)
             _ = RefreshWritingModels();
     }
 
@@ -60,28 +62,68 @@ public sealed partial class MainWindow
         FirstUsePage.Visibility = ProofreadPage.Visibility = ToolsPage.Visibility = PreferencesPage.Visibility =
             PrivacyPage.Visibility = ConnectionsPage.Visibility = Visibility.Collapsed;
         ChatPageHost.Visibility = Visibility.Visible;
+        WorkspaceLayout.Reveal(ChatPageHost);
     }
 
     private void ReturnToWritingTools()
     {
-        ShowDesktopPage(ToolsDestination);
-        SyncLauncherPage(ToolsDestination);
+        ShowDesktopPage(LauncherDestination.WritingTools);
+    }
+
+    private void OpenPrivacyHelp(object sender, RoutedEventArgs args)
+    {
+        ShowDesktopPage(LauncherDestination.Privacy);
+    }
+
+    private void OpenShortcutHelp(object sender, RoutedEventArgs args)
+    {
+        SettingsSection.SelectedIndex = 3;
+        ShowDesktopPage(LauncherDestination.Preferences);
     }
 
     private void OpenConnections(object sender, RoutedEventArgs args)
     {
-        ShowDesktopPage(ConnectionsDestination);
-        SyncLauncherPage(ConnectionsDestination);
+        ShowDesktopPage(LauncherDestination.Connections);
     }
 
-    private void LayoutProofreading(object sender, SizeChangedEventArgs args)
+    private double WorkspaceTextScale => Math.Max(1, systemAppearance.TextScaleFactor);
+    private bool ReviewMotionEnabled => systemAppearance.AnimationsEnabled &&
+        !System.Windows.Forms.SystemInformation.HighContrast;
+
+    private void LayoutShortcutFields(object sender, SizeChangedEventArgs args) =>
+        ArrangeShortcutFields(args.NewSize.Width);
+
+    private void ArrangeShortcutFields(double width)
     {
-        bool sideBySide = args.NewSize.Width >= 770;
-        SuggestionsColumn.Width = new GridLength(sideBySide ? 336 : 0);
+        // Allow enough space for the longest modifier choice and the short key field.
+        double scale = WorkspaceTextScale;
+        double keyWidth = Math.Ceiling(120 * scale);
+        bool together = width >= Math.Ceiling(220 * scale) + 12 + keyWidth;
+        ShortcutKeyColumn.Width = new GridLength(together ? keyWidth : 0);
+        ShortcutFields.ColumnSpacing = together ? 12 : 0;
+        ShortcutFields.RowSpacing = together ? 0 : 8;
+        Grid.SetColumn(ShortcutKey, together ? 1 : 0);
+        Grid.SetRow(ShortcutKey, together ? 0 : 1);
+    }
+
+    private void LayoutProofreading(object sender, SizeChangedEventArgs args) =>
+        ArrangeProofreading(args.NewSize.Width);
+
+    private void ArrangeProofreading(double width)
+    {
+        // WinUI already reports effective pixels. Only additional text scaling
+        // needs extra room for the editor and the suggestion picker.
+        double scale = WorkspaceTextScale;
+        double reviewWidth = Math.Ceiling(336 * scale);
+        bool sideBySide = width >= Math.Ceiling(416 * scale) + 18 + reviewWidth;
+        SuggestionsColumn.Width = new GridLength(sideBySide ? reviewWidth : 0);
         ProofreadLayout.ColumnSpacing = sideBySide ? 18 : 0;
+        ProofreadLayout.RowSpacing = sideBySide ? 0 : 16;
         Grid.SetColumn(SuggestionsPane, sideBySide ? 1 : 0);
         Grid.SetRow(SuggestionsPane, sideBySide ? 0 : 1);
-        Sample.MinHeight = sideBySide ? 306 : 190;
+        Sample.MinHeight = sideBySide ? 336 : 180;
+        ReturnToDraft.Visibility = sideBySide ? Visibility.Collapsed : Visibility.Visible;
+        UpdateReviewShortcut();
     }
 
     private bool DraftReady => CanCheck && !checking && !draftCommandRunning && !string.IsNullOrWhiteSpace(Sample.Text);
@@ -91,6 +133,10 @@ public sealed partial class MainWindow
     private void RefreshDraftControls()
     {
         bool empty = string.IsNullOrWhiteSpace(Sample.Text);
+        UndoDraft.IsEnabled = CanEditDraft && !draftCommandRunning && Sample.CanUndo;
+        RedoDraft.IsEnabled = CanEditDraft && !draftCommandRunning && Sample.CanRedo;
+        OnlineOptions.Visibility = !empty && sharedDraft is null ? Visibility.Visible : Visibility.Collapsed;
+        LiveChecking.IsEnabled = CanCheck;
         CheckButton.IsEnabled = DraftReady;
         CheckButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         LoadSampleButton.Visibility = CanLoadPracticeDraft ? Visibility.Visible : Visibility.Collapsed;
@@ -100,12 +146,19 @@ public sealed partial class MainWindow
         RefreshDraftLibraryControls();
     }
 
-    private void ResetSampleAnalysis()
+    private void ResetSampleAnalysis(bool keepDecisions = false)
     {
+        currentDraftAction = null;
         sampleAnalysis = null;
-        dismissedSampleSuggestions.Clear();
+        if (!keepDecisions)
+        {
+            draftReview.Clear();
+            sampleSuggestionFilter = "all";
+        }
+        UpdateReviewInsights(null);
+        UpdateReviewShortcut();
         SampleSuggestionPicker.ItemsSource = null;
-        SampleSuggestionPicker.Visibility = Visibility.Collapsed;
+        SuggestionNavigation.Visibility = Visibility.Collapsed;
         SampleSuggestions.Children.Clear();
         SampleSuggestions.Visibility = Visibility.Collapsed;
         SuggestionFilters.Visibility = Visibility.Collapsed;
@@ -113,11 +166,10 @@ public sealed partial class MainWindow
         SampleDecorationOverlay.Blocks.Clear();
         SampleDecorationOverlay.Visibility = Visibility.Collapsed;
         Sample.ClearValue(Control.ForegroundProperty);
-        sampleSuggestionFilter = "all";
-        UpdateSampleFilterChips();
-        Result.Text = string.IsNullOrWhiteSpace(Sample.Text)
+        Result.Text = !CanCheck ? "Checking is off. Review Privacy and apps to resume." : string.IsNullOrWhiteSpace(Sample.Text)
             ? "Write a draft or try the sample to see suggestions here."
-            : "Check locally for spelling, grammar, and writing suggestions.";
+            : Sample.Text.Length > DraftLibrary.MaxLength ? "Use Check now to review this long draft."
+            : "Check your draft for spelling, grammar and style.";
         RefreshDraftControls();
     }
 
@@ -129,12 +181,21 @@ public sealed partial class MainWindow
             return;
         observedDraft = Sample.Text;
         revision++;
-        ResetSampleAnalysis();
+        bool keep = preserveReview;
+        // Only continue a guide review after accepting one of its suggestions.
+        // Practice drafts and inference previews start a new local review.
+        bool continueGuide = keep && sampleAnalysis?.Guide is not null;
+        preserveReview = false;
+        ResetSampleAnalysis(keep);
         InvalidateInference();
-        if (!recheckAfterEdit)
+        if (!recheckAfterEdit || checking)
+        {
+            recheckAfterEdit = false;
+            ScheduleLiveCheck();
             return;
+        }
         recheckAfterEdit = false;
-        await CheckDraft();
+        await CheckDraft(includeGuide: continueGuide);
     }
 
     private async void LoadSample(object sender, RoutedEventArgs args) => await LoadPracticeDraft();
@@ -151,34 +212,43 @@ public sealed partial class MainWindow
         return true;
     }
 
-    private async void CheckSample(object sender, RoutedEventArgs args) => await CheckDraft();
+    private async void CheckSample(object sender, RoutedEventArgs args) => await CheckDraft(includeGuide: true);
 
-    private async Task CheckDraft()
+    private async Task CheckDraft(bool includeGuide)
     {
         if (!DraftReady)
             return;
+        liveTimer?.Stop();
         checking = true;
-        ResetSampleAnalysis();
+        ResetSampleAnalysis(keepDecisions: true);
+        DraftProgress.IsIndeterminate = ReviewMotionEnabled;
+        DraftProgress.Visibility = DraftProgress.IsIndeterminate ? Visibility.Visible : Visibility.Collapsed;
         Result.Text = "Checking your draft…";
         var request = CaptureSample();
-        var account = writingSnapshot.Account;
+        var account = includeGuide ? writingSnapshot.Account : null;
         try
         {
             var analysis = await Task.Run(() => AnalyzeWithGuide(request, account));
-            if (revision == analysis.Revision && CanCheck)
+            if (Current())
                 ShowSampleAnalysis(analysis);
         }
         catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException or
-            DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+            DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or NotSupportedException or
+            System.Text.Json.JsonException or IOException or OperationCanceledException or HttpRequestException)
         {
-            if (revision == request.Revision)
+            if (Current())
                 Result.Text = "TypeOn couldn’t check this draft. Try again.";
         }
         finally
         {
             checking = false;
+            DraftProgress.IsIndeterminate = false;
+            DraftProgress.Visibility = Visibility.Collapsed;
             RefreshDraftControls();
         }
+
+        bool Current() => !quitting && revision == request.Revision && CanCheck &&
+            writingSnapshot.Version == request.PreferencesVersion && Sample.Text == request.Text;
     }
 
     private AnalysisRequest CaptureSample()
@@ -191,9 +261,10 @@ public sealed partial class MainWindow
 
     private void ShowSampleAnalysis(AnalysisResult analysis)
     {
+        draftReview.Reconcile(analysis.Suggestions);
         sampleAnalysis = analysis;
-        UpdateSampleDecorationOverlay(analysis);
-        sampleSuggestionFilter = "all";
+        if (!analysis.Suggestions.Any(s => draftReview.Includes(s, sampleSuggestionFilter)))
+            sampleSuggestionFilter = "all";
         UpdateSampleFilterChips();
         SuggestionFilters.Visibility = analysis.Suggestions.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateSampleSummary(analysis);
@@ -202,9 +273,13 @@ public sealed partial class MainWindow
 
     private void UpdateSampleSummary(AnalysisResult analysis)
     {
+        UpdateReviewInsights(analysis);
+        UpdateReviewShortcut();
         var lines = new List<string>
         {
-            VisibleSampleSuggestions(analysis).Length switch { 0 => "No suggestions in this filter", 1 => "1 suggestion", var count => $"{count} suggestions" },
+            VisibleSampleSuggestions(analysis).Length switch { 0 when analysis.Suggestions.Length == 0 => "No suggestions found.",
+                0 when draftReview.DismissalCount == analysis.Suggestions.Length => "All suggestions dismissed.",
+                0 => "Nothing in this category. Choose All to see other suggestions.", 1 => "1 suggestion", var count => $"{count} suggestions" },
         };
         if (LanguageLabel(analysis.Language) is { } language)
             lines.Add(language);
@@ -215,18 +290,24 @@ public sealed partial class MainWindow
         lines.AddRange((analysis.Tones ?? []).Select(tone => $"{tone.Label} tone · {tone.Explanation}"));
         if (analysis.Impact is { } note)
             lines.Add($"{note.Title} · {note.Explanation}");
-        Result.Text = string.Join(Environment.NewLine, lines);
+        var summary = string.Join(Environment.NewLine, lines);
+        if (Result.Text == summary)
+            return;
+        Result.Text = summary;
+        if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            FrameworkElementAutomationPeer.CreatePeerForElement(Result)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private Suggestion[] VisibleSampleSuggestions(AnalysisResult analysis) => analysis.Suggestions
-        .Where(item => (sampleSuggestionFilter == "all" || item.Category.Equals(sampleSuggestionFilter, StringComparison.OrdinalIgnoreCase)) &&
-            !dismissedSampleSuggestions.Contains((item.Start, item.End, item.Original, item.Category)))
-        .ToArray();
+        .Where(item => draftReview.Includes(item, sampleSuggestionFilter)).ToArray();
 
     private void UpdateSampleDecorationOverlay(AnalysisResult? analysis)
     {
         SampleDecorationOverlay.Blocks.Clear();
-        if (Sample.FocusState != FocusState.Unfocused || analysis is null || revision != analysis.Revision ||
+        // In contrast themes Windows can override a transparent foreground.
+        // Keep a single native text layer instead of drawing the draft twice.
+        if (System.Windows.Forms.SystemInformation.HighContrast ||
+            Sample.FocusState != FocusState.Unfocused || Sample.ActualHeight >= 519 || Sample.Text != observedDraft || analysis is null || revision != analysis.Revision ||
             analysis.Suggestions.Length == 0 || Sample.Text.Length > 1200 ||
             string.IsNullOrWhiteSpace(Sample.Text))
         {
@@ -238,7 +319,14 @@ public sealed partial class MainWindow
         var paragraph = new Paragraph { Margin = new Thickness(0) };
         string text = Sample.Text;
         int cursor = 0;
-        foreach (var suggestion in analysis.Suggestions.OrderBy(item => item.Start))
+        var visible = VisibleSampleSuggestions(analysis);
+        if (visible.Length == 0)
+        {
+            SampleDecorationOverlay.Visibility = Visibility.Collapsed;
+            Sample.ClearValue(Control.ForegroundProperty);
+            return;
+        }
+        foreach (var suggestion in visible.OrderBy(item => item.Start))
         {
             int length = suggestion.End - suggestion.Start;
             if (suggestion.Start < cursor || suggestion.Start < 0 || length <= 0 || suggestion.End > text.Length ||
@@ -276,15 +364,22 @@ public sealed partial class MainWindow
         };
     }
 
-    private void RefreshSampleSuggestions(AnalysisResult analysis)
+    private void RefreshSampleSuggestions(AnalysisResult analysis, Suggestion? restored = null)
     {
         var visible = VisibleSampleSuggestions(analysis);
+        UpdateSampleDecorationOverlay(analysis);
+        int prior = Math.Max(0, restored is null ? SampleSuggestionPicker.SelectedIndex : Array.IndexOf(visible, restored));
+        rebuildingPicker = true;
         SampleSuggestionPicker.ItemsSource = visible.Select((item, index) => $"{index + 1} · {Category(item)}").ToArray();
-        SampleSuggestionPicker.Visibility = visible.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
-        SampleSuggestionPicker.SelectedIndex = visible.Length == 0 ? -1 : 0;
+        SuggestionNavigation.Visibility = visible.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+        SampleSuggestionPicker.SelectedIndex = Math.Min(prior, visible.Length - 1);
+        rebuildingPicker = false;
+        AcceptAllSampleSuggestions.Content = $"Accept all shown ({visible.Length})";
+        AcceptAllSampleSuggestions.IsEnabled = CanEditDraft;
         AcceptAllSampleSuggestions.Visibility = visible.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
         if (visible.Length == 0)
         {
+            currentDraftAction = null;
             SampleSuggestions.Children.Clear();
             SampleSuggestions.Visibility = Visibility.Collapsed;
         }
@@ -314,7 +409,7 @@ public sealed partial class MainWindow
         foreach (var (button, filter) in new[]
         {
             (FilterAllSuggestions, "all"), (FilterSpellingSuggestions, "spelling"),
-            (FilterGrammarSuggestions, "grammar"), (FilterPunctuationSuggestions, "punctuation"),
+            (FilterGrammarSuggestions, "grammar"), (FilterStyleSuggestions, "style"), (FilterPunctuationSuggestions, "punctuation"),
         })
         {
             bool selected = sampleSuggestionFilter == filter;
@@ -332,10 +427,27 @@ public sealed partial class MainWindow
     private static string Category(Suggestion suggestion) => suggestion.Source == "organization" ? "Organization style" :
         suggestion.Category.Length == 0 ? "Writing" : char.ToUpperInvariant(suggestion.Category[0]) + suggestion.Category[1..];
 
-    private void SelectSampleSuggestion(object sender, SelectionChangedEventArgs args) => DisplaySampleSuggestion();
+    private bool rebuildingPicker;
 
-    private void DisplaySampleSuggestion()
+    private void SelectSampleSuggestion(object sender, SelectionChangedEventArgs args)
     {
+        if (!rebuildingPicker)
+            DisplaySampleSuggestion(announce: true);
+    }
+
+    private Button? currentDraftAction;
+
+    private void FocusReviewAction()
+    {
+        if (currentDraftAction is { IsEnabled: true } button && SampleSuggestions.Visibility == Visibility.Visible)
+            button.Focus(FocusState.Keyboard);
+        else if (DismissalActions.Visibility == Visibility.Visible)
+            UndoDismissed.Focus(FocusState.Keyboard);
+    }
+
+    private void DisplaySampleSuggestion(bool announce = false)
+    {
+        currentDraftAction = null;
         if (SampleSuggestions is null)
             return;
         SampleSuggestions.Children.Clear();
@@ -348,52 +460,134 @@ public sealed partial class MainWindow
             return;
         var suggestion = visible[index];
         var content = new StackPanel { Spacing = 10 };
-        content.Children.Add(new TextBlock { Text = Category(suggestion), FontSize = 13 });
+        content.Children.Add(new TextBlock { Text = Category(suggestion).ToUpperInvariant(), Style = WorkspaceLayout.Style("EyebrowStyle") });
+        var context = new TextBlock { TextWrapping = TextWrapping.Wrap, Style = WorkspaceLayout.Style("SupportingTextStyle") };
+        string text = Sample.Text;
+        if (suggestion.Start >= 0 && suggestion.End <= text.Length && suggestion.Original.Length < 60)
+        {
+            int start = Math.Max(0, suggestion.Start - 34);
+            int end = Math.Min(text.Length, suggestion.End + 34);
+            if (start > 0 && char.IsLowSurrogate(text[start])) start--;
+            if (end < text.Length && char.IsLowSurrogate(text[end])) end++;
+            context.Inlines.Add(new Run { Text = (start > 0 ? "…" : "") + text[start..suggestion.Start] });
+            context.Inlines.Add(new Bold { Inlines = { new Run { Text = suggestion.Original } } });
+            context.Inlines.Add(new Run { Text = text[suggestion.End..end] + (end < text.Length ? "…" : "") });
+            content.Children.Add(context);
+        }
         var change = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 18 };
+        AutomationProperties.SetAutomationId(change, "DraftSuggestionPreview");
+        AutomationProperties.SetLiveSetting(change, AutomationLiveSetting.Polite);
         content.Children.Add(change);
-        var explanation = new TextBlock { Text = suggestion.Explanation, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var explanation = WorkspaceLayout.Note(suggestion.Explanation);
         content.Children.Add(explanation);
 
-        var alternatives = new ComboBox { Header = "Replacement", ItemsSource = suggestion.Replacements, SelectedIndex = 0,
-            HorizontalAlignment = HorizontalAlignment.Stretch };
+        var alternatives = new ComboBox
+        {
+            Header = "Replacement",
+            ItemsSource = suggestion.Replacements.Select(r => r.Length == 0 ? "Remove the highlighted text" : r).ToArray(),
+            SelectedIndex = draftReview.SelectedIndex(suggestion),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        AutomationProperties.SetAutomationId(alternatives, "DraftReplacement");
+        AutomationProperties.SetName(alternatives, $"Replacement for {suggestion.Original}");
         if (suggestion.Replacements.Length > 1)
             content.Children.Add(alternatives);
         var apply = new Button { Content = "Accept", Style = WorkspaceLayout.Style("PagePrimaryButtonStyle") };
         var dismiss = new Button { Content = "Dismiss" };
-        var explain = new Button { Content = "Explain this fix" };
+        var locate = new Button { Content = "Show in draft" };
+        AutomationProperties.SetAutomationId(apply, "AcceptDraftSuggestion");
+        AutomationProperties.SetAutomationId(dismiss, "DismissDraftSuggestion");
+        AutomationProperties.SetAutomationId(locate, "LocateDraftSuggestion");
+        AutomationProperties.SetName(dismiss, $"Dismiss suggestion for {suggestion.Original}");
+        AutomationProperties.SetName(locate, $"Show {suggestion.Original} in draft");
+        currentDraftAction = CanEditDraft ? apply : dismiss;
+        // Navigating cards or filters can replace these controls within the same revision.
+        bool CurrentCard() => ProofreadPage.Visibility == Visibility.Visible && CanCheck && !checking &&
+            (currentDraftAction == apply || currentDraftAction == dismiss) && sampleAnalysis == analysis &&
+            revision == analysis.Revision && Sample.Text == observedDraft &&
+            draftReview.Includes(suggestion, sampleSuggestionFilter);
         apply.IsEnabled = CanEditDraft;
-        content.Children.Add(WorkspaceLayout.Actions(apply, dismiss, explain));
-        dismiss.Click += (_, _) => DismissSampleSuggestion(analysis, suggestion);
-        explain.Click += (_, _) =>
+        content.Children.Add(WorkspaceLayout.Actions(apply, dismiss, locate));
+        if (suggestion.Category == "spelling" && TypeOn.Preferences.PreferenceState.DictionaryKey(suggestion.Original) != null)
         {
-            explanation.Visibility = explanation.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-            explain.Content = explanation.Visibility == Visibility.Visible ? "Hide explanation" : "Explain this fix";
-        };
-        void ShowChange()
-        {
-            string replacement = (string)alternatives.SelectedItem;
-            change.Text = $"{suggestion.Original} → {replacement}";
-            AutomationProperties.SetName(apply, $"Accept suggestion: replace {suggestion.Original} with {replacement}");
+            var add = new HyperlinkButton { Content = "Add to dictionary" };
+            AutomationProperties.SetName(add, $"Add {suggestion.Original} to personal dictionary");
+            add.Click += (_, _) =>
+            {
+                if (!CurrentCard() || draftCommandRunning)
+                    return;
+                if (!AddReviewWord(suggestion.Original))
+                {
+                    Result.Text = "Couldn’t save the word. Check your personal dictionary in Preferences.";
+                    return;
+                }
+                DocumentStatus.Text = $"Added “{suggestion.Original}” to your dictionary.";
+            };
+            content.Children.Add(add);
         }
-        ShowChange();
-        alternatives.SelectionChanged += (_, _) => ShowChange();
+        dismiss.Click += (_, _) =>
+        {
+            if (!CurrentCard() || draftCommandRunning)
+                return;
+            draftReview.Dismiss(suggestion);
+            UpdateSampleSummary(analysis);
+            RefreshSampleSuggestions(analysis);
+            FocusReviewAction();
+        };
+        locate.Click += (_, _) =>
+        {
+            if (!CurrentCard() || draftCommandRunning)
+                return;
+            FocusDraftEditor();
+            Sample.Select(suggestion.Start, suggestion.End - suggestion.Start);
+        };
+        void ShowChange(string replacement)
+        {
+            change.Inlines.Clear();
+            change.Inlines.Add(new Run { Text = suggestion.Original, TextDecorations = TextDecorations.Strikethrough });
+            change.Inlines.Add(new Run { Text = "  →  " });
+            change.Inlines.Add(new Bold { Inlines = { new Run { Text = replacement.Length == 0 ? "Remove" : replacement } } });
+            string wording = replacement.Length == 0 ? $"remove {suggestion.Original}" :
+                $"replace {suggestion.Original} with {replacement}";
+            AutomationProperties.SetName(apply, $"Accept suggestion to {wording}");
+            AutomationProperties.SetName(change, $"Suggestion {index + 1} of {visible.Length}. {Category(suggestion)}. {wording}.");
+        }
+        void AnnounceChange()
+        {
+            if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+                FrameworkElementAutomationPeer.CreatePeerForElement(change)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+        ShowChange(draftReview.SelectedWording(suggestion));
+        alternatives.SelectionChanged += (_, _) =>
+        {
+            int selected = alternatives.SelectedIndex;
+            if (selected < 0 || selected >= suggestion.Replacements.Length || !CurrentCard())
+                return;
+            string replacement = suggestion.Replacements[selected];
+            draftReview.Choose(suggestion, replacement);
+            ShowChange(replacement);
+            AnnounceChange();
+        };
         apply.Click += async (_, _) =>
         {
+            if (!CurrentCard() || currentDraftAction != apply || !apply.IsEnabled)
+                return;
             apply.IsEnabled = false;
-            await ApplySampleSuggestion(analysis, suggestion, (string)alternatives.SelectedItem);
-            apply.IsEnabled = sampleAnalysis == analysis && CanEditDraft;
+            try
+            {
+                await ApplySampleSuggestion(analysis, suggestion, draftReview.SelectedWording(suggestion), apply);
+            }
+            finally { apply.IsEnabled = sampleAnalysis == analysis && CanEditDraft; }
         };
         SampleSuggestions.Children.Add(new Border { Style = WorkspaceLayout.Style("SuggestionCardStyle"), Child = content });
         SampleSuggestions.Visibility = Visibility.Visible;
-    }
-
-    private void DismissSampleSuggestion(AnalysisResult analysis, Suggestion suggestion)
-    {
-        if (sampleAnalysis != analysis || revision != analysis.Revision || !CanEditDraft)
-            return;
-        dismissedSampleSuggestions.Add((suggestion.Start, suggestion.End, suggestion.Original, suggestion.Category));
-        UpdateSampleSummary(analysis);
-        RefreshSampleSuggestions(analysis);
+        WorkspaceLayout.Reveal(SampleSuggestions);
+        if (announce)
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (change.IsLoaded && CurrentCard())
+                    AnnounceChange();
+            });
     }
 
     private async void AcceptAllSampleSuggestionsClick(object sender, RoutedEventArgs args)
@@ -401,9 +595,10 @@ public sealed partial class MainWindow
         if (sampleAnalysis is not { } analysis || !CanEditDraft || CanCheck == false || checking || draftCommandRunning ||
             revision != analysis.Revision)
             return;
-        var visible = VisibleSampleSuggestions(analysis).OrderByDescending(item => item.Start).ToArray();
+        var visible = VisibleSampleSuggestions(analysis);
         if (visible.Length < 2)
             return;
+        var choices = visible.Select(draftReview.SelectedWording).ToArray();
         if (analysis.Guide is { } guide && (writingSnapshot.Account is not { } account || !await IsGuideCurrent(account, guide)))
         {
             if (sampleAnalysis == analysis && revision == analysis.Revision)
@@ -416,19 +611,22 @@ public sealed partial class MainWindow
         if (sampleAnalysis != analysis || revision != analysis.Revision || !CanEditDraft || !CanCheck)
             return;
 
-        string corrected = Sample.Text;
-        int previousStart = int.MaxValue;
-        foreach (var suggestion in visible)
-        {
-            int length = suggestion.End - suggestion.Start;
-            if (suggestion.Start < 0 || suggestion.End > corrected.Length || suggestion.End > previousStart || length <= 0 ||
-                !corrected.AsSpan(suggestion.Start, length).SequenceEqual(suggestion.Original))
-                continue;
-            corrected = string.Concat(corrected.AsSpan(0, suggestion.Start), suggestion.Replacements[0], corrected.AsSpan(suggestion.End));
-            previousStart = suggestion.Start;
-        }
-        if (corrected == Sample.Text)
+        if (ProofreadPage.Visibility != Visibility.Visible || draftCommandRunning || Sample.Text != observedDraft ||
+            !visible.SequenceEqual(VisibleSampleSuggestions(analysis)))
             return;
+        // Guide validation can yield while the user changes a replacement.
+        if (!visible.Select(draftReview.SelectedWording).SequenceEqual(choices))
+        {
+            Result.Text = "A replacement changed. Review the choices and accept again.";
+            return;
+        }
+        string? corrected = draftReview.Apply(Sample.Text, visible);
+        if (corrected is null)
+        {
+            Result.Text = "The draft changed. Check again before accepting these suggestions.";
+            return;
+        }
+        preserveReview = true;
         Sample.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
         Sample.Select(0, Sample.Text.Length);
         recheckAfterEdit = true;
@@ -436,7 +634,7 @@ public sealed partial class MainWindow
         await ObserveDraftChange();
     }
 
-    private async Task ApplySampleSuggestion(AnalysisResult analysis, Suggestion suggestion, string replacement)
+    private async Task ApplySampleSuggestion(AnalysisResult analysis, Suggestion suggestion, string replacement, Button source)
     {
         if (!Current())
             return;
@@ -454,14 +652,19 @@ public sealed partial class MainWindow
 
         Sample.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
         int length = suggestion.End - suggestion.Start;
+        if (draftReview.Apply(Sample.Text, [suggestion]) is null)
+            return;
+        preserveReview = true;
         Sample.Select(suggestion.Start, length);
         recheckAfterEdit = true;
         Sample.SelectedText = replacement;
         await ObserveDraftChange();
 
-        bool Current() => CanCheck && CanEditDraft && !draftCommandRunning && !checking && sampleAnalysis == analysis && revision == analysis.Revision &&
-            suggestion.Start >= 0 && suggestion.End <= Sample.Text.Length && suggestion.End > suggestion.Start &&
+        bool Current() => ProofreadPage.Visibility == Visibility.Visible && CanCheck && CanEditDraft &&
+            !draftCommandRunning && !checking && sampleAnalysis == analysis && revision == analysis.Revision &&
+            Sample.Text == observedDraft && suggestion.Start >= 0 && suggestion.End <= Sample.Text.Length && suggestion.End > suggestion.Start &&
             Sample.Text.AsSpan(suggestion.Start, suggestion.End - suggestion.Start).SequenceEqual(suggestion.Original) &&
-            replacement != suggestion.Original;
+            currentDraftAction == source && draftReview.SelectedWording(suggestion) == replacement &&
+            draftReview.Includes(suggestion, sampleSuggestionFilter) && replacement != suggestion.Original;
     }
 }

@@ -8,7 +8,7 @@ namespace WritingAssistant;
 
 public sealed partial class MainWindow
 {
-    private const string PracticeDraft = "This is an test. The files is ready.";
+    private const string PracticeDraft = "Please attach teh invoice. The files is ready.";
     private string firstUseStatePath = "";
 
     private bool InitializeFirstUse(string preferencesDirectory)
@@ -36,10 +36,12 @@ public sealed partial class MainWindow
 
     private async void TryFirstUseSample(object sender, RoutedEventArgs args)
     {
-        DesktopNav.SelectedItem = ProofreadDestination;
+        FinishFirstUse(sender, args);
         if (await LoadPracticeDraft())
             trace?.Policy("FirstUseSample", "loaded");
     }
+
+    internal void OpenWritingDesk() => OpenLauncherHome(welcomePending ? LauncherDestination.GetStarted : LauncherDestination.Proofread);
 
     private void FinishFirstUse(object sender, RoutedEventArgs args)
     {
@@ -52,7 +54,8 @@ public sealed partial class MainWindow
         {
             trace?.Policy("FirstUseStateUnavailable", error.GetType().Name);
         }
-        DesktopNav.SelectedItem = ProofreadDestination;
+        welcomePending = false;
+        ShowDesktopPage(LauncherDestination.Proofread);
         Sample.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
     }
 
