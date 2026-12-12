@@ -5,6 +5,7 @@ import { openChecker } from "./checker.mjs";
 import { ReviewSession, createReviewChecker } from "./review.mjs";
 import { WordAdapter } from "./word-adapter.mjs";
 import { Authorship } from "./authorship.mjs";
+import { FakeWord } from "./fake-word.mjs";
 
 const checker = await openChecker(await readFile(new URL("./dist/writing_engine.wasm", import.meta.url)));
 const fixture = JSON.parse(await readFile(new URL("../../fixtures/agreement.json", import.meta.url)));
@@ -33,35 +34,6 @@ test("a stalled Word checker releases tracked paragraphs and retries only on a n
   workers[1].onmessage({ data: { id, result: checker(request) } });
   assert.equal((await retry).items[0].original, "was");
   await session.clear();
-});
-
-test("Word checker rejects pending work on label changes and recovers from a failed dispatch", async () => {
-  let notify;
-  const access = { signal: {}, onChanged(callback) { notify = callback; } };
-  const workers = [];
-  const analyze = createReviewChecker(access, () => {
-    const worker = {
-      terminate() { this.stopped = true; },
-      postMessage() { if (workers.length === 2) throw new Error("dispatch failed"); },
-    };
-    workers.push(worker);
-    return worker;
-  });
-  const pending = analyze(fixture.request);
-  access.signal = null;
-  notify("restricted");
-  await assert.rejects(pending, { name: "SensitivityDenied" });
-  await assert.rejects(analyze(fixture.request), { name: "SensitivityDenied" });
-  assert.equal(workers.length, 1);
-  assert.equal(workers[0].stopped, true);
-  access.signal = {};
-  notify("allowed");
-  await assert.rejects(analyze(fixture.request), /dispatch failed/);
-  assert.equal(workers[1].stopped, true);
-  const next = analyze(fixture.request);
-  workers[2].onmessageerror();
-  await assert.rejects(next, /worker stopped/);
-  assert.equal(workers[2].stopped, true);
 });
 
 test("Word uses the real Rust checker and returns both UTF-16 offsets after the emoji", () => {
@@ -181,20 +153,6 @@ test("Word Online pages through the document body and applies only the reviewed 
   await session.clear();
   assert.equal(host.tracked.size, 0);
   assert.equal(host.trackedCollections.size, 0);
-});
-
-test("Word Online continues the next section at the paragraph that exceeded the text budget", async () => {
-  const host = new FakeWord(Array.from({ length: 12 }, () => "x".repeat(3800)));
-  const web = { isCurrent: () => true, canWrite: () => true };
-  const session = new ReviewSession(new WordAdapter(host, false, false, null, null, web),
-    request => ({ ...request, suggestions: [] }), "bounded-web-document");
-  const first = await session.refresh("document");
-  assert.equal(first.paragraphs.length, 8);
-  assert.deepEqual(first.page, { start: 0, next: 8 });
-  const second = await session.refresh("document", null, first.page.next);
-  assert.deepEqual(second.paragraphs.map(item => item.id), ["8", "9", "10", "11"]);
-  assert.deepEqual(second.page, { start: 8, next: null });
-  await session.clear();
 });
 
 test("Word Online keeps the review available when a write is denied and rejects a changed document", async () => {
@@ -462,30 +420,6 @@ test("the Word write paths log a verified proofreading and generative edit, but 
   assert.deepEqual(known[1].ranges, [{ paragraph: "paragraph-1", start: 0, end: text.length, inserted: rewrite.replacement.length }]);
 });
 
-test("Word paragraph events do not attribute clipboard payloads or claim a pasted source", async () => {
-  const tracked = new Map();
-  const event = name => ({ add: callback => tracked.set(name, callback) });
-  const word = { run: callback => callback({ sync: async () => {}, document: {
-    onParagraphAdded: event("added"), onParagraphChanged: event("changed"), onParagraphDeleted: event("deleted"),
-  } }) };
-  const authorship = new Authorship({ load: () => undefined, save: async () => {} });
-  const adapter = new WordAdapter(word, false, true, authorship);
-  await adapter.listenForAuthorship();
-  await authorship.transition("start");
-  for (const claimedOrigin of ["human", "browser", "AI"]) {
-    tracked.get("changed")({ source: "Local", uniqueLocalIds: ["fixture"], claimedOrigin,
-      get clipboardData() { throw new DOMException("Clipboard access denied", "NotAllowedError"); } });
-  }
-  tracked.get("added")({ source: "AI", uniqueLocalIds: ["fixture"] });
-  await authorship.transition("stop");
-  const observations = authorship.view.entries.slice(1, -1);
-  assert.deepEqual(observations.map(({ kind, event, source, paragraphs }) => [kind, event, source, paragraphs]), [
-    ["unknown", "changed", "local", 1], ["unknown", "changed", "local", 1], ["unknown", "changed", "local", 1],
-    ["unknown", "added", "unknown", 1],
-  ]);
-  assert(observations.every(entry => !Object.hasOwn(entry, "clipboardData") && !Object.hasOwn(entry, "claimedOrigin")));
-});
-
 test("one consistency action replaces repeated occurrences in reviewed paragraphs only", async () => {
   const lines = [
     "First delivery: March 1, 2027. Keep the email.",
@@ -537,110 +471,3 @@ test("a changed context paragraph or missing range aborts every consistency edit
   assert.equal(await session.actOnConsistency(group, "replace", () => true), "unavailable");
   assert.equal(host.history.length, 0);
 });
-
-class FakeWord {
-  reads = [];
-  tracked = new Set();
-  trackedCollections = new Set();
-  history = [];
-  pending = [];
-  annotations = new Map();
-  nextAnnotation = 0;
-  CritiqueColorScheme = { red: "Red" };
-  syncs = 0;
-
-  constructor(lines, cursor = 0, trackChanges = false) {
-    this.lines = lines;
-    this.cursor = cursor;
-    this.trackChanges = trackChanges;
-  }
-
-  async run(object, callback = object) {
-    const paragraphs = {
-      getFirstOrNullObject: () => this.paragraph(0),
-      load: ({ $skip, $top }) => {
-        paragraphs.items = this.lines.slice($skip, $skip + $top).map((_, index) => this.paragraph($skip + index));
-      },
-      track: () => this.trackedCollections.add(paragraphs),
-      untrack: () => this.trackedCollections.delete(paragraphs),
-    };
-    return callback({
-      document: {
-        body: { paragraphs },
-        getSelection: () => ({ paragraphs: { getFirstOrNullObject: () => this.paragraph(this.cursor) } }),
-      },
-      sync: async () => {
-        this.syncs++;
-        this.onSync?.();
-        for (const operation of this.pending.splice(0)) operation();
-      },
-    });
-  }
-
-  paragraph(index) {
-    return {
-      uniqueLocalId: `paragraph-${index}`,
-      load() {},
-      isNullObject: index < 0 || index >= this.lines.length,
-      parentBody: { type: "MainDoc", load() {} },
-      getPreviousOrNullObject: () => this.paragraph(index - 1),
-      getNextOrNullObject: () => this.paragraph(index + 1),
-      getRange: () => {
-        const range = this.range(index);
-        const change = this.reportDeletedText && this.history.findLast(edit => edit.index === index && edit.tracking);
-        if (change) {
-          range.getReviewedText = () => ({ value: this.lines[index] + change.oldText });
-        }
-        range.getTrackedChanges = () => ({ load() {}, items: !change || this.hideTrackedDeletion ? [] : [
-          { type: "Added", text: this.lines[index] }, { type: "Deleted", text: change.oldText },
-        ] });
-        return range;
-      },
-      track: () => this.tracked.add(index),
-      untrack: () => this.tracked.delete(index),
-      insertAnnotations: ({ critiques }) => {
-        if (this.denyAnnotations) throw new Error("No annotation service");
-        const ids = critiques.map(() => `own-${this.nextAnnotation++}`);
-        ids.forEach(id => this.annotations.set(id, index));
-        return { value: ids };
-      },
-      getAnnotations: () => ({ load() {}, items: [...this.annotations].filter(([, i]) => i === index)
-        .map(([id]) => ({ id, delete: () => this.annotations.delete(id) })) }),
-    };
-  }
-
-  range(index, start = 0, end) {
-    const host = this;
-    const text = () => host.lines[index].slice(start, end);
-    const notFound = { isNullObject: true, load() {} };
-    return {
-      end,
-      get text() { return text(); },
-      load() {},
-      getReviewedText() { host.reads.push(index); return { value: text() }; },
-      getRange: location => this.range(index, location === "Start" ? start : end, location === "Start" ? start : end),
-      expandTo: other => this.range(index, start, other.end),
-      parentContentControlOrNullObject: notFound,
-      contentControls: { getFirstOrNullObject: () => notFound },
-      fields: { getFirstOrNullObject: () => ({ isNullObject: this.fieldParagraph !== index, load() {} }) },
-      select: () => { this.pending.push(() => { this.selection = { index, start, end }; }); },
-      search: original => {
-        original = original.replaceAll("^^", "^");
-        const items = [];
-        for (let offset = text().indexOf(original); offset >= 0; offset = text().indexOf(original, offset + original.length)) {
-          if (index !== this.hideSearchIndex) items.push(this.range(index, start + offset, start + offset + original.length));
-        }
-        return { load() {}, items };
-      },
-      insertText: replacement => {
-        this.pending.push(() => {
-          const oldText = this.lines[index];
-          this.history.push({ oldText, index, tracking: this.trackChanges });
-          this.lines[index] = oldText.slice(0, start) + replacement + oldText.slice(end);
-        });
-        return { ...this.range(index, start, start + replacement.length),
-          paragraphs: { getFirst: () => this.paragraph(index) } };
-      },
-    };
-  }
-}

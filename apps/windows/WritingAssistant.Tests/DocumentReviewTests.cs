@@ -37,6 +37,24 @@ public sealed class DocumentReviewTests
     }
 
     [TestMethod]
+    public void InvalidUnicodeCannotAppearInTheListOrReachTheDocumentPlan()
+    {
+        const string text = "😀 We was ready.";
+        var valid = new Suggestion("id", "rule", "grammar", "local", 6, 9, "was", ["were"], "Example.");
+        foreach (var invalid in new[] {
+            valid with { Start = 0, End = 1, Original = text[..1] },
+            valid with { Start = 1, End = 2, Original = text[1..2] },
+            valid with { Replacements = ["\ud800"] },
+            valid with { Replacements = ["were\0"] },
+        })
+        {
+            Assert.IsEmpty(DocumentReview.Locate(text, [invalid]).Findings);
+            Assert.IsNull(DocumentReview.PlanReplacement(text, [invalid]));
+        }
+        Assert.AreEqual("were", DocumentReview.PlanReplacement(text, [valid])?.Text);
+    }
+
+    [TestMethod]
     public void DismissalIdentifiesOneRepeatedOccurrenceInOneDocumentSnapshot()
     {
         const string text = "We was ready.\rWe was ready.";

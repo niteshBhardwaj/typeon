@@ -32,6 +32,13 @@ public sealed class DraftCorrectionTests
     }
 
     [TestMethod]
+    public void PreviewSkipsBrokenAlternativesWithoutDiscardingValidUnicode()
+    {
+        var proposals = DraftCorrection.Create(1, "Hello", ["hi\0", "\ud800", "\udc00", "Hi 👋"], false);
+        Assert.AreEqual("Hi 👋", proposals.Single().Replacement);
+    }
+
+    [TestMethod]
     public void RejectsStaleAndRedactedReplacementEvenIfRevisionOrDraftAloneMatches()
     {
         const string original = "The files is ready.";

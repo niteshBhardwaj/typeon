@@ -32,7 +32,8 @@ public sealed class DraftCorrection
         string lineEnding = firstBreak < 0 || original[firstBreak] == '\n' ? "\n" :
             firstBreak + 1 < original.Length && original[firstBreak + 1] == '\n' ? "\r\n" : "\r";
         string normalized = NormalizeNewlines(original, lineEnding);
-        return alternatives.Select(value => NormalizeNewlines(value, lineEnding))
+        return alternatives.Where(ReviewText.IsValid)
+            .Select(value => NormalizeNewlines(value, lineEnding))
             .Where(value => !string.IsNullOrWhiteSpace(value) && value != normalized)
             .Distinct(StringComparer.Ordinal)
             .Select(value => new DraftCorrection(revision, original, value, redacted)).ToArray();

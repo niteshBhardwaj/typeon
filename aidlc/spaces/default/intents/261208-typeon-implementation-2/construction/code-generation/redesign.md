@@ -173,3 +173,29 @@ The continuation started from a clean checkout at `157dc15`. That revision alrea
 Rust, Cargo, the local release Wasm and the .NET SDK were unavailable here. No tools or packages were downloaded. Run the Rust tests and formatting checks in an equipped offline checkout, rebuild the checker and companions, then repeat native/Wasm parity, packaged examples, correction evaluations and latency measurements. There is no new accuracy score or measured Rust speedup for this revision.
 
 The Windows build and tests, UI automation, local QA server and deployment checks remain on hold. Windows rendering, live browser editing and Undo, installed add-ins, account flows, multiple display scales and assistive technology still need verification. No live document or account was accessed.
+
+## Isolated editing and checker verification on 13 December 2026
+
+Continued from `a7e258c` with a clean working tree. The commands for the isolated checks are in `apps/qa/README.md`.
+
+### Fixed after reproducing
+
+- Windows document review could list or plan a replacement that split an emoji. Rewrite previews could include an embedded null or broken UTF-16. The document, draft and preview models now share text validation with the managed checker client. Added Windows regression tests as well as an independent in-memory check of the editing models.
+- Word could dispatch overlapping edits in a batch, split an emoji in a generated edit or throw on an incomplete paragraph snapshot. It now validates the full batch against each tracked paragraph before calling Word. Adjacent edits, deletions, shuffled input and tracked edits still work in the simulated host.
+- A stalled checker load could leave subsequent requests waiting indefinitely. The shared loader now times out after 12 seconds and retries on the next request. It checks required exports, memory and interface version before caching a checker. The bridge releases earlier allocations if a later allocation fails.
+- An empty English benchmark label could stall the lookup loop. Invalid labels now fail immediately. The evaluator and input checks share the same range and substitution functions. The gold labels and scoring rules are unchanged.
+
+### Verified offline
+
+- The documented Node 24.13.0 selection passed **171 tests on each of three consecutive runs**. The suite blocks unmocked global fetch and TCP connect and listen calls. Source checks cover the browser permission retry, simulated Word and Docs actions, Word module list, five companion pages and the combined Docs sidebar module. The sidebar syntax check uses an empty placeholder for the compiled binary.
+- For each of 1,000 generated Word batches, the adapter matched a direct text substitution and rejected an overlapping variant before the first host sync. The cases vary paragraph count, edit order, tracking, emoji, combining marks and replacement length. Simulated checker exports with real WebAssembly memory exercised growth, invalid output, allocation failures, timeouts and late replies.
+- Direct handler tests used local streams, simulated upstream responses and an in-memory SQLite database. They exercised access restrictions, response limits, concurrent estimates and recovery, report retry, revocation, recipient scope and expiry.
+- PowerShell 7.7 ran **598 assertions** against the actual draft and document model types and the suggestion record compiled in memory. These included 72 combinations of selected wording and dismissal order, rejected batches, stale previews and redacted text.
+- Parsed 192 C# files, 24 PowerShell scripts, 12 Windows XML files, 86 JavaScript files and five stylesheet combinations. The Windows source audit passed for 124 labels, 87 handler references, six headings, six live statuses and ten contrast pairs. Thirty companion color pairs passed the static contrast checks.
+- Verified 141,099 sorted dictionary entries and their region bytes, 150 everyday examples including 51 unchanged controls, and label ranges in 156 held-out and 80 transfer passages. These are input checks only.
+
+### Still to verify
+
+Rust, Cargo, the release Wasm and the .NET SDK remain unavailable in this checkout. No tools or packages were downloaded. Run Rust tests and formatting, rebuild the native and Wasm checker and companion packages, then repeat parity, accuracy, latency and packaged checks in an equipped offline checkout. There is no new correction score or engine timing. The citation service tests also need their local dependencies.
+
+The Windows build and integrated tests, UI automation, local QA server and deployment remain on hold. The managed checker boundary and new Windows test methods still need the full build. Rendering, motion, keyboard and screen reader behavior, live editing and Undo, installed add-ins and account flows remain unverified. No live document, editor or account was used.

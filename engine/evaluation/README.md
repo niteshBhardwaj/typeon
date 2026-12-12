@@ -72,7 +72,9 @@ current checker ranks with SCOWL tiers and one-edit similarity.
 
 ## Regression and latency checks
 
-The original English evaluation predates the contextual rules. Its error analysis informed subsequent work, so the same passages now serve as a regression set. The evaluator and gold labels have not changed. Use an independent sample to estimate generalization.
+The original English evaluation predates the contextual rules. Its error analysis informed subsequent work, so the same passages now serve as a regression set. The scoring rules and gold labels are unchanged. Use an independent sample to estimate generalization.
+
+Run `node --test engine/evaluation/inputs.test.mjs` to check dictionary order and region alignment, the everyday fixture and the labeled ranges in both English datasets. This works without a compiled checker. Measuring correction accuracy still requires running the evaluation against a release build.
 
 After the release Wasm build, run `node engine/evaluation/latency.mjs` for the median and p95 over 21 checks per scenario following a warm-up. This includes serialization and decoding. Compare timings on the same machine, with the same Node runtime. The script verifies stable counts and the revision on each pass. Two guide scenarios exercise overlapping terms after emoji and alternating English and French sentences. The warm-up checks the 128-term limit, preferred wording and UTF-16 ranges.
 

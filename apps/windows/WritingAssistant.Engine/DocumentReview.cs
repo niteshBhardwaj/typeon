@@ -37,9 +37,8 @@ public sealed record DocumentReview(int ParagraphCount, DocumentFinding[] Findin
         var replacement = new StringBuilder();
         foreach (Suggestion item in ordered)
         {
-            if (item.Start < next || item.End <= item.Start || item.End > draft.Length ||
-                !draft.AsSpan(item.Start, item.End - item.Start).SequenceEqual(item.Original) ||
-                item.Replacements is not [string preferred, ..] || preferred == item.Original || preferred.Contains('\0'))
+            if (item.Start < next || !ReviewText.Matches(draft, item) ||
+                item.Replacements is not [string preferred, ..] || preferred == item.Original || !ReviewText.IsValid(preferred))
                 return null;
 
             replacement.Append(draft.AsSpan(next, item.Start - next));
@@ -65,9 +64,9 @@ public sealed record DocumentReview(int ParagraphCount, DocumentFinding[] Findin
                 break;
 
             Match bounds = paragraphs[paragraph];
-            if (suggestion.Start >= bounds.Index && suggestion.End > suggestion.Start &&
-                suggestion.End <= bounds.Index + bounds.Length && suggestion.Replacements.Length > 0 &&
-                text.AsSpan(suggestion.Start, suggestion.End - suggestion.Start).SequenceEqual(suggestion.Original))
+            if (suggestion.Start >= bounds.Index && suggestion.End <= bounds.Index + bounds.Length &&
+                suggestion.Replacements is [string preferred, ..] && ReviewText.IsValid(preferred) &&
+                ReviewText.Matches(text, suggestion))
                 findings.Add(new(paragraph + 1, suggestion));
         }
         return new(paragraphs.Length, findings.ToArray());

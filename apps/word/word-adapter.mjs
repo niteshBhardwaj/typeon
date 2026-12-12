@@ -5,6 +5,28 @@ const MAX_DOCUMENT_UNITS = 32_768;
 const MAX_ANNOTATIONS = 24;
 const WEB_READ_BATCH = 8;
 
+// An individually verified search result can still overlap another edit.
+// Validate every range against its own tracked paragraph before calling Word.
+function orderedTargets(items, snapshots, write) {
+  if (!Array.isArray(items) || !items.length || items.some(item => !item) || !Array.isArray(snapshots)) return null;
+  const bounds = new Map();
+  for (const snapshot of snapshots) {
+    if (!snapshot?.paragraph || typeof snapshot.text !== "string" || bounds.has(snapshot.paragraph)) return null;
+    bounds.set(snapshot.paragraph, { text: snapshot.text, limit: snapshot.text.length });
+  }
+  const ordered = [...items].sort((a, b) => b.start - a.start);
+  for (const { paragraph, text, start, end, original, replacement } of ordered) {
+    const snapshot = bounds.get(paragraph);
+    if (!snapshot || text !== snapshot.text || !Number.isInteger(start) || !Number.isInteger(end) ||
+        start < 0 || end <= start || end > snapshot.limit || text.slice(start, end) !== original ||
+        /[\0\p{Cs}]/u.test(original)) return null;
+    if (write && (typeof replacement !== "string" || replacement === original ||
+        /[\0\r\n\u0007\u2028\u2029\p{Cs}]/u.test(replacement))) return null;
+    snapshot.limit = start;
+  }
+  return ordered;
+}
+
 function wholeParagraphDeletion(text, revisions) {
   if (revisions?.items.length !== 2) return null;
   const added = revisions.items.find(change => change.type === "Added")?.text;
@@ -188,18 +210,16 @@ export class WordAdapter {
   }
 
   async edit(item, isCurrent, action = "replace") {
+    if (!item) return "unavailable";
     return this.apply([item], isCurrent, action, [{ paragraph: item.paragraph, text: item.text }]);
   }
 
   async editGroup(items, scope, isCurrent) {
-    return this.apply(items, isCurrent, "replace", scope.paragraphs);
+    return this.apply(items, isCurrent, "replace", scope?.paragraphs);
   }
 
   async applyGenerated(item, isCurrent) {
-    if (!Number.isInteger(item.start) || !Number.isInteger(item.end) || item.start < 0 || item.end <= item.start ||
-        typeof item.text !== "string" || item.end > item.text.length || item.text.slice(item.start, item.end) !== item.original ||
-        typeof item.replacement !== "string" || !item.replacement || item.replacement === item.original ||
-        /[\r\n]/.test(item.replacement)) return "unavailable";
+    if (typeof item?.text !== "string" || !item.replacement) return "unavailable";
     return this.apply([item], isCurrent, "replace", [{ paragraph: item.paragraph, text: item.text }], "generative");
   }
 
@@ -208,7 +228,9 @@ export class WordAdapter {
     if (!isCurrent()) return "stale";
     const wouldWrite = action === "replace";
     if (wouldWrite && this.web && !this.web.canWrite()) return "readonly";
-    if (wouldWrite && this.web && items.some(item => /[\r\n\u0007]/.test(item.replacement))) return "unavailable";
+    if (!wouldWrite && (action !== "select" || items.length !== 1)) return "unavailable";
+    const ordered = orderedTargets(items, snapshots, wouldWrite);
+    if (!ordered) return "unavailable";
     let dispatched = false;
     let record;
     let ranges;
@@ -225,7 +247,7 @@ export class WordAdapter {
         await context.sync();
         if (!isCurrent() || !unchanged(initial)) return "stale";
 
-        const searches = items.map(item => {
+        const searches = ordered.map(item => {
           const { range } = paragraphs.get(item.paragraph);
           // Word uses carets in literal search strings for control sequences.
           const matches = range.search(item.original.replaceAll("^", "^^"), { matchCase: true });
@@ -279,7 +301,7 @@ export class WordAdapter {
         if (record) ranges = items.map(item => ({ paragraph: item.paragraph.uniqueLocalId,
           start: item.start, end: item.end, inserted: item.replacement.length }));
         const changed = new Map();
-        for (const { item, target } of targets.sort((a, b) => b.item.start - a.item.start)) {
+        for (const { item, target } of targets) {
           const current = paragraphs.get(item.paragraph);
           current.expected = current.expected.slice(0, item.start) + item.replacement + current.expected.slice(item.end);
           const inserted = target.insertText(item.replacement, "Replace");

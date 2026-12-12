@@ -65,6 +65,35 @@ test("a label read that finishes after revocation cannot authorize an old snapsh
   assert.equal(gate.state, "restricted");
 });
 
+test("revocation during an isolated estimate suppresses the old result even if access returns", async () => {
+  for (const phase of ["capture", "dispatch", "reply"]) {
+    const { gate, change } = fixture(allowed);
+    const requests = [];
+    function interrupt(at) {
+      if (at === phase) {
+        change(restricted);
+        change(allowed);
+      }
+    }
+    const estimate = checkAiText("fixture", new AbortController().signal, current => {
+      interrupt("capture");
+      return current() ? { paragraphs: [{ text: publicText }] } : null;
+    }, progress => {
+      if (progress.startsWith("Estimating")) interrupt("dispatch");
+    }, async (method, _, credential, signal) => {
+      requests.push(method);
+      if (method === "POST") {
+        interrupt("reply");
+        assert.ok(signal.aborted);
+      }
+      return { label: "weaker" };
+    }, gate);
+    await assert.rejects(estimate, SensitivityDenied);
+    assert.deepEqual(requests, phase === "reply" ? ["GET", "POST"] : ["GET"]);
+    assert.ok(gate.current(await gate.begin()));
+  }
+});
+
 async function wire(t, holdPost = false) {
   const requests = [];
   const arrived = Promise.withResolvers();

@@ -110,11 +110,9 @@ public sealed class DraftReview
         for (int i = 0; i < edits.Length; i++)
         {
             var s = edits[i];
-            if (s.Start < cursor || s.End <= s.Start || s.End > text.Length ||
+            if (s.Start < cursor || !ReviewText.Matches(text, s) ||
                 s.Replacements is not { Length: > 0 } || decisions.GetValueOrDefault(Key(s)).DismissedAt > 0 ||
-                SplitsPair(text, s.Start) || SplitsPair(text, s.End) ||
-                SelectedWording(s) is not string replacement || replacement == s.Original || !ValidReplacement(replacement) ||
-                !text.AsSpan(s.Start, s.End - s.Start).SequenceEqual(s.Original))
+                SelectedWording(s) is not string replacement || replacement == s.Original || !ReviewText.IsValid(replacement))
                 return null;
             output.Append(text, cursor, s.Start - cursor).Append(replacement);
             deltas[i] = replacement.Length - (s.End - s.Start);
@@ -140,9 +138,21 @@ public sealed class DraftReview
         decisions = shifted;
         return corrected;
     }
+}
 
-    private static bool ValidReplacement(string value)
+// All review surfaces use UTF-16 offsets. A matching, well-formed original
+// cannot start or end in the middle of a surrogate pair.
+internal static class ReviewText
+{
+    public static bool Matches(string text, Suggestion item) =>
+        item.Start >= 0 && item.End > item.Start && item.End <= text.Length &&
+        text.AsSpan(item.Start, item.End - item.Start).SequenceEqual(item.Original) &&
+        IsValid(item.Original);
+
+    public static bool IsValid(string? value)
     {
+        if (value is null)
+            return false;
         for (int i = 0; i < value.Length; i++)
         {
             if (value[i] == '\0')
@@ -155,7 +165,4 @@ public sealed class DraftReview
         }
         return true;
     }
-
-    private static bool SplitsPair(string text, int index) =>
-        index > 0 && index < text.Length && char.IsHighSurrogate(text[index - 1]) && char.IsLowSurrogate(text[index]);
 }

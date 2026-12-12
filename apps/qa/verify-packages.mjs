@@ -1,28 +1,14 @@
 // Check the built files without starting a server or accessing a document.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { openChecker } from "../word/checker.mjs";
+import { controls, page, read, text, wordModules } from "./companion-markup.mjs";
 
-const read = name => readFileSync(new URL("../../" + name, import.meta.url));
-const text = name => read(name).toString("utf8").replaceAll("\r\n", "\n");
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const expected = hash(read("engine/target/wasm32-unknown-unknown/release/writing_engine.wasm"));
 const styles = text("shared/review.css").trim();
-
-function page(dir, name) {
-  const html = text(dir + name);
-  assert.match(html, /<html lang="en"/);
-  assert.match(html, /role="status"/);
-  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
-  assert.equal(new Set(ids).size, ids.length, "Duplicate ID in " + dir + name);
-  for (const [, id] of html.matchAll(/<label for="([^"]+)"/g))
-    assert.ok(ids.includes(id), "Missing label target " + id);
-  for (const [, path] of html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"/g))
-    if (!path.startsWith("https://")) read(dir + path.replace(/^\//, ""));
-  return html;
-}
 
 const everyday = text("fixtures/everyday-english.tsv").trimEnd().split("\n").slice(1).map(row => {
   const fields = row.split("\t");
@@ -85,11 +71,6 @@ function combinedStyles(dir, source, name) {
   assert.equal(text(dir + name).trim(), (text(source + name) + styles).trim(), "Stale styles in " + dir + name);
 }
 
-function controls(html, script, name) {
-  for (const [, id] of script.matchAll(/document\.(?:querySelector\("#|getElementById\(")([\w-]+)"\)/g))
-    assert.ok(html.includes('id="' + id + '"'), "Missing control " + id + " used by " + name);
-}
-
 for (const browser of ["chromium", "firefox"]) {
   const dir = "apps/browser/dist/" + browser + "/";
   const source = "apps/browser/";
@@ -114,16 +95,8 @@ const modules = new Set();
 for (const name of ["taskpane", "report"]) {
   copied(word, "apps/word/", [name + ".html"]);
   const html = page(word, name + ".html");
-  // Follow the local module imports and worker URLs used by both Word entry points.
-  const entries = [...html.matchAll(/<script type="module" src="\/?([\w-]+\.mjs)"/g)].map(m => m[1]);
-  assert.ok(entries.length, "Missing module entry for " + name);
-  const files = new Set(entries);
-  for (const file of files) {
+  for (const file of wordModules(word, name, html)) {
     copied(word, "apps/word/", [file]);
-    const script = text(word + file);
-    controls(html, script, file);
-    for (const [, dependency] of script.matchAll(/(?:from\s+|import\s+|new URL\()["']\.\/([\w-]+\.mjs)["']/g))
-      files.add(dependency);
     modules.add(file);
   }
 }
