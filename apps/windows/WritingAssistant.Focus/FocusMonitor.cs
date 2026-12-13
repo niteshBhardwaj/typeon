@@ -33,7 +33,7 @@ public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string
     internal OutlookDraft? Outlook { get; init; }
     public bool CopyOnly { get; init; }
     public bool UsesComposerPaste { get; internal init; }
-    internal ComposerExcerpt? Excerpt { get; init; }
+    internal TextExcerpt? Excerpt { get; init; }
     internal string ComposerText => Excerpt?.Draft ?? Text;
     public string? OutlookSurface => Outlook?.Surface.ToString();
 }
@@ -460,12 +460,12 @@ public sealed class FocusMonitor : IDisposable
 
             reading?.Invoke(currentRevision, identity);
             string? text = paragraph.Read();
-            ComposerExcerpt? excerpt = null;
+            TextExcerpt? excerpt = null;
             if (composer is not null && text is { Length: > NativeEditHost.MaxLength })
             {
                 if (StillFocused() && field.IsProtected is false && canAccess?.Invoke(name) != false &&
                     composer.SelectionOffsets?.Invoke(text) is { } selection)
-                    excerpt = ComposerExcerpt.Around(text, selection);
+                    excerpt = TextExcerpt.Around(text, selection);
                 if (excerpt is not null)
                     paragraph = excerpt.Bind(composer);
                 text = excerpt?.Text;
@@ -498,8 +498,7 @@ public sealed class FocusMonitor : IDisposable
                     UsesComposerPaste = composer is not null,
                     Excerpt = excerpt,
                 };
-                if (NativeEditHost.LocateParagraph(snapshot, paragraph) is int offset)
-                    snapshot = snapshot with { NativeParagraphStart = offset };
+                (snapshot, paragraph) = NativeEditHost.CaptureParagraph(snapshot, paragraph);
                 captured = (snapshot, paragraph);
                 Publish(new(currentRevision, FocusState.Captured, host, snapshot));
                 RefreshWritingSelection(field, identity, currentRevision);

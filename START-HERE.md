@@ -50,7 +50,7 @@ Local test reports, recordings, and protected profiles go in the ignored `eviden
 
 Focus a supported text box and hover over a marked word to see the suggested correction. Spelling uses red, grammar blue and clarity purple. With the default shortcuts, **Ctrl+Shift+F7** opens review and **Ctrl+Shift+F9** opens writing tools for the selection or current paragraph. You can also select text and open the arrow beside the selection.
 
-Without a connected ChatGPT account, **Improve**, **Proofread** and **Shorten** use local suggestions. A local preview accepts up to 24,000 UTF-16 units. In a long T3 Code draft, TypeOn checks up to 4,096 units around the caret automatically. Select more text to review it together.
+Without a connected ChatGPT account, **Improve**, **Proofread** and **Shorten** use local suggestions. A local preview accepts up to 24,000 UTF-16 units. In T3 Code and supported plain-text Windows fields, TypeOn checks up to 4,096 units around the caret in long paragraphs. Use **Improve** to review the whole paragraph or select a passage to review just that text.
 
 In T3 Code, **Copy and replace** and clicking the suggested wording put the replacement on the Windows clipboard and paste it over the verified range. Use **Ctrl+Z** in the editor to undo it. Standard multiline Windows text boxes and supported plain-text RichEdit controls use native replacement. Direct editing requires a verified draft of up to 32,768 UTF-16 units, including the change. Where TypeOn offers **Copy**, paste the suggestion yourself.
 

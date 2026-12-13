@@ -140,7 +140,6 @@ pub fn check(
                 );
                 (correct, reason)
             })
-            .or_else(|| noun_agreement(index, words, text))
             .or_else(|| singular_agreement(index, words, text))
         {
             edits.push(Edit::one(
@@ -150,6 +149,8 @@ pub fn check(
                 preserve_case(second.text, correct),
                 reason,
             ));
+        } else if let Some(edit) = noun_agreement(index, words, text) {
+            edits.push(edit);
         }
 
         if matches!(left, "he" | "she" | "it" | "we" | "i" | "they" | "you")
@@ -766,9 +767,42 @@ fn singular_agreement(
     ))
 }
 
-fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<(&'static str, String)> {
+fn count_noun(word: &str) -> bool {
+    matches!(
+        word,
+        "app"
+            | "application"
+            | "button"
+            | "change"
+            | "correction"
+            | "document"
+            | "error"
+            | "feature"
+            | "field"
+            | "file"
+            | "issue"
+            | "link"
+            | "message"
+            | "option"
+            | "page"
+            | "paragraph"
+            | "report"
+            | "request"
+            | "sentence"
+            | "setting"
+            | "suggestion"
+            | "task"
+            | "test"
+            | "tool"
+            | "update"
+            | "window"
+    )
+}
+
+fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<Edit> {
     let noun = &words[index];
-    let verb = words[index + 1].lower.as_str();
+    let finite = &words[index + 1];
+    let verb = finite.text;
     let plural = match verb {
         "is" => "are",
         "was" => "were",
@@ -783,29 +817,27 @@ fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<(&'sta
         "shows" => "show",
         "looks" => "look",
         "seems" => "seem",
-        "are" => "are", // also check a singular head before “of”
+        "are" | "were" | "have" => verb,
         _ => return None,
     };
-    if !words[index + 1].is_lowercase()
-        || !noun.is_lowercase()
-        || !matches!(
-            noun.lower.as_str(),
-            "changes"
-                | "documents"
-                | "emails"
-                | "files"
+    let singular = match verb {
+        "are" => Some("is"),
+        "were" => Some("was"),
+        "have" => Some("has"),
+        _ => None,
+    };
+    let single = count_noun(noun.text);
+    if !single
+        && !noun.text.strip_suffix('s').is_some_and(count_noun)
+        && !matches!(
+            noun.text,
+            "emails"
                 | "forms"
                 | "invoices"
                 | "items"
-                | "messages"
                 | "notes"
-                | "options"
-                | "pages"
                 | "records"
-                | "reports"
-                | "requests"
                 | "results"
-                | "tasks"
                 | "books"
                 | "tickets"
                 | "meetings"
@@ -841,42 +873,82 @@ fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<(&'sta
             .all(|pair| horizontal(&text[pair[0].end..pair[1].start]))
     };
 
-    if verb != plural
-        && let Some(start) = index.checked_sub(1)
-        && matches!(
-            words[start].lower.as_str(),
-            "the" | "these" | "those" | "my" | "your" | "his" | "her" | "our" | "their"
+    let fix_verb = |correct: &str, explanation: String| {
+        Edit::one(
+            finite.range(),
+            "grammar.subject-verb-agreement",
+            "grammar",
+            correct.to_owned(),
+            explanation,
         )
-        && start_of_sentence(start)
-        && joined(start)
-    {
-        return Some((
+    };
+    let determiner = words[index.checked_sub(1)?].lower.as_str();
+    let definite = matches!(
+        determiner,
+        "the" | "these" | "those" | "my" | "your" | "his" | "her" | "our" | "their"
+    );
+    let direct = start_of_sentence(index - 1) && joined(index - 1);
+    let group = index
+        .checked_sub(3)
+        .filter(|&start| start_of_sentence(start) && joined(start));
+    let quantifier = group
+        .filter(|&start| definite && words[start + 1].text == "of")
+        .map(|start| words[start].lower.as_str());
+    let many = matches!(
+        quantifier,
+        Some("most" | "some" | "all" | "both" | "many" | "several")
+    );
+
+    // "Most of the app is ready" can describe part of one app. Require a
+    // plural verb as additional evidence before changing the noun itself.
+    if single {
+        let correct = singular?;
+        if many || direct && matches!(determiner, "these" | "those") {
+            let replacement = format!("{}s", noun.text);
+            return Some(Edit::one(
+                noun.range(),
+                "grammar.plural-noun",
+                "grammar",
+                replacement.clone(),
+                format!("Use the plural ‘{replacement}’ with ‘{verb}’ here."),
+            ));
+        }
+        return (direct && (definite || matches!(determiner, "this" | "that"))).then(|| {
+            fix_verb(
+                correct,
+                format!("‘{}’ is singular, so use ‘{correct}’ here.", noun.text),
+            )
+        });
+    }
+    if verb != plural && (many || direct && definite) {
+        return Some(fix_verb(
             plural,
             format!("‘{}’ is plural, so use ‘{plural}’ here.", noun.text),
         ));
     }
-    if verb == "are"
-        && let Some(start) = index.checked_sub(3)
-        && words[start].lower == "the"
+    let correct = singular?;
+    let start = group?;
+    let head = if matches!(quantifier, Some("one" | "each")) {
+        words[start].text
+    } else if words[start].lower == "the"
         && words[start + 1].is_lowercase()
         && matches!(
             words[start + 1].lower.as_str(),
             "copy" | "draft" | "list" | "record" | "set" | "summary"
         )
-        && words[start + 2].lower == "of"
-        && start_of_sentence(start)
-        && joined(start)
+        && words[start + 2].text == "of"
     {
-        let head = words[start + 1].text;
-        let dependent = noun.text;
-        return Some((
-            "is",
-            format!(
-                "‘{head}’ is the singular subject here, so use ‘is’ even though ‘{dependent}’ is plural."
-            ),
-        ));
-    }
-    None
+        words[start + 1].text
+    } else {
+        return None;
+    };
+    Some(fix_verb(
+        correct,
+        format!(
+            "‘{head}’ is the singular subject here, so use ‘{correct}’ even though ‘{}’ is plural.",
+            noun.text
+        ),
+    ))
 }
 
 fn article(article: &str, next: &Word<'_>, dialect: Dialect) -> Option<&'static str> {

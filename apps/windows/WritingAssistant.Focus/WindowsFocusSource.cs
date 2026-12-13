@@ -488,7 +488,16 @@ internal sealed class WindowsFocusSource : IFocusSource
                 return snapshot.StartsWith(before, StringComparison.Ordinal) ? before.Length : null;
             }
 
-            return new(Read, (snapshot, spans) => Read() == snapshot ? UnderlineRanges.Measure(range, snapshot, spans) : [],
+            string? ReadLongParagraph() => range.GetText(NativeEditHost.MaxDocumentLength + 1)
+                is { Length: <= NativeEditHost.MaxDocumentLength } body ? body : null;
+            UnderlineRectangle[] Measure(string snapshot, IReadOnlyList<UnderlineSpan> spans)
+            {
+                bool extended = snapshot.Length > MaxParagraphLength;
+                if ((extended ? ReadLongParagraph() : Read()) != snapshot)
+                    return [];
+                return UnderlineRanges.Measure(range, snapshot, spans, searchText: extended);
+            }
+            return new(Read, Measure,
                 (snapshot, span) =>
                 {
                     IUIAutomationTextPattern? selectionPattern = text ??
@@ -498,7 +507,7 @@ internal sealed class WindowsFocusSource : IFocusSource
                         return null;
 
                     return ExactSelection(selectionPattern, exact, span);
-                }, LocateCaret: LocateCaret);
+                }, LocateCaret: LocateCaret, ReadLongParagraph: ReadLongParagraph);
         }
 
         private static PreparedSelection ExactSelection(IUIAutomationTextPattern pattern, IUIAutomationTextRange exact,

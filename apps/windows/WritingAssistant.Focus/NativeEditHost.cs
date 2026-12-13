@@ -114,34 +114,61 @@ public sealed class NativeEditHost : IReviewHost
     internal string EditorText(string text) => allowMultiline && IsRichEdit50(WindowClass(Edit))
         ? text.Replace("\r\n", "\r", StringComparison.Ordinal) : text;
 
-    // Only capture offsets here. Read the bounded EDIT contents on explicit
-    // review, when we can recheck the caret, paragraph and surrounding text.
-    internal static int? LocateParagraph(FocusedParagraph snapshot, PreparedParagraph paragraph)
+    // Automatic checks stay within the active UIA paragraph. Only an explicit
+    // edit reads the surrounding native document to verify offsets and text.
+    internal static (FocusedParagraph Snapshot, PreparedParagraph Source) CaptureParagraph(
+        FocusedParagraph snapshot, PreparedParagraph paragraph)
     {
         nint edit = snapshot.NativeWindow;
         if (edit == 0 || snapshot.CopyOnly || snapshot.NotepadCaret is not null || snapshot.Outlook is not null ||
-            snapshot.UsesComposerPaste || snapshot.Text.Length is 0 or > MaxLength ||
-            (GetWindowLongPtr(edit, -16).ToInt64() & 4) == 0 || !Supports(snapshot, allowMultiline: true) ||
+            snapshot.UsesComposerPaste || snapshot.Text.Length is 0 or > MaxLength)
+            return (snapshot, paragraph);
+        bool multiline = (GetWindowLongPtr(edit, -16).ToInt64() & 4) != 0;
+        if ((!multiline && snapshot.Text.Length < MaxLength) || !Supports(snapshot, allowMultiline: true) ||
             !IsActive(snapshot) || SendMessageTimeout(edit, GetTextLength, 0, 0, AbortIfHung, Timeout, out nuint length) == 0 ||
-            length > MaxDocumentLength || paragraph.LocateCaret?.Invoke(snapshot.Text) is not int local ||
-            SendMessageTimeout(edit, GetSelection, 0, 0, AbortIfHung, Timeout, out nuint positions) == 0)
-            return null;
+            length > MaxDocumentLength || (nuint)snapshot.Text.Length > length || (!multiline && length <= MaxLength))
+            return (snapshot, paragraph);
+
+        string text = snapshot.Text;
+        if (text.Length == MaxLength && length > MaxLength)
+        {
+            if (paragraph.ReadLongParagraph?.Invoke() is not { } full ||
+                !full.StartsWith(text, StringComparison.Ordinal))
+                return (snapshot, paragraph);
+            text = full;
+        }
+        if (paragraph.LocateCaret?.Invoke(text) is not int local || local < 0 || local > text.Length ||
+            !IsActive(snapshot) || SendMessageTimeout(edit, GetSelection, 0, 0, AbortIfHung, Timeout, out nuint positions) == 0)
+            return (snapshot, paragraph);
         int caret = (int)(positions & 0xffff);
-        return positions == ((nuint)caret | (nuint)caret << 16) && local >= 0 && local <= snapshot.Text.Length &&
-            caret >= local && (nuint)(caret - local + snapshot.Text.Length) <= length ? caret - local : null;
+        if (positions != ((nuint)caret | (nuint)caret << 16) || caret < local ||
+            (nuint)(caret - local + text.Length) > length)
+            return (snapshot, paragraph);
+
+        int offset = caret - local;
+        if (text.Length <= MaxLength)
+            return (snapshot with { NativeParagraphStart = offset }, paragraph);
+        var excerpt = TextExcerpt.Around(text, (local, local));
+        if (excerpt is null || excerpt.Start > local || excerpt.Start + excerpt.Text.Length < local)
+            return (snapshot, paragraph);
+        return (snapshot with { NativeParagraphStart = offset, Text = excerpt.Text, Excerpt = excerpt },
+            excerpt.Bind(paragraph with { Read = paragraph.ReadLongParagraph! }));
     }
 
     internal static bool ParagraphMatches(FocusedParagraph paragraph, string draft, (int Start, int End)? selection)
     {
+        string text = paragraph.Excerpt?.Draft ?? paragraph.Text;
         if (selection is not { } caret || caret.Start != caret.End || paragraph.NativeParagraphStart is not int offset ||
-            offset < 0 || offset > draft.Length - paragraph.Text.Length || draft.Length > MaxDocumentLength ||
+            (paragraph.Excerpt is { } excerpt && excerpt.Text != paragraph.Text) ||
+            offset < 0 || offset > draft.Length - text.Length || draft.Length > MaxDocumentLength ||
             (offset != 0 && draft[offset - 1] is not ('\n' or '\r')) || !RewriteSelection.IsBoundary(draft, offset))
             return false;
-        int end = offset + paragraph.Text.Length;
-        int contentEnd = offset + paragraph.Text.AsSpan().TrimEnd("\r\n").Length;
-        return caret.Start >= offset && caret.Start <= contentEnd &&
+        int end = offset + text.Length;
+        int contentStart = offset + (paragraph.Excerpt?.Start ?? 0);
+        int contentEnd = contentStart + paragraph.Text.AsSpan().TrimEnd("\r\n").Length;
+        return caret.Start >= contentStart && caret.Start <= contentEnd &&
             (end == draft.Length || draft[end] is '\r' or '\n' || end > offset && draft[end - 1] is '\n' or '\r') &&
-            draft.AsSpan(offset, paragraph.Text.Length).SequenceEqual(paragraph.Text);
+            draft.AsSpan(offset, text.Length).SequenceEqual(text);
     }
 
     internal static int? CaptureNotepadCaret(FieldIdentity field, nint edit) => CaptureNotepadCaret(field.Window, edit);

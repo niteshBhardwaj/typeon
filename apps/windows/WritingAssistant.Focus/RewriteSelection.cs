@@ -12,7 +12,8 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
     private string? CopySelectionPreview { get; init; }
     private string? CapturedParagraph { get; init; }
     private bool WholeNotepadDocument { get; init; }
-    public bool IsMultiline => !WholeNotepadDocument && !Snapshot.UsesComposerPaste && CapturedParagraph is not null;
+    public bool IsMultiline => !WholeNotepadDocument && !Snapshot.UsesComposerPaste &&
+        Snapshot.NativeParagraphStart is null && CapturedParagraph is not null;
     public string FocusText => CapturedParagraph ?? Snapshot.Text;
     public string Passage => CopySelectionPreview ?? Snapshot.Text[Start..End];
 
@@ -46,11 +47,28 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
             if (snapshot.NativeParagraphStart is not null)
             {
                 var host = new NativeEditHost(snapshot, allowMultiline: true);
-                return ((IReviewHost)host).Read() is { } draft &&
-                    NativeEditHost.ParagraphMatches(snapshot, draft, host.ReadSimpleSelection())
-                    ? Create(snapshot, 0, snapshot.Text.Length, true, selected: false) : null;
+                if (((IReviewHost)host).Read() is not { } draft ||
+                    !NativeEditHost.ParagraphMatches(snapshot, draft, host.ReadSimpleSelection()))
+                    return null;
+                if (snapshot.Excerpt is not { } excerpt)
+                    return Create(snapshot, 0, snapshot.Text.Length, true, selected: false);
+                var full = snapshot with { Text = excerpt.Draft, Excerpt = null };
+                var source = Create(full, 0, full.Text.Length, true, selected: false);
+                return source is null ? null : source with { CapturedParagraph = snapshot.Text };
             }
+            // The shortcut can run before the selection toolbar appears. An
+            // active selection must never broaden into a whole-field rewrite.
             bool canApply = NativeEditHost.Supports(snapshot) && snapshot.Outlook is null;
+            if (canApply && !notepad && snapshot.Text.Length < NativeEditHost.MaxLength)
+                return Capture(snapshot, allowCopyOnly: false);
+            if (!notepad && snapshot.Outlook is null &&
+                new NativeEditHost(snapshot, allowMultiline: true).ReadSimpleSelection() is { } range &&
+                range.Start != range.End)
+            {
+                if (ReadCopySelection(snapshot) is not { } selectedText)
+                    return null;
+                return CaptureMultiline(snapshot, selectedText) ?? CreateCopySelection(snapshot, selectedText, false);
+            }
             string? current = canApply ? ((IReviewHost)new NativeEditHost(snapshot)).Read() :
                 WindowsFocusSource.FindReviewField(WindowsFocusSource.CreateAutomation(), snapshot)?.PrepareParagraph()?.Read();
             return current == snapshot.Text && NativeEditHost.IsActive(snapshot)
@@ -81,7 +99,9 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
         if (snapshot.UsesComposerPaste)
             return CaptureComposer(snapshot);
         var host = new NativeEditHost(snapshot);
-        if (snapshot.Text.Length is > 0 and <= 4096 && host.ReadSimpleSelection() is { } selection)
+        if (snapshot.NativeParagraphStart is null && snapshot.Text.Length is > 0 and <= NativeEditHost.MaxLength &&
+            !(allowMultiline && allowCopyOnly && snapshot.Text.Length == NativeEditHost.MaxLength) &&
+            host.ReadSimpleSelection() is { } selection)
         {
             if (selection.Start < 0 || selection.End < selection.Start || selection.End > snapshot.Text.Length ||
                 ((IReviewHost)host).Read() != snapshot.Text || host.ReadSimpleSelection() != selection)
@@ -156,7 +176,7 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
             !draft.AsSpan(start, end - start).SequenceEqual(selectedText))
             return null;
         // UI Automation tracks the focused paragraph. Native EDIT offsets address the whole field.
-        return new(snapshot with { Text = draft }, start, end, true, true)
+        return new(snapshot with { Text = draft, Excerpt = null, NativeParagraphStart = null }, start, end, true, true)
             { EditorSelection = range, CapturedParagraph = snapshot.Text };
     }
 

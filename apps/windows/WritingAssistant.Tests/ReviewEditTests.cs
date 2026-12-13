@@ -219,7 +219,7 @@ public sealed class ReviewEditTests
     {
         string prefix = string.Concat(Enumerable.Repeat("😀 We was ready.\r\n", 300));
         string full = prefix + "We was ready.";
-        var excerpt = ComposerExcerpt.Around(full, (full.Length, full.Length))!;
+        var excerpt = TextExcerpt.Around(full, (full.Length, full.Length))!;
         var snapshot = Draft with { Text = excerpt.Text, Excerpt = excerpt, UsesComposerPaste = true };
         ReviewEdit Fix() => new(snapshot, 3, 6, "was", "were");
 

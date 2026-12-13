@@ -1135,6 +1135,60 @@ mod tests {
     }
 
     #[test]
+    fn checks_count_nouns_and_the_head_of_quantified_subjects() {
+        for (sentence, original, replacement) in [
+            ("Most of the feature are working.", "feature", "features"),
+            ("Some of our app were offline.", "app", "apps"),
+            ("These button are hidden.", "button", "buttons"),
+            ("The application are open.", "are", "is"),
+            ("This field have a label.", "have", "has"),
+            ("The features is working.", "is", "are"),
+            ("Most of the apps has a menu.", "has", "have"),
+            ("Both of those windows was open.", "was", "were"),
+            ("One of the options are missing.", "are", "is"),
+            ("Each of the files have a name.", "have", "has"),
+            ("The list of changes were saved.", "were", "was"),
+        ] {
+            let result = analyze(request(sentence)).unwrap();
+            let grammar: Vec<_> = result
+                .suggestions
+                .iter()
+                .filter(|item| item.category == "grammar")
+                .map(|item| (item.original.as_str(), item.replacements[0].as_str()))
+                .collect();
+            assert_eq!(grammar, [(original, replacement)], "{sentence}");
+        }
+    }
+
+    #[test]
+    fn avoids_count_noun_edits_in_ambiguous_or_protected_contexts() {
+        for sentence in [
+            "Most of the app is working.",
+            "Some of the document was missing.",
+            "One of the apps has a menu.",
+            "The list of files is ready.",
+            "The names of the files are correct.",
+            "The app and the website are working.",
+            "If the app were ready, we would release it.",
+            "I suggest that the application have a menu.",
+            "These feature work by local artists.",
+            "The App Are Ready is a title.",
+            "I typed 'The app are ready' twice.",
+            "Use `The app are ready` as a test.",
+            "Most of the\nfeature are working.",
+        ] {
+            assert!(
+                !analyze(request(sentence))
+                    .unwrap()
+                    .suggestions
+                    .iter()
+                    .any(|item| item.category == "grammar"),
+                "{sentence}"
+            );
+        }
+    }
+
+    #[test]
     fn explains_the_actual_subject_and_opening_sound() {
         let checked = analyze(request(
             "This is an test. The files is ready. The list of changes are ready. A hour later, you was expected.",

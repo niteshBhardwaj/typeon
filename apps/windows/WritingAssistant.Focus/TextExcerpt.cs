@@ -1,8 +1,8 @@
 namespace WritingAssistant.Focus;
 
-// UI Automation addresses the entire textbox. Keep the automatic checker and
-// the overlay in excerpt coordinates, then translate at the editor boundary.
-internal sealed class ComposerExcerpt
+// Keep the automatic checker and the overlay in excerpt coordinates. UI
+// Automation addresses the full composer or a native paragraph.
+internal sealed class TextExcerpt
 {
     private const int Limit = NativeEditHost.MaxLength;
     private const string Breaks = "\r\n\u2028\u2029";
@@ -10,10 +10,10 @@ internal sealed class ComposerExcerpt
     internal int Start { get; }
     internal string Text { get; }
 
-    private ComposerExcerpt(string draft, int start, int end) =>
+    private TextExcerpt(string draft, int start, int end) =>
         (Draft, Start, Text) = (draft, start, draft[start..end]);
 
-    internal static ComposerExcerpt? Around(string draft, (int Start, int End) selection)
+    internal static TextExcerpt? Around(string draft, (int Start, int End) selection)
     {
         var (start, end) = selection;
         if (draft.Length is <= Limit or > NativeEditHost.MaxDocumentLength ||

@@ -27,8 +27,10 @@ internal static class NativeEditFixture
                 Check(form, field);
                 field.PasswordChar = '\0';
                 string prefix = string.Concat(Enumerable.Repeat("😀 First paragraph.\r\n", 300));
+                await CheckLongParagraph(form, field);
                 await CheckMultiline(form, field, "");
                 await CheckMultiline(form, field, prefix);
+                await CheckLongParagraph(form, field);
                 field.Hide();
                 using var rich = new RichTextBox { Dock = DockStyle.Fill, DetectUrls = false };
                 form.Controls.Add(rich);
@@ -39,7 +41,8 @@ internal static class NativeEditFixture
                 Require(SendMessage(rich.Handle, 0x0459, 1, 0) == 0, "Cannot initialize plain-text RichEdit.");
                 await CheckMultiline(form, rich, "");
                 await CheckMultiline(form, rich, prefix);
-                Console.WriteLine("Passed EDIT and plain RichEdit correction, long drafts, UTF-16, Undo, duplicate, stale and protected field checks.");
+                await CheckLongParagraph(form, rich);
+                Console.WriteLine("Passed EDIT and plain RichEdit correction, long drafts and paragraphs, selections, UTF-16, Undo, duplicate, stale and protected field checks.");
                 Environment.ExitCode = 0;
             }
             catch (Exception error)
@@ -114,6 +117,80 @@ internal static class NativeEditFixture
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendMessage(nint handle, uint message, nuint wParam, nint lParam);
 
+    private static async Task CheckLongParagraph(Form form, TextBoxBase field)
+    {
+        string separator = field is RichTextBox ? "\n" : "\r\n";
+        string before = field.Multiline ? "Earlier." + separator : "";
+        string after = field.Multiline ? separator + "Later." : "";
+        string padding = string.Concat(Enumerable.Repeat("😀 This is correct. ", 280));
+        string paragraph = padding + "We was ready.";
+        string draft = before + paragraph + after;
+        string corrected = before + padding + "We were ready." + after;
+        field.Text = draft;
+        field.Focus();
+        int caret = before.Length + padding.Length + 5;
+        field.Select(caret, 0);
+        field.ScrollToCaret();
+        field.ClearUndo();
+        var window = new HostWindow(form.Handle, Environment.ProcessId);
+        nint edit = field.Handle;
+        var snapshot = await Task.Run(() =>
+        {
+            using var source = new WindowsFocusSource(_ => { });
+            if (source.Foreground != window || source.FocusedField is not { IsProtected: false } control ||
+                control.NativeWindow != edit || control.GetIdentity(window) is not { } identity ||
+                control.PrepareParagraph() is not { } range || range.Read() is not { } text)
+                throw new InvalidOperationException("Missing long paragraph.");
+            var captured = new FocusedParagraph(identity, 3, text, edit);
+            var (active, measured) = NativeEditHost.CaptureParagraph(captured, range);
+            int index = active.Text.LastIndexOf("was", StringComparison.Ordinal);
+            Require(index >= 0 && active.Text.Length <= 4096 && active.NativeParagraphStart == before.Length,
+                $"Caret paragraph unavailable in {field.GetType().Name}, length {active.Text.Length}, start {active.NativeParagraphStart}.");
+            var marks = measured.Measure?.Invoke(active.Text, [new(index, index + 3, "was")]);
+            Require(marks is { Length: > 0 } && marks[0].Span.Start == index, "Long paragraph underline missing.");
+            return active;
+        });
+        int start = snapshot.Text.LastIndexOf("was", StringComparison.Ordinal);
+        ReviewEdit Correction() => new(snapshot, start, start + 3, "was", "were");
+        Require(await Correction().ApplyFromReviewAsync() == EditOutcome.Applied && field.Text == corrected,
+            "Correction within the long paragraph did not preserve the surrounding text.");
+        field.Undo();
+        Require(field.Text == draft, "Long paragraph Undo failed.");
+        field.Select(caret, 0);
+        var rewrite = await Task.Run(() => RewriteSelection.CaptureReviewedParagraph(snapshot));
+        Require(rewrite is { CanApply: true, IsSelection: false } && rewrite.Passage == paragraph &&
+            rewrite.FocusText == snapshot.Text, "Improve did not capture the full long paragraph.");
+        Require(await rewrite!.Replacement(padding + "We were ready.").ApplyFromReviewAsync() == EditOutcome.Applied &&
+            field.Text == corrected, "Full paragraph replacement affected an adjacent line.");
+        field.Undo();
+        Require(field.Text == draft, "Long paragraph Improve Undo failed.");
+        field.Select(before.Length + padding.Length, "We was ready.".Length);
+        var (selected, shortcut) = await Task.Run(() =>
+        {
+            using var source = new WindowsFocusSource(_ => { });
+            var range = source.FocusedField!.PrepareParagraph()!;
+            var current = new FocusedParagraph(snapshot.Field, 4, range.Read()!, edit);
+            var focused = NativeEditHost.CaptureParagraph(current, range).Snapshot;
+            return (RewriteSelection.CaptureWritingSelection(focused), RewriteSelection.CaptureReviewedParagraph(focused));
+        });
+        Require(selected is { CanApply: true, IsSelection: true, Passage: "We was ready." },
+            "The selection tools missed text beyond the live paragraph limit.");
+        Require(shortcut is { CanApply: true, IsSelection: true, Passage: "We was ready." },
+            "Improve did not respect the selected text beyond the live paragraph limit.");
+        Require(await shortcut!.Replacement("We were ready.").ApplyFromReviewAsync() == EditOutcome.Applied &&
+            field.Text == corrected, "Improving the selection changed surrounding content.");
+        field.Undo();
+        Require(field.Text == draft, "Selected text Undo failed.");
+        field.Select(before.Length, 0);
+        Require(await Correction().ApplyFromReviewAsync() == EditOutcome.Stale && field.Text == draft,
+            "Moving the caret outside the checked text allowed a stale correction.");
+        field.Select(before.Length + 3, 1);
+        field.SelectedText = "X";
+        field.Select(caret, 0);
+        Require(await Correction().ApplyFromReviewAsync() == EditOutcome.Stale && field.Text != corrected,
+            "An earlier change in the long paragraph allowed a stale correction.");
+    }
+
     private static async Task CheckMultiline(Form form, TextBoxBase field, string prefix)
     {
         string draft = prefix + "We was ready.\r\nWe was ready.\r\nLast line.";
@@ -138,7 +215,7 @@ internal static class NativeEditFixture
                 control.PrepareParagraph() is not { } paragraph || paragraph.Read() is not { } text)
                 throw new InvalidOperationException("The fixture multiline editor was unavailable.");
             var captured = new FocusedParagraph(identity, 2, text, edit);
-            return captured with { NativeParagraphStart = NativeEditHost.LocateParagraph(captured, paragraph) };
+            return NativeEditHost.CaptureParagraph(captured, paragraph).Snapshot;
         });
         Require(snapshot.NativeParagraphStart == second && snapshot.Text.TrimEnd() == "We was ready.",
             $"Wrong paragraph mapping at {snapshot.NativeParagraphStart} with length {snapshot.Text.Length}.");

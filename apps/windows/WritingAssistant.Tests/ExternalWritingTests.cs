@@ -28,6 +28,16 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    public void LocalPreviewComposesCountNounChangesAndRespectsTheGrammarPreference()
+    {
+        const string input = "😀 Most of the feature are working. One of the buttons are missing. Use teh menu.";
+        const string expected = "😀 Most of the features are working. One of the buttons is missing. Use the menu.";
+        Assert.AreEqual(expected, LocalWriting.Preview(input, 1, English, SelectionAction.Improve).WholeSelection);
+        var disabled = English with { Options = English.Options with { Grammar = false } };
+        Assert.AreEqual(input.Replace("teh", "the"), LocalWriting.Preview(input, 2, disabled, SelectionAction.Proofread).WholeSelection);
+    }
+
+    [TestMethod]
     public void LocalPreviewPreservesLineBreaksAndUnicode()
     {
         const string text = "😀 We was ready.\r\n\r\nUse teh box in order to go.";
@@ -73,6 +83,44 @@ public sealed class ExternalWritingTests
         Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot, draft.Replace("ready", "happy"), (19, 19)));
         Assert.IsTrue(NativeEditHost.ParagraphMatches(snapshot, draft + new string('x', 4096), (19, 19)));
         Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot, draft + new string('x', NativeEditHost.MaxDocumentLength), (19, 19)));
+    }
+
+    [TestMethod]
+    public void LongNativeParagraphRechecksTheEntireParagraphAndTheLiveCaret()
+    {
+        string line = string.Concat(Enumerable.Repeat("😀 The draft is ready. ", 270)) + "We was ready.";
+        const string earlier = "First line.\r\n";
+        string draft = earlier + line + "\r\nNext line.";
+        int point = line.Length - 5;
+        var part = TextExcerpt.Around(line, (point, point))!;
+        var snapshot = new FocusedParagraph(new(new(11, 23), "native"), 3, part.Text)
+            { NativeParagraphStart = earlier.Length, Excerpt = part };
+        int caret = earlier.Length + point;
+        Assert.IsTrue(NativeEditHost.ParagraphMatches(snapshot, draft, (caret, caret)));
+        Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot, draft, (earlier.Length, earlier.Length)));
+        Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot, draft, (caret, caret + 1)));
+        Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot, draft.Remove(earlier.Length, 2).Insert(earlier.Length, "Hi"), (caret, caret)));
+        Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot with { Text = "We was ready." }, draft, (caret, caret)));
+        Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot, earlier + line + " More.", (caret, caret)));
+    }
+
+    [TestMethod]
+    public void ExplicitNativeSelectionUsesDocumentOffsetsExactlyOnce()
+    {
+        string paragraph = new string('a', 4400) + " We was ready.";
+        var part = TextExcerpt.Around(paragraph, (paragraph.Length, paragraph.Length))!;
+        const string lead = "Lead.\r\n";
+        string draft = lead + paragraph;
+        var snapshot = new FocusedParagraph(new(new(11, 23), "native"), 3, part.Text)
+            { NativeParagraphStart = lead.Length, Excerpt = part };
+        int offset = draft.LastIndexOf("We", StringComparison.Ordinal);
+        var selection = RewriteSelection.CreateMultiline(snapshot, draft, (offset, draft.Length), "We was ready.");
+        Assert.IsNotNull(selection);
+        Assert.IsTrue(selection.CanApply && selection.IsMultiline);
+        Assert.AreEqual(offset, selection.Start);
+        Assert.AreEqual(part.Text, selection.FocusText);
+        Assert.IsNull(selection.Snapshot.Excerpt);
+        Assert.IsNull(selection.Snapshot.NativeParagraphStart);
     }
 
     [TestMethod]
@@ -133,7 +181,7 @@ public sealed class ExternalWritingTests
         const string line = "We was ready.";
         string draft = prefix + line + "\r\nNext line.";
         int offset = prefix.Length;
-        var excerpt = ComposerExcerpt.Around(draft, (offset + 4, offset + 4));
+        var excerpt = TextExcerpt.Around(draft, (offset + 4, offset + 4));
         Assert.IsNotNull(excerpt);
         Assert.AreEqual(line, excerpt.Text);
         var snapshot = Composer(excerpt.Text) with { Excerpt = excerpt };
@@ -166,7 +214,7 @@ public sealed class ExternalWritingTests
         string draft = string.Concat(Enumerable.Repeat("😀 An ordinary sentence. ", 320)) + "Use teh box.";
         foreach (int point in new[] { 0, draft.IndexOf("ordinary", 4700, StringComparison.Ordinal), draft.Length })
         {
-            var excerpt = ComposerExcerpt.Around(draft, (point, point));
+            var excerpt = TextExcerpt.Around(draft, (point, point));
             Assert.IsNotNull(excerpt);
             int end = excerpt.Start + excerpt.Text.Length;
             Assert.IsTrue(excerpt.Text.Length <= 4096 && excerpt.Start <= point && point <= end);
@@ -174,11 +222,11 @@ public sealed class ExternalWritingTests
             Assert.IsTrue(end == draft.Length || char.IsWhiteSpace(draft[end]));
             Assert.AreEqual(draft[excerpt.Start..end], excerpt.Text);
         }
-        Assert.IsNull(ComposerExcerpt.Around(draft, (1, 1)));
-        Assert.IsNull(ComposerExcerpt.Around(draft, (0, draft.Length + 1)));
-        Assert.IsNull(ComposerExcerpt.Around(draft, (9, 7)));
-        Assert.IsNull(ComposerExcerpt.Around(new string('x', NativeEditHost.MaxDocumentLength + 1), (0, 1)));
-        Assert.AreEqual("", ComposerExcerpt.Around(new string('x', 5000), (4500, 4500))!.Text);
+        Assert.IsNull(TextExcerpt.Around(draft, (1, 1)));
+        Assert.IsNull(TextExcerpt.Around(draft, (0, draft.Length + 1)));
+        Assert.IsNull(TextExcerpt.Around(draft, (9, 7)));
+        Assert.IsNull(TextExcerpt.Around(new string('x', NativeEditHost.MaxDocumentLength + 1), (0, 1)));
+        Assert.AreEqual("", TextExcerpt.Around(new string('x', 5000), (4500, 4500))!.Text);
     }
 
     [TestMethod]

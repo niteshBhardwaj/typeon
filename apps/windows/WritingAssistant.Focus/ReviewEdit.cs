@@ -139,9 +139,9 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
         if (current is null)
             return EditOutcome.Unavailable;
         int from = start, to = end;
-        if (snapshot.Excerpt is { } excerpt)
+        if (snapshot.UsesComposerPaste && snapshot.Excerpt is { } excerpt)
         {
-            if (!snapshot.UsesComposerPaste || current != excerpt.Draft || snapshot.Text != excerpt.Text)
+            if (current != excerpt.Draft || snapshot.Text != excerpt.Text)
                 return EditOutcome.Stale;
             from += excerpt.Start;
             to += excerpt.Start;
@@ -153,10 +153,11 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
                 return EditOutcome.Stale;
             if (current.Length - original.Length + replacement.Length > NativeEditHost.MaxDocumentLength)
                 return EditOutcome.Unavailable;
-            from += offset;
-            to += offset;
+            int origin = offset + (snapshot.Excerpt?.Start ?? 0);
+            from += origin;
+            to += origin;
         }
-        else if (current != snapshot.Text)
+        else if (snapshot.Excerpt is not null || current != snapshot.Text)
             return EditOutcome.Stale;
         if (!IsCurrent() || (intendedSelection is { } selection && !host.HasSelection(selection.Start, selection.End)))
             return EditOutcome.Stale;

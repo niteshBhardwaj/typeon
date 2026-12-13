@@ -424,3 +424,24 @@ The paste route is limited to supported T3 Code process names and verified writa
 ### Remaining verification
 
 The longer T3 Code trial stopped at preview to preserve the current clipboard. The previous short-draft trial verified paste and one-step Undo. Native Windows controls passed long-draft replacement and Undo using their own editing commands. Other T3 versions, formatted editors, spoken screen reader output, cross-machine timing targets and connected services remain unverified.
+
+## Long paragraph corrections and English agreement on 13 December 2026
+
+### Implementation
+
+- Reproduced a missing underline near the end of a 5,613-unit paragraph in a Windows EDIT control. UI Automation had returned the first 4,096 units and the caret was outside them. Verified single-line and multiline EDIT and plain-text RichEdit 50W fields now check a section around the caret. The app reads the bounded active paragraph for mapping and verifies the paragraph, caret and exact range again before applying an edit.
+- Explicit Improve keeps the full paragraph available even when automatic checks see only part of it. An active selection takes precedence over the paragraph. A second fixture reproduced a mismatch between the selection tools and Improve when selected text was past the initial cutoff. Both paths now use the original field offsets.
+- The Rust checker handles additional count nouns and phrases with “most of”, “both of”, “one of” and “each of”. For example, it suggests “Most of the features are working” and leaves “Most of the app is working” alone. The rules require a sentence-initial subject with matching context. Added 17 shared examples and checks for quoted text, conditionals, coordinated subjects, UTF-16 positions and disabled grammar checking.
+
+### Offline verification
+
+- In the live T3 Code (Beta) composer, a 4,901-unit unsent draft showed spelling, grammar and clarity marks. The clarity popup replaced only “in order to” with “to”. Improve on a two-line selection at offsets 4,860–4,901 fixed all three issues and preserved the earlier text. One Ctrl+Z restored the exact original after each operation.
+- With the updated Release checker, the popup in a 4,920-unit T3 Code draft replaced “feature” with “features”. The issue count went from three to two and returned to three after one Undo. The tests verified each temporary clipboard write against the expected short correction, restored the previous text in memory, confirmed the blank composer and sent nothing.
+- The offline x64 Release build completed with zero warnings and errors. All 331 Windows tests and 217 JavaScript tests passed. Rust formatting and strict Clippy passed. All 46 ordinary Rust tests passed and the separate native and WebAssembly comparison matched all 1,460 responses. The rebuilt Chromium, Firefox, Word and Google Docs packages each passed 254 examples per language mode.
+- The draft model passed 598 assertions, the checker model passed 242 and matched 594 synthetic JavaScript replies, and the layout model passed 39,214 assertions. The workspace source check passed. The two existing English regression sets retained 86/88 and 47/48 exact corrected passages in both modes. The three previously documented wording differences remain.
+- The final native EDIT and plain-text RichEdit fixture passed correction, selected text, full-paragraph Improve, stale text, caret movement, Undo and protected-field checks. Launcher and shortcut keyboard review both passed. System theme desktop checks passed for resize, live review, bulk acceptance, Undo, Redo, profile isolation and keeping unsaved text on repeat launch.
+- The previous normal tray process was absent at the start of this pass. Windows had no matching application crash event. The offline launcher check passed and the normal Release profile was started again. The process responded and its floating launcher was visible.
+
+### Remaining verification
+
+T3 Code (Beta) on this PC passed long-draft inline replacement and selection replacement with one-step Undo. Whole-draft Improve was verified through preview. This pass used short replacements to keep clipboard changes bounded. Other T3 releases, formatted rich text editing, live hosted add-ins, spoken feedback, sustained tray uptime and cross-machine timing remain unverified. The English examples are regression cases, not a measure of general accuracy.
