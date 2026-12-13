@@ -117,6 +117,20 @@ public sealed partial class MainWindow
         var editor = currentTarget is { } target && FloatingLauncher.IsForeground(target.Field.Window.Handle)
             ? (nint?)target.Field.Window.Handle : null;
         trace?.Policy("FloatingPopupOpening");
+        // A checked paragraph can go straight to a populated card. Keep the
+        // shell entrance for pending checks, document capture and workspace pages.
+        if (editor is not null && currentTarget is { } active && currentParagraph is { } paragraph &&
+            candidate is { Suggestions.Length: > 0 } ready && ready.Snapshot == paragraph &&
+            !ChecksNotepadDocument(paragraph, active) &&
+            !paragraphChecks.IsPending((ulong)paragraph.Revision, writingSnapshot.Version))
+        {
+            CaptureLauncherDraftSource();
+            if (TryOpenReview("FloatingLauncher", active, launcherPopup: popup))
+            {
+                UpdateFloatingLauncherVisibility();
+                return;
+            }
+        }
         GetLauncherReview().ShowLauncherShell(popup, () => ContinueOpeningFloatingReview(popup, editor));
         UpdateFloatingLauncherVisibility();
     }

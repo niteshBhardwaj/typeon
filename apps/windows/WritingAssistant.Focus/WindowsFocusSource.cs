@@ -45,6 +45,17 @@ internal sealed class WindowsFocusSource : IFocusSource
             FocusMonitor.BrowserFieldAllowsRead(field, snapshot.Field.Window, GetProcessName(field.ProcessId)) ? field : null;
     }
 
+    // Only test the age of the session's last input. No input details are
+    // received, recorded or traced. Fall back to normal polling on failure.
+    public bool IsSessionIdle
+    {
+        get
+        {
+            var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+            return GetLastInputInfo(ref info) && unchecked(GetTickCount() - info.Time) is >= 2000 and < int.MaxValue;
+        }
+    }
+
     public HostWindow? Foreground
     {
         get
@@ -450,6 +461,19 @@ internal sealed class WindowsFocusSource : IFocusSource
             Volatile.Read(ref notify)?.Invoke(eventId == UIA_EventIds.UIA_Text_TextSelectionChangedEventId ? FocusChange.Selection : FocusChange.Text);
         public void Stop() => Volatile.Write(ref notify, null);
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInputInfo
+    {
+        internal uint Size;
+        internal uint Time;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool GetLastInputInfo(ref LastInputInfo info);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern uint GetTickCount();
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint GetForegroundWindow();

@@ -22,12 +22,16 @@ public sealed partial class MainWindow
     private CancellationTokenSource contentRevoked = new();
 
     private bool ManagedCheckingAllowed => Volatile.Read(ref workAccess).CanCheck;
-    private bool ManagedAppAllowed(string executable) => Volatile.Read(ref workAccess).CanReadApp(executable);
+    // Timing runs must reject other foreground applications before the first field lookup.
+    private bool SessionAllows(string executable) => !testEditorOnly ||
+        executable.Equals("WritingAssistant.TestEditor", StringComparison.OrdinalIgnoreCase);
+    private bool ManagedAppAllowed(string executable) =>
+        SessionAllows(executable) && Volatile.Read(ref workAccess).CanReadApp(executable);
     private bool AllowsFeature(ManagedFeature feature) => Volatile.Read(ref workAccess).Allows(feature);
     private bool ManagedTargetAllowed(FocusedTarget target)
     {
         var access = Volatile.Read(ref workAccess);
-        return access.CanReadApp(target.Executable) &&
+        return SessionAllows(target.Executable) && access.CanReadApp(target.Executable) &&
             (!FocusMonitor.IsBrowser(target.Executable) || access.Domains.Allows(target.DocumentHosts));
     }
 

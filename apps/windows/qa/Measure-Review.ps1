@@ -26,12 +26,13 @@ if (Get-Process WritingAssistant -ErrorAction SilentlyContinue) {
 }
 
 $appArguments = @(
+    '--qa-test-editor-only'
     '"--preferences-dir={0}/profiles"' -f $folder
     '"--exclusions-file={0}/exclusions.json"' -f $folder
 )
 if (!$WithoutAppTrace) { $appArguments += '"--focus-trace={0}"' -f $trace }
 if ($ExcludedApps) { $appArguments += '"--exclude-app={0}"' -f ($ExcludedApps -join ',') }
-$appProcess = Start-Process -FilePath $app -PassThru -ArgumentList $appArguments
+$appProcess = Start-Process -FilePath $app -PassThru -ArgumentList $appArguments -WindowStyle Hidden
 $load = $null
 $present = $null
 $review = $null
@@ -65,17 +66,29 @@ try {
         catch { $_.Exception.Message | Set-Content (Join-Path $folder 'present-start-error.txt') }
     }
     $load = Start-Process @loadOptions
+    # Windows PowerShell 5.1 can lose the exit code for a redirected
+    # process unless the process handle is opened before it exits.
+    $null = $load.Handle
     Start-Sleep -Seconds 1
     $editorArguments = '"--latency-fixture={0}" --card-owner={1}' -f $output,$appProcess.Id
     if ($WaitForFixtureFocus) { $editorArguments += ' --wait-for-foreground' }
     $review = Start-Process -FilePath $editor -PassThru -ArgumentList $editorArguments
+    $null = $review.Handle
     $editorTimeout = if ($WaitForFixtureFocus) { 55000 } else { 45000 }
     if (!$review.WaitForExit($editorTimeout)) { throw 'The review probe did not finish before its deadline.' }
-    if ($present -and !$present.WaitForExit(35000)) { Write-Warning 'PresentMon did not end its timed capture.' }
-    if (!$load.WaitForExit(58000) -or $load.ExitCode -ne 0) { throw 'The background checker workload failed.' }
-    if (!(Test-Path -LiteralPath $output)) {
+    if ($review.ExitCode -ne 0 -or !(Test-Path -LiteralPath $output)) {
         if (Test-Path -LiteralPath "$output.error") { Get-Content -LiteralPath "$output.error" }
         throw 'The review probe produced no results.'
+    }
+    if ($present -and !$present.WaitForExit(35000)) { Write-Warning 'PresentMon did not end its timed capture.' }
+    if (!$load.WaitForExit(58000)) { throw 'The background checker workload timed out.' }
+    $load.WaitForExit() # Drain redirected output before reading load.json.
+    if ($load.ExitCode -ne 0) { throw "The background checker workload exited with code $($load.ExitCode)." }
+    if (!$WithoutAppTrace) {
+        $attempts = @(Select-String -LiteralPath $trace -SimpleMatch "`tReadAttempt`t")
+        if (!$attempts.Count -or ($attempts | Where-Object { ($_.Line -split "`t")[3] -ne $review.Id })) {
+            throw 'The trace did not confirm reads limited to the review fixture.'
+        }
     }
 }
 finally {
@@ -135,13 +148,13 @@ $report = [pscustomobject]@{
     Probe = $report.probe
     CoalescedFrames = ($rows | Measure-Object -Property CoalescedFrames -Sum).Sum
     VisibleFrames = $seen.Count
-    P95Ms = if ($rank95 -ge 0 -and $seen.Count -gt $rank95) { [Math]::Round($values[$rank95], 3) }
+    P95Ms = $(if ($rank95 -ge 0 -and $seen.Count -gt $rank95) { [Math]::Round($values[$rank95], 3) } else { $null })
     Within100Ms = @($values | Where-Object { $_ -le 100 }).Count
     ReadableFrames = $readable.Count
-    ReadableP95Ms = if ($rank95 -ge 0 -and $readable.Count -gt $rank95) { [Math]::Round($readable[$rank95], 3) }
+    ReadableP95Ms = $(if ($rank95 -ge 0 -and $readable.Count -gt $rank95) { [Math]::Round($readable[$rank95], 3) } else { $null })
     ReadableWithin100Ms = @($readable | Where-Object { $_ -le 100 }).Count
     RestoredFocus = @($rows | Where-Object FocusRestored).Count
-    AppTraceRestorations = if (!$WithoutAppTrace) { @(Select-String -LiteralPath $trace -Pattern '\tReviewFocusRestored\t').Count }
+    AppTraceRestorations = $(if (!$WithoutAppTrace) { @(Select-String -LiteralPath $trace -Pattern '\tReviewFocusRestored\t').Count } else { $null })
     AppTrace = !$WithoutAppTrace
     ConcurrentChecks = ($workload.results | Measure-Object -Property paragraphs -Sum).Sum
     LoadWorkers = $workload.workers

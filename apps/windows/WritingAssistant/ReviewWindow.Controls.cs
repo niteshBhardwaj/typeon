@@ -81,8 +81,8 @@ internal sealed partial class ReviewWindow : Form
         Preview.Controls.AddRange([popupOriginalLabel, popupOriginal, popupReplacementLabel, Change]);
         InitializeSuggestionLayout();
         popupOriginalLabel.Visible = popupOriginal.Visible = popupReplacementLabel.Visible = false;
-        ExtraActions.Controls.AddRange([Occurrences, JumpToText, ReviewDocument, DismissAll, AddWord, writing, settings]);
-        ReviewSurface.Controls.AddRange([occurrencesLabel, DocumentScope, DocumentFilterGroup, DocumentOccurrences, CategoryLabel, Preview,
+        ExtraActions.Controls.AddRange([JumpToText, ReviewDocument, DismissAll, AddWord, writing, settings]);
+        ReviewSurface.Controls.AddRange([occurrencesLabel, DocumentScope, DocumentFilterGroup, DocumentOccurrences, Occurrences, CategoryLabel, Preview,
             alternativesLabel, Alternatives, ReviewStatus, UndoDismissAll, actions, Improve, ExplainFix,
             Explanation, ToneDetails, ImpactDetails, ExtraActions, keyboardHint]);
         DocumentFilterGroup.TabIndex = 0;
@@ -93,7 +93,6 @@ internal sealed partial class ReviewWindow : Form
         Improve.TabIndex = 5;
         ExplainFix.TabIndex = 6;
         ExtraActions.TabIndex = 7;
-        Occurrences.TabIndex = 0;
         JumpToText.TabIndex = ReviewDocument.TabIndex = 2;
         DismissAll.TabIndex = 3;
         AddWord.TabIndex = 4;
@@ -130,6 +129,28 @@ internal sealed partial class ReviewWindow : Form
         ReviewStatus.TextChanged += (_, _) => ReviewStatus.Visible = ReviewStatus.Text.Length > 0;
         ReviewStatus.Visible = false;
         InitializePopup();
+        // Launcher controls run on the WinUI dispatcher. Unlike the separate
+        // WinForms review thread it doesn't preprocess dialog keys for us.
+        KeyPreview = true;
+        KeyDown += (_, args) =>
+        {
+            if (popup is null || !ContainsFocus)
+                return;
+            if (args.KeyData == Keys.Escape)
+            {
+                HandleReviewEscape();
+                args.SuppressKeyPress = true;
+            }
+            else if (args.KeyData is Keys.Tab or (Keys.Shift | Keys.Tab))
+            {
+                args.SuppressKeyPress = ProcessDialogKey(args.KeyData);
+            }
+            else if (args.KeyData == Keys.Enter && ActiveControl is Button { Enabled: true } button)
+            {
+                args.SuppressKeyPress = true;
+                button.PerformClick();
+            }
+        };
         SetExtraActions(false);
         SetExplanationExpanded(false);
         ApplyPalette();
@@ -258,6 +279,9 @@ internal sealed partial class ReviewWindow : Form
     {
         base.OnSystemColorsChanged(e);
         ApplyPalette();
+        popupPlacement = default;
+        if (launcherDock is not null)
+            UpdatePopupShapes();
         if (inline)
             ApplyInlinePalette();
     }
@@ -317,11 +341,8 @@ internal sealed partial class ReviewWindow : Form
 
     protected override bool ProcessCmdKey(ref Message message, Keys keyData)
     {
-        if (popup is not null && (!open || popupPage != LauncherDestination.Suggestions) && keyData == Keys.Escape)
-        {
-            CloseCard(restoreEditor: true);
-            return true;
-        }
+        if (keyData == Keys.Escape && (popup is not null || open))
+            return HandleReviewEscape();
         if (!open)
             return base.ProcessCmdKey(ref message, keyData);
         if (keyData == (Keys.Alt | Keys.D) && dismissAndContinue is not null)
@@ -332,8 +353,16 @@ internal sealed partial class ReviewWindow : Form
         }
         if (ProcessInlineKey(keyData))
             return true;
-        if (keyData != Keys.Escape)
-            return base.ProcessCmdKey(ref message, keyData);
+        return base.ProcessCmdKey(ref message, keyData);
+    }
+
+    private bool HandleReviewEscape()
+    {
+        if (popup is not null && (!open || popupPage != LauncherDestination.Suggestions))
+        {
+            CloseCard(restoreEditor: true);
+            return true;
+        }
         if (Occurrences.DroppedDown || Alternatives.DroppedDown || DocumentFilter.DroppedDown)
         {
             Occurrences.DroppedDown = Alternatives.DroppedDown = DocumentFilter.DroppedDown = false;

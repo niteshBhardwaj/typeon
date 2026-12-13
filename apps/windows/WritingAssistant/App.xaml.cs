@@ -1,4 +1,8 @@
 using Microsoft.UI.Xaml;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using TypeOn.Preferences;
@@ -10,6 +14,7 @@ public partial class App : Application
 {
     private MainWindow? window;
     private Mutex? instance;
+    private MemoryMappedFile? profileOwner;
     private EventWaitHandle? reopen;
     private RegisteredWaitHandle? reopenWait;
 
@@ -19,6 +24,8 @@ public partial class App : Application
         reopenWait = null;
         reopen?.Dispose();
         reopen = null;
+        profileOwner?.Dispose();
+        profileOwner = null;
         instance?.Dispose();
         instance = null;
     }
@@ -45,8 +52,10 @@ public partial class App : Application
         // startup is retained. The signal carries no arguments or draft data.
         reopen = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\TypeOn.Reopen.{identity}");
         instance = new Mutex(initiallyOwned: false, $@"Local\TypeOn.Desktop.{identity}", out bool firstInstance);
+        string ownerName = $@"Local\TypeOn.Owner.{identity}";
         if (!firstInstance)
         {
+            AllowProfileActivation(ownerName);
             reopen.Set();
             ReleaseInstance();
             Exit();
@@ -56,6 +65,7 @@ public partial class App : Application
         var trace = traceArgument is null ? null : new FocusTrace(traceArgument["--focus-trace=".Length..]);
         try
         {
+            PublishProfileOwner(ownerName, trace);
             var domains = new DomainExclusions(arguments.Where(argument => argument.StartsWith("--exclude-domain=", StringComparison.Ordinal))
                 .SelectMany(argument => argument["--exclude-domain=".Length..].Split(',', StringSplitOptions.RemoveEmptyEntries)));
             SensitiveData redact = SensitiveData.None;
@@ -69,7 +79,8 @@ public partial class App : Application
             window = new MainWindow(new AppExclusions(exclusionsPath), excludedApps, trace, preferencesPath,
                 checkingEnabled: !arguments.Contains("--checking-off", StringComparer.Ordinal), domains, redact,
                 reviewTaskbarForQa: arguments.Contains("--qa-review-window", StringComparer.Ordinal),
-                draftOnlyForQa: arguments.Contains("--qa-draft-only", StringComparer.Ordinal));
+                draftOnlyForQa: arguments.Contains("--qa-draft-only", StringComparer.Ordinal),
+                testEditorOnly: arguments.Contains("--qa-test-editor-only", StringComparer.Ordinal));
             window.Closed += (_, _) => ReleaseInstance();
             var queue = window.DispatcherQueue;
             reopenWait = ThreadPool.RegisterWaitForSingleObject(reopen, (_, _) =>
@@ -96,4 +107,49 @@ public partial class App : Application
             throw;
         }
     }
+
+    private void PublishProfileOwner(string ownerName, FocusTrace? trace)
+    {
+        try
+        {
+            profileOwner = MemoryMappedFile.CreateOrOpen(ownerName, sizeof(int));
+            using var owner = profileOwner.CreateViewAccessor(0, sizeof(int));
+            owner.Write(0, Environment.ProcessId);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Foreground permission transfer is optional. Keep the reopen signal available.
+            profileOwner?.Dispose();
+            profileOwner = null;
+            trace?.Policy("ProfileActivationUnavailable", error.GetType().Name);
+        }
+    }
+
+    // Windows can grant the newly launched process foreground rights without
+    // granting them to the already-running instance. Pass them only to the
+    // matching TypeOn binary in this session. The reopen signal works either way.
+    private static void AllowProfileActivation(string ownerName)
+    {
+        try
+        {
+            using var map = MemoryMappedFile.OpenExisting(ownerName, MemoryMappedFileRights.Read);
+            using var view = map.CreateViewAccessor(0, sizeof(int), MemoryMappedFileAccess.Read);
+            int id = view.ReadInt32(0);
+            if (id <= 0)
+                return;
+            using var owner = Process.GetProcessById(id);
+            using var current = Process.GetCurrentProcess();
+            if (owner.SessionId == current.SessionId && Environment.ProcessPath is { } path &&
+                path.Equals(owner.MainModule?.FileName, StringComparison.OrdinalIgnoreCase))
+                AllowSetForegroundWindow(id);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+            or InvalidOperationException or Win32Exception)
+        {
+            // The first instance may still be starting, closing or running an older version.
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
 }

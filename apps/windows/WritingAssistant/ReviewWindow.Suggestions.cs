@@ -71,7 +71,7 @@ internal sealed partial class ReviewWindow
             Preview.Controls.AddRange([suggestionDetailHeading, popupOriginalLabel, popupOriginal,
                 popupReplacementLabel, Change, suggestionContext, ReviewStatus]);
             suggestionActions.Controls.AddRange([ExplainFix, MoreActions]);
-            ReviewSurface.Controls.AddRange([suggestionHeading, DocumentScope, suggestionChips, suggestionList,
+            ReviewSurface.Controls.AddRange([suggestionHeading, DocumentScope, suggestionChips, suggestionList, Occurrences,
                 Preview, alternativesLabel, Alternatives, UndoDismissAll, suggestionActions, Improve,
                 Explanation, ToneDetails, ImpactDetails, ExtraActions, keyboardHint]);
         }
@@ -91,7 +91,7 @@ internal sealed partial class ReviewWindow
             CategoryLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             Change.Margin = Padding.Empty;
             suggestionActions.Controls.Add(MoreActions);
-            ReviewSurface.Controls.AddRange([occurrencesLabel, DocumentScope, DocumentFilterGroup, DocumentOccurrences,
+            ReviewSurface.Controls.AddRange([occurrencesLabel, DocumentScope, DocumentFilterGroup, DocumentOccurrences, Occurrences,
                 CategoryLabel, Preview, alternativesLabel, Alternatives, ReviewStatus, UndoDismissAll,
                 suggestionActions, Improve, ExplainFix, Explanation, ToneDetails, ImpactDetails, ExtraActions, keyboardHint]);
         }
@@ -156,7 +156,7 @@ internal sealed partial class ReviewWindow
         foreach (string key in keys)
             suggestionChips.Controls.SetChildIndex(categoryChips[key], position++);
         suggestionCount.Text = suggestions.Length.ToString();
-        suggestionCount.AccessibleName = $"{suggestions.Length} suggestions";
+        suggestionCount.AccessibleName = suggestions.Length == 1 ? "1 suggestion" : $"{suggestions.Length} suggestions";
         suggestionChips.Visible = suggestions.Length > 0;
         ApplySuggestionPalette(InlineCardPalette.For(reviewDark));
     }

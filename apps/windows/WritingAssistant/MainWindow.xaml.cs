@@ -30,6 +30,7 @@ public sealed partial class MainWindow : Window
     private readonly ReviewThread reviewThread;
     private readonly bool reviewTaskbarForQa;
     private readonly bool draftOnlyForQa;
+    private readonly bool testEditorOnly;
     private long reviewRequest;
     private FocusedParagraph? reviewedParagraph;
     private ParagraphPointerClick? pendingParagraphPointer;
@@ -42,11 +43,12 @@ public sealed partial class MainWindow : Window
 
     internal MainWindow(AppExclusions exclusionStore, string[] sessionExclusions, FocusTrace? trace,
         string preferencesPath, bool checkingEnabled, DomainExclusions sessionDomains, SensitiveData sessionRedaction,
-        bool reviewTaskbarForQa, bool draftOnlyForQa)
+        bool reviewTaskbarForQa, bool draftOnlyForQa, bool testEditorOnly)
     {
         this.trace = trace;
         this.reviewTaskbarForQa = reviewTaskbarForQa;
         this.draftOnlyForQa = draftOnlyForQa;
+        this.testEditorOnly = testEditorOnly;
         this.exclusionStore = exclusionStore;
         this.sessionExclusions = sessionExclusions;
         this.sessionDomains = sessionDomains;
@@ -273,7 +275,8 @@ public sealed partial class MainWindow : Window
         PauseChecking.Content = pause.IsActive ? "Resume checking" : "Pause for one hour";
         CheckingStatus.Text = pause.IsActive && pause.Until is { } end ? $"Checking paused until {end.ToLocalTime():t}" :
             !CanCheck ? "Checking is off" : draftOnlyForQa ? "Checking the built-in draft only" :
-            exclusionsLoaded ? "Checking is on" : "Review app exclusions to resume checking in apps";
+            !exclusionsLoaded ? "Review app exclusions to resume checking in apps" :
+            testEditorOnly ? "Checking the test editor only" : "Checking is on";
         ConfigureFocus();
     }
 

@@ -219,7 +219,7 @@ internal sealed partial class ReviewWindow : Form
     private void FocusReviewControl()
     {
         (inline ? inlineAccept : DocumentOccurrences.Visible ? DocumentOccurrences :
-            DocumentFilterGroup.Visible ? DocumentFilter : ExtraActions.Visible && Occurrences.Visible ? Occurrences : Alternatives.Visible ? Alternatives :
+            DocumentFilterGroup.Visible ? DocumentFilter : Occurrences.Visible ? Occurrences : Alternatives.Visible ? Alternatives :
             Primary.Visible ? (Control)Primary : Improve.Visible ? Improve : MoreActions).Focus();
     }
 
@@ -246,11 +246,9 @@ internal sealed partial class ReviewWindow : Form
         }
         Occurrences.Visible = !UsesSuggestionList && next.Length > 1;
         DocumentOccurrences.Visible = UsesSuggestionList && hasSuggestion;
-        keyboardHint.Text = UsesSuggestionList && hasSuggestion
+        keyboardHint.Text = (UsesSuggestionList && hasSuggestion) || next.Length > 1
             ? "↑ / ↓ in the list   ·   Tab for actions   ·   Esc to close"
-            : next.Length > 1
-                ? "More actions for suggestions   ·   Tab for actions   ·   Esc to close"
-                : "Tab for actions   ·   Esc to close";
+            : "Tab for actions   ·   Esc to close";
         occurrencesLabel.Text = next.Length switch
         {
             _ when document is not null && ActiveDocumentFilter != DocumentSuggestionFilter.All =>
@@ -497,6 +495,7 @@ internal sealed partial class ReviewWindow : Form
         int Scale(int dip) => (int)((dip * dpi + 48) / 96);
         int width = Math.Min(work.Width, Scale(document is not null ? 460 : 380));
         int height = Math.Min(work.Height, Scale((document is { Failure: null } ? 521 : document is not null ? 465 : 274) +
+            (!UsesSuggestionList && suggestions.Length > 1 ? 36 : 0) +
             (suggestions.Any(item => item.Replacements.Length > 1) ? 58 : 0) +
             (suggestions.Any(item => item.Category is "clarity" or "delivery") ? 125 : 0) +
             (toneCount == 0 ? 0 : 32 + 48 * toneCount) + (hasImpact ? 90 : 0)));

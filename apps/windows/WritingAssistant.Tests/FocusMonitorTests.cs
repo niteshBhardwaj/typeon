@@ -565,6 +565,38 @@ public sealed class FocusMonitorTests
     }
 
     [TestMethod]
+    public async Task IdleBoundsPollingSkipsRepeatedFieldLookupsButStillFollowsMovementAndFocus()
+    {
+        var draft = new Field(200, "draft", "A synthetic draft.") { Bounds = new(100, 200, 300, 30) };
+        var source = new Source(draft, "drafts", 201);
+        var events = Channel.CreateUnbounded<FocusObservation>();
+        var targets = Channel.CreateUnbounded<FocusedTarget?>();
+        var polls = Channel.CreateUnbounded<int>();
+        source.Idle = () =>
+        {
+            polls.Writer.TryWrite(source.FieldLookups);
+            draft.Bounds = new(500, 350, 300, 30);
+            return true;
+        };
+        using var monitor = Open(source, events, showTarget: target => targets.Writer.TryWrite(target));
+        monitor.Configure(true, []);
+        using var timeout = new CancellationTokenSource(WaitLimit);
+        await Expect(events, FocusState.Captured);
+        Assert.AreEqual(new Rectangle(100, 200, 300, 30), (await targets.Reader.ReadAsync(timeout.Token))?.Bounds);
+        int initial = await polls.Reader.ReadAsync(timeout.Token);
+        Assert.AreEqual(initial, await polls.Reader.ReadAsync(timeout.Token));
+        Assert.AreEqual(new Rectangle(500, 350, 300, 30), (await targets.Reader.ReadAsync(timeout.Token))?.Bounds);
+        Assert.IsGreaterThan(initial, source.FieldLookups);
+        Assert.AreEqual(1, draft.ReadCalls);
+
+        var password = new Field(200, "protected", "Private.") { IsProtected = true };
+        source.Focus(password, "drafts", 201);
+        await Expect(events, FocusState.Protected);
+        Assert.IsNull(await targets.Reader.ReadAsync(timeout.Token));
+        Assert.AreEqual(0, password.ReadCalls);
+    }
+
+    [TestMethod]
     public async Task WritableBoundsCanPlaceTheBadgeWhenAParagraphIsUnavailable()
     {
         var draft = new Field(200, "draft", "")
@@ -918,6 +950,8 @@ public sealed class FocusMonitorTests
         private Target target = new(initial, name, new(hwnd, initial.ProcessId));
         private Action? changed;
         public int FieldLookups { get; private set; }
+        public Func<bool>? Idle { get; set; }
+        public bool IsSessionIdle => Idle?.Invoke() == true;
         public ApartmentState WorkerApartment { get; private set; }
         public FieldIdentity? Watched { get; private set; }
         public List<string> Watches { get; } = [];

@@ -208,6 +208,7 @@ internal sealed partial class ReviewWindow
         ReviewSurface.Visible = popupPageHost.Visible = popupEmptyView.Visible = false;
         popupSuggestions.Visible = true;
         PlaceLauncherPopup(next.Anchor);
+        StylePopup();
 
         bool animate = systemSettings.AnimationsEnabled && !SystemInformation.HighContrast;
         if (animate)
@@ -279,13 +280,15 @@ internal sealed partial class ReviewWindow
 
     private void OpenLauncherPopup(LauncherDestination? destination = null)
     {
+        bool wasOpening = popupNeedsActivation;
         popupNeedsActivation = false;
         Show();
         if (destination is { } page)
             SelectLauncherPage(page, focus: false);
-        else
+        else if (wasOpening)
             StylePopup();
-        RaiseLauncherPopup();
+        if (!OwnsLauncherFocus)
+            RaiseLauncherPopup();
         FocusPopupPage();
     }
 
@@ -318,7 +321,8 @@ internal sealed partial class ReviewWindow
         launcherAfterEntrance = null;
         popupSurface.Visible = popupHeader.Visible = popupRail.Visible = popupBody.Visible = false;
         launcherDock = null;
-        ConfigureLauncherActions();
+        // Prepare selects the next layout. Avoid reparenting every child
+        // control twice between consecutive launcher reviews.
         current.Closed();
     }
 
@@ -370,6 +374,8 @@ internal sealed partial class ReviewWindow
             FitContents(Math.Max(1, ClientSize.Width - popupRail.Width), Math.Max(96, GetDpiForWindow(Handle)));
     }
 
+    private (Rectangle Work, uint Dpi, bool Expanded, bool Contrast, Size Client) popupPlacement;
+
     private void PlaceLauncherPopup(Rectangle anchor)
     {
         var display = Screen.FromRectangle(anchor);
@@ -378,12 +384,16 @@ internal sealed partial class ReviewWindow
             Location = work.Location;
         uint dpi = Math.Max(96, GetDpiForWindow(Handle));
         int Scale(int dip) => (int)((dip * dpi + 48) / 96);
+        var bounds = FloatingPlacement.DockedPanel(work, Scale(expandedDesk ? 1080 : 585));
+        if (popupPlacement == (work, dpi, expandedDesk, SystemInformation.HighContrast, ClientSize) &&
+            Bounds == bounds && popupSurface.Bounds == ClientRectangle)
+            return;
         popupWidth.Visible = work.Width > Scale(585);
         popupWidth.AutoSize = false;
         popupWidth.Text = expandedDesk ? "\uE92E" : "\uE8A7";
         popupWidth.AccessibleName = expandedDesk ? "Use compact view" : "Expand workspace";
         popupHints.SetToolTip(popupWidth, popupWidth.AccessibleName);
-        Bounds = FloatingPlacement.DockedPanel(work, Scale(expandedDesk ? 1080 : 585));
+        Bounds = bounds;
         popupSurface.Bounds = ClientRectangle;
         popupHeader.Height = Scale(42);
         popupRail.Width = Scale(54);
@@ -415,7 +425,19 @@ internal sealed partial class ReviewWindow
             icon.Size = new Size(Scale(37), Scale(37));
             icon.Margin = new Padding(0, 0, 0, Scale(6));
         }
-        StylePopup();
+        UpdatePopupShapes();
+        popupPlacement = (work, dpi, expandedDesk, SystemInformation.HighContrast, ClientSize);
+    }
+
+    private void UpdatePopupShapes()
+    {
+        // Replacing a region forces a native repaint. The button sizes only
+        // change during placement, and high contrast uses square corners.
+        SetRoundedAction(popupWidth);
+        SetRoundedAction(popupClose);
+        SetRoundedAction(popupTheme);
+        foreach (var icon in popupIcons.Values)
+            SetRoundedAction(icon);
     }
 
     private void StylePopup()
@@ -430,17 +452,13 @@ internal sealed partial class ReviewWindow
         popupEmpty.ForeColor = colors.Muted;
         StyleInlineButton(popupClose, primary: false, outline: false, colors);
         StyleInlineButton(popupWidth, primary: false, outline: false, colors);
-        SetRoundedAction(popupWidth);
         StyleInlineButton(popupTheme, primary: false, outline: false, colors);
-        SetRoundedAction(popupClose);
-        SetRoundedAction(popupTheme);
         foreach (var (page, icon) in popupIcons)
         {
             bool selected = !popupNeedsActivation && page == popupPage;
             StyleInlineButton(icon, primary: selected, outline: false, colors);
             if (!selected)
                 icon.BackColor = popupRail.BackColor;
-            SetRoundedAction(icon);
         }
     }
 

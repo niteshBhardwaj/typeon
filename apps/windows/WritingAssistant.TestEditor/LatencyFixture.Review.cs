@@ -221,23 +221,24 @@ internal sealed partial class LatencyFixture
 
     private static Rectangle ReviewContentArea(nint review)
     {
-        if (!GetWindowRect(review, out var bounds))
-            throw new InvalidOperationException("The measured review card closed.");
         int dpi = (int)GetDpiForWindow(review);
         nint selection = 0;
         EnumChildWindows(review, (window, _) =>
         {
             var type = new System.Text.StringBuilder(96);
             GetClassName(window, type, type.Capacity);
-            if (!type.ToString().Contains(".COMBOBOX.", StringComparison.OrdinalIgnoreCase) || !IsWindowVisible(window))
+            if (!type.ToString().Contains(".LISTBOX.", StringComparison.OrdinalIgnoreCase) || !IsWindowVisible(window))
                 return true;
             selection = window;
             return false;
         }, 0);
-        if (selection != 0 && GetWindowRect(selection, out var combo))
-            return new(combo.Left + 3, combo.Top + 3, dpi * 2, combo.Bottom - combo.Top - 6);
-        // Sample the selected suggestion text inside the first control, away from the focus outline.
-        return new(bounds.Left + dpi / 3, bounds.Top + dpi * 7 / 8, dpi * 2, dpi / 6);
+        if (selection == 0 || !GetWindowRect(selection, out var list) || dpi <= 0)
+            throw new InvalidOperationException("The review did not show the suggestion list.");
+        // DrawLauncherSuggestion puts the wording on line two of the first
+        // selected row. The category chips and the window heading appear earlier.
+        int Scale(int value) => (int)Math.Round(value * dpi / 96.0);
+        return new(list.Left + Scale(12), list.Top + Scale(23),
+            Math.Min(list.Right - list.Left - Scale(24), Scale(170)), Scale(17));
     }
 
     private static void SendEscape(nint review)
@@ -260,18 +261,18 @@ internal sealed partial class LatencyFixture
         throw new InvalidOperationException("The TypeOn review card did not open.");
     }
 
-    private static async Task WaitForEditor(nint editorWindow)
+    private async Task WaitForEditor(nint editorWindow)
     {
         for (int attempt = 0; attempt < 80; attempt++)
         {
-            if (GetForegroundWindow() == editorWindow)
+            if (GetForegroundWindow() == editorWindow && editor.Focused)
                 return;
             await Task.Delay(15);
         }
         throw new InvalidOperationException("Escape did not restore focus to the test editor.");
     }
 
-    private static async Task<CardPacing?> RunCardPacing(nint host, int owner)
+    private async Task<CardPacing?> RunCardPacing(nint host, int owner)
     {
         if (DesktopProbe.GetPacing() is not { RefreshTicks: > 0 } display)
             return null;

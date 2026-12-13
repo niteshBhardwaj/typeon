@@ -50,6 +50,13 @@ internal sealed partial class LatencyFixture
             await WaitForEditor(host);
             await Task.Delay(2300);
             string applied = editor.Text;
+            if (!reviewKeyboard)
+            {
+                // The launcher rechecks after acceptance and focuses the
+                // remaining spelling issue. Return to the draft before Undo.
+                SendEscape(await WaitForReview(owner));
+                await WaitForEditor(host);
+            }
             SendKey(host, 0x5a, 0x11); // Ctrl+Z in the native editor.
             await Task.Delay(1000);
             string undone = editor.Text;

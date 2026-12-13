@@ -16,11 +16,35 @@ foreach ($theme in 'Light','Dark','System') {
 
 The test editor runs the local checker and applies a correction to the second repeated word after an emoji. It checks the Windows Undo buffer, stale snapshots, duplicate dispatch and protected fields in its own controls. Starting the fixture with a hidden window can prevent focus and invalidate the check.
 
-The draft review script opens an isolated TypeOn profile with external checking disabled. It checks the sample, resize controls when available, filter counts and focus, dismiss and restore actions, native draft Undo and Redo, live checking, settings navigation and local validation of incomplete credentials. It also checks that accepting both suggestions in “It is late. do she needs help?” produces “It is late. Does she need help?” and that one Undo restores the original. Its automation queries only the process it launched.
+The draft review script opens an isolated TypeOn profile with external checking disabled. It checks the sample, resize controls when available, filter counts and focus, dismiss and restore actions, native draft Undo and Redo, live checking, settings navigation and local validation of incomplete credentials. It also checks that accepting both suggestions in “It is late. do she needs help?” produces “It is late. Does she need help?” and that one Undo restores the original.
+
+Add `-CheckReopen` to open a second test profile, relaunch the first and check that focus returns to its unsaved draft with the suggestions intact. The test reserves the second profile's activation mapping name with a temporary event. The second profile must still open and report that the optional mapping was unavailable.
+
+## Keyboard review in the test editor
+
+Close other instances of TypeOn. Run these checks one at a time on an unlocked desktop with the test editor in front. The launcher test moves the pointer and both tests send keystrokes. The fixture checks the expected foreground window before each input. Give each run a new output directory.
+
+```powershell
+pwsh -File ./apps/windows/qa/Test-ReviewKeyboard.ps1 -OpenWith Launcher -OutputDirectory ./evidence/build/launcher-keys
+pwsh -File ./apps/windows/qa/Test-ReviewKeyboard.ps1 -OpenWith Shortcut -OutputDirectory ./evidence/build/shortcut-keys
+```
+
+The tests exercise the floating launcher and Ctrl+Shift+F7 separately. They navigate to the spelling suggestion and its alternatives, dismiss with Escape, reopen review, accept the grammar correction and use native Undo. The launcher refreshes the remaining suggestions after acceptance. The fixture dismisses that refreshed list before Undo. It checks the exact text in both fields and the focus trace. Spoken announcements need a separate screen reader check.
+
+## Idle resource checks
+
+Close other TypeOn instances and leave the synthetic editor focused and untouched for the full run. Each command uses an isolated profile and a new output directory. The default measurement window is five minutes after warm-up. Use `-Seconds` for a shorter smoke test.
+
+```powershell
+pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -OutputDirectory ./evidence/build/idle-on
+pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -Paused -OutputDirectory ./evidence/build/idle-paused
+```
+
+The script checks the foreground window once per second and records the assistant process's CPU time as a percentage of one core. It reports working set before and after the interval and the lifetime peak, including startup. An active run must paint the first underline before measurement. A paused run must show disabled checking with zero field read attempts. The trace counts paragraph read attempts separately from geometry updates. It does not measure power or system wakeups.
 
 ## Timing checks
 
-Build the Release x64 solution and the Word checker from the repository root.
+Build the Release x64 solution and the Word checker from the repository root. With the dependencies cached, use `./Build-TypeOn.cmd --offline` and `pwsh -File ./apps/word/build.ps1 -Offline` for the first two commands.
 
 ```powershell
 dotnet build .\apps\windows\TypeOn.slnx -c Release
@@ -28,7 +52,9 @@ dotnet build .\apps\windows\TypeOn.slnx -c Release
 .\apps\windows\qa\Build-DesktopProbe.ps1
 ```
 
-Close other TypeOn instances and keep the synthetic editor in the foreground during each run. Use a new output directory for each run and the same power setting, display, DPI and desktop theme when comparing results.
+The optional probe builder looks for Visual Studio, then for the per-user compiler and libraries described in the root launcher setup. The per-user installation also needs the matching Microsoft VC CRT headers under `vc/include` and Windows SDK C++ headers under `sdk/c/Include/<version>`. Without the probe DLL the fixture uses GDI and cannot measure frame pacing.
+
+Close other TypeOn instances and keep the synthetic editor in the foreground during each run. Use a new output directory for each run and the same power setting, display, DPI and desktop theme when comparing results. Use an app build that supports `--qa-test-editor-only`. The scripts pass this flag to limit field lookup to WritingAssistant.TestEditor and check traced read attempts against the process ID they launched.
 
 ```powershell
 .\apps\windows\qa\Measure-Typing.ps1 -OutputDirectory .\docs\desktop-build-plan\.workflow\typing-run
@@ -37,7 +63,7 @@ Close other TypeOn instances and keep the synthetic editor in the foreground dur
 
 The typing run alternates checking off, on, on and off on the same native field. The editor timestamps synthetic input, receipt of the character and the new glyph pixels. With the desktop probe built, capture uses DXGI's desktop presentation timestamps. Check counts of coalesced frames before using the first-match times. The fallback records GDI observation intervals. The assistant trace records the engine and underline paint using the same performance counter. Read counts confirm the intended mode. [Desktop frame timestamps](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/ns-dxgi1_2-dxgi_outdupl_frame_info)
 
-The review run enables the field badge by turning off the floating launcher in its isolated profile. It uses real badge clicks and Escape with a separate multi-worker proofreading workload. It compares the selected suggestion's pixels to a warm reference and saves the focus-restoration trace. The first-readable measure requires at least 90% of the reference glyph edges to retain a 4.5:1 luminance ratio. An exact match is recorded separately when the sampler sees it. Pass a verified PresentMon console executable to `-PresentMon` for an additional graphics trace. Live ETW access depends on the Windows user's permissions. [Intel PresentMon console options](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md)
+The review run uses the floating launcher in its isolated profile. It clicks the launcher and presses Escape while a separate multi-worker proofreading workload runs. It samples the wording in the first selected list row, compares it with a warm reference, and waits for focus to return to the actual editor field. The first-readable measure requires at least 90% of the reference glyph edges to retain a 4.5:1 luminance ratio. An exact match is recorded separately when the sampler sees it. Pass a verified PresentMon console executable to `-PresentMon` for an additional graphics trace. Live ETW access depends on the Windows user's permissions. [Intel PresentMon console options](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md)
 
 The optional DXGI probe also measures a 150-position translation of the real card after the click trials. A high-resolution timer uses DWM's vertical blank timestamp and refresh period to request one physical pixel of movement per refresh. The fixture identifies each visible position from the suggestion's glyphs and saves both submission and presentation timestamps. Compare presentation gaps against the measured display interval, check that the load spans the sweep, and account for unobserved positions and coalesced captures. [DWM refresh timing](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ns-dwmapi-dwm_timing_info) · [Desktop frame timestamps](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/ns-dxgi1_2-dxgi_outdupl_frame_info)
 

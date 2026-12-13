@@ -205,20 +205,23 @@ public sealed class FocusMonitor : IDisposable
         {
             using IFocusSource source = openSource(Invalidate);
             long refreshedRevision = -1;
+            int idleSkips = 0;
             while (true)
             {
-                pending.WaitOne(tracked is null && !retryNotepadCapture ? Timeout.Infinite : BoundsRefreshMilliseconds);
+                bool signaled = pending.WaitOne(tracked is null && !retryNotepadCapture ? Timeout.Infinite : BoundsRefreshMilliseconds);
                 Policy currentPolicy;
                 long currentRevision;
                 lock (gate)
                 {
                     if (stopped)
                         break;
-                    pending.WaitOne(0);
+                    signaled |= pending.WaitOne(0);
                     currentPolicy = policy;
                     currentRevision = revision;
                 }
 
+                if (signaled)
+                    idleSkips = 0;
                 if (currentRevision != refreshedRevision)
                 {
                     refreshedRevision = currentRevision;
@@ -231,7 +234,7 @@ public sealed class FocusMonitor : IDisposable
                     Refresh(source, currentPolicy, currentRevision, allowRetry: false);
                 }
                 else
-                    RefreshBounds(source, currentRevision);
+                    RefreshBounds(source, currentRevision, signaled, ref idleSkips);
             }
         }
         catch (Exception error) when (IsProviderFailure(error))
@@ -516,7 +519,7 @@ public sealed class FocusMonitor : IDisposable
         }
     }
 
-    private void RefreshBounds(IFocusSource source, long currentRevision)
+    private void RefreshBounds(IFocusSource source, long currentRevision, bool signaled, ref int idleSkips)
     {
         if (tracked is not { } active || !IsCurrent(currentRevision) || canAccess?.Invoke(active.Executable) == false)
             return;
@@ -524,9 +527,19 @@ public sealed class FocusMonitor : IDisposable
         try
         {
             HostWindow window = active.Field.Window;
-            if (source.Foreground is { } foreground && IsNotepadPointerHandoff(foreground))
+            var foreground = source.Foreground;
+            if (foreground is { } host && IsNotepadPointerHandoff(host))
                 return;
-            if (source.Foreground == window && source.FocusedField is { } field &&
+            // Keep the foreground and permission checks at 100 ms. During input
+            // inactivity, bound UI Automation work to one pass per 300 ms, below
+            // the overlay's 500 ms expiry. Explicit requests always run immediately.
+            if (foreground == window && !signaled && idleSkips < 2 && source.IsSessionIdle)
+            {
+                idleSkips++;
+                return;
+            }
+            idleSkips = 0;
+            if (foreground == window && source.FocusedField is { } field &&
                 field.ProcessId == window.ProcessId && field.GetIdentity(window) == active.Field && field.IsProtected is false &&
                 DocumentCurrent(source, window, field, active.Executable, active.DocumentHosts) &&
                 BrowserFieldAllowsRead(field, window, active.Executable) &&
@@ -792,6 +805,7 @@ public sealed class FocusMonitor : IDisposable
 
 internal interface IFocusSource : IDisposable
 {
+    bool IsSessionIdle => false;
     HostWindow? Foreground { get; }
     string? GetExecutableName(int processId);
     IFocusField? FocusedField { get; }

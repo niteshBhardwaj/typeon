@@ -1,4 +1,5 @@
 param([Parameter(Mandatory)][string]$AppPath,
+    [switch]$CheckReopen,
     [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System')
 
 # Run against a disposable profile. Address only windows owned by the test process.
@@ -175,6 +176,91 @@ try {
     Assert-AccessibleControl ConnectTypeOnAccount 'Connect account'
     Invoke-ReviewControl OpenProofread
     Find-ReviewControl Result '1 suggestion' | Out-Null
+    if ($CheckReopen) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class TypeOnReviewFocus {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+}
+'@
+        $unsaved = 'This draft is still open. We was ready for teh trip.'
+        $editor.SetValue($unsaved)
+        Find-ReviewControl Result '2 suggestions' | Out-Null
+        $other = $repeat = $blockedOwner = $null
+        try {
+            $secondProfile = Join-Path $testDir 'other'
+            # Reserve the second profile's optional PID mapping name with a different
+            # kernel object. Its desktop must still launch when the mapping is unavailable.
+            $hash = [Security.Cryptography.SHA256]::Create()
+            try {
+                $normalized = [IO.Path]::GetFullPath($secondProfile).ToUpperInvariant()
+                $identity = [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($normalized))).Replace('-', '')
+            } finally { $hash.Dispose() }
+            $blockedOwner = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, "Local\TypeOn.Owner.$identity")
+            $secondTrace = Join-Path $testDir 'other.tsv'
+            $secondOptions = @('--write', '--qa-review-window', '--qa-draft-only',
+                ('"--preferences-dir=' + $secondProfile + '"'),
+                ('"--focus-trace=' + $secondTrace + '"'),
+                ('"--exclusions-file=' + $testDir + '\other-exclusions.json"'))
+            $other = Start-Process -FilePath $app.Path -WindowStyle Hidden -ArgumentList $secondOptions -PassThru
+            $otherOwner = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $other.Id)
+            $secondDesk = $null
+            $welcome = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'FirstUseSampleButton')
+            $sampleButton = $null
+            for ($i = 0; $i -lt 40; $i++) {
+                if ($other.HasExited) { throw 'The independent profile did not stay open.' }
+                Start-Sleep -Milliseconds 250
+                $secondDesk = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $otherOwner) |
+                    Where-Object { $_.Current.Name -eq 'TypeOn Floating Popup' } | Select-Object -First 1
+                if ($secondDesk) {
+                    $sampleButton = $secondDesk.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $welcome)
+                    if ($sampleButton -and $sampleButton.Current.IsKeyboardFocusable) { break }
+                }
+            }
+            if (!$sampleButton) { throw 'The independent writing desk did not load the welcome page.' }
+            if (!(Select-String -LiteralPath $secondTrace -Pattern 'ProfileActivationUnavailable' -Quiet)) {
+                throw 'The independent profile did not exercise activation fallback.'
+            }
+            Write-Output 'Passed startup with the optional activation mapping unavailable.'
+            # A hidden process launch does not necessarily transfer keyboard focus.
+            # Put it on a real control in the second profile before testing reopen.
+            $sampleButton.SetFocus()
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            while (!$sampleButton.Current.HasKeyboardFocus -and $watch.Elapsed.TotalSeconds -lt 5) {
+                Start-Sleep -Milliseconds 100
+            }
+            if (!$sampleButton.Current.HasKeyboardFocus -or
+                [TypeOnReviewFocus]::GetForegroundWindow().ToInt64() -ne $secondDesk.Current.NativeWindowHandle) {
+                throw 'The independent writing desk did not receive focus.'
+            }
+            Find-ReviewControl Result '2 suggestions' | Out-Null
+            $repeat = Start-Process -FilePath $app.Path -WindowStyle Hidden -ArgumentList $arguments -PassThru
+            if (!$repeat.WaitForExit(12000) -or $repeat.ExitCode -ne 0) { throw 'Duplicate launch did not exit cleanly.' }
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            while ([TypeOnReviewFocus]::GetForegroundWindow().ToInt64() -ne $desk.Current.NativeWindowHandle) {
+                if ($watch.Elapsed.TotalSeconds -gt 5) {
+                    if ([TypeOnReviewFocus]::GetForegroundWindow().ToInt64() -eq $secondDesk.Current.NativeWindowHandle) {
+                        throw 'The second profile remained in front after relaunch.'
+                    }
+                    throw 'The original writing desk did not regain focus.'
+                }
+                Start-Sleep -Milliseconds 150
+            }
+            Find-ReviewControl Result '2 suggestions' | Out-Null
+            if ($editor.Current.Value.Trim() -cne $unsaved -or $other.HasExited) {
+                throw 'Reopening changed the original draft or closed the independent profile.'
+            }
+            Write-Output 'Passed profile isolation, repeat launch, focus recovery and preservation of unsaved text.'
+        } finally {
+            if ($blockedOwner) { $blockedOwner.Dispose() }
+            foreach ($process in $repeat,$other) {
+                if ($process -and !$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+            }
+        }
+    }
     Write-Output "Passed $Theme UI Automation names, keyboard focus, welcome, review, dismissal, restore, bulk accept, undo, redo, live checking, sign-in validation and navigation."
 } finally {
     if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
