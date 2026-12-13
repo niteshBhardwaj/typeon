@@ -241,11 +241,11 @@ fn additional_scores(tokens: &[Word<'_>]) -> [i32; PACKS.len()] {
     let mut scores = [0; PACKS.len()];
     let mut seen = HashSet::new();
     for token in tokens {
-        if let Some(languages) = index.get(token.lower.as_str()) {
-            if seen.insert(token.lower.as_str()) {
-                for &language in languages {
-                    scores[language] += 2;
-                }
+        if let Some(languages) = index.get(token.lower.as_str())
+            && seen.insert(token.lower.as_str())
+        {
+            for &language in languages {
+                scores[language] += 2;
             }
         }
     }

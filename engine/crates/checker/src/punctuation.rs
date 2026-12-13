@@ -130,25 +130,24 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
                     },
                 ));
             }
-            if let Some(period) = dialect.american_titles() {
-                if matches!(word.text, "Mr" | "Mrs" | "Ms" | "Dr")
-                    && next.text.chars().next().is_some_and(char::is_uppercase)
-                {
-                    if period && horizontal(gap) {
-                        edits.push(single(
-                            word.range(),
-                            "punctuation.dialect-title",
-                            format!("{}.", word.text),
-                            "Use the usual title punctuation for your English dialect.",
-                        ));
-                    } else if !period && gap.strip_prefix('.').is_some_and(horizontal) {
-                        edits.push(single(
-                            word.start..word.end + 1,
-                            "punctuation.dialect-title",
-                            word.text.to_owned(),
-                            "Use the usual title punctuation for your English dialect.",
-                        ));
-                    }
+            if let Some(period) = dialect.american_titles()
+                && matches!(word.text, "Mr" | "Mrs" | "Ms" | "Dr")
+                && next.text.chars().next().is_some_and(char::is_uppercase)
+            {
+                if period && horizontal(gap) {
+                    edits.push(single(
+                        word.range(),
+                        "punctuation.dialect-title",
+                        format!("{}.", word.text),
+                        "Use the usual title punctuation for your English dialect.",
+                    ));
+                } else if !period && gap.strip_prefix('.').is_some_and(horizontal) {
+                    edits.push(single(
+                        word.start..word.end + 1,
+                        "punctuation.dialect-title",
+                        word.text.to_owned(),
+                        "Use the usual title punctuation for your English dialect.",
+                    ));
                 }
             }
             if starts_sentence(gap, word)
@@ -165,7 +164,7 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
             }
         }
 
-        let tail = text[word.end..].as_bytes();
+        let tail = &text.as_bytes()[word.end..];
         let spaces = tail
             .iter()
             .take_while(|ch| matches!(ch, b' ' | b'\t'))

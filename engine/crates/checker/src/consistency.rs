@@ -206,18 +206,16 @@ fn check_prose(
             if horizontal(&line[end..day_start])
                 && horizontal(&line[day_end..year_start])
                 && !covered(start, date_end, protected)
-            {
-                if let Some((year, month, day)) =
+                && let Some((year, month, day)) =
                     numeric_date(year, month as u32 + 1, day.strip_suffix(',').unwrap_or(""))
-                {
-                    dates.push(Usage {
-                        first_style: false,
-                        changes: vec![(
-                            offset + start..offset + date_end,
-                            format!("{year:04}-{month:02}-{day:02}"),
-                        )],
-                    });
-                }
+            {
+                dates.push(Usage {
+                    first_style: false,
+                    changes: vec![(
+                        offset + start..offset + date_end,
+                        format!("{year:04}-{month:02}-{day:02}"),
+                    )],
+                });
             }
         }
     }

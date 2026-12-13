@@ -127,17 +127,17 @@ pub fn check(
             continue;
         }
         // Restrict dialect changes to prose rather than title-cased institutional names.
-        if token.is_lowercase() {
-            if let Some(replacement) = dialect.spelling(&token.lower) {
-                edits.push(Edit::one(
-                    token.range(),
-                    "spelling.dialect",
-                    "spelling",
-                    preserve_case(token.text, replacement),
-                    "Use the preferred form for your English dialect.",
-                ));
-                continue;
-            }
+        if token.is_lowercase()
+            && let Some(replacement) = dialect.spelling(&token.lower)
+        {
+            edits.push(Edit::one(
+                token.range(),
+                "spelling.dialect",
+                "spelling",
+                preserve_case(token.text, replacement),
+                "Use the preferred form for your English dialect.",
+            ));
+            continue;
         }
         if let Some(preferred) = common_typo(&token.lower)
             && (token.is_lowercase() || token.text == crate::text::capitalize(&token.lower))

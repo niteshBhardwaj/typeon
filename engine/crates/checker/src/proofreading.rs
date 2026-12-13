@@ -94,10 +94,9 @@ pub(crate) fn check(text: &str, language: Language, preferences: &CheckerPrefere
                 && finished
                 && local.is_empty()
                 && sentence.encode_utf16().count() <= 200
+                && let Some(edit) = clarity(sentence, language)
             {
-                if let Some(edit) = clarity(sentence, language) {
-                    local.push(edit);
-                }
+                local.push(edit);
             }
             for mut edit in local {
                 edit.range =
@@ -389,21 +388,18 @@ fn east_asian(
             }
         }
     }
-    if preferences.punctuation {
-        if let Some(before) = sentence.strip_suffix('.') {
-            if !before.ends_with('.')
-                && before
-                    .ends_with(|ch| han(ch) || japanese && matches!(ch, 'ぁ'..='ゖ' | 'ァ'..='ヺ'))
-            {
-                edits.push(Edit::one(
-                    before.len()..sentence.len(),
-                    rule(language, "punctuation"),
-                    "punctuation",
-                    "。".to_owned(),
-                    "Use the full-width sentence-ending period in this passage.",
-                ));
-            }
-        }
+    if preferences.punctuation
+        && let Some(before) = sentence.strip_suffix('.')
+        && !before.ends_with('.')
+        && before.ends_with(|ch| han(ch) || japanese && matches!(ch, 'ぁ'..='ゖ' | 'ァ'..='ヺ'))
+    {
+        edits.push(Edit::one(
+            before.len()..sentence.len(),
+            rule(language, "punctuation"),
+            "punctuation",
+            "。".to_owned(),
+            "Use the full-width sentence-ending period in this passage.",
+        ));
     }
 }
 
