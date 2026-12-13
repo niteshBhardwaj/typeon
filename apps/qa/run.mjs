@@ -21,7 +21,12 @@ const attach = HTMLElement.prototype.attachShadow;
 let shadow;
 HTMLElement.prototype.attachShadow = function (options) {
   const result = attach.call(this, options);
-  if (this.hasAttribute("data-typeon-companion")) shadow = result;
+  if (this.hasAttribute("data-typeon-companion")) {
+    shadow = result;
+    // The automated fixture also uses the real keyboard shortcuts, which
+    // reject synthetic key events. Keep this handle confined to the QA page.
+    if (location.hash === "#keyboard") globalThis.reviewFixture = result;
+  }
   return result;
 };
 await import("/browser/background.mjs");

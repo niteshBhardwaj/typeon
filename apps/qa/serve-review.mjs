@@ -18,12 +18,14 @@ for (const [url, path] of routes) {
     "https://appsforoffice.microsoft.com/lib/1/hosted/office.js", "/office.js");
   assets.set(url, { bytes, type: mime[path.split(".").pop()] });
 }
-const server = createServer((req, res) => {
+export const server = createServer((req, res) => {
   const asset = assets.get(req.url);
   if (!asset || req.method !== "GET") return res.writeHead(404).end();
   res.writeHead(200, { "Content-Type": asset.type + "; charset=utf-8", "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; frame-ancestors 'self'" });
   res.end(asset.bytes);
 });
-server.listen(0, "127.0.0.1", () => console.log("http://127.0.0.1:" + server.address().port));
-setTimeout(() => server.close(), 15 * 60_000).unref();
+if (import.meta.main) {
+  server.listen(0, "127.0.0.1", () => console.log("http://127.0.0.1:" + server.address().port));
+  setTimeout(() => server.close(), 15 * 60_000).unref();
+}

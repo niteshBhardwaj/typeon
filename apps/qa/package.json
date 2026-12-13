@@ -1,0 +1,11 @@
+{
+  "name": "typeon-local-review-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "review": "node verify-review.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

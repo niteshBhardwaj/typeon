@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../WritingAssistant.Engine/WritingAssistant.Engine.csproj" />
+    <ProjectReference Include="../WritingAssistant.Focus/WritingAssistant.Focus.csproj" />
     <Content Include="$(AgreementFixture)" Link="agreement.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

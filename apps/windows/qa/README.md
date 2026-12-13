@@ -1,4 +1,24 @@
-# Windows timing checks
+# Windows review and timing checks
+
+## Local review checks
+
+After a Release x64 build, run the following in PowerShell from the repository root. Use a terminal with the Windows .NET 10 SDK and Desktop runtime available. The native check runs in the foreground and exits on its own. Keep the test window focused during each run.
+
+```powershell
+$release = 'bin/Release/net10.0-windows10.0.19041.0/win-x64'
+dotnet "apps/windows/WritingAssistant.TestEditor/$release/WritingAssistant.TestEditor.dll" --verify-native-edit
+if ($LASTEXITCODE) { throw 'Native edit verification failed.' }
+foreach ($theme in 'Light','Dark','System') {
+    powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-DraftReview.ps1 -Theme $theme -AppPath "apps/windows/WritingAssistant/$release/WritingAssistant.exe"
+    if ($LASTEXITCODE) { throw "Draft review failed for $theme" }
+}
+```
+
+The test editor runs the local checker and applies a correction to the second repeated word after an emoji. It checks the Windows Undo buffer, stale snapshots, duplicate dispatch and protected fields in its own controls. Starting the fixture with a hidden window can prevent focus and invalidate the check.
+
+The draft review script opens an isolated TypeOn profile with external checking disabled. It checks the sample, resize controls when available, filter counts and focus, dismiss and restore actions, native draft Undo and Redo, live checking, settings navigation and local validation of incomplete credentials. Its automation queries only the process it launched.
+
+## Timing checks
 
 Build the Release x64 solution and the Word checker from the repository root.
 

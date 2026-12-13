@@ -1,6 +1,7 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using TypeOn.Preferences;
 using WritingAssistant.Engine;
 
@@ -76,14 +77,17 @@ public sealed partial class MainWindow
         liveTimer.Start();
     }
 
+    private bool OtherCategoriesAvailable => displayedSuggestions.Length == 0 &&
+        sampleAnalysis is { } analysis && analysis.Suggestions.Length > draftReview.DismissalCount;
+
     private void UpdateReviewShortcut()
     {
-        int count = sampleAnalysis?.Suggestions.Count(s => draftReview.Includes(s, "all")) ?? 0;
-        bool canRestore = sampleAnalysis is not null && draftReview.HasDismissals;
-        JumpToSuggestions.Visibility = (count > 0 || canRestore) && SuggestionsColumn.Width.Value == 0
+        int count = displayedSuggestions.Length;
+        JumpToSuggestions.Visibility = sampleAnalysis is { Suggestions.Length: > 0 } && SuggestionsColumn.Width.Value == 0
             ? Visibility.Visible : Visibility.Collapsed;
         JumpToSuggestions.Content = count switch
         {
+            0 when OtherCategoriesAvailable => "Review all suggestions",
             0 => "Review dismissed suggestions",
             1 => "Review 1 suggestion",
             _ => $"Review {count} suggestions",
@@ -92,16 +96,26 @@ public sealed partial class MainWindow
 
     private void JumpToDraftReview(object sender, RoutedEventArgs args)
     {
+        if (sampleAnalysis is not { } analysis)
+            return;
+        if (OtherCategoriesAvailable)
+        {
+            sampleSuggestionFilter = "all";
+            UpdateSampleFilterChips();
+            RefreshSampleSuggestions(analysis);
+        }
         SuggestionsPane.StartBringIntoView(new BringIntoViewOptions
         {
             VerticalAlignmentRatio = 0,
             AnimationDesired = ReviewMotionEnabled,
         });
-        if (sampleAnalysis is { } analysis && draftReview.HasDismissals &&
-            !analysis.Suggestions.Any(s => draftReview.Includes(s, "all")))
+        if (displayedSuggestions.Length == 0 && draftReview.HasDismissals)
             UndoDismissed.Focus(FocusState.Programmatic);
         else
-            FilterAllSuggestions.Focus(FocusState.Programmatic);
+        {
+            var selected = SuggestionFilters.Children.OfType<ToggleButton>().FirstOrDefault(button => button.IsChecked == true);
+            (selected ?? FilterAllSuggestions).Focus(FocusState.Programmatic);
+        }
     }
 
     private void ReturnToDraftEditor(object sender, RoutedEventArgs args) => FocusDraftEditor();

@@ -10,7 +10,7 @@ $profilePath = Join-Path $testDir 'profile'
 New-Item -ItemType Directory -Path $profilePath | Out-Null
 @{ finished = $false } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'first-use.json') -Encoding ascii
 @{ mode = $Theme } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'appearance.json') -Encoding ascii
-$arguments = @('--write', '--qa-review-window', ('"--preferences-dir=' + $testDir + '\profile"'),
+$arguments = @('--write', '--qa-review-window', '--qa-draft-only', ('"--preferences-dir=' + $testDir + '\profile"'),
     ('"--exclusions-file=' + $testDir + '\exclusions.json"'))
 $app = Start-Process -FilePath (Resolve-Path -LiteralPath $AppPath).Path -WindowStyle Hidden -PassThru -ArgumentList $arguments
 try {
@@ -45,7 +45,19 @@ try {
         Start-Sleep -Milliseconds 250
     }
 
+    function Select-ReviewFilter([string]$key) {
+        $filter = Find-ReviewControl $key
+        $pattern = $filter.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        $pattern.Toggle()
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        while ($pattern.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
+            if ($watch.Elapsed.TotalSeconds -ge 3) { throw "Filter $key did not become selected." }
+            Start-Sleep -Milliseconds 60
+        }
+    }
+
     Invoke-ReviewControl FirstUseSampleButton
+    Find-ReviewControl CheckingStatus 'Checking the built-in draft only' | Out-Null
     Find-ReviewControl Result '2 suggestions' | Out-Null
     function Assert-AccessibleControl([string]$key, [string]$name, [switch]$Focused) {
         $control = Find-ReviewControl $key $name
@@ -57,6 +69,38 @@ try {
     Assert-AccessibleControl PreviousDraftSuggestion 'Previous suggestion'
     Assert-AccessibleControl NextDraftSuggestion 'Next suggestion'
     Find-ReviewControl DraftSuggestionPreview 'Suggestion 1 of 2. Spelling. replace teh with the' | Out-Null
+    Assert-AccessibleControl JumpToSuggestions 'Review 2 suggestions'
+    $expand = $desk.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, 'Expand workspace'))
+    if ($expand -and !$expand.Current.IsOffscreen) {
+        $initialWidth = $desk.Current.BoundingRectangle.Width
+        $expand.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $compact = Find-ReviewControl PopupWidth 'Use compact view'
+        $expandedWidth = $desk.Current.BoundingRectangle.Width
+        if ($expandedWidth -le $initialWidth) { throw 'Expand workspace did not increase the window width.' }
+        Find-ReviewControl DraftSuggestionPreview 'Suggestion 1 of 2. Spelling.' | Out-Null
+        $compact.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Find-ReviewControl PopupWidth 'Expand workspace' | Out-Null
+        Assert-AccessibleControl JumpToSuggestions 'Review 2 suggestions'
+        if ($desk.Current.BoundingRectangle.Width -ne $initialWidth) { throw 'Compact view did not restore the original width.' }
+        Write-Output "Passed workspace resize from $initialWidth to $expandedWidth pixels and back."
+    } else {
+        Write-Output 'Skipped workspace expansion because the control was unavailable.'
+    }
+    Select-ReviewFilter FilterGrammarSuggestions
+    Find-ReviewControl DraftSuggestionPreview 'Suggestion 1 of 1. Grammar. replace is with are' | Out-Null
+    $shortcut = Find-ReviewControl JumpToSuggestions
+    if ($shortcut.Current.Name -ne 'Review 1 suggestion') {
+        throw "Grammar shows one suggestion, but the shortcut says '$($shortcut.Current.Name)'."
+    }
+    Invoke-ReviewControl JumpToSuggestions
+    Assert-AccessibleControl FilterGrammarSuggestions 'Grammar' -Focused
+    Select-ReviewFilter FilterStyleSuggestions
+    Find-ReviewControl Result 'Nothing in this category' | Out-Null
+    Assert-AccessibleControl JumpToSuggestions 'Review all suggestions'
+    Invoke-ReviewControl JumpToSuggestions
+    Assert-AccessibleControl FilterAllSuggestions 'All' -Focused
+    Find-ReviewControl DraftSuggestionPreview 'Suggestion 1 of 2. Spelling.' | Out-Null
     Invoke-ReviewControl NextDraftSuggestion
     Find-ReviewControl DraftSuggestionPreview 'Suggestion 2 of 2. Grammar. replace is with are' | Out-Null
     Invoke-ReviewControl PreviousDraftSuggestion

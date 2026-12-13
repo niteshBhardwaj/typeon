@@ -56,7 +56,7 @@ Open the floating icon and select **Proofread**, or launch the executable with `
 
 Choose **Undo last dismissal** to return to the most recently dismissed suggestion. If you dismissed more than one, **Restore all** brings them all back, switches to **All** and selects the last suggestion you dismissed. After a correction, TypeOn keeps your choices when the same wording is still available. Typing or changing profiles clears temporary decisions. Add a spelling exception to the dictionary to keep it across checks.
 
-After a solution build, run the desktop review test with a disposable profile. The test opens its own window and closes it on completion.
+After a solution build, run the desktop review test with a disposable profile. The test opens its own window, restricts checking to the built-in draft and closes on completion. See [Windows review checks](apps/windows/qa/README.md) for native correction and Undo checks and [companion verification](apps/qa/README.md) for the automated Chrome and Edge runs.
 
 ```powershell
 .\apps\windows\qa\Test-DraftReview.ps1 -AppPath .\apps\windows\WritingAssistant\bin\Release\net10.0-windows10.0.19041.0\win-x64\WritingAssistant.exe

@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
     private ReviewCandidate? candidate;
     private readonly ReviewThread reviewThread;
     private readonly bool reviewTaskbarForQa;
+    private readonly bool draftOnlyForQa;
     private long reviewRequest;
     private FocusedParagraph? reviewedParagraph;
     private ParagraphPointerClick? pendingParagraphPointer;
@@ -41,10 +42,11 @@ public sealed partial class MainWindow : Window
 
     internal MainWindow(AppExclusions exclusionStore, string[] sessionExclusions, FocusTrace? trace,
         string preferencesPath, bool checkingEnabled, DomainExclusions sessionDomains, SensitiveData sessionRedaction,
-        bool reviewTaskbarForQa)
+        bool reviewTaskbarForQa, bool draftOnlyForQa)
     {
         this.trace = trace;
         this.reviewTaskbarForQa = reviewTaskbarForQa;
+        this.draftOnlyForQa = draftOnlyForQa;
         this.exclusionStore = exclusionStore;
         this.sessionExclusions = sessionExclusions;
         this.sessionDomains = sessionDomains;
@@ -138,8 +140,8 @@ public sealed partial class MainWindow : Window
                     ShowFocusStatus(FocusState.Captured);
             });
         }, showUnderlines: underline is null ? null : geometry => queue.TryEnqueue(() => UpdateUnderline(geometry)),
-            canAccess: executable => executable is null ? ManagedCheckingAllowed : ManagedAppAllowed(executable),
-        domainExclusions: () => Volatile.Read(ref workAccess).Domains,
+            canAccess: executable => !draftOnlyForQa && (executable is null ? ManagedCheckingAllowed : ManagedAppAllowed(executable)),
+            domainExclusions: () => Volatile.Read(ref workAccess).Domains,
             diagnoseFields: trace is not null, showSelection: selection => queue.TryEnqueue(() => ShowSelectionTools(selection)));
         underline?.KeepFrameWhile(focusMonitor.CanKeepNotepadPointerFrame);
         CheckingToggle.Toggled += (_, _) =>
@@ -258,7 +260,8 @@ public sealed partial class MainWindow : Window
     }
 
     private bool CanCheck => CheckingToggle.IsOn && !pause.IsActive && ManagedCheckingAllowed;
-    private bool CanInspectApps => CanCheck && exclusionsLoaded;
+    // Exercise real draft checks without ever enabling capture in another application.
+    private bool CanInspectApps => !draftOnlyForQa && CanCheck && exclusionsLoaded;
 
     private void UpdateCheckingState()
     {
@@ -269,7 +272,8 @@ public sealed partial class MainWindow : Window
         PauseChecking.IsEnabled = CheckingToggle.IsOn;
         PauseChecking.Content = pause.IsActive ? "Resume checking" : "Pause for one hour";
         CheckingStatus.Text = pause.IsActive && pause.Until is { } end ? $"Checking paused until {end.ToLocalTime():t}" :
-            !CanCheck ? "Checking is off" : exclusionsLoaded ? "Checking is on" : "Review app exclusions to resume checking in apps";
+            !CanCheck ? "Checking is off" : draftOnlyForQa ? "Checking the built-in draft only" :
+            exclusionsLoaded ? "Checking is on" : "Review app exclusions to resume checking in apps";
         ConfigureFocus();
     }
 

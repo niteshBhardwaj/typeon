@@ -251,3 +251,24 @@ Continued from `e0428fd`. The user authorized official tool and dependency downl
 ### Remaining verification
 
 Startup and process responsiveness were checked. Visual layout and motion, screen readers, keyboard interactions, live editing and Undo, installed companion hosts, account and guide transport, and the service-backed tests still need verification. No desktop UI automation, QA server, signing, publishing or deployment was performed.
+
+## Desktop and companion integration on 13 December 2026
+
+Continued from `2c395d0` with a clean working tree. This pass used the approved tool and dependency downloads for PowerShell 7.6.11, citeproc 2.4.63 and the optional Playwright Core 1.66.0 test driver. The desktop and checker builds used cached packages. Local services used synthetic fixtures on loopback. The TypeOn desktop review ran with a separate profile and external checking disabled. No live account, personal document, installed add-in or production deployment was used.
+
+### Implemented
+
+- Reproduced a compact writing desk bug in the real Windows window. Selecting Grammar showed one suggestion but the shortcut still said “Review 2 suggestions”. The shortcut now uses the displayed count and focuses the selected filter. When the selected category is empty and others have suggestions, **Review all suggestions** opens All. With every suggestion dismissed it still goes to **Undo last dismissal**.
+- Added a draft-only QA mode and expanded the Windows review script to check resizing, category changes, empty filters, keyboard focus and recovery. The native test editor now runs the actual DLL and Windows edit host on its own text field, with no system-wide typing or clipboard operations.
+- Added a loopback-only Node test preload alongside the existing no-network preload. The browser test runner starts the local review fixture, drives a disposable browser profile and closes both on exit. The fixture uses a simulated clipboard for plain text fields, which intentionally support Copy only. Reproduction instructions are in `apps/qa/README.md` and `apps/windows/qa/README.md`.
+
+### Verified locally
+
+- The final offline Release x64 build had zero warnings and zero errors. **305 Windows tests**, **217 JavaScript tests** and **44 Rust tests** passed. The JavaScript run included citations and the service tests. Direct checks rejected non-loopback fetch, external TCP and unspecified or wildcard listeners. Rust formatting passed. All 1,308 native and Wasm responses matched. Each of the four packaged checkers passed 178 examples in each of two language modes.
+- Light, dark and system theme runs passed on the Windows desk. The automation observed the workspace resize from 731 to 1,350 physical pixels and back, exercised the fixed shortcut, accepted and restored edits, checked dismissal focus, ran live draft checking and verified incomplete account input fails locally. The native test editor corrected only the second matching word after an emoji, restored the exact original through one Windows Undo, and rejected duplicate and stale actions, read-only controls and password fields. It needs foreground focus. A hidden test process failed that precondition and the documented foreground run passed.
+- Chrome and Edge each passed light, dark with reduced motion, and forced-color checks. Packaged Word and Docs panes fit 240 and 300 CSS pixels at 100%, 150% and 200% text size. Checks covered restored focus, the browser card's motion setting, keyboard dismissal and acceptance, preserved bold formatting, browser Undo, field exclusion, a narrow card and line-specific Copy in a textarea. Office, Apps Script and extension services were simulated.
+- PowerShell 7.6.11 and Windows PowerShell 5.1 each passed **24 deployment fixture checks** using generated payloads, temporary keys and isolated directories. The local model checks also passed 39,214 layout and timing assertions, 598 editing assertions, 242 managed checker assertions and 594 cross-runtime fixture comparisons. The workspace source audit passed. Logs are in the ignored `evidence/build/` directory.
+
+### Remaining verification
+
+The outstanding live checks include installed extensions and add-ins, third-party editors, real account and managed guide transport, spoken screen reader output, physical multi-display and text-scale changes, and end-to-end frame timing under load. The previous English regression differences are unchanged. Test certificates and dummy releases do not establish production signing or deployment readiness.

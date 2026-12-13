@@ -53,8 +53,29 @@ After building the browser, Word and Google Docs packages with `-Offline`, run `
 
 ## Simulated host layout and keyboard checks
 
-Build each companion with the build.ps1 scripts in apps/browser, apps/word and apps/google-docs. From the root, run `node apps/qa/serve-review.mjs`. Open its loopback URL and choose **Run checks**. Keep this tab focused. Restart the server after a rebuild. It stops automatically after 15 minutes.
+Build each companion with the `build.ps1` scripts in `apps/browser`, `apps/word` and `apps/google-docs`. Use `-Offline` with cached Cargo dependencies.
+
+For an automated run, use Node 24 and an installed Chrome or Edge. The optional QA dependency drives the installed browser. It does not download a browser. Run the following in PowerShell from the repository root with the npm packages cached. For an initial dependency restore with registry access, omit `--offline` from the install commands.
+
+```powershell
+npm.cmd ci --prefix apps/qa --offline --ignore-scripts --no-audit --no-fund
+node apps/qa/verify-review.mjs
+```
+
+Set `TYPEON_BROWSER` to `msedge` to use Edge. Chrome is the default. Each run starts a short-lived fixture on 127.0.0.1 and uses disposable browser contexts. The page blocks off-origin requests and substitutes a local clipboard stub for Copy. It runs in light, dark with reduced motion, and forced colors. The keyboard checks exercise dismissal, restoration, accepting a correction, native Undo and a narrow textarea with different errors on two lines.
+
+For a manual run, use `node apps/qa/serve-review.mjs`. Open its loopback URL and choose **Run checks**. Keep this tab focused. Restart the server after a rebuild. It stops automatically after 15 minutes.
 
 The packaged panes use synthetic Office and Apps Script data. The page simulates extension services and retains a test-only handle to the closed browser card. It checks dismissal focus, button names, horizontal overflow at 240 and 300 CSS pixels, root text at 100%, 150% and 200%, contenteditable formatting, native undo and field exclusion. To check keyboard review, focus the sample text after completion and use Alt+Shift+R, Alt+Shift+D, Alt+Shift+U and Alt+Shift+Enter. The first sentence should stay bold and change to “We were ready.”
 
 Live host permissions, system display scaling and screen reader speech require separate testing.
+
+## Full local JavaScript suite
+
+The full suite adds the packaged checker, citation formatting and service tests to the isolated subset above. The service tests use temporary local HTTP listeners, synthetic documents, test keys and stub models. The loopback guard requires explicit `127.0.0.1` addresses for Node fetch, TCP connections and listeners. Use the isolated suite above if all listeners must be disabled.
+
+```powershell
+npm.cmd ci --prefix services/source-matches --offline --ignore-scripts --no-audit --no-fund
+$tests = @(git ls-files -- ':(glob)**/*.test.mjs')
+node --import ./apps/qa/loopback-guard.mjs --test --test-reporter=spec @tests
+```

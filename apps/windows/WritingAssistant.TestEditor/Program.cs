@@ -8,6 +8,11 @@ internal static class Program
     private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (args.Contains("--verify-native-edit"))
+        {
+            NativeEditFixture.Run();
+            return;
+        }
         const string writing = "--writing-fixture=";
         if (args.FirstOrDefault(arg => arg.StartsWith(writing, StringComparison.Ordinal)) is { } snapshot)
         {

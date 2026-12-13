@@ -68,7 +68,8 @@ public partial class App : Application
             }
             window = new MainWindow(new AppExclusions(exclusionsPath), excludedApps, trace, preferencesPath,
                 checkingEnabled: !arguments.Contains("--checking-off", StringComparer.Ordinal), domains, redact,
-                reviewTaskbarForQa: arguments.Contains("--qa-review-window", StringComparer.Ordinal));
+                reviewTaskbarForQa: arguments.Contains("--qa-review-window", StringComparer.Ordinal),
+                draftOnlyForQa: arguments.Contains("--qa-draft-only", StringComparer.Ordinal));
             window.Closed += (_, _) => ReleaseInstance();
             var queue = window.DispatcherQueue;
             reopenWait = ThreadPool.RegisterWaitForSingleObject(reopen, (_, _) =>
