@@ -27,7 +27,8 @@ internal static class Program
             string? owner = args.FirstOrDefault(arg => arg.StartsWith(card, StringComparison.Ordinal));
             int? cardOwner = owner is null ? null : int.Parse(owner[card.Length..], System.Globalization.CultureInfo.InvariantCulture);
             using var latencyEditor = new LatencyFixture(output[latency.Length..], cardOwner, args.Contains("--review-speech"),
-                args.Contains("--review-keyboard"), args.Contains("--wait-for-foreground"));
+                args.Contains("--review-keyboard"), args.Contains("--wait-for-foreground"), args.Contains("--sweep-input-phase"),
+                args.Contains("--typing-bursts"));
             Application.Run(latencyEditor);
             return;
         }

@@ -55,46 +55,54 @@ internal sealed partial class ReviewWindow
             return;
         var item = visible[args.Index];
         bool contrast = SystemInformation.HighContrast;
+        if (args.Bounds.Width <= 0 || args.Bounds.Height <= 0)
+            return;
+        // Compose each row offscreen so the original and replacement reach
+        // the display together, including when the selection changes.
+        using var buffer = BufferedGraphicsManager.Current.Allocate(args.Graphics, args.Bounds);
+        var graphics = buffer.Graphics;
         Color background = selected ? colors.Selected : colors.Surface;
         Color ink = selected && contrast ? SystemColors.HighlightText : colors.Ink;
         using (var brush = new SolidBrush(background))
-            args.Graphics.FillRectangle(brush, args.Bounds);
+            graphics.FillRectangle(brush, args.Bounds);
         int inset = SuggestionPixels(12);
         if (selected && !contrast)
         {
             using var accent = new SolidBrush(colors.Accent);
-            args.Graphics.FillRectangle(accent, args.Bounds.Left, args.Bounds.Top, SuggestionPixels(3), args.Bounds.Height);
+            graphics.FillRectangle(accent, args.Bounds.Left, args.Bounds.Top, SuggestionPixels(3), args.Bounds.Height);
         }
         using (var stroke = new Pen(colors.Border))
-            args.Graphics.DrawLine(stroke, args.Bounds.Left, args.Bounds.Bottom - 1, args.Bounds.Right, args.Bounds.Bottom - 1);
+            graphics.DrawLine(stroke, args.Bounds.Left, args.Bounds.Bottom - 1, args.Bounds.Right, args.Bounds.Bottom - 1);
         var line = new Rectangle(args.Bounds.Left + inset, args.Bounds.Top + SuggestionPixels(6),
             Math.Max(1, args.Bounds.Width - 2 * inset), SuggestionPixels(16));
         const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine |
-            TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
+            TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
+            TextFormatFlags.PreserveGraphicsTranslateTransform;
         var meta = SuggestionLocation(item, showLine: false);
         string category = SuggestionCategoryLabel(SuggestionCategory(item));
-        TextRenderer.DrawText(args.Graphics, meta.Length == 0 ? category : $"{meta} · {category}",
+        TextRenderer.DrawText(graphics, meta.Length == 0 ? category : $"{meta} · {category}",
             suggestionSmallFont, line, selected && contrast ? ink : colors.Muted, flags);
         line.Y += SuggestionPixels(17);
         line.Height = SuggestionPixels(17);
         if (selected && !contrast)
         {
             int originalWidth = Math.Min(line.Width / 2,
-                TextRenderer.MeasureText(args.Graphics, item.Original, suggestionStrikeFont).Width + SuggestionPixels(3));
+                TextRenderer.MeasureText(graphics, item.Original, suggestionStrikeFont).Width + SuggestionPixels(3));
             var original = new Rectangle(line.X, line.Y, originalWidth, line.Height);
-            TextRenderer.DrawText(args.Graphics, item.Original, suggestionStrikeFont, original, SuggestionRemovedInk, flags);
+            TextRenderer.DrawText(graphics, item.Original, suggestionStrikeFont, original, SuggestionRemovedInk, flags);
             line.X += originalWidth + SuggestionPixels(5);
             line.Width = Math.Max(1, line.Width - originalWidth - SuggestionPixels(5));
             int arrowWidth = Math.Min(line.Width, SuggestionPixels(17));
-            TextRenderer.DrawText(args.Graphics, "→", DocumentOccurrences.Font,
+            TextRenderer.DrawText(graphics, "→", DocumentOccurrences.Font,
                 new Rectangle(line.X, line.Y, arrowWidth, line.Height), colors.Muted, flags);
             line.X += arrowWidth;
             line.Width = Math.Max(1, line.Width - arrowWidth);
-            TextRenderer.DrawText(args.Graphics, item.Replacements[0], suggestionStrongFont, line, SuggestionAddedInk, flags);
+            TextRenderer.DrawText(graphics, item.Replacements[0], suggestionStrongFont, line, SuggestionAddedInk, flags);
         }
         else
-            TextRenderer.DrawText(args.Graphics, $"{item.Original} → {item.Replacements[0]}",
+            TextRenderer.DrawText(graphics, $"{item.Original} → {item.Replacements[0]}",
                 DocumentOccurrences.Font, line, ink, flags);
+        buffer.Render();
         args.DrawFocusRectangle();
     }
 

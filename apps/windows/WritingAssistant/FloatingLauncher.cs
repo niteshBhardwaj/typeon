@@ -92,9 +92,9 @@ internal sealed partial class FloatingLauncher : IDisposable
 
     internal void SetTheme(bool dark) => icon.SetPalette(Palette.For(dark));
 
-    internal void Update(int? count, bool analyzing, bool textChanged, bool resetActivity)
+    internal void Update(int? count, bool analyzing, bool textChanged, bool resetActivity, bool draftFocused)
     {
-        if (icon.SetActivity(count, analyzing, textChanged, resetActivity))
+        if (icon.SetActivity(count, analyzing, textChanged, resetActivity, draftFocused))
             trace?.Invoke(analyzing ? "FloatingAnalysisStarted" : "FloatingAnalysisFinished", null);
     }
 

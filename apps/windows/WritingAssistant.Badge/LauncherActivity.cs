@@ -6,20 +6,33 @@ public sealed class LauncherActivity
 {
     private static readonly TimeSpan TypingPause = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan IdleDisplay = TimeSpan.FromSeconds(4.5);
+    private static readonly TimeSpan AnimationTick = TimeSpan.FromMilliseconds(15);
     private static readonly TimeSpan MinimumAnimation = TimeSpan.FromMilliseconds(320);
     private TimeSpan? lastEdit;
+    private TimeSpan? displayUntil;
     private TimeSpan? analysisStarted;
     private TimeSpan? revealStarted;
     private double revealFrom;
     private double reveal;
     private bool expanded;
 
-    public void ObserveEdit(TimeSpan now) => lastEdit = now;
-    public void Reset() => lastEdit = analysisStarted = null;
+    public void ObserveEdit(TimeSpan now)
+    {
+        lastEdit = now;
+        displayUntil = now + TypingPause + IdleDisplay;
+    }
+
+    public void ObserveDraftFocus(TimeSpan now)
+    {
+        lastEdit = null;
+        displayUntil = now + IdleDisplay;
+    }
+
+    public void Reset() => lastEdit = displayUntil = analysisStarted = null;
 
     public TimeSpan Remaining(TimeSpan now)
     {
-        var remaining = lastEdit is { } edit ? TypingPause + IdleDisplay - (now - edit) : TimeSpan.Zero;
+        var remaining = displayUntil is { } end ? end - now : TimeSpan.Zero;
         return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
     }
 
@@ -31,7 +44,9 @@ public sealed class LauncherActivity
         bool busy = visible && (pending || typing);
         if (busy)
             analysisStarted ??= now;
-        else if (!visible || !motion || now - analysisStarted >= MinimumAnimation)
+        // Local checks can finish before the first animation tick. Do not
+        // start a full animation after that result is already available.
+        else if (!visible || !motion || now - analysisStarted < AnimationTick || now - analysisStarted >= MinimumAnimation)
             analysisStarted = null;
 
         var remaining = Remaining(now);
@@ -49,20 +64,22 @@ public sealed class LauncherActivity
         if (progress == 1)
             revealStarted = null;
 
-        // A static indicator still needs to retire at the typing deadline,
-        // independently of the longer delay before the launcher retracts.
+        // Keep the dots still while the host is drawing typed characters.
+        // A slow check can animate once typing pauses. Opening and closing
+        // still use the normal slide and reduced-motion settings.
+        bool animateDots = motion && !typing;
         var next = TimeSpan.Zero;
         if (visible)
         {
-            if (motion && (revealStarted.HasValue || analysisStarted.HasValue))
-                next = TimeSpan.FromMilliseconds(15);
-            else if (typing && !pending)
+            if ((motion && revealStarted.HasValue) || (animateDots && analysisStarted.HasValue))
+                next = AnimationTick;
+            else if (typing && (!pending || motion))
                 next = remaining - IdleDisplay;
             else if (!pinned && !pending)
                 next = remaining;
         }
         float? phase = analysisStarted is { } since
-            ? motion ? (float)((now - since).TotalMilliseconds / 680 % 1) : 0
+            ? animateDots ? (float)((now - since).TotalMilliseconds / 680 % 1) : 0
             : null;
         return new(reveal, phase, busy, next);
     }

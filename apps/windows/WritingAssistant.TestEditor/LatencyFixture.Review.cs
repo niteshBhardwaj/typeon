@@ -219,7 +219,7 @@ internal sealed partial class LatencyFixture
         return (Luminance(light) + 0.05) / (Luminance(dark) + 0.05);
     }
 
-    private static Rectangle ReviewContentArea(nint review)
+    private static Rectangle ReviewContentArea(nint review, int row = 0)
     {
         int dpi = (int)GetDpiForWindow(review);
         nint selection = 0;
@@ -237,8 +237,10 @@ internal sealed partial class LatencyFixture
         // DrawLauncherSuggestion puts the wording on line two of the first
         // selected row. The category chips and the window heading appear earlier.
         int Scale(int value) => (int)Math.Round(value * dpi / 96.0);
-        return new(list.Left + Scale(12), list.Top + Scale(23),
-            Math.Min(list.Right - list.Left - Scale(24), Scale(170)), Scale(17));
+        int top = list.Top + Scale(23) + row * Scale(43);
+        if (top + Scale(17) > list.Bottom)
+            throw new InvalidOperationException("The requested suggestion row is clipped.");
+        return new(list.Left + Scale(12), top, Math.Min(list.Right - list.Left - Scale(24), Scale(170)), Scale(17));
     }
 
     private static void SendEscape(nint review)

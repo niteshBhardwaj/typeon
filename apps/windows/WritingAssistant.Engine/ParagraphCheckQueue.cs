@@ -18,6 +18,7 @@ public sealed class ParagraphCheckQueue : IDisposable
     private readonly Func<AnalysisRequest, AnalysisResult> analyze;
     private readonly TimeSpan debounce;
     private Work? current;
+    private long? invalidatedAt;
     private ParagraphCheck? completed;
     private CancellationTokenSource? runningGuide;
     private Task guideCancellation = Task.CompletedTask;
@@ -53,7 +54,10 @@ public sealed class ParagraphCheckQueue : IDisposable
                 return;
 
             CancelGuide();
-            current = new Work(request, Stopwatch.GetTimestamp(), analyzeWithGuide);
+            // Count time already spent waiting for the host to settle toward
+            // the debounce period for this revision. Never delay an edit twice.
+            current = new Work(request, invalidatedAt ?? Stopwatch.GetTimestamp(), analyzeWithGuide);
+            invalidatedAt = null;
             completed = null;
             pending.Writer.TryWrite(current);
         }
@@ -62,7 +66,10 @@ public sealed class ParagraphCheckQueue : IDisposable
     public void Invalidate()
     {
         lock (gate)
+        {
+            invalidatedAt = Stopwatch.GetTimestamp();
             ClearPending();
+        }
     }
 
     public bool IsPending(ulong revision, ulong preferencesVersion)

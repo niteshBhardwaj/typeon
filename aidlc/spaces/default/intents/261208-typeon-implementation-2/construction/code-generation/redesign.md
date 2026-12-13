@@ -329,3 +329,54 @@ Continued from `cb23bb6` with a clean working tree. The only downloads in this p
 ### Remaining verification
 
 The 100 ms warm review target remains unmet. The typing overhead results varied across runs. More hardware and sessions are needed to characterize typing overhead, sustained memory use, wakeups, energy, actual animation during simultaneous typing and checking, 120 Hz and physical monitor changes. Keyboard and UI Automation checks do not establish spoken behavior in NVDA or JAWS. Interactive browser permission prompts, installed Chrome and Firefox extensions, live Office and Docs add-ins, other real editors, connected accounts, managed service transport, independent writing samples, release signing and deployment remain open.
+
+## Windows review and typing responsiveness on 13 December 2026
+
+### Implemented
+
+- The launcher shows a prepared card with one visibility change and skips a second full layout and synchronous repaint. It paints the list first and draws each suggestion into a buffer so the original and replacement appear together. Standalone and inline cards keep their existing paint path. The launcher still clears the draft and suggestions when it closes.
+- Focusing a nonempty draft reveals the launcher without starting the typing timer. During typing the busy dots stay still. A check that continues after the one-second pause animates when motion is enabled. Once the launcher is fully open, its animation timer repaints just the icon. Checks that finish before the first 15 ms tick no longer start a 320 ms animation after completion.
+- The focus worker revokes old results immediately and groups text and selection events before it reads the field. Focus changes, disabling checks and shutdown interrupt the wait. Retained Notepad marks still require immediate validation. The paragraph checker counts time since invalidation toward its 100 ms delay so the same edit never waits for two full delays.
+- The typing fixture can distribute keys across twelve parts of the display refresh cycle or type six characters per burst. It verifies the native text and measures the pixels of each new character independently. Underlines must follow a read of the same revision after the editor receives the last key before a pause. The 95th percentile includes missing observations in the sample count and stays unavailable when the rank cannot be observed. The first burst prototype added the capture timeout to the key interval. Moving frame capture inside the interval corrected that measurement error.
+
+### Offline verification
+
+- The Release build completed without warnings or errors. Both the CMD and Git Bash build and run checks passed. The app, editor and test copies of the Rust DLL matched the Cargo release. Windows passed 311 tests, including five new launcher and focus tests. Rust passed 45 tests and JavaScript passed 217 with networking limited to local test services. No correction rules changed in this pass.
+- The local checks passed 598 draft, 242 checker and 39,214 layout and timing assertions. Both Windows editing models matched 594 synthetic replies. The source check covered 124 labels and 88 handler references.
+- System, light and dark themes passed resize, review, Undo, Redo, live checking and relaunch with unsaved text in an isolated profile. The launcher and Ctrl+Shift+F7 both passed keyboard navigation, alternatives, Escape, correction, focus return and Undo with a second draft unchanged. The launcher test also required visible text in both suggestion rows and a change to each row after moving the selection. Native editing passed UTF-16 selection, duplicate, stale and protected-field checks.
+- Windows PowerShell 5.1 and PowerShell 7.6 reproduced the saved summaries for ordinary typing, refresh sweeps, bursts and combined runs. Replay rejected truncated runs, repeated sample numbers, reversed input times and incorrect refresh slots. Missing-frame tests checked both sides of the 95th percentile cutoff.
+
+### Display and typing measurements
+
+These runs used a synthetic native field, DXGI desktop timestamps and one 1920 × 1080 display at 125% scaling and about 60 Hz. Each typing comparison used 72 keys per mode in four blocks with checking off, on, on and off. The disabled blocks made no paragraph read attempts. App tracing covers reported underline paints. The glyph measurements use displayed pixels.
+
+- Before changing the busy animation, the refresh sweep measured 21.960 ms with checking off and 36.748 ms with checking on at the 95th percentile. With the dots held still, the same probe measured 22.306 and 21.676 ms. Ordinary typing measured 21.060 and 21.228 ms. Both runs with the animation change painted 72/72 underlines within 250 ms.
+- The initial 32 ms text capture delay still allowed 33 and 30 reads in two 36-key blocks of six bursts. Sharing the 100 ms check delay reduced that to nine reads in each block, including setup. The first run with the longer delay had a median gap of 80.38 ms between keys. Fewer reads came with a longer wait for the final underline. The 95th percentile went from 159.190 ms to 233.897 ms across those two burst runs.
+- For warm review, two local Wasm workers ran throughout each click test and the separate scripted movement. Earlier in this pass, 22/24 traced and 20/24 untraced clicks were readable within 100 ms. Their 95th percentiles were 104.683 and 111.344 ms. The preceding handoff recorded 158.943 ms and 0/24 with tracing off.
+- The next pair of 24-click tests measured 92.643 ms with tracing off and 105.854 ms with tracing on. They reached 100 ms on 23 and 22 clicks respectively. Every click showed readable wording and returned editor focus. Both runs displayed all 150 scripted positions without missed intervals or coalesced frames.
+- With the 100 ms capture delay, all 180 expected underlines across five comparisons painted within 250 ms. Three burst comparisons exceeded the 5 ms typing overhead target. In one repeat all five enabled samples over 26 ms were the first key after a pause. The fixture replaces the selection with the same six characters each time, which also exercises rechecking unchanged content. A trace showed local checks finishing in about 1 ms near the start of a 320 ms busy animation.
+
+| Before the final animation change | Glyph p95 off / on (ms) | Difference (ms) | Coalesced frames off / on | Underline p95 (ms) |
+| --- | --- | --- | --- | --- |
+| Ordinary | 36.475 / 35.040 | −1.435 | 0 / 1 | 206.889 |
+| Across refresh cycle | 33.164 / 32.065 | −1.099 | 1 / 0 | 212.943 |
+| Six-key bursts | 23.352 / 32.523 | +9.171 | 1 / 1 | 233.897 |
+| Six-key bursts repeated | 21.690 / 31.105 | +9.415 | 1 / 0 | 211.304 |
+| Bursts across refresh cycle | 25.791 / 33.451 | +7.660 | 2 / 1 | 218.889 |
+
+### Results after the final animation change
+
+| Workload | Glyph p95 off / on (ms) | Difference (ms) | Coalesced frames off / on | Underline p95 (ms) |
+| --- | --- | --- | --- | --- |
+| Six-key bursts | 36.483 / 29.705 | −6.778 | 0 / 2 | 197.336 |
+| Six-key bursts repeated | 21.981 / 32.016 | +10.035 | 0 / 0 | 205.681 |
+| Bursts across refresh cycle | 21.090 / 21.306 | +0.216 | 0 / 0 | 212.131 |
+| Single keys across refresh cycle | 21.782 / 22.791 | +1.009 | 0 / 0 | 214.365 |
+
+- All 36 burst pauses produced underlines within 250 ms. The six active blocks made nine or ten field reads each. For the three burst comparisons combined, 216 keys per mode, the difference between the two 95th percentiles fell from 8.418 ms to 1.548 ms. First keys above 26 ms with checking on fell from 13/36 to 1/36. This is a diagnostic comparison on one machine. The repeat exceeded the 5 ms budget even without coalesced frames. Variation in the checking-off measurements makes the size of the effect uncertain.
+- The final single-key sweep recorded all 144 characters and all 72 active underlines within 250 ms. The 95th percentile of scheduling error was 0.785 ms with checking off and 0.650 ms with it on. No frames were coalesced.
+- The last untraced review run reached a 108.219 ms 95th percentile. All 24 clicks produced readable text, 19 within 100 ms, and all 24 dismissals restored editor focus. Two Wasm workers checked 614,019 paragraphs during the load test. The scripted movement displayed all 150 positions with two missed refresh intervals and a 19.072 ms 95th percentile presentation gap. The separate launcher keyboard check passed again. Raw timings and logs remain in ignored `evidence/build/` directories.
+
+### Still open
+
+The 100 ms warm review and 5 ms typing overhead targets need consistent results across sessions and hardware. Longer memory and energy measurements, wakeups, simultaneous live typing and animation, a 120 Hz display, physical monitor changes and spoken screen reader output remain unverified. Live extension permissions, hosted add-ins, other editors, signed-in accounts, managed transport, independent writing samples, signing and deployment remain outside this offline pass.

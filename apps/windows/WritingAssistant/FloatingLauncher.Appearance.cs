@@ -130,7 +130,7 @@ internal sealed partial class FloatingLauncher
             AccessibleRole = AccessibleRole.PushButton;
             AccessibleDescription = "Hover to reveal TypeOn. Click for controls. Drag to adjust its position along the right edge.";
             Cursor = Cursors.Hand;
-            motion.Tick += (_, _) => Animate();
+            motion.Tick += (_, _) => Animate(timerTick: true);
             VisibleChanged += (_, _) => Animate();
         }
 
@@ -171,11 +171,11 @@ internal sealed partial class FloatingLauncher
             Invalidate();
         }
 
-        internal bool SetActivity(int? suggestions, bool pending, bool textChanged, bool reset)
+        internal bool SetActivity(int? suggestions, bool pending, bool textChanged, bool reset, bool draftFocused)
         {
             int? nextCount = suggestions is > 0 ? suggestions : null;
             bool changed = analyzing != pending;
-            if (!changed && nextCount == count && !textChanged && !reset)
+            if (!changed && nextCount == count && !textChanged && !reset && !draftFocused)
                 return false;
             count = nextCount;
             analyzing = pending;
@@ -183,6 +183,8 @@ internal sealed partial class FloatingLauncher
                 activity.Reset();
             if (textChanged)
                 activity.ObserveEdit(Stopwatch.GetElapsedTime(0));
+            else if (draftFocused)
+                activity.ObserveDraftFocus(Stopwatch.GetElapsedTime(0));
             Animate();
             return changed;
         }
@@ -191,18 +193,21 @@ internal sealed partial class FloatingLauncher
 
         internal void SetRevealed(bool value, bool immediate = false)
         {
-            if (Revealed == value && !immediate)
+            if (Revealed == value && (!immediate || revealAmount == (value ? 1 : 0)))
                 return;
             Revealed = value;
+            if (value && count is not null && revealAmount == 1)
+                return;
             Animate(immediate);
         }
 
         private bool MotionEnabled => system.AnimationsEnabled && !SystemInformation.HighContrast;
 
-        private void Animate(bool immediate = false)
+        private void Animate(bool immediate = false, bool timerTick = false)
         {
             var frame = activity.Frame(Stopwatch.GetElapsedTime(0), Visible, Revealed || count is not null,
                 analyzing, MotionEnabled, immediate);
+            bool tileOnly = timerTick && revealAmount == 1 && frame.Reveal == 1;
             analysisPhase = frame.AnalysisPhase;
             string label = frame.Busy ? $"{Text}, analyzing text" : count is int total ? $"{Text}, {SuggestionCount(total)}" : Text;
             if (AccessibleName != label)
@@ -215,7 +220,10 @@ internal sealed partial class FloatingLauncher
             if (frame.NextUpdate > TimeSpan.Zero)
                 motion.Interval = Math.Max(15, (int)Math.Ceiling(frame.NextUpdate.TotalMilliseconds));
             motion.Enabled = frame.NextUpdate > TimeSpan.Zero;
-            Invalidate();
+            if (tileOnly)
+                Invalidate(new Rectangle(0, 0, ClientSize.Width, ScaleDip(IconHeightDip)));
+            else
+                Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs args)
@@ -241,6 +249,11 @@ internal sealed partial class FloatingLauncher
             {
                 var mark = new Rectangle((iconWidth - tile) / 2, (iconRowHeight - tile) / 2, tile, tile);
                 DrawMark(g, mark, ScaleDip(8), Colors, analysisPhase);
+            }
+            if (args.ClipRectangle.Bottom <= iconRowHeight)
+            {
+                g.Restore(slide);
+                return;
             }
             int detailsHeight = Math.Min(Height, ScaleDip(RevealedHeightDip)) - iconRowHeight;
             int labelHeight = Math.Min(detailsHeight, ScaleDip(54));

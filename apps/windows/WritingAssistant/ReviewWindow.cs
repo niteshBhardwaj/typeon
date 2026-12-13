@@ -61,6 +61,8 @@ internal sealed partial class ReviewWindow : Form
             if (!open || activated || pointerInline)
                 return;
             activated = true;
+            if (popup is not null && DocumentOccurrences.Visible)
+                DocumentOccurrences.Update();
             FocusReviewControl();
         };
         Deactivate += (_, _) =>
@@ -161,6 +163,7 @@ internal sealed partial class ReviewWindow : Form
         this.cancelPointerSwitch = cancelPointerSwitch;
         lastDismissedBatch = document?.LastDismissedBatch ?? [];
         ReviewSurface.SuspendLayout();
+        Preview.SuspendLayout();
         ConfigureLauncherActions();
         launcherContextSource = launcherLayout
             ? ContentRedaction.Apply(document?.Source?.Snapshot.Text ?? snapshot.Text, previewRedaction).Text
@@ -213,7 +216,10 @@ internal sealed partial class ReviewWindow : Form
             Place(target, tones.Length, impact is not null);
         if (popup is not null)
             SelectLauncherPage(popupPage, focus: false);
-        ReviewSurface.ResumeLayout(true);
+        // A hidden launcher lays out its children as they become visible.
+        // Avoid measuring the same nested flows twice during a warm open.
+        Preview.ResumeLayout(Visible || popup is null);
+        ReviewSurface.ResumeLayout(Visible || popup is null);
     }
 
     private void FocusReviewControl()
@@ -352,7 +358,15 @@ internal sealed partial class ReviewWindow : Form
             // Keep the borderless dropdown visible and clickable even in that case.
             SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // NOSIZE, NOMOVE, NOACTIVATE
         }
-        RedrawWindow(Handle, 0, 0, 0x0001 | 0x0080 | 0x0100); // INVALIDATE, ALLCHILDREN, UPDATENOW
+        if (popup is not null && DocumentOccurrences.Visible)
+        {
+            // Activation normally paints the list first. In-place refreshes
+            // have no activation event and need to flush the new wording here.
+            if (!activated)
+                DocumentOccurrences.Update();
+        }
+        else
+            RedrawWindow(Handle, 0, 0, 0x0001 | 0x0080 | 0x0100); // INVALIDATE, ALLCHILDREN, UPDATENOW
         trace?.Invoke("ReviewShown");
         if (launcherDock is null && !inline && Preview.Visible && !SystemInformation.HighContrast)
         {

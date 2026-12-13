@@ -78,6 +78,64 @@ public sealed class FocusMonitorTests
     }
 
     [TestMethod]
+    public async Task SelectionAndTextBurstRevokesOldResultsBeforeCapturingOnlyTheLatestDraft()
+    {
+        var draft = new Field(200, "draft", "First draft.");
+        var source = new Source(draft, "editor", 201);
+        var observations = Channel.CreateUnbounded<FocusObservation>();
+        Action<FocusChange>? notify = null;
+        using var monitor = new FocusMonitor((Action<FocusChange> signal) =>
+        {
+            notify = signal;
+            return source;
+        }, OwnProcess, observation => observations.Writer.TryWrite(observation));
+        monitor.Configure(true, []);
+        var initial = await Expect(observations, FocusState.Captured);
+        notify!(FocusChange.Selection);
+        monitor.UseCurrentRevision(initial.Revision, () => Assert.Fail("Old suggestions survived an edit."));
+        draft.ReadOverride = () => "Changed.";
+        notify(FocusChange.Text);
+        draft.ReadOverride = () => "Final draft.";
+        notify(FocusChange.Selection);
+
+        var last = await Expect(observations, FocusState.Captured);
+        Assert.AreEqual(initial.Revision + 3, last.Revision);
+        Assert.AreEqual("Final draft.", last.Paragraph?.Text);
+        Assert.AreEqual(2, draft.ReadCalls);
+        Assert.IsFalse(observations.Reader.TryRead(out _));
+    }
+
+    [TestMethod]
+    public async Task FocusChangeAndDisablingChecksCancelWaitingEditsBeforeProviderAccess()
+    {
+        var draft = new Field(200, "draft", "First draft.");
+        var password = new Field(200, "password", "Hidden.") { IsProtected = true };
+        var source = new Source(draft, "editor", 201);
+        var observations = Channel.CreateUnbounded<FocusObservation>();
+        Action<FocusChange>? notify = null;
+        using var monitor = new FocusMonitor((Action<FocusChange> signal) =>
+        {
+            notify = signal;
+            return source;
+        }, OwnProcess, observation => observations.Writer.TryWrite(observation));
+        monitor.Configure(true, []);
+        await Expect(observations, FocusState.Captured);
+        notify!(FocusChange.Selection);
+        source.SetTarget(password, "editor", 201);
+        notify(FocusChange.Focus);
+        await Expect(observations, FocusState.Protected);
+        Assert.AreEqual(0, password.ReadCalls);
+        source.SetTarget(draft, "editor", 201);
+        notify(FocusChange.Focus);
+        await Expect(observations, FocusState.Captured);
+        notify(FocusChange.Text);
+        monitor.Configure(false, []);
+        await Expect(observations, FocusState.Disabled);
+        Assert.AreEqual(2, draft.ReadCalls);
+        Assert.IsFalse(observations.Reader.TryRead(out _));
+    }
+
+    [TestMethod]
     public async Task WritingSelectionAnchorsStayWithinTheVerifiedFieldAndClearOnProtectedFocus()
     {
         var firstLine = new Rectangle(10, 15, 70, 12);

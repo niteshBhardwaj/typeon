@@ -2,7 +2,9 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$AppPath,
     [string[]]$ExcludedApps,
-    [switch]$WaitForFixtureFocus
+    [switch]$WaitForFixtureFocus,
+    [switch]$SweepInputPhase,
+    [switch]$TypingBursts
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,12 +16,15 @@ $app = if ($AppPath) { (Resolve-Path -LiteralPath $AppPath).Path } else {
 $editor = (Resolve-Path (Join-Path $windowsRoot "WritingAssistant.TestEditor/$runtime/WritingAssistant.TestEditor.exe")).Path
 $run = New-Item -ItemType Directory -Path $OutputDirectory
 $samples = [Collections.Generic.List[object]]::new()
+$burstLength = if ($TypingBursts) { 6 } else { 1 }
 
-function Percentile95($Values) {
-    $ordered = @($Values | Sort-Object)
+function Percentile95($Values, [int]$Count = 0) {
+    $ordered = @($Values | Where-Object { $null -ne $_ } | Sort-Object)
+    # Missing frames cannot be counted as fast samples.
+    $rank = [int][Math]::Ceiling(0.95 * [Math]::Max($Count, $ordered.Count))
     # Windows PowerShell serializes an empty pipeline as {} instead of JSON null.
-    if (!$ordered.Count) { return $null }
-    [Math]::Round($ordered[[int][Math]::Ceiling(0.95 * $ordered.Count) - 1], 3)
+    if (!$rank -or $rank -gt $ordered.Count) { return $null }
+    [Math]::Round($ordered[$rank - 1], 3)
 }
 
 if (Get-Process WritingAssistant -ErrorAction SilentlyContinue) {
@@ -46,6 +51,8 @@ foreach ($mode in 'off', 'on', 'on', 'off') {
         $output = Join-Path $folder 'glyphs.json'
         $editorArguments = '"--latency-fixture={0}"' -f $output
         if ($WaitForFixtureFocus) { $editorArguments += ' --wait-for-foreground' }
+        if ($SweepInputPhase) { $editorArguments += ' --sweep-input-phase' }
+        if ($TypingBursts) { $editorArguments += ' --typing-bursts' }
         $editorProcess = Start-Process -FilePath $editor -ArgumentList $editorArguments -PassThru
         $null = $editorProcess.Handle
         $editorTimeout = if ($WaitForFixtureFocus) { 45000 } else { 30000 }
@@ -64,8 +71,37 @@ foreach ($mode in 'off', 'on', 'on', 'off') {
     }
 
     $glyphs = Get-Content -LiteralPath $output -Raw | ConvertFrom-Json
-    $paint = @(Get-Content -LiteralPath $trace | ForEach-Object {
-        if ($_ -match '\tUnderlinePainted\t' -and $_ -match '\tqpc=(\d+)$') { [long]$Matches[1] }
+    if ($glyphs.frequency -le 0 -or @($glyphs.samples).Count -ne 36) {
+        throw "The editor did not report a complete 36-key run in run $index."
+    }
+    if (($TypingBursts -or $glyphs.burstLength) -and $glyphs.burstLength -ne $burstLength) {
+        throw "Unexpected burst length in run $index. Rebuild the test editor."
+    }
+    $previous = 0
+    $number = 0
+    foreach ($row in $glyphs.samples) {
+        $number++
+        if ($row.number -ne $number -or $row.key -le $previous -or $row.keyReceived -lt $row.key -or
+            $row.editReturned -lt $row.keyReceived -or ($null -ne $row.glyphVisible -and $row.glyphVisible -lt $row.key)) {
+            throw "Invalid input or display timestamp in run $index, sample $number."
+        }
+        if ($SweepInputPhase -and (!$row.phase -or $row.phase.refreshTicks -le 0 -or $row.phase.target -le 0 -or
+            $row.phase.vBlank -le 0 -or $row.phase.slot -ne (($number - 1) * 5 % 12))) {
+            throw "Missing or invalid refresh phase in run $index, sample $number."
+        }
+        $previous = $row.editReturned
+    }
+    $readTimes = @{}
+    $paint = @(foreach ($line in Get-Content -LiteralPath $trace) {
+        if ($line -match '\tTraceDropped\t') { throw 'Timing events were lost.' }
+        if ($line -notmatch '\tqpc=(\d+)$') { continue }
+        $tick = [long]$Matches[1]
+        $fields = $line -split '\t'
+        $revision = $fields[1]
+        if ($fields[2] -eq 'ReadAttempt') { $readTimes[$revision] = $tick }
+        if ($fields[2] -eq 'UnderlinePainted' -and $readTimes.ContainsKey($revision)) {
+            [pscustomobject]@{ Read = $readTimes[$revision]; Painted = $tick }
+        }
     })
     $attempts = @(Select-String -LiteralPath $trace -SimpleMatch "`tReadAttempt`t")
     if ($attempts | Where-Object { ($_.Line -split "`t")[3] -ne $editorProcess.Id }) {
@@ -77,18 +113,32 @@ foreach ($mode in 'off', 'on', 'on', 'off') {
     }
     $ms = 1000 / $glyphs.frequency
     foreach ($row in $glyphs.samples) {
-        $paintTick = $paint | Where-Object { $_ -ge $row.key -and ($_ - $row.key) * $ms -lt 350 } | Select-Object -First 1
+        # Only a pause is expected to produce a mark. Never score the last
+        # key's paint against earlier keystrokes in the same burst.
+        $pause = $row.number % $burstLength -eq 0
+        $mark = if ($pause) {
+            $paint | Where-Object { $_.Read -ge $row.keyReceived -and $_.Painted -ge $_.Read -and
+                ($_.Painted - $row.key) * $ms -lt 350 } | Select-Object -First 1
+        }
         $samples.Add([pscustomobject]@{
             Mode = $mode
             Probe = $glyphs.probe
             Run = $index
             Sample = $row.number
+            Pause = $pause
+            NextKeyMs = $(if (!$pause) { ($glyphs.samples[$row.number].key - $row.key) * $ms })
+            PhaseSlot = $row.phase.slot
+            PhaseErrorMs = $(if ($row.phase) { [Math]::Abs($row.key - $row.phase.target) * $ms } else { $null })
+            ActualPhase = $(if ($row.phase) {
+                $period = $row.phase.refreshTicks
+                ((($row.key - $row.phase.vBlank) % $period + $period) % $period) / $period
+            } else { $null })
             GlyphMs = $(if ($null -ne $row.glyphVisible) { ($row.glyphVisible - $row.key) * $ms })
             UncertaintyMs = $(if ($null -ne $row.glyphVisible) { ($row.glyphVisible - $row.lastUnmatchedCapture) * $ms })
             HostDispatchMs = $(if ($row.keyReceived -ge $row.key) { ($row.keyReceived - $row.key) * $ms })
             HostEditMs = $(if ($row.editReturned -ge $row.key) { ($row.editReturned - $row.key) * $ms })
             CoalescedFrames = $row.coalescedFrames
-            FirstMarkPaintMs = $(if ($null -ne $paintTick) { ($paintTick - $row.key) * $ms })
+            FirstMarkPaintMs = $(if ($mark) { ($mark.Painted - $row.key) * $ms } else { $null })
         })
     }
     [pscustomobject]@{Run = $index; Checking = $mode; Reads = $reads; Display = "$($glyphs.width)x$($glyphs.height)"; DPI = $glyphs.dpi}
@@ -98,18 +148,24 @@ $summary = foreach ($mode in 'off', 'on') {
     $rows = @($samples | Where-Object Mode -eq $mode)
     $glyphs = @($rows | Where-Object { $null -ne $_.GlyphMs })
     $marks = @($rows | Where-Object { $null -ne $_.FirstMarkPaintMs })
+    $pauses = @($rows | Where-Object Pause -eq $true).Count
     [pscustomobject]@{
         Mode = $mode
         Probe = ($rows.Probe | Select-Object -Unique) -join ', '
         Samples = $rows.Count
         Glyphs = $glyphs.Count
-        GlyphP95Ms = Percentile95 $glyphs.GlyphMs
-        GlyphIntervalP95Ms = Percentile95 $glyphs.UncertaintyMs
+        BurstLength = $burstLength
+        NextKeyP95Ms = Percentile95 $rows.NextKeyMs ($rows.Count - $pauses)
+        PhaseSweep = $SweepInputPhase.IsPresent
+        PhaseErrorP95Ms = Percentile95 $rows.PhaseErrorMs $rows.Count
+        GlyphP95Ms = Percentile95 $glyphs.GlyphMs $rows.Count
+        GlyphIntervalP95Ms = Percentile95 $glyphs.UncertaintyMs $rows.Count
         HostDispatchP95Ms = Percentile95 $rows.HostDispatchMs
         HostEditP95Ms = Percentile95 $rows.HostEditMs
         CoalescedFrames = ($rows | Measure-Object -Property CoalescedFrames -Sum).Sum
+        Pauses = $pauses
         PaintedMarks = $marks.Count
-        MarkPaintP95Ms = Percentile95 $marks.FirstMarkPaintMs
+        MarkPaintP95Ms = Percentile95 $marks.FirstMarkPaintMs $pauses
         MarkWithin250Ms = @($marks | Where-Object FirstMarkPaintMs -le 250).Count
     }
 }

@@ -8,14 +8,14 @@ namespace WritingAssistant;
 internal sealed partial class ReviewWindow
 {
     private readonly Panel popupSurface = new() { Visible = false };
-    private readonly Panel popupBody = new() { Dock = DockStyle.Fill, Visible = false };
+    private readonly Panel popupBody = new() { Dock = DockStyle.Fill };
     private readonly Panel popupSuggestions = new() { Dock = DockStyle.Fill };
     private readonly Panel popupPageHost = new() { Dock = DockStyle.Fill };
-    private readonly Panel popupHeader = new() { Dock = DockStyle.Top, Visible = false };
+    private readonly Panel popupHeader = new() { Dock = DockStyle.Top };
     private readonly FlowLayoutPanel popupRail = new()
     {
         Dock = DockStyle.Right, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true,
-        AccessibleName = "TypeOn navigation", Visible = false,
+        AccessibleName = "TypeOn navigation",
     };
     private readonly Label popupTitle = CreateLabel("PopupTitle", "TypeOn");
     private readonly Label popupMark = CreateLabel("PopupMark", "\uE70F");
@@ -131,7 +131,10 @@ internal sealed partial class ReviewWindow
 
     internal void UpdateThemeHint(AppearanceMode mode)
     {
-        popupTheme.AccessibleDescription = $"Current theme: {mode}";
+        string hint = $"Current theme: {mode}";
+        if (popupTheme.AccessibleDescription == hint)
+            return;
+        popupTheme.AccessibleDescription = hint;
         popupHints.SetToolTip(popupTheme, popupTheme.AccessibleDescription);
     }
 
@@ -188,11 +191,10 @@ internal sealed partial class ReviewWindow
         launcherCategory = "";
         UpdateThemeHint(next.GetAppearance());
         popupPage = LauncherDestination.Suggestions;
-        popupTitle.Text = "TypeOn";
         launcherDock = next.Anchor;
         popupEmpty.Text = "No suggestions in the current draft.";
         Text = "TypeOn Floating Popup";
-        popupSurface.Visible = popupHeader.Visible = popupRail.Visible = popupBody.Visible = true;
+        popupSurface.Visible = true;
     }
 
     public nint LauncherHandle => Handle;
@@ -203,6 +205,7 @@ internal sealed partial class ReviewWindow
     public void ShowLauncherShell(LauncherPopup next, Action afterEntrance)
     {
         BeginLauncherPopup(next);
+        popupTitle.Text = "TypeOn";
         popupNeedsActivation = true;
         launcherAfterEntrance = afterEntrance;
         ReviewSurface.Visible = popupPageHost.Visible = popupEmptyView.Visible = false;
@@ -319,7 +322,7 @@ internal sealed partial class ReviewWindow
         popupRefreshing = false;
         popupNeedsActivation = false;
         launcherAfterEntrance = null;
-        popupSurface.Visible = popupHeader.Visible = popupRail.Visible = popupBody.Visible = false;
+        popupSurface.Visible = false;
         launcherDock = null;
         // Prepare selects the next layout. Avoid reparenting every child
         // control twice between consecutive launcher reviews.
@@ -351,7 +354,10 @@ internal sealed partial class ReviewWindow
     private void FocusPopupPage()
     {
         if (popupPage == LauncherDestination.Suggestions && open && DocumentOccurrences.Visible)
-            DocumentOccurrences.Focus();
+        {
+            if (!DocumentOccurrences.Focused)
+                DocumentOccurrences.Focus();
+        }
         else
             popupIcons[popupPage].Focus();
     }

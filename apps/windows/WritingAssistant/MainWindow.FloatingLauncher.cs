@@ -82,6 +82,7 @@ public sealed partial class MainWindow
         int? count = null;
         bool analyzing = false;
         bool textChanged = false;
+        bool draftFocused = false;
         bool resetActivity = lastLauncherDraft is { } last &&
             (!CanInspectApps || !FloatingLauncher.IsForeground(last.Field.Window.Handle));
         if (resetActivity)
@@ -93,7 +94,10 @@ public sealed partial class MainWindow
             {
                 bool sameField = lastLauncherDraft is { } prior && SameReviewedField(prior, paragraph);
                 resetActivity |= lastLauncherDraft is not null && !sameField;
-                textChanged = sameField ? lastLauncherDraft!.Text != paragraph.Text : paragraph.Text.Length > 0;
+                // Returning from review reveals the launcher without starting
+                // a second typing animation for text that was already there.
+                textChanged = sameField && lastLauncherDraft!.Text != paragraph.Text;
+                draftFocused = !sameField && paragraph.Text.Length > 0;
                 lastLauncherDraft = paragraph;
                 analyzing = paragraphChecks.IsPending((ulong)paragraph.Revision, writingSnapshot.Version) ||
                     notepadUnderlineCheck is not null || floatingDocumentCheck == reviewRequest;
@@ -102,7 +106,7 @@ public sealed partial class MainWindow
                 canReview && candidate is { } current && (!ChecksNotepadDocument(current.Snapshot, target) ||
                     notepadParagraphCountRevision == current.Snapshot.Revision) ? current.Suggestions.Length : null;
         }
-        floatingLauncher.Update(count, analyzing, textChanged, resetActivity);
+        floatingLauncher.Update(count, analyzing, textChanged, resetActivity, draftFocused);
     }
 
     private void OpenFloatingReview(Rectangle anchor)

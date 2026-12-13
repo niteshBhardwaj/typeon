@@ -43,6 +43,10 @@ internal enum FocusChange { Reset, Focus, Selection, Text }
 public sealed class FocusMonitor : IDisposable
 {
     private const int BoundsRefreshMilliseconds = 100;
+    // Use the paragraph checker's quiet period for capture too. An earlier
+    // UIA read can block the editor just as the next character arrives.
+    private const int EditQuietMilliseconds = 100;
+    private long? pendingEditAt;
     private readonly object gate = new();
     private readonly AutoResetEvent pending = new(false);
     private readonly Func<Action<FocusChange>, IFocusSource> openSource;
@@ -187,6 +191,11 @@ public sealed class FocusMonitor : IDisposable
             // Notepad can send focus or text notifications while moving the caret. Recheck
             // the editor and the document before replacing its already verified marks.
             bool keepNotepad = underlineRequest?.NotepadEditor is not null && change != FocusChange.Reset;
+            // Revoke the old revision immediately. Let the host finish a burst
+            // of selection and text events before asking it for new content.
+            // Retained Notepad marks require immediate revalidation.
+            pendingEditAt = policy.Enabled && !keepNotepad && change is FocusChange.Text or FocusChange.Selection
+                ? Stopwatch.GetTimestamp() : null;
             if (keepNotepad)
             {
                 underlineRequest = underlineRequest! with { Revision = revision };
@@ -211,13 +220,29 @@ public sealed class FocusMonitor : IDisposable
                 bool signaled = pending.WaitOne(tracked is null && !retryNotepadCapture ? Timeout.Infinite : BoundsRefreshMilliseconds);
                 Policy currentPolicy;
                 long currentRevision;
-                lock (gate)
+                while (true)
                 {
-                    if (stopped)
-                        break;
-                    signaled |= pending.WaitOne(0);
-                    currentPolicy = policy;
-                    currentRevision = revision;
+                    int remaining;
+                    lock (gate)
+                    {
+                        if (stopped)
+                            return;
+                        signaled |= pending.WaitOne(0);
+                        currentPolicy = policy;
+                        currentRevision = revision;
+                        if (currentRevision == refreshedRevision || pendingEditAt is not { } start)
+                            break;
+                        remaining = EditQuietMilliseconds - (int)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                        if (remaining <= 0)
+                        {
+                            pendingEditAt = null;
+                            break;
+                        }
+                    }
+                    pending.WaitOne(remaining);
+                    // A focus switch, policy update or shutdown interrupts the
+                    // wait even when the previous host is still sending edits.
+                    signaled = true;
                 }
 
                 if (signaled)

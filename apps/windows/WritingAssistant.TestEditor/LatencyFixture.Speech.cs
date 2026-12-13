@@ -26,8 +26,15 @@ internal sealed partial class LatencyFixture
             OpenReview(host, owner, reviewKeyboard);
             nint card = await WaitForReview(owner);
             await Task.Delay(1700);
+            byte[][]? initialRows = reviewKeyboard ? null : ReadLauncherRows(card);
             SendKey(card, 0x28); // Down to the spelling issue.
             await Task.Delay(1500);
+            if (initialRows is not null)
+            {
+                var changed = ReadLauncherRows(card);
+                if (MatchesColors(initialRows[0], changed[0]) || MatchesColors(initialRows[1], changed[1]))
+                    throw new InvalidOperationException("Moving the selection did not update both suggestion rows.");
+            }
             SendKey(card, 0x09); // Tab to its alternatives.
             await Task.Delay(1200);
             SendKey(card, 0x28, 0x12); // Alt+Down opens the list.
@@ -73,6 +80,19 @@ internal sealed partial class LatencyFixture
             if (GetForegroundWindow() == host || GetForegroundWindow() == ReviewWindow(owner))
                 SetCursorPos(cursor.X, cursor.Y);
         }
+    }
+
+    private static byte[][] ReadLauncherRows(nint card)
+    {
+        var rows = new byte[2][];
+        for (int index = 0; index < rows.Length; index++)
+        {
+            EnsureForeground(card);
+            var area = ReviewContentArea(card, index);
+            rows[index] = CopyGlyph(area);
+            FindTextBoundaries(area.Width, rows[index]);
+        }
+        return rows;
     }
 
     private static void OpenReview(nint host, int owner, bool keyboard)

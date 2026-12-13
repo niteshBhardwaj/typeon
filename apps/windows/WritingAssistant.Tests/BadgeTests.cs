@@ -84,6 +84,58 @@ public sealed class BadgeTests
     }
 
     [TestMethod]
+    public void ReturningToADraftShowsTheLauncherWithoutSimulatingTyping()
+    {
+        var activity = new LauncherActivity();
+        activity.ObserveEdit(TimeSpan.Zero);
+        activity.Reset();
+        var now = TimeSpan.FromMilliseconds(200);
+        activity.ObserveDraftFocus(now);
+        var idle = activity.Frame(now, visible: true, pinned: false, pending: false, motion: true, immediate: true);
+        Assert.AreEqual(new LauncherFrame(1, null, false, TimeSpan.FromSeconds(4.5)), idle);
+        Assert.AreEqual(TimeSpan.Zero, activity.Remaining(now + TimeSpan.FromSeconds(4.5)));
+        Assert.IsTrue(activity.Frame(now, visible: true, pinned: false, pending: true, motion: true).Busy);
+        activity.ObserveEdit(now);
+        Assert.IsTrue(activity.IsTyping(now + TimeSpan.FromMilliseconds(900)));
+    }
+
+    [TestMethod]
+    public void TypingHoldsTheBusyDotsStillAndALongCheckRestartsThemAfterThePause()
+    {
+        var activity = new LauncherActivity();
+        activity.ObserveEdit(TimeSpan.Zero);
+        LauncherFrame Frame(int ms, bool pending) => activity.Frame(TimeSpan.FromMilliseconds(ms),
+            visible: true, pinned: true, pending: pending, motion: true);
+        Assert.AreEqual(TimeSpan.FromMilliseconds(15), Frame(0, true).NextUpdate);
+        Assert.AreEqual(new LauncherFrame(1, 0, true, TimeSpan.FromMilliseconds(700)), Frame(300, false));
+        activity.ObserveEdit(TimeSpan.FromMilliseconds(400));
+        Assert.AreEqual(new LauncherFrame(1, 0, true, TimeSpan.FromMilliseconds(600)), Frame(800, true));
+        var running = Frame(1400, true);
+        Assert.IsTrue(running.Busy && running.AnalysisPhase > 0);
+        Assert.AreEqual(TimeSpan.FromMilliseconds(15), running.NextUpdate);
+        Assert.AreEqual(new LauncherFrame(1, null, false, TimeSpan.Zero), Frame(1600, false));
+    }
+
+    [TestMethod]
+    public void LocalCheckFinishingBeforeTheFirstTickDoesNotStartAnAnimationAfterCompletion()
+    {
+        var activity = new LauncherActivity();
+        LauncherFrame Frame(int ms, bool pending) => activity.Frame(TimeSpan.FromMilliseconds(ms),
+            visible: true, pinned: true, pending: pending, motion: true);
+        Frame(0, false);
+        Frame(300, false);
+        Assert.IsTrue(Frame(400, true).Busy);
+        Assert.AreEqual(new LauncherFrame(1, null, false, TimeSpan.Zero), Frame(402, false));
+
+        Frame(500, true);
+        Assert.IsGreaterThan(0f, Frame(515, true).AnalysisPhase.GetValueOrDefault());
+        var finishing = Frame(540, false);
+        Assert.IsFalse(finishing.Busy);
+        Assert.IsGreaterThan(0f, finishing.AnalysisPhase.GetValueOrDefault());
+        Assert.AreEqual(new LauncherFrame(1, null, false, TimeSpan.Zero), Frame(820, false));
+    }
+
+    [TestMethod]
     public void StaticLauncherRetiresQuickChecksAndWakesOnlyAtStateChanges()
     {
         var activity = new LauncherActivity();
