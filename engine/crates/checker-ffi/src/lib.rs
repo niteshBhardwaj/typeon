@@ -197,9 +197,10 @@ mod tests {
 
     #[test]
     fn guide_resolves_overlaps_before_converting_utf16_offsets() {
-        let fixture: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../fixtures/style-guides/task-39.json"))
-                .unwrap();
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/style-guides/task-39.json"
+        ))
+        .unwrap();
         let mut request: serde_json::Value =
             serde_json::from_str(include_str!("../../../../fixtures/agreement.json")).unwrap();
         let request = &mut request["request"];

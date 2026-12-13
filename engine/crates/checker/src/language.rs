@@ -351,8 +351,8 @@ fn detect(text: &str) -> Option<Language> {
             | "took" | "bought" | "saw" | "can" | "won't" | "isn't" | "you'll" | "we'll"
             | "it's" | "we've" | "they've" | "you've" | "youre" | "didnt" | "didn't" | "doesnt"
             | "aren't" | "wasn't" | "weren't" | "hasn't" | "haven't" | "hadn't" | "couldn't"
-            | "shouldn't" | "wouldn't" | "mustn't" | "mightn't" | "needn't"
-            | "could've" | "should've" | "would've" | "might've" | "must've" => [2, 0, 0],
+            | "shouldn't" | "wouldn't" | "mustn't" | "mightn't" | "needn't" | "could've"
+            | "should've" | "would've" | "might've" | "must've" => [2, 0, 0],
             "left" | "arrived" | "sent" | "received" | "finished" | "agreed" | "dont" | "lets"
             | "he" | "cant" | "am" | "an" | "been" | "here" | "there" | "later" | "then"
             | "take" | "give" | "bring" | "these" | "those" | "great" | "said" | "asked"

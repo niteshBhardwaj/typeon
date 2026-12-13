@@ -9,17 +9,28 @@ use crate::{
 fn negative_auxiliary(word: &str) -> bool {
     matches!(
         word,
-        "didn't" | "didnt"
-            | "doesn't" | "doesnt"
-            | "don't" | "dont"
-            | "can't" | "cant"
-            | "couldn't" | "couldnt"
-            | "wouldn't" | "wouldnt"
-            | "won't" | "wont"
-            | "shouldn't" | "shouldnt"
-            | "mustn't" | "mustnt"
-            | "mightn't" | "mightnt"
-            | "needn't" | "neednt"
+        "didn't"
+            | "didnt"
+            | "doesn't"
+            | "doesnt"
+            | "don't"
+            | "dont"
+            | "can't"
+            | "cant"
+            | "couldn't"
+            | "couldnt"
+            | "wouldn't"
+            | "wouldnt"
+            | "won't"
+            | "wont"
+            | "shouldn't"
+            | "shouldnt"
+            | "mustn't"
+            | "mustnt"
+            | "mightn't"
+            | "mightnt"
+            | "needn't"
+            | "neednt"
     )
 }
 
@@ -162,7 +173,16 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
         if (negative_auxiliary(left)
             || matches!(
                 left,
-                "did" | "does" | "do" | "can" | "could" | "will" | "would" | "should" | "must" | "might"
+                "did"
+                    | "does"
+                    | "do"
+                    | "can"
+                    | "could"
+                    | "will"
+                    | "would"
+                    | "should"
+                    | "must"
+                    | "might"
             ))
             && matches!(right, "he" | "she" | "it" | "we" | "i" | "they" | "you")
             && (inverted
@@ -313,7 +333,13 @@ fn agreement(
     }
 
     let subject = subject.lower.as_str();
-    let contracted = |straight, curly| if verb.text.contains('’') { curly } else { straight };
+    let contracted = |straight, curly| {
+        if verb.text.contains('’') {
+            curly
+        } else {
+            straight
+        }
+    };
     let verb = verb.lower.as_str();
     // Match negative auxiliaries without changing an apostrophe’s style.
     let singular = matches!(subject, "he" | "she" | "it");

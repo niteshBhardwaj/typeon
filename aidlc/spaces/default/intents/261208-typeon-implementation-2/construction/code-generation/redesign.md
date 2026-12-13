@@ -228,3 +228,26 @@ The separate source audit parsed 193 C# files, 26 PowerShell scripts, 12 Windows
 Rust, Cargo, rustfmt, the release Wasm, the .NET SDK and the citation service dependency were unavailable locally. No dependencies were downloaded. The new Rust rules and tests have not been compiled or run. In an equipped offline checkout, run Rust formatting and tests, rebuild the native and Wasm checker and companion packages, then run parity, packaged examples, accuracy and latency evaluations. There is no new accuracy score or measured Rust speedup.
 
 The Windows application build, integrated test suite, UI automation, local QA server and deployment remain on hold. Native interop, actual rendering and animation, screen reader output, keyboard navigation, live editing and Undo, installed add-ins, real accounts and guide transport still need verification. The isolated runs used no network, live editor or user document.
+
+## Windows build and launch repair on 13 December 2026
+
+Continued from `e0428fd`. The user authorized official tool and dependency downloads, installation and a local build test. This supersedes the earlier build hold for this pass. The initial developer executable was absent. The launchers could not find the .NET SDK or Rust. The native build then exposed missing Microsoft linker and CRT libraries.
+
+### Implemented
+
+- Installed the .NET 10.0.405 SDK including Windows Desktop 10.0.16, Rust and Cargo 1.100.1, rustfmt and the Wasm target for the current user. Prepared the x64 MSVC 14.44 linker and CRT and Windows SDK 10.0.26100.9457 import libraries under the user's local TypeOn build tools directory. Restored NuGet dependencies for eight solution projects and the locked Rust dependencies. No machine-wide PATH change or installer deployment was required.
+- Both root command files use Git Bash. Errors stay visible when launched without arguments from Explorer. The shell scripts now share per-user tool discovery, check the SDK and Rust commands, support cached offline builds, verify the desktop runtime, and report early nonzero exits. Use `--` to forward app options. `START-HERE.md` lists the commands and prerequisites.
+- Applied rustfmt to the previous checker changes. The rules, examples and evaluation labels are unchanged.
+
+### Verified locally
+
+- The normal Windows Release x64 build worked from outside the repository. A non-incremental offline build recompiled the native DLL after removing the checker package's generated Release output. Direct Git Bash offline builds also passed. Final builds had zero warnings and zero errors. The app and test copies of the checker matched the Cargo DLL by SHA-256.
+- The read-only checks passed in both shells. Missing tools, a missing desktop runtime and stale Rust source returned status 1. Invalid or conflicting launch options returned 2. The offline run command detected stale source, rebuilt and started a responding TypeOn window. Git Bash launch followed by a second command-file launch reused the same process. Checks used disposable profiles with checking off and closed the test processes.
+- **219 Windows tests** passed, including real native DLL interop. Excluded the account, inference, connector, snippet import, shared draft, organization guide and content policy test classes that exercise services. **44 Rust tests** passed, including 1,308 equal native and Wasm responses. Rust formatting passed.
+- Rebuilt Chromium, Firefox, Word and Docs packages offline. Each packaged checker matched the release Wasm hash and passed **178 examples in each of two language modes**. **182 JavaScript tests** passed with the network guard, including the packaged checker and real Wasm cases.
+- The synthetic evaluations passed 358 multilingual cases, 37 delivery cases and 66 brand assessments. English exact-span results in both default and automatic modes were 88/89 on the original set and 46/48 on transfer, with one additional prediction on each. Final wording matched 86/88 and 47/48 respectively. Differences remain on `pu-26`, `pu-27` and `transfer-punctuation-6`. Style matched 20/21 labeled spans and 21/21 wording results. These are regression sets.
+- In one local run with Node 24.13.0, release Wasm median and p95 times were 0.16 and 0.22 ms for the short paragraph, 4.01 and 9.60 ms for repeated typos and 8.19 and 9.53 ms for mixed edits. There is no same-machine before-and-after comparison. Local logs and evaluation reports are under ignored `evidence/build/`.
+
+### Remaining verification
+
+Startup and process responsiveness were checked. Visual layout and motion, screen readers, keyboard interactions, live editing and Undo, installed companion hosts, account and guide transport, and the service-backed tests still need verification. No desktop UI automation, QA server, signing, publishing or deployment was performed.

@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-mode=${1:-}
-if (( $# > 1 )) || [[ -n "$mode" && "$mode" != --build && "$mode" != --check ]]; then
-    printf 'Usage: bash run-typeon.sh [--build | --check]\n' >&2
+mode=
+build_args=()
+usage() {
+    printf 'Usage: bash run-typeon.sh [--build | --check] [--offline] [-- app options]\n' >&2
     exit 2
-fi
+}
+while (( $# )); do
+    case "$1" in
+        --build|--check) [[ -z "$mode" ]] || usage; mode=$1 ;;
+        --offline) build_args=(--offline) ;;
+        --) [[ "$mode" != --check ]] || usage; shift; break ;;
+        *) usage ;;
+    esac
+    shift
+done
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 output='apps/windows/WritingAssistant/bin/Release/net10.0-windows10.0.19041.0/win-x64'
@@ -51,13 +61,27 @@ check_current() {
 }
 
 if [[ "$mode" == --check ]]; then
-    check_current || exit 1
+    source ./apps/windows/typeon-env.sh
+    if ! check_current; then
+        typeon_build_tools || exit 1
+        printf 'Run Build-TypeOn.cmd to rebuild the desktop app.\n' >&2
+        exit 1
+    fi
+    typeon_desktop_runtime
     printf 'TypeOn developer build is current.\n'
     exit 0
 fi
 if [[ "$mode" == --build ]] || ! check_current; then
-    bash ./build-typeon.sh
+    "$BASH" ./build-typeon.sh "${build_args[@]}"
     check_outputs || exit 1
 fi
 
-nohup "$app" </dev/null >/dev/null 2>&1 &
+source ./apps/windows/typeon-env.sh
+typeon_desktop_runtime
+nohup "$app" "$@" </dev/null >/dev/null 2>&1 &
+pid=$!
+# Catch immediate loader failures without blocking the shell for the entire session.
+sleep 2
+if ! kill -0 "$pid" 2>/dev/null; then
+    wait "$pid" || { printf 'TypeOn exited during startup (code %s). Check the .NET 10 Desktop Runtime and build output.\n' "$?" >&2; exit 1; }
+fi

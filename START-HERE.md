@@ -4,13 +4,27 @@ For [isolated offline checks](apps/qa/README.md), use the local Node and PowerSh
 
 ## Build and test the current checkout
 
-Double-click [Run-TypeOn.cmd](Run-TypeOn.cmd) in File Explorer, or run `bash ./run-typeon.sh` in Git Bash. It checks the desktop components and Rust engine against their respective build outputs and rebuilds if files are stale or missing. TypeOn starts at the right edge of the screen. Click the floating icon to open it. Use `bash ./run-typeon.sh --build` to explicitly build before launch.
+Double-click [Run-TypeOn.cmd](Run-TypeOn.cmd) in File Explorer. It checks the desktop app and the Rust checker, rebuilds missing or outdated outputs, and starts TypeOn. Click the floating icon at the right edge of the screen to open it. Opening TypeOn again brings the same profile's workspace forward. Double-click [Build-TypeOn.cmd](Build-TypeOn.cmd) to build without launching.
 
-For a read-only check, run `bash ./run-typeon.sh --check`. It reports the first missing, empty or stale output and exits with status 1 when a build is needed. It never launches TypeOn or starts a build. Opening TypeOn a second time brings the existing profile's workspace forward.
+Use these commands from the repository root. The Windows wrappers use Git for Windows. In a terminal, choose **Git Bash** for the shell scripts.
 
-To build without opening TypeOn, double-click [Build-TypeOn.cmd](Build-TypeOn.cmd) or run `bash ./build-typeon.sh` in Git Bash.
+| Action | PowerShell or Command Prompt | Git Bash |
+| --- | --- | --- |
+| Check SDK, Cargo and rustc availability | `.\Build-TypeOn.cmd --check` | `bash ./build-typeon.sh --check` |
+| Check built files, freshness and desktop runtime | `.\Run-TypeOn.cmd --check` | `bash ./run-typeon.sh --check` |
+| Build with dependencies already restored | `.\Build-TypeOn.cmd --offline` | `bash ./build-typeon.sh --offline` |
+| Build and launch with cached dependencies | `.\Run-TypeOn.cmd --build --offline` | `bash ./run-typeon.sh --build --offline` |
+| Open the writing desk or first-use sample | `.\Run-TypeOn.cmd -- --write` | `bash ./run-typeon.sh -- --write` |
 
-From the Git root, use PowerShell with the .NET 10 SDK, Rust MSVC toolchain, and Windows SDK installed.
+Both `--check` commands exit without building or launching. A successful SDK check only confirms the listed tools. The build itself verifies the native linker and SDK libraries. If the initial restore is missing, run `.\Build-TypeOn.cmd` with access to NuGet and crates.io. Use `--offline` after that to skip .NET restore and keep Cargo offline. This flag applies to the build. TypeOn's own checking and connected features retain their settings. Arguments after `--` go to the app.
+
+### Windows prerequisites
+
+Use Windows x64, Git for Windows, the .NET 10 SDK with the Windows Desktop runtime, Rust for `x86_64-pc-windows-msvc`, the Visual C++ x64 build tools and Windows SDK. If linking fails on `link.exe` or `msvcrt.lib`, check the C++ workload and the Windows SDK. If a running copy locks the output files, quit TypeOn from the tray before rebuilding.
+
+The launchers recognize the per-user `%USERPROFILE%\.dotnet` and `%USERPROFILE%\.cargo\bin` directories. They also support an extracted Microsoft toolset under `%LOCALAPPDATA%\TypeOn\BuildTools` alongside a standard Visual Studio installation. They set paths for the command and its children only. To reuse those paths for manual commands in Git Bash, run `source ./apps/windows/typeon-env.sh` from the repository root.
+
+For manual builds and the full test suite, use PowerShell with the tools on its path and the native build environment available. The full suite includes local service tests.
 
 ```powershell
 dotnet build .\apps\windows\TypeOn.slnx -c Release -p:Platform=x64
