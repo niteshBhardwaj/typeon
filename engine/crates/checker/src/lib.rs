@@ -255,7 +255,7 @@ fn english_edits(
     let mut edits = Vec::new();
     context::check(text, &words, preferences, &mut edits);
     if preferences.grammar {
-        grammar::check(text, &words, dialect, &mut edits);
+        grammar::check(text, &words, dialect, preferences.punctuation, &mut edits);
     }
     if preferences.spelling {
         spelling::check(
@@ -531,7 +531,11 @@ mod tests {
                     );
                     output.splice(edit.start..edit.end, edit.replacements[0].encode_utf16());
                 }
-                assert_eq!(String::from_utf16(&output).unwrap(), expected, "{text}");
+                assert_eq!(
+                    String::from_utf16(&output).unwrap(),
+                    expected,
+                    "{mode:?}: {text}"
+                );
                 if text != expected {
                     let mut corrected = request(expected);
                     corrected.language_mode = mode.map(str::to_owned);
@@ -585,6 +589,52 @@ mod tests {
                 });
                 assert!(analyze(snapshot).unwrap().suggestions.is_empty(), "{text}");
             }
+        }
+    }
+
+    #[test]
+    fn question_agreement_respects_preferences_and_skips_ambiguous_subjects() {
+        let mut snapshot = request("It is late. do she need help?");
+        snapshot.preferences = Some(CheckerPreferences {
+            punctuation: false,
+            ..Default::default()
+        });
+        let result = analyze(snapshot).unwrap();
+        assert_eq!(result.suggestions.len(), 1);
+        assert_eq!(result.suggestions[0].replacements[0], "does");
+        for (text, word) in [
+            ("Why dont he know?", "dont"),
+            ("Why doesnt they call?", "doesnt"),
+            ("Why havent she replied?", "havent"),
+            ("Why isnt they ready?", "isnt"),
+        ] {
+            for (grammar, punctuation, personal_words) in [
+                (false, true, vec![]),
+                (true, false, vec![]),
+                (true, true, vec![word.to_owned()]),
+            ] {
+                let mut snapshot = request(text);
+                snapshot.preferences = Some(CheckerPreferences {
+                    grammar,
+                    punctuation,
+                    personal_words,
+                    ..Default::default()
+                });
+                assert!(analyze(snapshot).unwrap().suggestions.is_empty(), "{text}");
+            }
+        }
+        for text in [
+            "I wonder where are she and her sister going.",
+            "She wrote “Are he ready?” as an example.",
+            "Are `x` he ready?",
+            "Do she\nlike music?",
+            "Were it not for the delay, would he be here?",
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                !result.suggestions.iter().any(|s| s.category == "grammar"),
+                "{text}"
+            );
         }
     }
 

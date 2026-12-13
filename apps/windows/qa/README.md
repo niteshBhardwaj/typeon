@@ -16,7 +16,7 @@ foreach ($theme in 'Light','Dark','System') {
 
 The test editor runs the local checker and applies a correction to the second repeated word after an emoji. It checks the Windows Undo buffer, stale snapshots, duplicate dispatch and protected fields in its own controls. Starting the fixture with a hidden window can prevent focus and invalidate the check.
 
-The draft review script opens an isolated TypeOn profile with external checking disabled. It checks the sample, resize controls when available, filter counts and focus, dismiss and restore actions, native draft Undo and Redo, live checking, settings navigation and local validation of incomplete credentials. Its automation queries only the process it launched.
+The draft review script opens an isolated TypeOn profile with external checking disabled. It checks the sample, resize controls when available, filter counts and focus, dismiss and restore actions, native draft Undo and Redo, live checking, settings navigation and local validation of incomplete credentials. It also checks that accepting both suggestions in “It is late. do she needs help?” produces “It is late. Does she need help?” and that one Undo restores the original. Its automation queries only the process it launched.
 
 ## Timing checks
 

@@ -390,12 +390,16 @@ fn detect(text: &str) -> Option<Language> {
     }
     // Connected pronouns and contractions can identify short English replies.
     // Require a matching English verb or predicate, even for two-word replies.
-    if scores[1] == 0
+    if scores[0] < 3
+        && scores[1] == 0
         && scores[2] == 0
-        && tokens.windows(2).any(|pair| {
+        && tokens.windows(2).enumerate().any(|(index, pair)| {
             let (a, b) = (&pair[0], &pair[1]);
             crate::text::horizontal(&text[a.end..b.start])
                 && ((a.lower == "i" && crate::punctuation::pronoun_context(&b.lower))
+                    || (matches!(a.lower.as_str(), "do" | "am" | "has")
+                        && crate::grammar::direct_question(text, &tokens, index))
+                    || crate::context::question_contraction(text, &tokens, index)
                     || (a.lower == "great" && matches!(b.lower.as_str(), "news" | "work"))
                     || (a.start == 0
                         && matches!(a.lower.as_str(), "lets" | "let's")
@@ -408,7 +412,7 @@ fn detect(text: &str) -> Option<Language> {
                         && matches!(b.text, "raining" | "snowing" | "been" | "not" | "a" | "an")))
         })
     {
-        scores[0] = scores[0].max(3);
+        scores[0] = 3;
     }
     let extra = additional_scores(&tokens);
     // A lone weak marker is ambiguous across languages. Require corroboration

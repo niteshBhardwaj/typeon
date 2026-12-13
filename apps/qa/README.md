@@ -70,6 +70,14 @@ The packaged panes use synthetic Office and Apps Script data. The page simulates
 
 Live host permissions, system display scaling and screen reader speech require separate testing.
 
+## Unpacked Edge companion
+
+After the offline browser build, use Node 24, the same Playwright Core installation and an installed Edge. From the repository root run `node apps/qa/verify-extension.mjs`. This check defaults to `msedge`. An override in `TYPEON_BROWSER` must support loading unpacked extensions from the command line.
+
+The first temporary profile loads the unmodified Chromium package. It checks that the worker starts without granted sites, registered scripts or saved settings. The second profile loads a disposable copy. Its manifest replaces optional site permissions with access only to `http://127.0.0.1/*`. The bundled scripts and Wasm are unchanged. Playwright supplies two synthetic pages at different ports without a server. The test opens the extension popup as a page, enables checking, applies a correction with the keyboard, uses native Undo and verifies the worker denies access on the other port and after exclusion.
+
+This test leaves the packaged manifest and normal browser profile alone. Accepting or denying the browser's permission prompt and opening the popup from the toolbar still need an interactive check.
+
 ## Full local JavaScript suite
 
 The full suite adds the packaged checker, citation formatting and service tests to the isolated subset above. The service tests use temporary local HTTP listeners, synthetic documents, test keys and stub models. The loopback guard requires explicit `127.0.0.1` addresses for Node fetch, TCP connections and listeners. Use the isolated suite above if all listeners must be disabled.

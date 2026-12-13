@@ -21,6 +21,12 @@ After building the Release solution, run the live sync smoke test in PowerShell 
 .\services\preferences-sync\Test-Sync.ps1 -DataDirectory .\sync-smoke-data
 ```
 
+To include the desktop client and guide management commands, use PowerShell 7 with .NET 10 and point to the Release application directory. The test runs on loopback with temporary keys and two synthetic accounts. It publishes a fixture guide, restarts the service, checks the stored text from the reader account, then verifies an update and rollback against the version history. Use a fresh data directory for every run.
+
+```powershell
+.\services\preferences-sync\Test-Sync.ps1 -DataDirectory .\desktop-sync-smoke-data -DesktopDirectory .\apps\windows\WritingAssistant\bin\Release\net10.0-windows10.0.19041.0\win-x64
+```
+
 ## Shared drafts
 
 Set `DraftSharing__Accounts__<id>` to a group ID for each provisioned personal account that can use shared drafts. Account IDs and group IDs use lowercase letters, digits, hyphens and underscores. Use the same group ID for users who may collaborate. Accounts with a managed policy cannot use the personal sharing routes.

@@ -143,6 +143,14 @@ try {
     Find-ReviewControl Result 'No suggestions found' | Out-Null
     $editor = (Find-ReviewControl Sample).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
     if ($editor.Current.Value.Trim() -ne 'Please attach the invoice. The files are ready.') { throw 'Unexpected edited draft.' }
+    $editor.SetValue('It is late. do she needs help?')
+    Find-ReviewControl Result '2 suggestions' | Out-Null
+    Invoke-ReviewControl AcceptAllSampleSuggestions
+    Find-ReviewControl Result 'No suggestions found' | Out-Null
+    if ($editor.Current.Value.Trim() -cne 'It is late. Does she need help?') { throw 'Question edits did not compose.' }
+    Invoke-ReviewControl UndoDraft
+    Find-ReviewControl Result '2 suggestions' | Out-Null
+    if ($editor.Current.Value.Trim() -cne 'It is late. do she needs help?') { throw 'Question edits did not undo together.' }
     $editor.SetValue('We was ready.')
     Find-ReviewControl Result '1 suggestion' | Out-Null
     Invoke-ReviewControl OpenPreferences

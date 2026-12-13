@@ -34,8 +34,15 @@ fn negative_auxiliary(word: &str) -> bool {
     )
 }
 
-pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<Edit>) {
+pub fn check(
+    text: &str,
+    words: &[Word<'_>],
+    dialect: Dialect,
+    punctuation: bool,
+    edits: &mut Vec<Edit>,
+) {
     let mut possible_subjunctive = false;
+    let has_question = text.contains('?');
     for (index, pair) in words.windows(2).enumerate() {
         let [first, second] = pair else {
             unreachable!()
@@ -161,6 +168,39 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
 
         let embedded = embedded_question(text, words, index);
         let inverted = embedded.is_some();
+        let question = has_question
+            && !inverted
+            && matches!(
+                left,
+                "do" | "does"
+                    | "did"
+                    | "don't"
+                    | "doesn't"
+                    | "didn't"
+                    | "am"
+                    | "is"
+                    | "are"
+                    | "was"
+                    | "were"
+                    | "isn't"
+                    | "aren't"
+                    | "wasn't"
+                    | "weren't"
+                    | "has"
+                    | "have"
+                    | "hasn't"
+                    | "haven't"
+            )
+            && direct_question(text, words, index);
+        if question && let Some(correct) = agreement(second, first, false, text, false) {
+            edits.push(Edit::one(
+                first.range(),
+                "grammar.subject-verb-agreement",
+                "grammar",
+                crate::punctuation::replacement_case(text, words, index, correct, punctuation),
+                format!("Use ‘{correct}’ before ‘{}’ in this question.", second.text),
+            ));
+        }
         if let Some(edit) = embedded {
             let includes_main_verb = edit.range.end > second.end;
             edits.push(edit);
@@ -185,7 +225,8 @@ pub fn check(text: &str, words: &[Word<'_>], dialect: Dialect, edits: &mut Vec<E
                     | "might"
             ))
             && matches!(right, "he" | "she" | "it" | "we" | "i" | "they" | "you")
-            && (inverted
+            && (question
+                || inverted
                 || direct
                 || prior.is_some_and(|p| {
                     matches!(
@@ -374,6 +415,71 @@ fn agreement(
     Some(correction)
 }
 
+fn coordinated(text: &str, subject: &Word<'_>, next: Option<&Word<'_>>) -> bool {
+    next.is_some_and(|word| {
+        matches!(word.lower.as_str(), "and" | "or" | "nor")
+            && horizontal(&text[subject.end..word.start])
+    })
+}
+
+// Require a short question and a single pronoun subject. A conditional
+// ("Were I to accept, ...") also puts the verb first.
+pub(super) fn direct_question(text: &str, words: &[Word<'_>], index: usize) -> bool {
+    let [aux, subject, rest @ ..] = &words[index..] else {
+        return false;
+    };
+    if !matches!(
+        subject.text,
+        "I" | "we" | "you" | "he" | "she" | "it" | "they"
+    ) || !horizontal(&text[aux.end..subject.start])
+        || coordinated(text, subject, rest.first())
+        || aux.lower == "were" && rest.first().is_some_and(|n| matches!(n.text, "to" | "not"))
+    {
+        return false;
+    }
+    let mut start = index;
+    if index > 0 && horizontal(&text[words[index - 1].end..aux.start]) {
+        let prior = &words[index - 1];
+        start = match prior.lower.as_str() {
+            "why" | "when" | "where" | "how" | "what" | "who" | "which" => index - 1,
+            "often" | "long" | "much" | "far" | "soon" | "old" | "late" | "early" | "time"
+                if index >= 2
+                    && words[index - 2].lower
+                        == if prior.lower == "time" { "what" } else { "how" }
+                    && horizontal(&text[words[index - 2].end..prior.start]) =>
+            {
+                index - 2
+            }
+            _ => return false,
+        };
+    }
+    let before = if start == 0 { 0 } else { words[start - 1].end };
+    let gap = text[before..words[start].start].trim_end_matches([' ', '\t']);
+    if !(gap.ends_with(['.', '?', '!', '\n', '\r'])
+        || start == 0 && !gap.contains(['"', '“', '‘', '\'', '`', '/', '@']))
+    {
+        return false;
+    }
+    // "Do it now?" and "Have it ready?" can be requests.
+    if subject.text == "it"
+        && (aux.lower == "have"
+            || matches!(aux.lower.as_str(), "do" | "don't" | "dont")
+                && !rest.first().is_some_and(|n| {
+                    matches!(n.text, "work" | "cost" | "need" | "mean" | "seem" | "take")
+                }))
+    {
+        return false;
+    }
+    let mut end = subject.end;
+    for next in rest.iter().take(24) {
+        if !horizontal(&text[end..next.start]) {
+            break;
+        }
+        end = next.end;
+    }
+    text[end..].starts_with('?')
+}
+
 // In an embedded question the subject precedes the auxiliary. Keep pronouns
 // and tense intact and never infer a verb form from an unknown word.
 fn embedded_question(text: &str, words: &[Word<'_>], index: usize) -> Option<Edit> {
@@ -384,6 +490,7 @@ fn embedded_question(text: &str, words: &[Word<'_>], index: usize) -> Option<Edi
             subject.text,
             "you" | "he" | "she" | "it" | "they" | "we" | "I"
         )
+        || coordinated(text, subject, words.get(index + 2))
     {
         return None;
     }
@@ -424,16 +531,12 @@ fn embedded_question(text: &str, words: &[Word<'_>], index: usize) -> Option<Edi
     {
         return None;
     }
-    let plural = matches!(subject.text, "you" | "we" | "they");
     let singular = matches!(subject.text, "she" | "he" | "it");
     let mut end = subject.end;
     let verb = match auxiliary.text {
-        "am" if subject.text == "I" => "am",
-        "are" if plural => "are",
-        "is" | "has" if singular => auxiliary.text,
-        "was" if !plural => "was",
-        "were" if plural => "were",
-        "have" if !singular => "have",
+        "am" | "are" | "is" | "was" | "were" | "has" | "have" => {
+            agreement(subject, auxiliary, false, text, false).unwrap_or(auxiliary.text)
+        }
         "had" | "can" | "could" | "will" | "would" | "should" | "might" | "must" => auxiliary.text,
         "do" | "does" | "did" => {
             let main = words.get(index + 2)?;
@@ -442,15 +545,14 @@ fn embedded_question(text: &str, words: &[Word<'_>], index: usize) -> Option<Edi
             }
             // Resolve a doubled past tense ("where did she went") in this edit
             // so a second pass is not needed to fix the word order.
-            let &(base, past, third) = EMBEDDED_VERBS.iter().find(|&&(base, past, _)| {
-                main.text == base || auxiliary.text == "did" && main.text == past
+            let &(base, past, third) = EMBEDDED_VERBS.iter().find(|&&(base, past, third)| {
+                main.text == base || main.text == if auxiliary.text == "did" { past } else { third }
             })?;
             end = main.end;
             match auxiliary.text {
                 "did" => past,
-                "does" if singular => third,
-                "do" if !singular => base,
-                _ => return None,
+                _ if singular => third,
+                _ => base,
             }
         }
         _ => return None,
@@ -479,6 +581,7 @@ const EMBEDDED_VERBS: &[(&str, &str, &str)] = &[
     ("go", "went", "goes"),
     ("have", "had", "has"),
     ("leave", "left", "leaves"),
+    ("like", "liked", "likes"),
     ("live", "lived", "lives"),
     ("make", "made", "makes"),
     ("mean", "meant", "means"),
@@ -505,18 +608,23 @@ fn check_base_verb(
     phrase: &[Word<'_>],
     edits: &mut Vec<Edit>,
 ) {
-    let Some(mut verb) = phrase.first() else {
+    let Some((mut verb, mut following)) = phrase.split_first() else {
         return;
     };
     if !horizontal(&text[after..verb.start]) {
         return;
     }
-    if verb.lower == "not" {
-        let Some(next) = phrase.get(1) else { return };
+    if verb.lower == "not"
+        || auxiliary.end != after && matches!(verb.text, "ever" | "really" | "just" | "actually")
+    {
+        let Some((next, rest)) = following.split_first() else {
+            return;
+        };
         if !horizontal(&text[verb.end..next.start]) {
             return;
         }
         verb = next;
+        following = rest;
     }
     // "We did visits" and "we did starts and stops" have plural objects.
     let possible_object = auxiliary.end == after
@@ -571,6 +679,35 @@ fn check_base_verb(
         "ran" => "run",
         "drove" => "drive",
         "has" => "have",
+        // "Found a company" and "saw wood" use valid base verbs. Require
+        // evidence of a person as the object before changing "saw".
+        "found" => return,
+        "saw" if auxiliary.end != after => {
+            let Some(object) = following.first() else {
+                return;
+            };
+            if !horizontal(&text[verb.end..object.start])
+                || !matches!(object.text, "me" | "you" | "him" | "her" | "us" | "them")
+            {
+                return;
+            }
+            "see"
+        }
+        "left"
+            if text[verb.end..].starts_with('-')
+                || following.first().is_some_and(|word| word.lower == "click") =>
+        {
+            return;
+        }
+        form if auxiliary.end != after => {
+            let Some(&(base, _, _)) = EMBEDDED_VERBS
+                .iter()
+                .find(|&&(base, past, third)| form != base && (form == third || form == past))
+            else {
+                return;
+            };
+            base
+        }
         _ => return,
     };
     edits.push(Edit::one(

@@ -1,0 +1,117 @@
+// Real extension worker, isolated profiles and synthetic pages only.
+import assert from "node:assert/strict";
+import { copyFile, mkdtempDisposable, readFile, readdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+
+const bundle = fileURLToPath(new URL("../browser/dist/chromium/", import.meta.url));
+const pattern = "http://127.0.0.1/*";
+const site = "http://127.0.0.1:43174";
+const otherPort = "http://127.0.0.1:43175";
+const html = '<!doctype html><meta charset="utf-8"><div contenteditable="true" id="test">Today. Do she like music?</div>';
+
+async function withExtension(folder, test) {
+  const context = await chromium.launchPersistentContext("", {
+    channel: process.env.TYPEON_BROWSER || "msedge",
+    headless: true,
+    chromiumSandbox: true,
+    args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+      "--disable-extensions-except=" + folder, "--load-extension=" + folder],
+  });
+  try {
+    context.setDefaultTimeout(10_000);
+    await context.route(/^https?:/, route =>
+      [site + "/", otherPort + "/"].includes(route.request().url())
+        ? route.fulfill({ contentType: "text/html", body: html }) : route.abort());
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    assert.equal(await worker.evaluate(() => chrome.runtime.getManifest().name), "TypeOn Companion");
+    await test(context, worker);
+  } finally {
+    await context.close();
+  }
+}
+
+// Verify that the real package requests no access on install.
+await withExtension(bundle, async (_, worker) => {
+  const defaults = await worker.evaluate(async () => ({
+    origins: (await chrome.permissions.getAll()).origins,
+    scripts: await chrome.scripting.getRegisteredContentScripts(),
+    settings: await chrome.storage.local.get(null),
+  }));
+  assert.deepEqual(defaults, { origins: [], scripts: [], settings: {} });
+  console.log("PASS Unmodified unpacked companion starts with no granted sites, scripts or settings");
+});
+
+// A headless run cannot answer the interactive browser permission prompt.
+// Give only the disposable copy a static loopback grant. Use the same built
+// scripts, popup and Wasm, and never modify the packaged manifest.
+await using fixture = await mkdtempDisposable(join(tmpdir(), "typeon-companion-"));
+const manifest = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8"));
+delete manifest.optional_host_permissions;
+manifest.host_permissions = [pattern];
+for (const entry of await readdir(bundle, { withFileTypes: true })) {
+  if (entry.isFile() && entry.name !== "manifest.json")
+    await copyFile(join(bundle, entry.name), join(fixture.path, entry.name));
+}
+await writeFile(join(fixture.path, "manifest.json"), JSON.stringify(manifest));
+
+await withExtension(fixture.path, async (context, worker) => {
+  const page = context.pages()[0] ?? await context.newPage();
+  await page.goto(site);
+  const popup = await context.newPage();
+  await page.bringToFront();
+  await popup.goto(new URL("popup.html", worker.url()).href);
+  assert.equal(await popup.locator("#origin").textContent(), site);
+  assert.ok(await popup.locator("#enable").isDisabled());
+  await popup.locator("#desktop").check();
+  await popup.locator("#enable").click();
+  await popup.getByText("Checking is enabled on this site.", { exact: true }).waitFor();
+
+  // Query the actual worker from the injected script's world. A missing
+  // script or a failed message must not look like a successful denial.
+  async function checkAccess(expected) {
+    const decision = await worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const [reply] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: async () => {
+          if (!globalThis.typeOnCompanionRunning) return "script missing";
+          const settings = await globalThis.TypeOnBrowserPolicy.readSettings(chrome);
+          return chrome.runtime.sendMessage({ type: "typeon-access", policyKey: settings.managed.key });
+        },
+      });
+      return reply.result;
+    });
+    assert.equal(decision, expected);
+  }
+  await checkAccess(true);
+  const field = page.locator("#test");
+  const badge = page.locator("[data-typeon-companion]");
+  await field.click();
+  await badge.waitFor();
+  await page.keyboard.press("Alt+Shift+KeyR");
+  await page.keyboard.press("Alt+Shift+Enter");
+  await page.getByText("Today. Does she like music?", { exact: true }).waitFor();
+  await page.keyboard.press("Control+z");
+  await page.getByText("Today. Do she like music?", { exact: true }).waitFor();
+  await badge.waitFor();
+  console.log("PASS Extension popup, site opt-in, worker, Wasm, native correction and Undo");
+
+  await page.goto(otherPort);
+  await field.click();
+  await checkAccess(false);
+  assert.equal(await badge.count(), 0);
+  await page.goto(site);
+  await field.click();
+  await badge.waitFor();
+  await popup.locator("#exclude").click();
+  await popup.getByText("This site is excluded.", { exact: true }).waitFor();
+  await badge.waitFor({ state: "detached" });
+  await checkAccess(false);
+  const saved = await worker.evaluate(() => chrome.storage.local.get(null));
+  assert.deepEqual(saved.allowedOrigins, []);
+  assert.deepEqual(saved.excludedOrigins, [site]);
+  console.log("PASS Checking stays off on a different port and stops on exclusion");
+});

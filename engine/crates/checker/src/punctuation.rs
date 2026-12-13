@@ -310,6 +310,27 @@ fn starts_time_clause(text: &str, words: &[Word<'_>], end: usize) -> bool {
             .all(|p| horizontal(&text[p[0].end..p[1].start]))
 }
 
+// The first edit wins when two rules change the same word. Include any
+// sentence capitalization in that edit so it doesn't need a second pass.
+pub(super) fn replacement_case(
+    text: &str,
+    words: &[Word<'_>],
+    index: usize,
+    replacement: &str,
+    punctuation: bool,
+) -> String {
+    let word = &words[index];
+    if punctuation
+        && index > 0
+        && word.is_lowercase()
+        && starts_sentence(&text[words[index - 1].end..word.start], &words[index - 1])
+    {
+        capitalize(replacement)
+    } else {
+        crate::text::preserve_case(word.text, replacement)
+    }
+}
+
 pub(super) fn starts_sentence(gap: &str, previous: &Word<'_>) -> bool {
     let Some(start) = gap.as_bytes().first() else {
         return false;

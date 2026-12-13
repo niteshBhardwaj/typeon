@@ -1,6 +1,6 @@
 use crate::{
     CheckerPreferences, Edit,
-    text::{Word, horizontal, preserve_case},
+    text::{Word, horizontal},
 };
 
 // Real words need evidence on one or both sides. Never infer across a skipped
@@ -12,6 +12,7 @@ pub(super) fn check(
     edits: &mut Vec<Edit>,
 ) {
     let curly = text.contains('’');
+    let has_question = text.contains('?');
     for (i, word) in words.iter().enumerate() {
         let prev = i
             .checked_sub(1)
@@ -33,10 +34,31 @@ pub(super) fn check(
                 .filter(|after| horizontal(&text[words[i + 1].end..after.start]))
                 .map_or("", |after| after.lower.as_str())
         };
+        let inverted = has_question && question_contraction(text, words, i);
         let contraction = missing_contraction(&word.lower, next)
             .filter(|_| word.lower != "ive" || word.is_lowercase() || prev.is_empty())
-            .or_else(|| negative_contraction(prev, word.text));
+            .or_else(|| negative_contraction(prev, word.text))
+            .or_else(|| {
+                if !inverted {
+                    None
+                } else if next == "i" && word.lower == "arent" {
+                    Some("aren't")
+                } else {
+                    negative_contraction(next, &word.lower)
+                }
+            });
         let (rule, category, replacement, explanation) = match (prev, word.lower.as_str(), next) {
+            _ if inverted && let Some(correct) = negative_agreement(next, &word.lower) => {
+                if !options.grammar || !options.punctuation {
+                    continue;
+                }
+                (
+                    "grammar.negative-agreement",
+                    "grammar",
+                    correct,
+                    "Match the negative verb to the question’s subject and add its apostrophe.",
+                )
+            }
             // Only combine agreement and punctuation for a sentence-leading
             // pronoun. A conjunction or an "if" clause can change agreement.
             _ if options.grammar
@@ -280,7 +302,7 @@ pub(super) fn check(
                 "than",
                 "Use “than” to compare two things.",
             ),
-            ("he" | "she" | "it", "dont", _) if options.grammar => (
+            ("he" | "she" | "it", "dont", _) if options.grammar && options.punctuation => (
                 "grammar.negative-agreement",
                 "grammar",
                 "doesn't",
@@ -434,17 +456,8 @@ pub(super) fn check(
         {
             continue;
         }
-        let mut change = preserve_case(word.text, replacement);
-        if options.punctuation
-            && i > 0
-            && word.is_lowercase()
-            && crate::punctuation::starts_sentence(
-                &text[words[i - 1].end..word.start],
-                &words[i - 1],
-            )
-        {
-            change = crate::text::capitalize(&change);
-        }
+        let mut change =
+            crate::punctuation::replacement_case(text, words, i, replacement, options.punctuation);
         if curly {
             change = change.replace('\'', "’");
         }
@@ -476,7 +489,7 @@ fn perfect_context(text: &str, words: &[Word<'_>], i: usize) -> bool {
     let Some(mut aux) = i.checked_sub(1) else {
         return false;
     };
-    if crate::grammar::perfect_modifier(&words[aux].lower) {
+    if words[aux].lower == "ever" || crate::grammar::perfect_modifier(&words[aux].lower) {
         let Some(previous) = aux.checked_sub(1) else {
             return false;
         };
@@ -487,6 +500,15 @@ fn perfect_context(text: &str, words: &[Word<'_>], i: usize) -> bool {
         .all(|p| horizontal(&text[p[0].end..p[1].start]))
     {
         return false;
+    }
+    if aux > 0
+        && matches!(
+            words[aux - 1].lower.as_str(),
+            "have" | "has" | "had" | "haven't" | "hasn't" | "hadn't" | "havent" | "hasnt" | "hadnt"
+        )
+        && crate::grammar::direct_question(text, words, aux - 1)
+    {
+        return true;
     }
     match words[aux].lower.as_str() {
         "i've" | "we've" | "they've" | "you've" | "haven't" | "hasn't" | "hadn't" | "should've"
@@ -594,6 +616,13 @@ fn leading_subject(text: &str, words: &[Word<'_>], verb: usize) -> bool {
     (index == 0 && gap.is_empty()) || gap.ends_with(['.', '?', '!', '\n', '\r'])
 }
 
+pub(super) fn question_contraction(text: &str, words: &[Word<'_>], index: usize) -> bool {
+    matches!(
+        words[index].lower.as_str(),
+        "dont" | "doesnt" | "hasnt" | "havent" | "isnt" | "arent" | "wasnt" | "werent"
+    ) && crate::grammar::direct_question(text, words, index)
+}
+
 pub(super) fn negative_agreement(subject: &str, word: &str) -> Option<&'static str> {
     match (subject, word) {
         ("we" | "you" | "they", "isnt") => Some("aren't"),
@@ -603,6 +632,7 @@ pub(super) fn negative_agreement(subject: &str, word: &str) -> Option<&'static s
         ("we" | "you" | "they" | "i", "hasnt") => Some("haven't"),
         ("he" | "she" | "it", "havent") => Some("hasn't"),
         ("we" | "you" | "they" | "i", "doesnt") => Some("don't"),
+        ("he" | "she" | "it", "dont") => Some("doesn't"),
         _ => None,
     }
 }
@@ -617,6 +647,7 @@ pub(super) fn negative_contraction(subject: &str, word: &str) -> Option<&'static
     }
     Some(match word {
         "isnt" if singular => "isn't",
+        "dont" if plural || subject == "i" => "don't",
         "arent" if plural => "aren't",
         "wasnt" if singular || subject == "i" => "wasn't",
         "werent" if plural => "weren't",

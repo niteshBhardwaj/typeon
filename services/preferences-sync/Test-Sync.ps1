@@ -25,6 +25,14 @@ function Start-SyncService($port) {
     $info.ArgumentList.Add("http://127.0.0.1:$port")
     $info.Environment['AccountKeys__one'] = Get-KeyHash $keyOne
     $info.Environment['AccountKeys__two'] = Get-KeyHash $keyTwo
+    if ($DesktopDirectory) {
+        foreach ($id in 'one','two') {
+            $info.Environment["StyleGuides__Accounts__${id}__Organization"] = 'fixture'
+            $info.Environment["StyleGuides__Accounts__${id}__Group"] = 'writing'
+        }
+        $info.Environment['StyleGuides__Accounts__one__Role'] = 'publisher'
+        $info.Environment['StyleGuides__Accounts__two__Role'] = 'reader'
+    }
     $info.Environment['DataDirectory'] = $DataDirectory
     $process = [Diagnostics.Process]::Start($info)
     try {
@@ -101,6 +109,26 @@ try {
         } catch [System.Net.Http.HttpRequestException] {
             Assert-Check ([int]$_.Exception.StatusCode -eq 401) 'Desktop client rejects a different account key'
         }
+
+        # Exercise the shipping management command and read through the desktop
+        # client in a separate account. Only the loopback fixture sees these keys.
+        $guideClient = [WritingAssistant.Engine.GuideClient]::new()
+        function Read-DesktopGuide {
+            $guideClient.Read($second, $keyTwo, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        }
+        $manage = Join-Path $PSScriptRoot 'Manage-StyleGuide.ps1'
+        $publisher = @{
+            Origin = $origin
+            Account = 'one'
+            AccessKey = ConvertTo-SecureString $keyOne -AsPlainText -Force
+        }
+        $packs = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../fixtures/style-guides/task-39.json') -Raw -Encoding utf8 | ConvertFrom-Json
+        $packPath = Join-Path $DataDirectory 'guide-pack.json'
+        $packs.alpha | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $packPath -Encoding utf8
+        $preview = & $manage @publisher -Action Preview -Pack $packPath
+        Assert-Check ($preview.version -eq 1 -and $null -eq (Read-DesktopGuide)) 'Preview stays private until publication'
+        $published = & $manage @publisher -Action Publish -Pack $packPath -ExpectedVersion 0
+        Assert-Check ($published.version -eq 1) 'Management command publishes the initial guide'
     }
     $original = @{ $term = @(@{ clock = @{ $a = 1 }; value = 'Writng' }) }
     $null = Send-Replica one $keyOne $original
@@ -139,6 +167,19 @@ try {
     $server = Start-SyncService $port
     $persisted = Send-Replica one $keyOne @{}
     Assert-Check ($persisted[$term][0].value -eq 'Writng') 'Service state survives a process restart'
+    if ($DesktopDirectory) {
+        $guide = Read-DesktopGuide
+        Assert-Check ($guide.Version -eq 1 -and $guide.Pack.Rules[0].Explanation -ceq $packs.alpha.rules[0].explanation) 'Desktop reads the published Unicode guide after a service restart'
+        $packs.alphaNext | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $packPath -Encoding utf8
+        $null = & $manage @publisher -Action Publish -Pack $packPath -ExpectedVersion 1
+        $guide = Read-DesktopGuide
+        Assert-Check ($guide.Version -eq 2 -and $guide.Pack.Rules[0].Replacement -ceq 'welcome folder') 'Desktop sees the updated guide'
+        $null = & $manage @publisher -Action Rollback -ExpectedVersion 2 -RestoreVersion 1
+        $history = & $manage @publisher -Action History
+        $guide = Read-DesktopGuide
+        Assert-Check ($history.Count -eq 3 -and $history[0].restoredFrom -eq 1 -and
+            $guide.Version -eq 3 -and $guide.Pack.Rules[0].Replacement -ceq 'welcome kit') 'Rollback creates a new revision and restores the original rule for readers'
+    }
     $null = Send-Replica one $keyOne $offlineB
     $joined = Send-Replica one $keyOne $offlineA
     $retried = Send-Replica one $keyOne $offlineB
