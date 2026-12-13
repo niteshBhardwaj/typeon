@@ -465,3 +465,26 @@ T3 Code (Beta) on this PC passed long-draft inline replacement and selection rep
 ### Remaining verification
 
 The cause of the earlier tray exits is unknown. Extended normal-profile uptime across sessions, other T3 releases, other rich text providers, broader timing measurements, spoken screen reader output, hosted add-ins and connected account services remain unverified. All tests in this pass used local resources.
+
+## Tray recovery, safe exit and review timing on 13 December 2026
+
+### Implementation
+
+- Removed the retry limit that left the notification icon missing after roughly a minute of failed attempts. TypeOn now retries after 1, 2, 4, 8, 16 and 32 seconds, then once a minute until registration succeeds or TypeOn closes. Taskbar recreation resets the delay. Reopening the same profile refreshes the icon even when Windows missed a taskbar notification.
+- Closing the host window can leave TypeOn running while the floating launcher is available during a tray outage. Preferences → Appearance and launcher now shows the tray status and offers Quit TypeOn. This control and the tray menu share the same unsaved-draft handling. The build warning points to both paths.
+- Opt-in local diagnostics record tray registration, closing, hiding, reopening and completed shutdown. The new lifecycle events carry no draft text. No background service or startup setting was added.
+- When reopening a review with a prepared Windows list, TypeOn uses the existing window and falls back to the normal WinForms show path if it stays hidden. The first display still initializes the controls normally. An experiment that delayed layout of the suggestion rows had no measurable benefit and was removed.
+
+### Offline verification
+
+- A disposable TypeOn process started from this command host belonged to its Windows job. The job had the kill-on-close flag. The earlier tray processes were absent at the next session and no corresponding Windows application crash was found. Job cleanup is a plausible explanation. Those runs had no exit trace.
+- The Windows test simulated 1,440 additional unsuccessful registrations at the capped delay and recovery on success. A separate test sent two taskbar recreation messages to its own TypeOn window, closed it to the tray, reopened the same profile and used the native menu's Quit command. It verified the clean exit code and shutdown trace. Explorer itself stayed running.
+- The root Release build succeeded offline with zero warnings and errors. All 335 Windows tests passed. The native editor fixture passed EDIT and RichEdit corrections, long drafts, formatted selections, stale and protected fields, exact Undo and duplicate rejection. The draft model passed 598 assertions, checker and worker checks passed 242 and matched 594 synthetic JavaScript replies, and layout passed 39,214. The workspace source check verified 125 control labels and 89 handler references.
+- The launcher and shortcut keyboard checks passed, including visible wording in both launcher rows, alternatives, Escape, exactly one accepted correction, focus restoration, Undo and isolation of a second draft.
+- With tracing off and two local Wasm workers running, readable review text reached a 95th percentile of 106.155 ms before the change. The layout experiment reached 108.622 ms. Two runs reusing the existing window reached 91.555 and 105.193 ms, with 23/24 and 21/24 readable within 100 ms. All 48 clicks produced readable text and all dismissals restored editor focus. Each scripted movement displayed all 150 positions. These runs do not establish a consistent speedup.
+- System, Dark and Light passed desktop resize, keyboard focus, live checking, navigation, bulk correction, Undo, Redo and Cancel with the exact draft intact. In System mode a second profile and a repeated launch preserved the original unsaved text. Save on exit wrote the expected title and exact text. The other two themes exercised confirmed discard in disposable profiles.
+- The offline freshness check passed. Windows Explorer opened the root launcher with the offline option for the regular Release profile. The process was responsive, its floating launcher was visible, and Windows reported that the process was outside any job. A subsequent build correctly stopped before overwriting the active Release files and displayed both Quit routes.
+
+### Remaining verification
+
+Long-term normal-profile uptime, actual Explorer restarts and tray recovery during a prolonged real outage remain unverified. Warm popup timing still varies around the 100 ms goal. Verification on other machines, additional T3 Code versions, other formatted controls, spoken screen reader output, hosted add-ins and connected account flows remains open. This pass used local resources.

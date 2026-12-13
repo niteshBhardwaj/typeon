@@ -29,7 +29,7 @@ if [[ $default_output == true && -f $desktop ]] && command -v powershell.exe >/d
             if ($app.Path -eq $env:TYPEON_BUILD_EXE) { exit 0 }
         }
         exit 1'; then
-        printf '%s\n' 'TypeOn is still running from this build. Save your draft, choose Quit from the TypeOn tray menu and run the command again.' >&2
+        printf '%s\n' 'TypeOn is still running from this build. Save your draft and choose Quit from the tray or Preferences > Appearance and launcher > Quit TypeOn. Then run the build again.' >&2
         exit 1
     fi
 fi

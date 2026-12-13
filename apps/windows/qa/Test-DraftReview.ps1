@@ -40,6 +40,20 @@ try {
         throw "Did not find $key with expected text '$expect'."
     }
 
+    function Find-ReviewItemByName([string]$name, [string]$className) {
+        $condition = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, $name)
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $items = $desk.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+            foreach ($item in $items) {
+                if ($item.Current.ClassName -eq $className -and $item.Current.IsEnabled) { return $item }
+            }
+            Start-Sleep -Milliseconds 100
+        } while ($watch.Elapsed.TotalSeconds -lt 5)
+        throw "Missing $className named '$name'."
+    }
+
     function Invoke-ReviewControl([string]$key) {
         $button = Find-ReviewControl $key
         $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -270,6 +284,50 @@ public static class TypeOnReviewFocus {
                 if ($process -and !$process.HasExited) { $process.Kill(); $process.WaitForExit() }
             }
         }
+    }
+    function Request-SettingsQuit {
+        Invoke-ReviewControl OpenPreferences
+        if (!$desk.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'QuitTypeOn'))) {
+            $sections = Find-ReviewControl SettingsSection
+            $expand = $sections.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+            $expand.Expand()
+            $appearance = Find-ReviewItemByName 'Appearance and launcher' 'ComboBoxItem'
+            $appearance.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            $expand.Collapse()
+        }
+        Assert-AccessibleControl QuitTypeOn 'Quit TypeOn'
+        Invoke-ReviewControl QuitTypeOn
+    }
+
+    $beforeQuit = $editor.Current.Value
+    Request-SettingsQuit
+    Find-ReviewControl CloseButton 'Cancel' | Out-Null
+    Invoke-ReviewControl CloseButton
+    Find-ReviewControl Sample | Out-Null
+    if ($editor.Current.Value -cne $beforeQuit) { throw 'Canceling Quit changed the draft.' }
+    Request-SettingsQuit
+    if ($CheckReopen) {
+        Find-ReviewControl PrimaryButton 'Save' | Out-Null
+        Invoke-ReviewControl PrimaryButton
+        $inputBox = Find-ReviewItemByName 'Draft title' 'TextBox'
+        $inputBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Tray test')
+        Invoke-ReviewControl PrimaryButton
+    } else {
+        Find-ReviewControl SecondaryButton 'Discard changes' | Out-Null
+        Invoke-ReviewControl SecondaryButton
+    }
+    if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Settings Quit failed to exit cleanly.' }
+    if ($CheckReopen) {
+        $files = @(Get-ChildItem -LiteralPath (Join-Path $profilePath 'drafts') -Filter '*.json')
+        if ($files.Count -ne 1) { throw 'Expected exactly one saved draft.' }
+        $saved = Get-Content -LiteralPath $files[0].FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($saved.title -cne 'Tray test' -or $saved.versions[-1].text -cne $unsaved) {
+            throw 'Save before Quit did not preserve the draft.'
+        }
+        Write-Output 'Passed Settings Quit, cancel with the draft intact, and saving the exact draft before exit.'
+    } else {
+        Write-Output 'Passed Settings Quit, cancel with the draft intact, and confirmed discard in the test profile.'
     }
     Write-Output "Passed $Theme UI Automation names, keyboard focus, welcome, review, dismissal, restore, bulk accept, undo, redo, live checking, sign-in validation and navigation."
 } finally {

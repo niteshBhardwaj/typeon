@@ -285,7 +285,12 @@ internal sealed partial class ReviewWindow
     {
         bool wasOpening = popupNeedsActivation;
         popupNeedsActivation = false;
-        Show();
+        // Reuse the prepared native list on a warm open, as for inline cards.
+        // The first show and page transitions still initialize via WinForms.
+        if (open && !Visible && !wasOpening && DocumentOccurrences.IsHandleCreated)
+            ShowWindow(Handle, 5); // SW_SHOW
+        if (!Visible)
+            Show();
         if (destination is { } page)
             SelectLauncherPage(page, focus: false);
         else if (wasOpening)

@@ -169,6 +169,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Closing += OnClosing;
         Closed += (_, _) =>
         {
+            trace?.Policy("DesktopClosing", quitting ? "Quit" : "WindowClose");
             Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemAppearanceChanged;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
             systemAppearance.ColorValuesChanged -= SystemColorsChanged;
@@ -198,8 +199,9 @@ public sealed partial class MainWindow : Window
             floatingLauncher?.Dispose();
             selectionTools?.Dispose();
             underline?.Dispose();
-            trace?.Dispose();
             tray?.Dispose();
+            trace?.Policy("DesktopClosed");
+            trace?.Dispose();
         };
 
         void DisplaySettingsChanged(object? sender, EventArgs args) =>
@@ -255,10 +257,23 @@ public sealed partial class MainWindow : Window
                     DispatcherQueue.TryEnqueue(() => HandleTrayCommand(command));
             }, shortcutPreferences, reviewTaskbarForQa);
         if (tray is not null)
-            tray.RegistrationChanged += UpdateShortcutHints;
+            tray.RegistrationUpdated += UpdateTrayStatus;
+        UpdateTrayStatus();
         RefreshShortcutEditor();
         UpdateCheckingState();
         RefreshLauncherMode();
+    }
+
+    private void UpdateTrayStatus()
+    {
+        bool registered = tray is { IsRegistered: true };
+        trace?.Policy(registered ? "TrayRegistered" : "TrayUnavailable");
+        TrayAvailability.Text = registered
+            ? "Closing the panel keeps TypeOn running in the notification area."
+            : tray is null
+                ? "The notification icon is unavailable. Open TypeOn again to return to this panel."
+                : "Waiting for the Windows notification area. Open TypeOn again to return to this panel.";
+        UpdateShortcutHints();
     }
 
     private bool CanCheck => CheckingToggle.IsOn && !pause.IsActive && ManagedCheckingAllowed;
@@ -806,7 +821,7 @@ public sealed partial class MainWindow : Window
                 OpenWorkspace();
                 break;
             case TrayCommand.Quit:
-                QuitFromTray();
+                RequestQuit();
                 break;
         }
     }
@@ -815,16 +830,17 @@ public sealed partial class MainWindow : Window
     {
         if (quitting)
             return;
-        if (tray is { IsRegistered: true })
+        if (tray is { IsRegistered: true } || FloatingLauncherActive)
         {
             args.Cancel = true;
             sender.Hide();
             UpdateFloatingLauncherVisibility();
+            trace?.Policy("DesktopHidden");
         }
         else if (HasUnsavedDraft || draftCommandRunning)
         {
             args.Cancel = true;
-            DispatcherQueue.TryEnqueue(QuitFromTray);
+            DispatcherQueue.TryEnqueue(RequestQuit);
         }
     }
 

@@ -8,6 +8,8 @@ After a Release x64 build, run the following in PowerShell from the repository r
 $release = 'bin/Release/net10.0-windows10.0.19041.0/win-x64'
 dotnet "apps/windows/WritingAssistant.TestEditor/$release/WritingAssistant.TestEditor.dll" --verify-native-edit
 if ($LASTEXITCODE) { throw 'Native edit verification failed.' }
+powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-TrayLifecycle.ps1 -AppPath "apps/windows/WritingAssistant/$release/WritingAssistant.exe"
+if ($LASTEXITCODE) { throw 'Tray lifecycle verification failed.' }
 foreach ($theme in 'Light','Dark','System') {
     powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-DraftReview.ps1 -Theme $theme -AppPath "apps/windows/WritingAssistant/$release/WritingAssistant.exe"
     if ($LASTEXITCODE) { throw "Draft review failed for $theme" }
@@ -15,6 +17,10 @@ foreach ($theme in 'Light','Dark','System') {
 ```
 
 The test editor runs the local checker and applies a correction to the second repeated word after an emoji. It checks the Windows Undo buffer, stale snapshots, duplicate dispatch and protected fields in its own controls. Starting the fixture with a hidden window can prevent focus and invalidate the check.
+
+The tray test uses Windows PowerShell 5.1 and a disposable profile. It sends two taskbar recreation messages only to that profile, checks close and reopen, and invokes Quit through the native menu's accessibility interface. It leaves Windows Explorer running. An opt-in focus trace reports registration, hiding, reopening and clean shutdown. A missing shutdown event alone cannot identify the cause of an exit.
+
+The draft review test also opens **Preferences → Appearance and launcher → Quit TypeOn**, cancels and checks the full draft before discarding the test changes and verifying a clean exit. With `-CheckReopen`, it saves the draft on exit and verifies the exact title and text on disk.
 
 The draft review script opens an isolated TypeOn profile with external checking disabled. It checks the sample, resize controls when available, filter counts and focus, dismiss and restore actions, native draft Undo and Redo, live checking, settings navigation and local validation of incomplete credentials. It also checks that accepting both suggestions in “It is late. do she needs help?” produces “It is late. Does she need help?” and that one Undo restores the original.
 

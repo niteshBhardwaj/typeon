@@ -6,6 +6,10 @@ For [isolated offline checks](apps/qa/README.md), use the local Node and PowerSh
 
 Double-click [Run-TypeOn.cmd](Run-TypeOn.cmd) in File Explorer. It checks the desktop app and the Rust checker, rebuilds missing or outdated outputs, and starts TypeOn. Click the floating icon at the right edge of the screen to open it. Opening TypeOn again brings the same profile's workspace forward. Double-click [Build-TypeOn.cmd](Build-TypeOn.cmd) to build without launching.
 
+If TypeOn disappears when a terminal or development session ends, start it from File Explorer. Some command hosts close every process they started when the session ends. If just the notification icon is missing, open TypeOn again to refresh it. TypeOn also retries automatically while Windows restores the notification area.
+
+Closing the panel keeps TypeOn running. To stop it, choose **Quit** from the notification icon or **Preferences → Appearance and launcher → Quit TypeOn**. You can save, discard or cancel if a draft has unsaved changes.
+
 Use these commands from the repository root. The Windows wrappers use Git for Windows. In a terminal, choose **Git Bash** for the shell scripts.
 
 | Action | PowerShell or Command Prompt | Git Bash |

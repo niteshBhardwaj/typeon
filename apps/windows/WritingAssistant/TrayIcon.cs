@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
+using WritingAssistant.Badge;
 using WritingAssistant.Engine;
 
 namespace WritingAssistant;
@@ -57,10 +58,10 @@ internal sealed class TrayIcon : IDisposable
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private bool hasSubclass;
     private readonly DispatcherQueueTimer retry;
-    private int failures;
-    public event Action? RegistrationChanged;
+    private readonly TrayRegistration registration = new();
+    public event Action? RegistrationUpdated;
 
-    public bool IsRegistered { get; private set; }
+    public bool IsRegistered => hasSubclass && registration.IsRegistered;
     public bool HasAlternateReview { get; private set; }
 
     private TrayIcon(nint window, Action<TrayCommand> onCommand)
@@ -124,21 +125,24 @@ internal sealed class TrayIcon : IDisposable
             RegisterOrRetry();
     }
 
-    private void RegisterOrRetry()
+    // A restarted shell may have lost our icon without delivering TaskbarCreated.
+    public void RefreshRegistration()
+    {
+        if (hasSubclass)
+            RegisterOrRetry();
+    }
+
+    private void RegisterOrRetry(bool shellRestarted = false)
     {
         retry.Stop();
         bool wasRegistered = IsRegistered;
-        IsRegistered = Register();
-        if (IsRegistered)
-            failures = 0;
-        else if (failures < 6)
+        if (registration.RecordAttempt(Register(), shellRestarted) is { } delay)
         {
-            // Retry after 1, 2, 4, 8, 16 and 32 seconds. A new shell resets the budget.
-            retry.Interval = TimeSpan.FromSeconds(1 << failures++);
+            retry.Interval = delay;
             retry.Start();
         }
-        if (wasRegistered != IsRegistered)
-            RegistrationChanged?.Invoke();
+        if (shellRestarted || wasRegistered != IsRegistered)
+            RegistrationUpdated?.Invoke();
     }
 
     private bool Register()
@@ -148,7 +152,9 @@ internal sealed class TrayIcon : IDisposable
         data.Callback = CallbackMessage;
         data.Icon = LoadIcon(0, 32512); // IDI_APPLICATION is a shared system icon.
         // A taskbar broadcast can also arrive while the original icon still exists.
-        if (data.Icon == 0 || (!ShellNotifyIcon(NimAdd, ref data) && !ShellNotifyIcon(NimModify, ref data)))
+        uint first = IsRegistered ? NimModify : NimAdd;
+        uint fallback = IsRegistered ? NimAdd : NimModify;
+        if (data.Icon == 0 || (!ShellNotifyIcon(first, ref data) && !ShellNotifyIcon(fallback, ref data)))
             return false;
 
         data.Version = 4;
@@ -201,8 +207,7 @@ internal sealed class TrayIcon : IDisposable
 
         if (taskbarCreated != 0 && message == taskbarCreated)
         {
-            failures = 0;
-            RegisterOrRetry();
+            RegisterOrRetry(shellRestarted: true);
         }
         return DefSubclassProc(hwnd, message, wparam, lparam);
     }
@@ -254,12 +259,11 @@ internal sealed class TrayIcon : IDisposable
     {
         retry.Stop();
         retry.Tick -= RetryRegistration;
-        RegistrationChanged = null;
+        RegistrationUpdated = null;
         if (IsRegistered)
         {
             NotifyIconData data = IconData();
             ShellNotifyIcon(NimDelete, ref data);
-            IsRegistered = false;
         }
         shortcuts.Dispose();
         if (HasAlternateReview)

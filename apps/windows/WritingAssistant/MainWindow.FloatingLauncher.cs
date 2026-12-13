@@ -266,6 +266,8 @@ public sealed partial class MainWindow
     {
         if (quitting || launcherShuttingDown)
             return;
+        trace?.Policy("DesktopReopened");
+        tray?.RefreshRegistration();
         if (launcherReview is { HasLauncherPopup: true } review)
             review.RaiseLauncherPopup();
         else

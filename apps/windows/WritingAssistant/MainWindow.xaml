@@ -351,6 +351,9 @@
                         <ToggleSwitch x:Name="FloatingLauncherToggle" Header="Show floating icon" HorizontalAlignment="Left" />
                         <TextBlock Text="Drag the icon to move it."
                                    Style="{StaticResource SupportingTextStyle}" />
+                        <TextBlock x:Name="TrayAvailability" Style="{StaticResource SupportingTextStyle}"
+                                   TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <Button x:Name="QuitTypeOn" Content="Quit TypeOn" Click="QuitTypeOnClick" />
                     </StackPanel>
                 </Border>
                 <Border x:Name="KeyboardSettings" Style="{StaticResource WorkspaceCardStyle}">

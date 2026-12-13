@@ -30,7 +30,9 @@ public sealed partial class MainWindow
         RefreshDraftLibraryControls();
     }
 
-    private async void QuitFromTray()
+    private void QuitTypeOnClick(object sender, RoutedEventArgs args) => RequestQuit();
+
+    private async void RequestQuit()
     {
         if (quitting)
             return;
@@ -42,7 +44,7 @@ public sealed partial class MainWindow
         if (HasUnsavedDraft)
         {
             if (!OpenLauncherHome(LauncherDestination.Proofread) ||
-                launcherReview?.DeferUntilLauncherEntranceEnds(QuitFromTray) == true)
+                launcherReview?.DeferUntilLauncherEntranceEnds(RequestQuit) == true)
                 return;
             bool canQuit = false;
             await RunDraftCommand(async () => canQuit = await ResolveUnsavedDraft());
