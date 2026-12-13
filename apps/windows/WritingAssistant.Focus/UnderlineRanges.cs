@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Runtime.InteropServices;
 using Interop.UIAutomationClient;
 using static Interop.UIAutomationClient.TextPatternRangeEndpoint;
 
@@ -45,12 +46,13 @@ internal static class UnderlineRanges
         return Measure(document, snapshot, selected.ToArray());
     }
 
-    public static UnderlineRectangle[] Measure(IUIAutomationTextRange paragraph, string snapshot, IReadOnlyList<UnderlineSpan> spans)
+    public static UnderlineRectangle[] Measure(IUIAutomationTextRange paragraph, string snapshot, IReadOnlyList<UnderlineSpan> spans,
+        bool searchText = false)
     {
         var rectangles = new List<UnderlineRectangle>();
         foreach (UnderlineSpan span in spans)
         {
-            if (FindRange(paragraph, snapshot, span) is { } exact)
+            if (FindRange(paragraph, snapshot, span, searchText) is { } exact)
                 foreach (Rectangle bounds in ParseRectangles(exact.GetBoundingRectangles()))
                     rectangles.Add(new(span, bounds));
         }
@@ -58,11 +60,25 @@ internal static class UnderlineRanges
         return rectangles.ToArray();
     }
 
-    internal static IUIAutomationTextRange? FindRange(IUIAutomationTextRange paragraph, string snapshot, UnderlineSpan span)
+    internal static IUIAutomationTextRange? FindRange(IUIAutomationTextRange paragraph, string snapshot, UnderlineSpan span,
+        bool searchText = false)
     {
         if (span.Start < 0 || span.End <= span.Start || span.End > snapshot.Length ||
             !snapshot.AsSpan(span.Start, span.End - span.Start).SequenceEqual(span.Original))
             return null;
+
+        if (searchText)
+        {
+            try
+            {
+                if (SearchVerified(paragraph, snapshot, span) is { } match)
+                    return match;
+            }
+            catch (COMException error) when (error.HResult is unchecked((int)0x80004001) or unchecked((int)0x80040204))
+            {
+                // E_NOTIMPL and UIA_E_NOTSUPPORTED. Use verified character positions below.
+            }
+        }
 
         IUIAutomationTextRange? start = FindEndpoint(paragraph, snapshot[..span.Start]);
         IUIAutomationTextRange? end = FindEndpoint(paragraph, snapshot[..span.End]);
@@ -72,6 +88,39 @@ internal static class UnderlineRanges
         start.MoveEndpointByRange(TextPatternRangeEndpoint_Start, start, TextPatternRangeEndpoint_End);
         start.MoveEndpointByRange(TextPatternRangeEndpoint_End, end, TextPatternRangeEndpoint_End);
         return start.GetText(span.Original.Length + 1) == span.Original ? start : null;
+    }
+
+    // Chromium's MoveEndpointByUnit can step through thousands of characters
+    // for each endpoint. FindText jumps to a candidate. Never trust a matching
+    // word alone, especially in a repeated sentence or after emoji.
+    private static IUIAutomationTextRange? SearchVerified(IUIAutomationTextRange document, string snapshot, UnderlineSpan span)
+    {
+        bool last = span.Start > snapshot.Length - span.End;
+        int nearest = last ? snapshot.LastIndexOf(span.Original, StringComparison.Ordinal) :
+            snapshot.IndexOf(span.Original, StringComparison.Ordinal);
+        if (nearest == span.Start)
+        {
+            var match = document.FindText(span.Original, last ? 1 : 0, 0);
+            return match is not null && Matches(match) ? match : null;
+        }
+
+        // Anchor a repeated occurrence to the nearer document edge, then
+        // search inward from the opposite edge of that verified context.
+        string context = last ? snapshot[span.Start..] : snapshot[..span.End];
+        var anchored = document.FindText(context, last ? 1 : 0, 0);
+        var candidate = anchored?.FindText(span.Original, last ? 0 : 1, 0);
+        return candidate is not null && Matches(candidate) ? candidate : null;
+
+        bool Matches(IUIAutomationTextRange range)
+        {
+            if (range.CompareEndpoints(TextPatternRangeEndpoint_Start, document, TextPatternRangeEndpoint_Start) < 0 ||
+                range.CompareEndpoints(TextPatternRangeEndpoint_End, document, TextPatternRangeEndpoint_End) > 0 ||
+                range.GetText(span.Original.Length + 1) != span.Original)
+                return false;
+            var prefix = document.Clone();
+            prefix.MoveEndpointByRange(TextPatternRangeEndpoint_End, range, TextPatternRangeEndpoint_Start);
+            return prefix.GetText(span.Start + 1) is { } before && snapshot.AsSpan(0, span.Start).SequenceEqual(before);
+        }
     }
 
     private static IUIAutomationTextRange? FindEndpoint(IUIAutomationTextRange paragraph, string prefix)

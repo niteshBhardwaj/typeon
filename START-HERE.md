@@ -46,6 +46,14 @@ node --test $nodeTests
 
 Local test reports, recordings, and protected profiles go in the ignored `evidence/` directory.
 
+## Check text in another app
+
+Focus a supported text box and hover over a marked word to see the suggested correction. Spelling uses red, grammar blue and clarity purple. With the default shortcuts, **Ctrl+Shift+F7** opens review and **Ctrl+Shift+F9** opens writing tools for the selection or current paragraph. You can also select text and open the arrow beside the selection.
+
+Without a connected ChatGPT account, **Improve**, **Proofread** and **Shorten** use local suggestions. A local preview accepts up to 24,000 UTF-16 units. In a long T3 Code draft, TypeOn checks up to 4,096 units around the caret automatically. Select more text to review it together.
+
+In T3 Code, **Copy and replace** and clicking the suggested wording put the replacement on the Windows clipboard and paste it over the verified range. Use **Ctrl+Z** in the editor to undo it. Standard multiline Windows text boxes and supported plain-text RichEdit controls use native replacement. Direct editing requires a verified draft of up to 32,768 UTF-16 units, including the change. Where TypeOn offers **Copy**, paste the suggestion yourself.
+
 ## Review a draft
 
 Open the floating icon and select **Proofread**, or launch the executable with `--write` to go straight to the writing desk on startup. A new profile opens the welcome sample first. Use **Expand workspace** in the title bar for side-by-side review on wide displays.

@@ -17,6 +17,8 @@ public sealed class NativeEditHost : IReviewHost
     private const uint AbortIfHung = 0x0002;
     private const uint Timeout = 200;
     internal const int MaxLength = 4096;
+    // EM_GETSEL packs two 16-bit positions. Leave room below its 0xffff sentinel.
+    internal const int MaxDocumentLength = 32_768;
     private const string NotepadFamily = "Microsoft.WindowsNotepad_8wekyb3d8bbwe";
     private const string NotepadClass = "RichEditD2DPT";
     private readonly FocusedParagraph snapshot;
@@ -87,12 +89,30 @@ public sealed class NativeEditHost : IReviewHost
         if (!IsEditableWindow(paragraph.Field.Window, edit) || (!allowMultiline && (GetWindowLongPtr(edit, -16).ToInt64() & 0x0004) != 0))
             return false;
 
+        string windowClass = WindowClass(edit);
+        if (IsRichEdit50(windowClass))
+        {
+            // A formatted control may contain embedded objects and formatting
+            // runs. Only the native, explicitly plain-text mode is eligible.
+            return allowMultiline && (GetWindowLongPtr(edit, -16).ToInt64() & 4) != 0 &&
+                SendMessageTimeout(edit, GetTextMode, 0, 0, AbortIfHung, Timeout, out nuint mode) != 0 &&
+                (mode & 3) == PlainTextMode;
+        }
         var name = new StringBuilder(256);
         RealGetWindowClass(edit, name, (uint)name.Capacity);
         // WinForms registers a superclass of the standard EDIT control.
         return name.ToString().Equals("Edit", StringComparison.OrdinalIgnoreCase) ||
-            WindowClass(edit).StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase);
+            windowClass.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool IsRichEdit50(string name) =>
+        name.Equals("RichEdit50W", StringComparison.OrdinalIgnoreCase) ||
+        name.StartsWith("WindowsForms10.RICHEDIT50W.", StringComparison.OrdinalIgnoreCase);
+
+    // RichEdit exposes CRLF through WM_GETTEXT, but EM_GETSEL, EM_SETSEL and
+    // UI Automation count a paragraph break as one CR.
+    internal string EditorText(string text) => allowMultiline && IsRichEdit50(WindowClass(Edit))
+        ? text.Replace("\r\n", "\r", StringComparison.Ordinal) : text;
 
     // Only capture offsets here. Read the bounded EDIT contents on explicit
     // review, when we can recheck the caret, paragraph and surrounding text.
@@ -103,7 +123,7 @@ public sealed class NativeEditHost : IReviewHost
             snapshot.UsesComposerPaste || snapshot.Text.Length is 0 or > MaxLength ||
             (GetWindowLongPtr(edit, -16).ToInt64() & 4) == 0 || !Supports(snapshot, allowMultiline: true) ||
             !IsActive(snapshot) || SendMessageTimeout(edit, GetTextLength, 0, 0, AbortIfHung, Timeout, out nuint length) == 0 ||
-            length > MaxLength || paragraph.LocateCaret?.Invoke(snapshot.Text) is not int local ||
+            length > MaxDocumentLength || paragraph.LocateCaret?.Invoke(snapshot.Text) is not int local ||
             SendMessageTimeout(edit, GetSelection, 0, 0, AbortIfHung, Timeout, out nuint positions) == 0)
             return null;
         int caret = (int)(positions & 0xffff);
@@ -114,13 +134,13 @@ public sealed class NativeEditHost : IReviewHost
     internal static bool ParagraphMatches(FocusedParagraph paragraph, string draft, (int Start, int End)? selection)
     {
         if (selection is not { } caret || caret.Start != caret.End || paragraph.NativeParagraphStart is not int offset ||
-            offset < 0 || offset > draft.Length - paragraph.Text.Length || draft.Length > MaxLength ||
-            (offset != 0 && draft[offset - 1] != '\n'))
+            offset < 0 || offset > draft.Length - paragraph.Text.Length || draft.Length > MaxDocumentLength ||
+            (offset != 0 && draft[offset - 1] is not ('\n' or '\r')) || !RewriteSelection.IsBoundary(draft, offset))
             return false;
         int end = offset + paragraph.Text.Length;
         int contentEnd = offset + paragraph.Text.AsSpan().TrimEnd("\r\n").Length;
         return caret.Start >= offset && caret.Start <= contentEnd &&
-            (end == draft.Length || draft[end] is '\r' or '\n' || end > offset && draft[end - 1] == '\n') &&
+            (end == draft.Length || draft[end] is '\r' or '\n' || end > offset && draft[end - 1] is '\n' or '\r') &&
             draft.AsSpan(offset, paragraph.Text.Length).SequenceEqual(paragraph.Text);
     }
 
@@ -240,12 +260,12 @@ public sealed class NativeEditHost : IReviewHost
             return ReadDocument()?.Read();
         if (snapshot.NotepadCaret is { } caret)
             return ReadNotepad(caret);
-        if (!Send(GetTextLength, 0, 0, out nuint length) || length > MaxLength)
+        if (!Send(GetTextLength, 0, 0, out nuint length) || length > (nuint)(allowMultiline ? MaxDocumentLength : MaxLength))
             return null;
 
         var buffer = new StringBuilder((int)length + 1);
         return SendMessageTimeoutText(Edit, GetText, (nuint)buffer.Capacity, buffer, AbortIfHung, Timeout, out nuint actual) != 0 &&
-            actual == length && (nuint)buffer.Length == length ? buffer.ToString() : null;
+            actual == length && (nuint)buffer.Length == length ? EditorText(buffer.ToString()) : null;
     }
 
     internal (int Start, int End)? ReadSimpleSelection() => snapshot.NotepadCaret is null && snapshot.Outlook is null && IsCurrent &&

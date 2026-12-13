@@ -12,7 +12,7 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
     private string? CopySelectionPreview { get; init; }
     private string? CapturedParagraph { get; init; }
     private bool WholeNotepadDocument { get; init; }
-    public bool IsMultiline => !WholeNotepadDocument && CapturedParagraph is not null;
+    public bool IsMultiline => !WholeNotepadDocument && !Snapshot.UsesComposerPaste && CapturedParagraph is not null;
     public string FocusText => CapturedParagraph ?? Snapshot.Text;
     public string Passage => CopySelectionPreview ?? Snapshot.Text[Start..End];
 
@@ -118,9 +118,9 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
 
     internal static RewriteSelection? ForComposerRange(FocusedParagraph snapshot, (int Start, int End) range)
     {
-        string text = snapshot.Text;
+        string text = snapshot.ComposerText;
         var (start, end) = range;
-        if (!snapshot.UsesComposerPaste || snapshot.CopyOnly || text.Length > NativeEditHost.MaxLength ||
+        if (!snapshot.UsesComposerPaste || snapshot.CopyOnly || text.Length > NativeEditHost.MaxDocumentLength ||
             start < 0 || end < start || end > text.Length || !IsBoundary(text, start) || !IsBoundary(text, end))
             return null;
         bool selected = start < end;
@@ -129,8 +129,9 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
             while (start > 0 && !LineBreaks.Contains(text[start - 1])) start--;
             while (end < text.Length && !LineBreaks.Contains(text[end])) end++;
         }
-        var source = Create(snapshot, start, end, true, selected, allowParagraphBreaks: selected);
-        return source is null ? null : source with { EditorSelection = range };
+        var full = snapshot.Excerpt is null ? snapshot : snapshot with { Text = text, Excerpt = null };
+        var source = Create(full, start, end, true, selected, allowParagraphBreaks: selected);
+        return source is null ? null : source with { EditorSelection = range, CapturedParagraph = snapshot.Excerpt?.Text };
     }
 
     private static RewriteSelection? CaptureMultiline(FocusedParagraph snapshot, string selectedText)
@@ -150,7 +151,7 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
         (int Start, int End) range, string selectedText)
     {
         var (start, end) = range;
-        if (draft.Length > NativeEditHost.MaxLength || start < 0 || end <= start || end > draft.Length ||
+        if (draft.Length > NativeEditHost.MaxDocumentLength || start < 0 || end <= start || end > draft.Length ||
             end - start > WritingLanguages.SelectionLimit || !IsBoundary(draft, start) || !IsBoundary(draft, end) ||
             !draft.AsSpan(start, end - start).SequenceEqual(selectedText))
             return null;
@@ -159,7 +160,7 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
             { EditorSelection = range, CapturedParagraph = snapshot.Text };
     }
 
-    private static bool IsBoundary(string text, int index) => index == 0 || index == text.Length ||
+    internal static bool IsBoundary(string text, int index) => index == 0 || index == text.Length ||
         !(char.IsHighSurrogate(text[index - 1]) && char.IsLowSurrogate(text[index]) ||
             text[index - 1] == '\r' && text[index] == '\n');
 

@@ -16,6 +16,43 @@ public sealed class FocusMonitorTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public async Task LargeComposerPublishesOnlyTheActiveParagraphAndFallsBackForUnverifiedOffsets()
+    {
+        string prefix = string.Concat(Enumerable.Repeat("Other writing.\r\n", 390));
+        const string current = "We was ready.";
+        string draft = prefix + current;
+        int reads = 0;
+        var composer = new PreparedParagraph(() => { reads++; return draft; },
+            SelectionOffsets: value => value == draft ? (draft.Length, draft.Length) : null);
+        var field = new Field(200, "composer", "fallback") { Composer = composer };
+        var source = new Source(field, "T3 Code (Beta)", 201);
+        var events = Channel.CreateUnbounded<FocusObservation>();
+        using var monitor = Open(source, events);
+        monitor.Configure(true, []);
+
+        var live = (await Expect(events, FocusState.Captured)).Paragraph!;
+        Assert.AreEqual(current, live.Text);
+        Assert.AreEqual(prefix.Length, live.Excerpt?.Start);
+        Assert.IsTrue(live.UsesComposerPaste);
+        Assert.AreEqual(0, field.ReadCalls);
+
+        source.Focus(new Field(200, "private", "hidden") { Composer = composer, IsProtected = true }, "T3 Code", 201);
+        await Expect(events, FocusState.Protected);
+        Assert.AreEqual(1, reads);
+
+        source.Focus(field, "other", 201);
+        var other = (await Expect(events, FocusState.Captured)).Paragraph!;
+        Assert.IsFalse(other.UsesComposerPaste);
+        Assert.AreEqual("fallback", other.Text);
+        Assert.AreEqual(1, reads);
+
+        source.Focus(new Field(200, "ambiguous", "fallback") { Composer = new(() => draft) }, "T3 Code", 201);
+        var ambiguous = (await Expect(events, FocusState.Captured)).Paragraph!;
+        Assert.IsFalse(ambiguous.UsesComposerPaste);
+        Assert.AreEqual("fallback", ambiguous.Text);
+    }
+
+    [TestMethod]
     public async Task DraftsAreFollowedAndRejectedTargetsNeverReachTheProviderRead()
     {
         var draftA = new Field(200, "draft-a", "Synthetic draft A.");
@@ -1094,6 +1131,8 @@ public sealed class FocusMonitorTests
         public bool IsOneNoteOutline { get; init; }
         public Func<string, IReadOnlyList<UnderlineSpan>, UnderlineRectangle[]>? Measure { get; init; }
         public PreparedParagraph? Document { get; init; }
+        public PreparedParagraph? Composer { get; init; }
+        public PreparedParagraph? PrepareComposer() => Composer;
         public PreparedParagraph? PrepareDocument(int limit) => Document;
         public int PasswordChecks { get; private set; }
         public int PrepareCalls { get; private set; }

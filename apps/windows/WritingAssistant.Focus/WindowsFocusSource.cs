@@ -360,7 +360,8 @@ internal sealed class WindowsFocusSource : IFocusSource
 
             // The Chromium paragraph can include adjacent controls. Only use
             // the editable document, and never treat a truncated read as complete.
-            string? Read() => document.GetText(MaxParagraphLength + 1) is { Length: <= MaxParagraphLength } text ? text : null;
+            string? Read() => document.GetText(NativeEditHost.MaxDocumentLength + 1)
+                is { Length: <= NativeEditHost.MaxDocumentLength } text ? text : null;
             (int Start, int End)? Selection(string snapshot)
             {
                 const TextPatternRangeEndpoint start = TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start;
@@ -378,8 +379,9 @@ internal sealed class WindowsFocusSource : IFocusSource
                     return null;
                 return (before.Length, before.Length + exact.Length);
             }
-            return new(Read, (snapshot, spans) => Read() == snapshot ? UnderlineRanges.Measure(document, snapshot, spans) : [],
-                (snapshot, span) => Read() == snapshot && UnderlineRanges.FindRange(document, snapshot, span) is { } exact
+            return new(Read, (snapshot, spans) => Read() == snapshot
+                    ? UnderlineRanges.Measure(document, snapshot, spans, searchText: true) : [],
+                (snapshot, span) => Read() == snapshot && UnderlineRanges.FindRange(document, snapshot, span, searchText: true) is { } exact
                     ? new PreparedSelection(exact.Select, () => Selection(snapshot) == (span.Start, span.End),
                         () => exact.ScrollIntoView(0)) : null,
                 LocateCaret: snapshot => Selection(snapshot) is { } s && s.Start == s.End ? s.Start : null,

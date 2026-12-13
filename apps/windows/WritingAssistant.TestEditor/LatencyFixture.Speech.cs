@@ -19,7 +19,7 @@ internal sealed partial class LatencyFixture
         editor.Focus();
         editor.Select(editor.TextLength, 0);
         nint host = Handle;
-        await Task.Delay(1500);
+        await WaitForReadyLauncher(host, owner);
         GetCursorPos(out Point cursor);
         try
         {
@@ -46,8 +46,8 @@ internal sealed partial class LatencyFixture
             SendEscape(card);
             await WaitForEditor(host);
             string dismissed = editor.Text;
-            await Task.Delay(1100);
-
+            await WaitForReadyLauncher(host, owner);
+            await Task.Delay(200);
             OpenReview(host, owner, reviewKeyboard);
             card = await WaitForReview(owner);
             await Task.Delay(1200);

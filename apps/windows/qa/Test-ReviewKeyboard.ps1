@@ -41,9 +41,14 @@ try {
         $columns[2]
     }
     $initialFocus = if ($OpenWith -eq 'Launcher') { 'ReviewFocusDocumentOccurrences' } else { 'ReviewFocusOccurrences' }
-    foreach ($expected in 'ReadAttempt',$initialFocus,'ReviewSuggestionSelected','ReviewFocusAlternatives','ReviewEscape',
+    foreach ($expected in 'ReadAttempt',$initialFocus,'ReviewSuggestionSelected','ReviewFocusAlternatives',
+        'ReviewAlternativesOpened','ReviewAlternativesClosed','ReviewEscape',
         'ReviewFocusPrimary','ReviewAcceptRequested','ReviewApplied','ReviewFocusRestored') {
         if ($expected -notin $events) { throw "Missing keyboard review event $expected." }
+    }
+    if ([array]::IndexOf($events, 'ReviewAlternativesOpened') -ge [array]::IndexOf($events, 'ReviewAlternativesClosed') -or
+        [array]::IndexOf($events, 'ReviewAlternativesClosed') -ge [array]::IndexOf($events, 'ReviewEscape')) {
+        throw 'Escape must close the alternatives list before dismissing the review.'
     }
     if (@($events -eq 'ReviewAcceptDispatched').Count -ne 1 -or @($events -eq 'ReviewApplied').Count -ne 1) {
         throw 'Expected exactly one correction in the native editor.'

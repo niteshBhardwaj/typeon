@@ -214,6 +214,28 @@ public sealed class ReviewEditTests
 
     private static ReviewEdit FirstOccurrence() => new(Draft, 6, 9, "was", "were");
 
+    [TestMethod]
+    public void LongComposerEditsOnlyTheMeasuredOccurrenceAndRejectsOffscreenChanges()
+    {
+        string prefix = string.Concat(Enumerable.Repeat("😀 We was ready.\r\n", 300));
+        string full = prefix + "We was ready.";
+        var excerpt = ComposerExcerpt.Around(full, (full.Length, full.Length))!;
+        var snapshot = Draft with { Text = excerpt.Text, Excerpt = excerpt, UsesComposerPaste = true };
+        ReviewEdit Fix() => new(snapshot, 3, 6, "was", "were");
+
+        var editor = new Editor(full);
+        Assert.AreEqual(EditOutcome.Applied, Fix().Apply(editor));
+        Assert.AreEqual(prefix + "We were ready.", editor.Text);
+        Assert.AreEqual(1, editor.Replacements);
+
+        var changed = new Editor("Hi" + full[2..]);
+        Assert.AreEqual(EditOutcome.Stale, Fix().Apply(changed));
+        Assert.AreEqual(0, changed.Replacements);
+        var racing = new Editor(full) { AfterSelect = item => item.Text = "Hi" + full[2..] };
+        Assert.AreEqual(EditOutcome.Stale, Fix().Apply(racing));
+        Assert.AreEqual(0, racing.Replacements);
+    }
+
     private sealed class Editor(string text) : IReviewHost
     {
         private (int Start, int End) selection;

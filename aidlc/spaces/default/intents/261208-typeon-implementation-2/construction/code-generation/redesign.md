@@ -401,3 +401,26 @@ The 100 ms warm review and 5 ms typing overhead targets need consistent results 
 ### Limits and further verification
 
 The paste route is limited to supported T3 Code process names and verified writable Chromium multiline textboxes up to 4,096 UTF-16 units. A larger composer can fall back to paragraph checking and Copy. This pass exercised T3 Code (Beta) on this PC with a disposable TypeOn profile. Other T3 releases, other custom or rich editors, larger live composers, remote accounts, spoken feedback and the earlier performance targets remain unverified in this pass.
+
+## Long drafts and Windows editor compatibility on 13 December 2026
+
+### Implementation
+
+- The T3 adapter can now verify a draft up to 32,768 UTF-16 units. Beyond 4,096 units, the automatic checker gets a bounded excerpt around the caret or selection. Short paragraphs are kept whole. Long paragraphs are clipped at whitespace. The editor adapter keeps the full draft in memory to verify the exact target. A change outside the excerpt also invalidates a pending edit.
+- On explicit Improve, Proofread or Shorten, the offline preview can process up to 24,000 UTF-16 units. Selected text and current-paragraph rewrites retain their original offsets even when the live check covers only a subset. Larger or unverified editors retain the fallback where available.
+- Standard Windows multiline EDIT and plain-text RichEdit 50W controls support bounded native editing in longer documents. RichEdit reports CRLF through Windows text retrieval and counts a single CR for selection. Replacement now uses the editor's offset convention. RichEdit must report plain-text mode. Formatted controls remain ineligible for this replacement path.
+- The build script checks the executable path before changing the normal Release output. A running copy from this checkout now produces an actionable message instead of a partial rebuild followed by DLL copy retries. Separate output directories remain available for testing.
+- In keyboard review, Alt+Down explicitly opens the focused list. The first Escape closes the list and the second closes the review. The keyboard fixture waits for the launcher and underlines, then checks the order of the list and review events.
+
+### Offline verification
+
+- In a local WebView2 Chromium contenteditable textbox with a 5,916-unit draft and emoji before the targets, the previous character-by-character range lookup took 7,581 ms for three marks and 2,215–2,839 ms per selection. Direct text search with exact prefix validation took 46 ms for all three marks and 12–14 ms to prepare each selection in the repeat. A 23,377-unit draft with a repeated ending measured 134 ms for three marks and 40–43 ms per selection. All six original spans were selected correctly. These are individual fixture measurements, not end-to-end typing or popup latency percentiles.
+- The Windows fixture exercised short and long EDIT and RichEdit drafts, four repeated matches after an emoji, edits on the second of two identical lines, multiline selection, paragraph improvement, one-step Undo and rejection after a caret move. The formatted RichEdit, password and read-only checks passed.
+- The checker model passed 242 response and worker assertions and matched 594 synthetic JavaScript responses. The draft model passed 598 assertions and the layout model passed 39,214. The workspace source check passed. A transient failure in the two-profile check prompted a change to require both keyboard focus and foreground activation before exercising relaunch. The revised profile test passed in the separate build.
+- In a blank T3 Code (Beta) composer, the rebuilt app marked all three issues near the end of a 4,901-unit draft and displayed the clarity popup. Selecting the entire draft and choosing Improve produced an exact 4,893-unit preview. “We was ready. Use teh box in order to go.” became “We were ready. Use the box to go.” The prefix was unchanged. Copy and replace was enabled. The test left the original text untouched until cleanup, restored the blank field, kept the clipboard unchanged and sent nothing.
+- Both the launcher and keyboard shortcut routes passed the revised review test. It checked navigation, list expansion, Escape handling, a single accepted replacement, editor focus, Undo and isolation of a second draft.
+- The root build detected the active Release executable before attempting to overwrite it. A separate output build succeeded while the tray app was running. After a normal Quit, `Build-TypeOn.cmd --offline` completed with zero warnings and errors. All 328 Windows tests passed, with none skipped. The final System theme desktop check passed, including resize, navigation, live review, bulk acceptance, Undo, Redo, profile isolation, repeat launch and unsaved draft preservation. `Run-TypeOn.cmd --offline` relaunched the regular profile. The rebuilt process responded and the floating launcher was visible.
+
+### Remaining verification
+
+The longer T3 Code trial stopped at preview to preserve the current clipboard. The previous short-draft trial verified paste and one-step Undo. Native Windows controls passed long-draft replacement and Undo using their own editing commands. Other T3 versions, formatted editors, spoken screen reader output, cross-machine timing targets and connected services remain unverified.

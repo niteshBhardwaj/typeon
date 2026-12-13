@@ -42,7 +42,8 @@ public sealed class ExternalWritingTests
         Assert.IsNull(clean.WholeSelection);
         Assert.AreEqual("no_improvement", clean.Paragraphs.Single().Failure);
         Assert.AreEqual("invalid_request", LocalWriting.Preview("We was ready.", 3, English, SelectionAction.Translate).Failure);
-        Assert.AreEqual("local_passage_too_long", LocalWriting.Preview(new string('a', 4097), 3, English, SelectionAction.Improve).Failure);
+        Assert.AreEqual("local_passage_too_long", LocalWriting.Preview(new string('a', LocalWriting.PassageLimit + 1),
+            3, English, SelectionAction.Improve).Failure);
         Assert.AreEqual("invalid_request", LocalWriting.Preview("teh\0box", 3, English, SelectionAction.Improve).Failure);
         Assert.AreEqual("invalid_request", LocalWriting.Preview("teh\ud800", 3, English, SelectionAction.Improve).Failure);
     }
@@ -70,7 +71,8 @@ public sealed class ExternalWritingTests
         Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot, draft, (29, 29)));
         Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot with { Text = "We was" }, draft, (19, 19)));
         Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot, draft.Replace("ready", "happy"), (19, 19)));
-        Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot, draft + new string('x', 4096), (19, 19)));
+        Assert.IsTrue(NativeEditHost.ParagraphMatches(snapshot, draft + new string('x', 4096), (19, 19)));
+        Assert.IsFalse(NativeEditHost.ParagraphMatches(snapshot, draft + new string('x', NativeEditHost.MaxDocumentLength), (19, 19)));
     }
 
     [TestMethod]
@@ -108,11 +110,75 @@ public sealed class ExternalWritingTests
             Assert.IsNull(RewriteSelection.ForComposerRange(draft, range));
         Assert.IsNull(RewriteSelection.ForComposerRange(draft with { CopyOnly = true }, (0, 2)));
         Assert.IsNull(RewriteSelection.ForComposerRange(draft with { UsesComposerPaste = false }, (0, 2)));
-        Assert.IsNull(RewriteSelection.ForComposerRange(Composer(new string('x', 4097)), (0, 2)));
+        Assert.IsNull(RewriteSelection.ForComposerRange(Composer(new string('x', NativeEditHost.MaxDocumentLength + 1)), (0, 2)));
         Assert.IsTrue(ComposerEdit.IsHost("T3 Code (Beta)"));
         Assert.IsTrue(ComposerEdit.IsHost("T3 Code"));
         Assert.IsFalse(ComposerEdit.IsHost("T3 Code Helper"));
         Assert.IsFalse(ComposerEdit.IsHost("chrome"));
+    }
+
+    [TestMethod]
+    public void LongLocalPreviewPreservesUnchangedParagraphs()
+    {
+        string middle = string.Concat(Enumerable.Repeat("😀 We were ready.\r\n", 300));
+        string input = "We was ready.\n" + middle + "Use teh box in order to go.";
+        var preview = LocalWriting.Preview(input, 7, English, SelectionAction.Improve);
+        Assert.AreEqual("We were ready.\n" + middle + "Use the box to go.", preview.WholeSelection);
+    }
+
+    [TestMethod]
+    public void LongComposerRebasesGeometryAndCaretButKeepsOriginalSelectionForReview()
+    {
+        string prefix = string.Concat(Enumerable.Repeat("😀 A line.\r\n", 460));
+        const string line = "We was ready.";
+        string draft = prefix + line + "\r\nNext line.";
+        int offset = prefix.Length;
+        var excerpt = ComposerExcerpt.Around(draft, (offset + 4, offset + 4));
+        Assert.IsNotNull(excerpt);
+        Assert.AreEqual(line, excerpt.Text);
+        var snapshot = Composer(excerpt.Text) with { Excerpt = excerpt };
+        var span = new UnderlineSpan(3, 6, "was", "grammar");
+        Rectangle bounds = new(50, 90, 35, 16);
+        var source = excerpt.Bind(new(() => draft, (text, spans) =>
+        {
+            Assert.AreEqual(draft, text);
+            Assert.AreEqual(span with { Start = offset + 3, End = offset + 6 }, spans.Single());
+            return [new(spans[0], bounds)];
+        }, LocateCaret: text => text == draft ? offset + 4 : null));
+        Assert.AreEqual(4, source.LocateCaret!(line));
+        Assert.AreEqual(new UnderlineRectangle(span, bounds), source.Measure!(line, [span]).Single());
+        var caret = RewriteSelection.ForComposerRange(snapshot, (offset + 4, offset + 4));
+        Assert.IsNotNull(caret);
+        Assert.AreEqual(line, caret.Passage);
+        Assert.AreEqual(offset, caret.Start);
+        Assert.AreEqual(line, caret.FocusText);
+        var selection = RewriteSelection.ForComposerRange(snapshot, (offset, draft.Length));
+        Assert.IsNotNull(selection);
+        Assert.AreEqual(line + "\r\nNext line.", selection.Passage);
+        Assert.AreEqual(draft, selection.Replacement("We were ready.").Snapshot.Text);
+        Assert.AreEqual((offset, draft.Length), selection.EditorSelection);
+        Assert.IsFalse(selection.IsMultiline);
+    }
+
+    [TestMethod]
+    public void LongComposerBoundsRespectWordsAndUtf16()
+    {
+        string draft = string.Concat(Enumerable.Repeat("😀 An ordinary sentence. ", 320)) + "Use teh box.";
+        foreach (int point in new[] { 0, draft.IndexOf("ordinary", 4700, StringComparison.Ordinal), draft.Length })
+        {
+            var excerpt = ComposerExcerpt.Around(draft, (point, point));
+            Assert.IsNotNull(excerpt);
+            int end = excerpt.Start + excerpt.Text.Length;
+            Assert.IsTrue(excerpt.Text.Length <= 4096 && excerpt.Start <= point && point <= end);
+            Assert.IsTrue(excerpt.Start == 0 || char.IsWhiteSpace(draft[excerpt.Start - 1]));
+            Assert.IsTrue(end == draft.Length || char.IsWhiteSpace(draft[end]));
+            Assert.AreEqual(draft[excerpt.Start..end], excerpt.Text);
+        }
+        Assert.IsNull(ComposerExcerpt.Around(draft, (1, 1)));
+        Assert.IsNull(ComposerExcerpt.Around(draft, (0, draft.Length + 1)));
+        Assert.IsNull(ComposerExcerpt.Around(draft, (9, 7)));
+        Assert.IsNull(ComposerExcerpt.Around(new string('x', NativeEditHost.MaxDocumentLength + 1), (0, 1)));
+        Assert.AreEqual("", ComposerExcerpt.Around(new string('x', 5000), (4500, 4500))!.Text);
     }
 
     [TestMethod]

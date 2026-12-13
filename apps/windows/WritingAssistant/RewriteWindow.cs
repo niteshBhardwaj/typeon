@@ -271,7 +271,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
         "details_changed" => "No option preserved the requested language and protected details.",
         "no_corrections" => "The service suggested no corrections.",
         "no_improvement" => "The original already reads well.",
-        "local_passage_too_long" => "Select up to 4,096 characters for a local preview.",
+        "local_passage_too_long" => "Select up to 24,000 characters for a local preview.",
         "local_checker_unavailable" => "The local checker is unavailable. Restart TypeOn and try again.",
         "improve_passage_too_long" => "Improve writing supports paragraphs up to 3,000 characters.",
         "sensitive_passage" => "Select text outside the protected values.",

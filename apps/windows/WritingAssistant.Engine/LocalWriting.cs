@@ -4,7 +4,7 @@ namespace WritingAssistant.Engine;
 
 public static class LocalWriting
 {
-    public const int PassageLimit = 4096;
+    public const int PassageLimit = TypeOn.Inference.WritingLanguages.SelectionLimit;
 
     public static bool Supports(SelectionAction action) =>
         action is SelectionAction.Improve or SelectionAction.Proofread or SelectionAction.Shorten;

@@ -227,13 +227,23 @@ public static class TypeOnReviewFocus {
             Write-Output 'Passed startup with the optional activation mapping unavailable.'
             # A hidden process launch does not necessarily transfer keyboard focus.
             # Put it on a real control in the second profile before testing reopen.
-            $sampleButton.SetFocus()
             $watch = [Diagnostics.Stopwatch]::StartNew()
-            while (!$sampleButton.Current.HasKeyboardFocus -and $watch.Elapsed.TotalSeconds -lt 5) {
+            $retryAt = 0
+            $foreground = $false
+            do {
+                if ($other.HasExited) { throw 'The independent profile exited before the focus check.' }
+                if ($watch.ElapsedMilliseconds -ge $retryAt) {
+                    $sampleButton.SetFocus()
+                    $retryAt = $watch.ElapsedMilliseconds + 500
+                }
+                # WinUI can publish focus before the top-level activation completes.
+                # Require both signals in the same poll before testing the relaunch.
+                $foreground = $sampleButton.Current.HasKeyboardFocus -and
+                    [TypeOnReviewFocus]::GetForegroundWindow().ToInt64() -eq $secondDesk.Current.NativeWindowHandle
+                if ($foreground) { break }
                 Start-Sleep -Milliseconds 100
-            }
-            if (!$sampleButton.Current.HasKeyboardFocus -or
-                [TypeOnReviewFocus]::GetForegroundWindow().ToInt64() -ne $secondDesk.Current.NativeWindowHandle) {
+            } while ($watch.Elapsed.TotalSeconds -lt 5)
+            if (!$foreground) {
                 throw 'The independent writing desk did not receive focus.'
             }
             Find-ReviewControl Result '2 suggestions' | Out-Null

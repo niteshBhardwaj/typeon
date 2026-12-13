@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using Interop.UIAutomationClient;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
 
@@ -21,9 +23,23 @@ internal static class NativeEditFixture
             {
                 form.Activate();
                 field.Focus();
+                await CheckTextRanges(form, field);
                 Check(form, field);
-                await CheckMultiline(form, field);
-                Console.WriteLine("Passed native correction, multiline, UTF-16 selection, Undo, duplicate, stale and protected field checks.");
+                field.PasswordChar = '\0';
+                string prefix = string.Concat(Enumerable.Repeat("😀 First paragraph.\r\n", 300));
+                await CheckMultiline(form, field, "");
+                await CheckMultiline(form, field, prefix);
+                field.Hide();
+                using var rich = new RichTextBox { Dock = DockStyle.Fill, DetectUrls = false };
+                form.Controls.Add(rich);
+                rich.Focus();
+                var formatted = new FocusedParagraph(new(new(form.Handle, Environment.ProcessId), "formatted"), 3, "", rich.Handle);
+                Require(NativeEditHost.Watch(formatted, () => { }, allowMultiline: true) is null,
+                    "A formatted RichEdit field was offered plain-text replacement.");
+                Require(SendMessage(rich.Handle, 0x0459, 1, 0) == 0, "Cannot initialize plain-text RichEdit.");
+                await CheckMultiline(form, rich, "");
+                await CheckMultiline(form, rich, prefix);
+                Console.WriteLine("Passed EDIT and plain RichEdit correction, long drafts, UTF-16, Undo, duplicate, stale and protected field checks.");
                 Environment.ExitCode = 0;
             }
             catch (Exception error)
@@ -36,6 +52,33 @@ internal static class NativeEditFixture
             }
         });
         Application.Run(form);
+    }
+
+    private static async Task CheckTextRanges(Form form, TextBox field)
+    {
+        const string repeated = "😀 We was ready. We was ready. We was ready. We was ready.";
+        field.Text = repeated;
+        var window = new HostWindow(form.Handle, Environment.ProcessId);
+        nint edit = field.Handle;
+        await Task.Run(() =>
+        {
+            var automation = WindowsFocusSource.CreateAutomation();
+            if (!NativeEditHost.IsEditorActive(window, edit) || automation.GetFocusedElement() is not { } target ||
+                target.CurrentNativeWindowHandle != edit ||
+                target.GetCurrentPattern(UIA_PatternIds.UIA_TextPatternId) is not IUIAutomationTextPattern pattern)
+                throw new InvalidOperationException("No text range on the fixture field.");
+            var document = pattern.DocumentRange;
+            for (int i = 0; (i = repeated.IndexOf("was", i, StringComparison.Ordinal)) >= 0; i += 3)
+            {
+                var range = UnderlineRanges.FindRange(document, repeated, new(i, i + 3, "was"), searchText: true);
+                Require(range?.GetText(4) == "was", $"Missing UI Automation match at {i}.");
+                var prefix = document.Clone();
+                prefix.MoveEndpointByRange(TextPatternRangeEndpoint.TextPatternRangeEndpoint_End, range!,
+                    TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start);
+                Require(prefix.GetText(i + 1) == repeated[..i], $"Wrong occurrence at {i}.");
+            }
+        });
+        field.Text = Draft;
     }
 
     private static void Check(Form form, TextBox field)
@@ -68,11 +111,17 @@ internal static class NativeEditFixture
         Require(!NativeEditHost.Supports(snapshot with { NativeWindow = field.Handle }), "The password field allowed edits.");
     }
 
-    private static async Task CheckMultiline(Form form, TextBox field)
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendMessage(nint handle, uint message, nuint wParam, nint lParam);
+
+    private static async Task CheckMultiline(Form form, TextBoxBase field, string prefix)
     {
-        const string draft = "We was ready.\r\nWe was ready.\r\nLast line.";
-        const int second = 15;
-        field.PasswordChar = '\0';
+        string draft = prefix + "We was ready.\r\nWe was ready.\r\nLast line.";
+        string expected = prefix + "We was ready.\r\nWe were ready.\r\nLast line.";
+        string LineEndings(string value) => field is RichTextBox ? value.ReplaceLineEndings("\n") : value;
+        draft = LineEndings(draft);
+        expected = LineEndings(expected);
+        int second = LineEndings(prefix + "We was ready.\r\n").Length;
         field.Multiline = true;
         field.Height = 70;
         field.Text = draft;
@@ -95,7 +144,7 @@ internal static class NativeEditFixture
             $"Wrong paragraph mapping at {snapshot.NativeParagraphStart} with length {snapshot.Text.Length}.");
         ReviewEdit Correction() => new(snapshot, 3, 6, "was", "were");
         var result = await Correction().ApplyFromReviewAsync();
-        Require(result == EditOutcome.Applied && field.Text == "We was ready.\r\nWe were ready.\r\nLast line.",
+        Require(result == EditOutcome.Applied && field.Text == expected,
             $"Multiline replacement failed ({result}).");
         field.Undo();
         Require(field.Text == draft, "One native Undo must restore all lines.");
@@ -103,12 +152,23 @@ internal static class NativeEditFixture
         var selection = await Task.Run(() => RewriteSelection.CaptureReviewedParagraph(snapshot));
         Require(selection is { CanApply: true, Passage: "We was ready." }, "Cannot improve the active paragraph.");
         var improve = await selection!.Replacement("We were ready.").ApplyFromReviewAsync();
-        Require(improve == EditOutcome.Applied && field.Text == "We was ready.\r\nWe were ready.\r\nLast line.",
+        Require(improve == EditOutcome.Applied && field.Text == expected,
             "Improving one paragraph changed an adjacent line.");
         field.Undo();
-        field.Select(4, 0);
+        field.Select(LineEndings(prefix).Length + 4, 0);
         Require(await Correction().ApplyFromReviewAsync() == EditOutcome.Stale && field.Text == draft,
             "A caret move to an identical paragraph allowed an outdated correction.");
+
+        field.Select(second, draft.Length - second);
+        var selected = await Task.Run(() => RewriteSelection.CaptureWritingSelection(snapshot with { NativeParagraphStart = null }));
+        Require(selected is { CanApply: true, IsSelection: true } &&
+            selected.Passage.ReplaceLineEndings("\n") == "We was ready.\nLast line.",
+            $"Multiline selection was unavailable in {field.GetType().Name}.");
+        var changed = await selected!.Replacement("We were ready.\r\nLast line.").ApplyFromReviewAsync();
+        Require(changed == EditOutcome.Applied && field.Text == expected,
+            $"Multiline selection changed an adjacent line in {field.GetType().Name} ({changed}).");
+        field.Undo();
+        Require(field.Text == draft, "One native Undo must restore the selected lines.");
     }
 
     private static void Require(bool condition, string message)

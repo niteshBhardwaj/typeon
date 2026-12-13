@@ -105,6 +105,8 @@ internal sealed partial class ReviewWindow : Form
             .Select(filter => filter == DocumentSuggestionFilter.All ? "All suggestions" : filter.ToString()).ToArray());
         DocumentFilter.SelectedIndexChanged += (_, _) => ChangeDocumentFilter();
         Alternatives.SelectedIndexChanged += (_, _) => SelectReplacement();
+        Alternatives.DropDown += (_, _) => trace?.Invoke("ReviewAlternativesOpened");
+        Alternatives.DropDownClosed += (_, _) => trace?.Invoke("ReviewAlternativesClosed");
         Primary.Click += (_, _) => AcceptReview();
         AcceptAll.Click += (_, _) => AcceptDocumentSuggestions();
         Dismiss.Click += (_, _) => DismissReview();
@@ -136,7 +138,9 @@ internal sealed partial class ReviewWindow : Form
         {
             if (popup is null || !ContainsFocus)
                 return;
-            if (args.KeyData == Keys.Escape)
+            if (OpenReviewList(args.KeyData))
+                args.SuppressKeyPress = true;
+            else if (args.KeyData == Keys.Escape)
             {
                 HandleReviewEscape();
                 args.SuppressKeyPress = true;
@@ -345,6 +349,8 @@ internal sealed partial class ReviewWindow : Form
             return HandleReviewEscape();
         if (!open)
             return base.ProcessCmdKey(ref message, keyData);
+        if (OpenReviewList(keyData))
+            return true;
         if (keyData == (Keys.Alt | Keys.D) && dismissAndContinue is not null)
         {
             if ((message.LParam.ToInt64() & (1L << 30)) == 0)
@@ -354,6 +360,17 @@ internal sealed partial class ReviewWindow : Form
         if (ProcessInlineKey(keyData))
             return true;
         return base.ProcessCmdKey(ref message, keyData);
+    }
+
+    private bool OpenReviewList(Keys keyData)
+    {
+        if (!open || accepting || keyData != (Keys.Alt | Keys.Down) ||
+            ActiveControl is not ComboBox { Enabled: true, Visible: true } combo ||
+            (combo != Alternatives && combo != Occurrences && combo != DocumentFilter))
+            return false;
+        if (!combo.DroppedDown)
+            combo.DroppedDown = true;
+        return true;
     }
 
     private bool HandleReviewEscape()

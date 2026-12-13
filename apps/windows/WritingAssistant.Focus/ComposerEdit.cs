@@ -25,12 +25,13 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
 
     public bool IsCurrent => Current() is not null;
     public string? Read() => Current()?.Read();
-    internal (int Start, int End)? Selection() => Current()?.SelectionOffsets?.Invoke(snapshot.Text);
+    internal (int Start, int End)? Selection() => Current()?.SelectionOffsets?.Invoke(snapshot.ComposerText);
     public bool HasSelection(int start, int end) => Selection() == (start, end);
 
     public bool Select(int start, int end)
     {
-        if (Current()?.PrepareSelection?.Invoke(snapshot.Text, new(start, end, snapshot.Text[start..end])) is not { } exact ||
+        string draft = snapshot.ComposerText;
+        if (Current()?.PrepareSelection?.Invoke(draft, new(start, end, draft[start..end])) is not { } exact ||
             !NativeEditHost.IsActive(snapshot))
             return false;
         exact.Select();
@@ -71,7 +72,7 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         for (int i = 0; i < 24; i++)
         {
             Thread.Sleep(20);
-            if (Read() != snapshot.Text)
+            if (Read() != snapshot.ComposerText)
                 break;
         }
     }

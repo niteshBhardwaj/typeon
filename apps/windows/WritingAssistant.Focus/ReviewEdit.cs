@@ -61,7 +61,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
     {
         if (!snapshot.UsesComposerPaste || snapshot.CopyOnly || Volatile.Read(ref used) != 0 ||
             Volatile.Read(ref revoked) != 0 || string.IsNullOrEmpty(replacement) || replacement.Contains('\0') ||
-            snapshot.Text.Length - original.Length + replacement.Length > NativeEditHost.MaxLength)
+            snapshot.ComposerText.Length - original.Length + replacement.Length > NativeEditHost.MaxDocumentLength)
             return EditOutcome.Unavailable;
         return ApplyCore(true, permitted);
     }
@@ -130,7 +130,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
         if (!IsCurrent() || start < 0 || end <= start || end > snapshot.Text.Length ||
             !snapshot.Text.AsSpan(start, end - start).SequenceEqual(original))
             return EditOutcome.Stale;
-        if (AllowMultiline && snapshot.Text.Length - original.Length + replacement.Length > NativeEditHost.MaxLength)
+        if (AllowMultiline && snapshot.Text.Length - original.Length + replacement.Length > NativeEditHost.MaxDocumentLength)
             return EditOutcome.Unavailable;
         if (WholeNotepadDocument && snapshot.Text.Length - original.Length + replacement.Length > NotepadDocument.MaximumLength)
             return EditOutcome.Unavailable;
@@ -139,12 +139,19 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
         if (current is null)
             return EditOutcome.Unavailable;
         int from = start, to = end;
-        if (!AllowMultiline && snapshot.NativeParagraphStart is int offset)
+        if (snapshot.Excerpt is { } excerpt)
+        {
+            if (!snapshot.UsesComposerPaste || current != excerpt.Draft || snapshot.Text != excerpt.Text)
+                return EditOutcome.Stale;
+            from += excerpt.Start;
+            to += excerpt.Start;
+        }
+        else if (!AllowMultiline && snapshot.NativeParagraphStart is int offset)
         {
             if (host is not NativeEditHost native ||
                 !NativeEditHost.ParagraphMatches(snapshot, current, native.ReadSimpleSelection()))
                 return EditOutcome.Stale;
-            if (current.Length - original.Length + replacement.Length > NativeEditHost.MaxLength)
+            if (current.Length - original.Length + replacement.Length > NativeEditHost.MaxDocumentLength)
                 return EditOutcome.Unavailable;
             from += offset;
             to += offset;
@@ -159,9 +166,10 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
         if (!IsCurrent() || host.Read() != current || !host.HasSelection(from, to) || !IsCurrent())
             return EditOutcome.Stale;
 
-        string expected = string.Concat(current.AsSpan(0, from), replacement, current.AsSpan(to));
+        string inserted = host is NativeEditHost editor ? editor.EditorText(replacement) : replacement;
+        string expected = string.Concat(current.AsSpan(0, from), inserted, current.AsSpan(to));
         // A timed-out native call may already have been dispatched. Always read back and never retry it.
-        host.Replace(replacement);
+        host.Replace(inserted);
         if (host is ComposerEdit { Dispatched: false })
             return EditOutcome.Unavailable;
         if (host.Read() != expected)
