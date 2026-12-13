@@ -17,7 +17,8 @@ internal sealed record PreparedParagraph(Func<string?> Read,
     Func<string, UnderlineSpan, PreparedSelection?>? PrepareSelection = null,
     Func<string, UnderlineSpan, bool>? MatchesSelection = null,
     Func<string, int?>? LocateCaret = null,
-    Func<string, UnderlineSpan, PreparedSelection?>? PrepareCaret = null);
+    Func<string, UnderlineSpan, PreparedSelection?>? PrepareCaret = null,
+    Func<string, (int Start, int End)?>? SelectionOffsets = null);
 
 internal sealed record PreparedSelection(Action Select, Func<bool> IsSelected, Action? ScrollIntoView = null);
 

@@ -205,8 +205,8 @@ internal sealed partial class ReviewWindow
         inlineReplacement.AutoSize = !multilineInline;
         inlineReplacement.TextAlign = multilineInline ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleCenter;
         inlineDismiss.Text = pointerInline ? "Dismiss" : "Dismiss   Esc";
-        inlineAccept.Text = watch is null ? "Copy" : pointerInline ? "Accept" : "Accept   ↵";
-        inlineAccept.AccessibleName = watch is null ? "Copy replacement" : "Accept replacement";
+        inlineAccept.Text = watch is null ? "Copy" : snapshot.UsesComposerPaste ? "Copy and replace" : pointerInline ? "Accept" : "Accept   ↵";
+        inlineAccept.AccessibleName = watch is null ? "Copy replacement" : snapshot.UsesComposerPaste ? "Copy and replace" : "Accept replacement";
         inlineSurface.BringToFront();
         EnableInlineChoices(true);
 
@@ -215,7 +215,7 @@ internal sealed partial class ReviewWindow
             int replacementIndex = index;
             string replacement = issue.Replacements[index];
             var option = CreateInlineButton($"InlineOption{index + 1}", replacement);
-            option.AccessibleName = watch is null ? $"Copy {replacement}" : $"Replace with {replacement}";
+            option.AccessibleName = InlineChoiceName(replacement);
             option.Click += (_, _) => ApplyInlineChoice(replacementIndex);
             inlineOptions.Add((option, index));
             inlineAlternatives.Controls.Add(option);
@@ -375,11 +375,14 @@ internal sealed partial class ReviewWindow
         inlineSelection = index;
         string replacement = issue.Replacements[index];
         inlineReplacement.Text = multilineInline ? replacement : $"→  {replacement}";
-        inlineReplacement.AccessibleName = watch is null ? $"Copy {replacement}" : $"Replace with {replacement}";
+        inlineReplacement.AccessibleName = InlineChoiceName(replacement);
         var colors = InlineCardPalette.For(reviewDark);
         foreach (var (option, position) in inlineOptions)
             option.BackColor = !SystemInformation.HighContrast && index == position ? colors.Selected : colors.Surface;
     }
+
+    private string InlineChoiceName(string replacement) => watch is null ? $"Copy {replacement}" :
+        snapshot.UsesComposerPaste ? $"Copy and replace with {replacement}" : $"Replace with {replacement}";
 
     private void ApplyInlineChoice(int index)
     {

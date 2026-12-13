@@ -75,7 +75,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
         panel.Children.Add(WorkspaceLayout.Heading(title));
         if (improve)
         {
-            submit.Content = "Improve with ChatGPT";
+            submit.Content = chatGptAvailable ? "Improve with ChatGPT" : "Preview local fixes";
             preview.Header = "Suggested rewrite";
             close.Content = "Dismiss";
         }
@@ -218,7 +218,8 @@ internal sealed class RewriteWindow : LauncherToolWindow
         using var attempt = new CancellationTokenSource();
         pending = attempt;
         SetPreview(null);
-        status.Text = UsingChatGpt ? "Waiting for ChatGPT…" : "Waiting for the writing service…";
+        status.Text = IsLocalPreview ? "Checking on this device…" :
+            UsingChatGpt ? "Waiting for ChatGPT…" : "Waiting for the writing service…";
         Trace("Requested");
         try
         {
@@ -228,6 +229,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
             SetPreview(result);
             int ready = result.Paragraphs.Count(part => part.Alternatives.Length > 0);
             status.Text = result.Failure is { } failed ? Explain(failed) :
+                IsLocalPreview && result.Paragraphs is [{ Failure: "no_improvement" }] ? "No local fixes found for this text." :
                 result.Paragraphs.Length == 1 && result.Paragraphs[0].Failure is { } paragraphFailure ? Explain(paragraphFailure) :
                 improve ? (ready == 0 ? Explain("no_improvement") : "") :
                 result.Paragraphs.Length > 1 ? $"{ready} of {result.Paragraphs.Length} paragraphs ready. Select a paragraph to review it." :
@@ -269,6 +271,8 @@ internal sealed class RewriteWindow : LauncherToolWindow
         "details_changed" => "No option preserved the requested language and protected details.",
         "no_corrections" => "The service suggested no corrections.",
         "no_improvement" => "The original already reads well.",
+        "local_passage_too_long" => "Select up to 4,096 characters for a local preview.",
+        "local_checker_unavailable" => "The local checker is unavailable. Restart TypeOn and try again.",
         "improve_passage_too_long" => "Improve writing supports paragraphs up to 3,000 characters.",
         "sensitive_passage" => "Select text outside the protected values.",
         "voice_not_allowed" => "Personal Voice is unavailable for this account.",
@@ -340,12 +344,14 @@ internal sealed class RewriteWindow : LauncherToolWindow
     private PreviewChoice? Chosen => choices.SelectedIndex is >= 0 and var index && index < available.Length
         ? available[index] : null;
 
-    private bool UsingChatGpt => improve || Proofreading && chatGptAvailable || chatGptForWriting && !PersonalVoice;
+    internal bool IsLocalPreview => improve && !chatGptAvailable;
+    private bool UsingChatGpt => improve && chatGptAvailable || Proofreading && chatGptAvailable || chatGptForWriting && !PersonalVoice;
 
     private void Refresh()
     {
         bool usingChatGpt = UsingChatGpt;
-        sendNotice.Text = improve ? $"Improve with ChatGPT sends only the {(source.IsSelection ? "selected text" : "paragraph")} shown above using your connected plan." :
+        sendNotice.Text = IsLocalPreview ? "Check spelling, grammar, punctuation and clarity on this device. Review the changes before applying them." :
+            improve ? $"Improve with ChatGPT sends only the {(source.IsSelection ? "selected text" : "paragraph")} shown above using your connected plan." :
             usingChatGpt ? "Generate sends the shown text to ChatGPT and uses your ChatGPT plan." :
             "Generate sends the shown text and its instructions to your account’s writing service.";
         manageChatGpt.Visibility = usingChatGpt ? Visibility.Visible : Visibility.Collapsed;
@@ -368,10 +374,11 @@ internal sealed class RewriteWindow : LauncherToolWindow
         paragraphStatus.Visibility = paragraphStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         preview.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
         preview.Text = text ?? "";
-        accept.Content = improve ? "Accept" : Translating ? "Accept translation" : Proofreading ? "Accept correction" : "Accept rewrite";
+        accept.Content = source.Snapshot.UsesComposerPaste ? "Copy and replace" : improve ? "Accept" :
+            Translating ? "Accept translation" : Proofreading ? "Accept correction" : "Accept rewrite";
         copy.Content = Translating ? "Copy translation" : Proofreading ? "Copy correction" : "Copy rewrite";
         accept.IsEnabled = watch is not null && Chosen is { CanApply: true, Text: not null } && editable &&
-            (!source.IsMultiline || Proofreading && chatGptAvailable);
+            (!source.IsMultiline || IsLocalPreview || Proofreading && chatGptAvailable);
         copy.IsEnabled = text is not null && !applying && pending is null;
         close.IsEnabled = !applying;
     }
@@ -418,7 +425,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
         var action = source.Replacement(replacement);
         committing = action;
         bool restored = NativeEditHost.TryRestore(source.Snapshot, SurfaceHandle);
-        EditOutcome outcome = restored ? await Task.Run(action.Apply) : EditOutcome.Stale;
+        EditOutcome outcome = restored ? await action.ApplyFromReviewAsync() : EditOutcome.Stale;
         Trace(outcome.ToString());
         if (closed)
             return;
@@ -430,6 +437,8 @@ internal sealed class RewriteWindow : LauncherToolWindow
             MarkStale();
             if (outcome == EditOutcome.Unconfirmed)
                 status.Text = "TypeOn couldn’t confirm the change. Check the draft before trying again.";
+            else if (outcome == EditOutcome.Unavailable && source.Snapshot.UsesComposerPaste)
+                status.Text = "No paste was sent. Check the draft or use Copy rewrite.";
         }
     }
 

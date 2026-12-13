@@ -42,7 +42,7 @@ public sealed partial class InlineUnderline
         hoverOpened = true;
         if (geometry.IsDocument && beginNotepadHover?.Invoke(geometry.Field, geometry.Field.Window.Handle) == false)
             return;
-        var anchor = geometry.IsDocument && mark.Span.IsWritingSuggestion
+        var anchor = mark.Span.IsWritingSuggestion
             ? new Rectangle(point.X, mark.Bounds.Top, 1, mark.Bounds.Height) : mark.Bounds;
         onHover(new(geometry.Field, geometry.Revision, mark.Span, anchor, geometry.IsDocument));
     }

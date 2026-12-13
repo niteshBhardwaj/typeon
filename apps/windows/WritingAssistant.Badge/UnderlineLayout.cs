@@ -35,12 +35,36 @@ internal static class UnderlineLayout
     internal static UnderlineRectangle[] Unambiguous(UnderlineRectangle[] segments) => segments.Where(segment =>
         !segments.Any(other => other.Span != segment.Span && other.Bounds.IntersectsWith(segment.Bounds))).ToArray();
 
+    internal static UnderlineRectangle[] HoverAreas(UnderlineRectangle[] segments, UnderlineGeometry geometry)
+    {
+        var result = new List<UnderlineRectangle>();
+        foreach (var segment in Unambiguous(segments))
+        {
+            Rectangle hit = segment.Bounds;
+            foreach (var glyph in geometry.TextRects)
+            {
+                if (glyph.Span != segment.Span || !glyph.Bounds.IntersectsWith(segment.Bounds))
+                    continue;
+                int top = Math.Max(geometry.FieldBounds.Top, glyph.Bounds.Top);
+                hit = Rectangle.FromLTRB(hit.Left, Math.Min(top, hit.Top), hit.Right, hit.Bottom);
+                break;
+            }
+            result.Add(new(segment.Span, hit));
+        }
+        return result.ToArray();
+    }
+
     internal static UnderlineRectangle? Hit(UnderlineRectangle[] segments, Point point)
     {
+        UnderlineRectangle? match = null;
         foreach (var segment in segments)
             if (segment.Bounds.Contains(point))
-                return segment;
-        return null;
+            {
+                if (match is { } prior && prior.Span != segment.Span)
+                    return null;
+                match = segment;
+            }
+        return match;
     }
 
     internal static UnderlineRectangle? AtCaret(UnderlineRectangle[] segments, int offset)

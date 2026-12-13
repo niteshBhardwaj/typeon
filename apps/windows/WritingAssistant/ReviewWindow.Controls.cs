@@ -120,7 +120,7 @@ internal sealed partial class ReviewWindow : Form
         Chat.Click += (_, _) => OpenDraftTool(chat);
         Pause.Click += (_, _) => PauseReview();
         ExcludeApp.Click += (_, _) => ExcludeCurrentApp();
-        Improve.AccessibleDescription = "Preview clearer wording for the selection or current paragraph with your connected ChatGPT plan.";
+        Improve.AccessibleDescription = "Preview improvements to the selection or current paragraph.";
         UndoDismissAll.AccessibleDescription = "Restore the suggestions from the last Dismiss all action.";
         foreach (Control control in new Control[] { Occurrences, DocumentOccurrences, DocumentFilter, Alternatives, Primary, AcceptAll,
             Dismiss, DismissAll, UndoDismissAll, MoreActions,

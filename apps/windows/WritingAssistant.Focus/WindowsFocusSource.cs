@@ -40,9 +40,12 @@ internal sealed class WindowsFocusSource : IFocusSource
             return null;
 
         var field = new AutomationField(element);
-        return field.ProcessId == snapshot.Field.Window.ProcessId && field.NativeWindow == snapshot.NativeWindow &&
-            field.GetIdentity(snapshot.Field.Window) == snapshot.Field && field.IsProtected is false &&
-            FocusMonitor.BrowserFieldAllowsRead(field, snapshot.Field.Window, GetProcessName(field.ProcessId)) ? field : null;
+        if (field.ProcessId != snapshot.Field.Window.ProcessId || field.NativeWindow != snapshot.NativeWindow ||
+            field.GetIdentity(snapshot.Field.Window) != snapshot.Field || field.IsProtected is not false)
+            return null;
+        string name = GetProcessName(field.ProcessId);
+        return (!snapshot.UsesComposerPaste || ComposerEdit.IsHost(name)) &&
+            FocusMonitor.BrowserFieldAllowsRead(field, snapshot.Field.Window, name) ? field : null;
     }
 
     // Only test the age of the session's last input. No input details are
@@ -321,6 +324,68 @@ internal sealed class WindowsFocusSource : IFocusSource
                     actual[^1] == '\r' && actual.AsSpan(0, expected.Length).SequenceEqual(expected));
         }
 
+        // Chromium reports a virtual stop past the final editable text node for
+        // Ctrl+A and selections ending at the last character. Only discard an
+        // empty, editable tail. A real selection outside the field is invalid.
+        private bool WithinDocument(IUIAutomationTextRange range, IUIAutomationTextRange document)
+        {
+            const TextPatternRangeEndpoint start = TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start;
+            const TextPatternRangeEndpoint end = TextPatternRangeEndpoint.TextPatternRangeEndpoint_End;
+            if (range.CompareEndpoints(start, document, start) < 0)
+                return false;
+            if (range.CompareEndpoints(end, document, end) <= 0)
+                return true;
+            if (element.CurrentFrameworkId != "Chrome" || element.CurrentAriaRole != "textbox" ||
+                range.GetAttributeValue(UIA_TextAttributeIds.UIA_IsReadOnlyAttributeId) is not false)
+                return false;
+            var tail = range.Clone();
+            tail.MoveEndpointByRange(start, document, end);
+            if (tail.GetAttributeValue(UIA_TextAttributeIds.UIA_IsReadOnlyAttributeId) is not false ||
+                tail.GetText(1) != string.Empty)
+                return false;
+            range.MoveEndpointByRange(end, document, end);
+            return true;
+        }
+
+        public PreparedParagraph? PrepareComposer()
+        {
+            if (!IsEditableControl || element.CurrentIsOffscreen != 0 || IsProtected is not false ||
+                element.CurrentFrameworkId != "Chrome" || element.CurrentAriaRole != "textbox" ||
+                !BrowserWritingField.IsMultiline(element.CurrentAriaProperties) ||
+                element.GetCurrentPattern(UIA_PatternIds.UIA_ValuePatternId) is not IUIAutomationValuePattern { CurrentIsReadOnly: 0 } ||
+                element.GetCurrentPattern(UIA_PatternIds.UIA_TextPatternId) is not IUIAutomationTextPattern pattern ||
+                pattern.DocumentRange is not { } document ||
+                document.GetAttributeValue(UIA_TextAttributeIds.UIA_IsReadOnlyAttributeId) is not false)
+                return null;
+
+            // The Chromium paragraph can include adjacent controls. Only use
+            // the editable document, and never treat a truncated read as complete.
+            string? Read() => document.GetText(MaxParagraphLength + 1) is { Length: <= MaxParagraphLength } text ? text : null;
+            (int Start, int End)? Selection(string snapshot)
+            {
+                const TextPatternRangeEndpoint start = TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start;
+                const TextPatternRangeEndpoint end = TextPatternRangeEndpoint.TextPatternRangeEndpoint_End;
+                if (pattern.GetSelection() is not { Length: 1 } ranges || ranges.GetElement(0) is not { } selected ||
+                    selected.GetAttributeValue(UIA_TextAttributeIds.UIA_IsReadOnlyAttributeId) is not false ||
+                    !WithinDocument(selected, document))
+                    return null;
+                var prefix = document.Clone();
+                prefix.MoveEndpointByRange(end, selected, start);
+                var before = prefix.GetText(snapshot.Length + 1);
+                var exact = selected.GetText(snapshot.Length + 1);
+                if (before is null || exact is null || !snapshot.StartsWith(before, StringComparison.Ordinal) ||
+                    !snapshot.AsSpan(before.Length).StartsWith(exact, StringComparison.Ordinal) || Read() != snapshot)
+                    return null;
+                return (before.Length, before.Length + exact.Length);
+            }
+            return new(Read, (snapshot, spans) => Read() == snapshot ? UnderlineRanges.Measure(document, snapshot, spans) : [],
+                (snapshot, span) => Read() == snapshot && UnderlineRanges.FindRange(document, snapshot, span) is { } exact
+                    ? new PreparedSelection(exact.Select, () => Selection(snapshot) == (span.Start, span.End),
+                        () => exact.ScrollIntoView(0)) : null,
+                LocateCaret: snapshot => Selection(snapshot) is { } s && s.Start == s.End ? s.Start : null,
+                SelectionOffsets: Selection);
+        }
+
         public PreparedParagraph? PrepareParagraph()
         {
             if (!IsEditableControl || element.CurrentIsOffscreen != 0)
@@ -351,13 +416,34 @@ internal sealed class WindowsFocusSource : IFocusSource
                     TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start);
             }
 
-            range.ExpandToEnclosingUnit(TextUnit.TextUnit_Paragraph);
+            var fieldRange = text?.DocumentRange ?? text2?.DocumentRange;
+            if (fieldRange is null)
+                return null;
+            const TextPatternRangeEndpoint begin = TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start;
+            const TextPatternRangeEndpoint finish = TextPatternRangeEndpoint.TextPatternRangeEndpoint_End;
+            if (range.CompareEndpoints(begin, fieldRange, begin) < 0)
+                return null;
+            if (range.CompareEndpoints(finish, fieldRange, finish) > 0)
+            {
+                if (element.CurrentFrameworkId != "Chrome" || range.CompareEndpoints(begin, range, finish) != 0)
+                    return null;
+                range.MoveEndpointByRange(finish, fieldRange, finish);
+            }
+            void ExpandWithinField(IUIAutomationTextRange target)
+            {
+                target.ExpandToEnclosingUnit(TextUnit.TextUnit_Paragraph);
+                if (target.CompareEndpoints(begin, fieldRange, begin) < 0)
+                    target.MoveEndpointByRange(begin, fieldRange, begin);
+                if (target.CompareEndpoints(finish, fieldRange, finish) > 0)
+                    target.MoveEndpointByRange(finish, fieldRange, finish);
+            }
+            ExpandWithinField(range);
             IUIAutomationTextRange? previousCharacter = null;
             // Some providers leave a collapsed paragraph at the end of the document.
             if (range.CompareEndpoints(TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start, range,
                     TextPatternRangeEndpoint.TextPatternRangeEndpoint_End) == 0 &&
-                (text?.DocumentRange ?? text2?.DocumentRange) is { } document &&
-                range.CompareEndpoints(TextPatternRangeEndpoint.TextPatternRangeEndpoint_End, document,
+                range.CompareEndpoints(begin, fieldRange, begin) > 0 &&
+                range.CompareEndpoints(TextPatternRangeEndpoint.TextPatternRangeEndpoint_End, fieldRange,
                     TextPatternRangeEndpoint.TextPatternRangeEndpoint_End) == 0)
             {
                 var previous = range.Clone();
@@ -366,7 +452,7 @@ internal sealed class WindowsFocusSource : IFocusSource
                 {
                     previousCharacter = previous;
                     range = previous.Clone();
-                    range.ExpandToEnclosingUnit(TextUnit.TextUnit_Paragraph);
+                    ExpandWithinField(range);
                 }
             }
 
@@ -436,7 +522,8 @@ internal sealed class WindowsFocusSource : IFocusSource
                 pattern.GetSelection() is not { Length: 1 } selection)
                 return null;
             IUIAutomationTextRange range = selection.GetElement(0);
-            if (range.CompareEndpoints(TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start, range,
+            if (pattern.DocumentRange is not { } document || !WithinDocument(range, document) ||
+                range.CompareEndpoints(TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start, range,
                     TextPatternRangeEndpoint.TextPatternRangeEndpoint_End) == 0 ||
                 range.GetAttributeValue(UIA_TextAttributeIds.UIA_IsReadOnlyAttributeId) is not false)
                 return null;

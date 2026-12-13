@@ -109,6 +109,8 @@ public sealed partial class MainWindow
         {
             if (!Permitted()) return WritingPreview.Failed("policy_changed");
             if (!CanShareWritingSelection(source)) return WritingPreview.Failed("sensitive_passage");
+            if (clientId is null && LocalWriting.Supports(action))
+                return await Task.Run(() => LocalWriting.Preview(source.Passage, revision, prefs, action), token);
             if (options.Tone == TonePreset.Diplomatic)
             {
                 var local = await DetectTone().WaitAsync(token);

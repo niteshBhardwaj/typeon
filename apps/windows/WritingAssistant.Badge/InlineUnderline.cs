@@ -17,6 +17,7 @@ public sealed partial class InlineUnderline : IDisposable
     private const uint TransparentColor = 0x00ff00ff;
     private const uint SpellingInk = 0x00493ee6;
     private const uint GrammarInk = 0x00d87628;
+    private const uint ClarityInk = 0x00cc4591;
     private const uint NoActivate = 0x0010;
     private const uint OverlayTimer = 1;
     private const uint CheckInterval = 40;
@@ -166,7 +167,7 @@ public sealed partial class InlineUnderline : IDisposable
         {
             reportPaint = trace is not null;
             InvalidateRect(hwnd, 0, false);
-            hits = UnderlineLayout.Unambiguous(next);
+            hits = UnderlineLayout.HoverAreas(next, geometry);
             trace?.Invoke(new(kind, geometry.Field, geometry.Revision, next.Select(segment => segment.Bounds).ToArray()));
         }
         else
@@ -291,7 +292,8 @@ public sealed partial class InlineUnderline : IDisposable
             bool highContrast = IsHighContrast();
             foreach (var segment in segments)
             {
-                uint ink = highContrast ? GetSysColor(8) : segment.Span.Category == "grammar" ? GrammarInk : SpellingInk;
+                uint ink = highContrast ? GetSysColor(8) : segment.Span.IsWritingSuggestion ? ClarityInk :
+                    segment.Span.Category == "grammar" ? GrammarInk : SpellingInk;
                 DrawMark(dc, segment.Bounds, ink == TransparentColor ? SpellingInk : ink,
                     Math.Min(segment.Bounds.Height, Math.Max(4, (segment.Bounds.Height * 3 + 3) / 4)),
                     segment.Span.Category == "grammar");

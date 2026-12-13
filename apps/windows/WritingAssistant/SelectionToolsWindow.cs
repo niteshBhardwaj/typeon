@@ -133,7 +133,8 @@ internal sealed partial class SelectionToolsWindow : Form
         {
             var press = previewPress;
             previewPress = null;
-            if (args.Button == MouseButtons.Left && press is { } start && accept.Enabled &&
+            if (context?.Source.Snapshot.UsesComposerPaste != true && args.Button == MouseButtons.Left &&
+                press is { } start && accept.Enabled &&
                 preview.ClientRectangle.Contains(args.Location) && preview.SelectionLength == 0 &&
                 new Rectangle(start.X - Px(4), start.Y - Px(4), Px(8), Px(8)).Contains(args.Location))
                 await AcceptPreview();
@@ -267,6 +268,8 @@ internal sealed partial class SelectionToolsWindow : Form
             SetResult(null, "Select editable text to use writing tools.");
         else if (selectedAction == SelectionAction.Tone)
             SetResult(null, "Choose a tone to preview.");
+        else if (!context.UsesChatGpt && LocalWriting.Supports(selectedAction))
+            SetResult(null, "Preview corrections on this device.");
         else if (!context.UsesChatGpt)
             SetResult(null, "Connect ChatGPT to rewrite or translate this selection.", connectRequired: true);
         else
@@ -385,7 +388,7 @@ internal sealed partial class SelectionToolsWindow : Form
             selectedAction == SelectionAction.Translate && language.SelectedIndex < 0 ||
             selectedAction == SelectionAction.Tone && selectedTone is null)
             return;
-        if (!active.UsesChatGpt && selectedTone != TonePreset.Diplomatic)
+        if (!active.UsesChatGpt && selectedTone != TonePreset.Diplomatic && !LocalWriting.Supports(selectedAction))
         {
             SetResult(null, "Connect ChatGPT to rewrite or translate this selection.", connectRequired: true);
             return;
@@ -430,7 +433,9 @@ internal sealed partial class SelectionToolsWindow : Form
                 part.Failure is not ("no_improvement" or "no_corrections"))?.Failure;
             bool noChange = suggestion is null && failure is null && result.Paragraphs.Length > 0 &&
                 result.Paragraphs.All(part => part.Failure is "no_improvement" or "no_corrections");
-            string message = noChange ? "This selection already reads well." :
+            string message = noChange && !active.UsesChatGpt && LocalWriting.Supports(action)
+                ? action == SelectionAction.Shorten ? "No shorter wording found locally." : "No local fixes found for this selection." :
+                noChange ? "This selection already reads well." :
                 suggestion is not null ? "Suggested text" : RewriteWindow.Explain(failure ?? "invalid_response");
             SetResult(suggestion, message, noChange, result.Model, connectRequired: failure == "chatgpt_sign_in");
             completed = $"Selection{action}" + (noChange ? "NoChange" : suggestion is null ? "PreviewRejected" : "PreviewReady");
@@ -508,7 +513,7 @@ internal sealed partial class SelectionToolsWindow : Form
             {
                 edit = active.Source.Replacement(text);
                 var pending = edit;
-                outcome = await Task.Run(pending.Apply);
+                outcome = await pending.ApplyFromReviewAsync();
             }
             active.Trace($"Selection{selectedAction}{outcome}");
         }
@@ -521,6 +526,8 @@ internal sealed partial class SelectionToolsWindow : Form
             return;
         if (outcome == EditOutcome.Applied)
             Dismiss();
+        else if (outcome == EditOutcome.Unavailable && active.Source.Snapshot.UsesComposerPaste)
+            SetResult(text, "No paste was sent. Check the selection or use Copy.", model: previewModel.Text);
         else
             SetResult(null, outcome == EditOutcome.Unconfirmed
                 ? "TypeOn couldn’t confirm the change. Check the draft."

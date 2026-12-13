@@ -214,16 +214,21 @@ internal sealed partial class SelectionToolsWindow
         bool busy = applying || request is not null;
         connect.Visible = needsConnection;
         accept.Visible = replacement is not null && context?.Source.CanApply == true;
+        bool paste = context?.Source.Snapshot.UsesComposerPaste == true;
+        accept.Text = paste ? "Copy and replace" : "Accept";
+        accept.AccessibleName = accept.Text;
         accept.Enabled = !busy && replacement is not null;
-        preview.Cursor = accept.Visible && accept.Enabled ? Cursors.Hand : Cursors.IBeam;
-        preview.AccessibleDescription = accept.Visible && accept.Enabled ? "Click to apply this suggestion to the selected text." : "";
+        preview.Cursor = !paste && accept.Visible && accept.Enabled ? Cursors.Hand : Cursors.IBeam;
+        preview.AccessibleDescription = accept.Visible && accept.Enabled ?
+            paste ? "Choose Copy and replace to paste the suggestion over the selection." : "Click to apply this suggestion to the selected text." : "";
         copy.Visible = replacement is not null;
         copy.Enabled = !busy;
         cancel.Visible = request is not null;
         footer.Bounds = new(pad, y, inner, rowHeight);
         footerRule.Bounds = new(pad, y - Px(7), inner, 1);
         copy.Bounds = cancel.Bounds = new(0, 0, Px(80), rowHeight);
-        accept.Bounds = new(inner - Px(92), 0, Px(92), rowHeight);
+        int acceptWidth = Px(paste ? 152 : 92);
+        accept.Bounds = new(inner - acceptWidth, 0, acceptWidth, rowHeight);
         connect.Bounds = new(inner - Px(144), 0, Px(144), rowHeight);
         return footer.Bottom + pad;
     }

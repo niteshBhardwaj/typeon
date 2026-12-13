@@ -28,9 +28,11 @@ public readonly record struct WritingSelectionAnchor(FieldIdentity Field, long R
 public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string Text, nint NativeWindow = 0,
     int? NotepadCaret = null)
 {
+    internal int? NativeParagraphStart { get; init; }
     internal string? NotepadReopenIdentity { get; init; }
     internal OutlookDraft? Outlook { get; init; }
     public bool CopyOnly { get; init; }
+    public bool UsesComposerPaste { get; internal init; }
     public string? OutlookSurface => Outlook?.Surface.ToString();
 }
 public sealed record FocusObservation(long Revision, FocusState State, HostWindow? Window, FocusedParagraph? Paragraph = null)
@@ -387,9 +389,10 @@ public sealed class FocusMonitor : IDisposable
                 Reject(FocusState.NoEditableField);
                 return;
             }
+            PreparedParagraph? composer = ComposerEdit.IsHost(name) ? field.PrepareComposer() : null;
             PreparedParagraph? paragraph = isExcel ? field.PrepareExcelFormulaBar() :
                 isOneNote ? field.PrepareOneNoteOutline() :
-                outlook is null ? field.PrepareParagraph() : outlook.Prepare(field);
+                outlook is null ? composer ?? field.PrepareParagraph() : outlook.Prepare(field);
             if (paragraph is null && RetryNotepadParagraph())
                 return;
             if (paragraph is null && (isExcel || isOneNote || !field.SupportsBoundsOnly))
@@ -455,6 +458,15 @@ public sealed class FocusMonitor : IDisposable
 
             reading?.Invoke(currentRevision, identity);
             string? text = paragraph.Read();
+            if (text is null && composer is not null && StillFocused() && field.IsProtected is false &&
+                canAccess?.Invoke(name) != false && field.PrepareParagraph() is { } fallback)
+            {
+                // A large composer can still show paragraph issues. Never map
+                // partial offsets to a paste in the full document.
+                composer = null;
+                paragraph = fallback;
+                text = paragraph.Read();
+            }
             if (isExcel && !ExcelFormulaBar.IsProse(text))
             {
                 Reject(FocusState.NoEditableField);
@@ -471,7 +483,10 @@ public sealed class FocusMonitor : IDisposable
                 {
                     Outlook = outlook,
                     CopyOnly = isExcel || isOneNote,
+                    UsesComposerPaste = composer is not null,
                 };
+                if (NativeEditHost.LocateParagraph(snapshot, paragraph) is int offset)
+                    snapshot = snapshot with { NativeParagraphStart = offset };
                 captured = (snapshot, paragraph);
                 Publish(new(currentRevision, FocusState.Captured, host, snapshot));
                 RefreshWritingSelection(field, identity, currentRevision);
@@ -810,7 +825,7 @@ public sealed class FocusMonitor : IDisposable
         }
     }
 
-    private static bool IsProviderFailure(Exception error) => OutlookDraft.IsProviderFailure(error) ||
+    internal static bool IsProviderFailure(Exception error) => OutlookDraft.IsProviderFailure(error) ||
         error is Win32Exception or InvalidOperationException or UnauthorizedAccessException or ArgumentException;
 
     public void Dispose()
@@ -850,6 +865,7 @@ internal interface IFocusField
     bool SupportsBoundsOnly { get; }
     FieldIdentity? GetIdentity(HostWindow host);
     PreparedParagraph? PrepareParagraph();
+    PreparedParagraph? PrepareComposer() => null;
     PreparedParagraph? PrepareDocument(int limit) => null;
     string? DescribeCapabilities() => null;
     string? ReadWritingSelection(int limit) => null;

@@ -171,7 +171,7 @@ internal sealed partial class ReviewWindow : Form
         Primary.Enabled = AcceptAll.Enabled = Dismiss.Enabled = DismissAll.Enabled = ExplainFix.Enabled = AddWord.Enabled = true;
         UndoDismissAll.Enabled = true;
         Rewrite.Enabled = Rewrite.Visible = popup is null && rewrite is not null;
-        Improve.Enabled = Improve.Visible = popup is null && improve is not null;
+        Improve.Enabled = Improve.Visible = improve is not null;
         Chat.Enabled = Chat.Visible = popup is null && chat is not null;
         ReviewDocument.Enabled = ReviewDocument.Visible = popup is null && reviewDocument is not null;
         Occurrences.Enabled = DocumentOccurrences.Enabled = JumpToText.Enabled = Alternatives.Enabled = Pause.Enabled = ExcludeApp.Enabled = true;
@@ -441,11 +441,12 @@ internal sealed partial class ReviewWindow : Form
         edit = document?.Source?.Edit(suggestion.Start, suggestion.End, suggestion.Original, suggestion.Replacements[index]) ??
             new(snapshot, suggestion.Start, suggestion.End, suggestion.Original, suggestion.Replacements[index]);
         SetPreview(suggestion, edit.Replacement);
-        Primary.Text = watch is null ? "Copy suggestion" : "Accept";
+        Primary.Text = watch is null ? "Copy suggestion" : snapshot.UsesComposerPaste ? "Copy and replace" : "Accept";
         if (targetChanged)
             MarkTargetChanged();
         else
-            ReviewStatus.Text = watch is null ? CopyOnlyStatus : "";
+            ReviewStatus.Text = watch is null ? CopyOnlyStatus : snapshot.UsesComposerPaste
+                ? "Replacing copies the suggestion to the clipboard and pastes it in the draft." : "";
     }
 
     private void SetPreview(Suggestion suggestion, string replacement)
@@ -619,7 +620,7 @@ internal sealed partial class ReviewWindow : Form
         if (restored)
         {
             trace?.Invoke(batchCount > 0 ? "ReviewAcceptAllDispatched" : "ReviewAcceptDispatched");
-            outcome = await Task.Run(() => permitted() ? action.Apply() : EditOutcome.Stale);
+            outcome = await action.ApplyFromReviewAsync(permitted);
         }
         if (!open || session != activeSession)
             return;
@@ -649,9 +650,13 @@ internal sealed partial class ReviewWindow : Form
         edit = null;
         selected = null;
         inlineIssue = null;
-        ReviewStatus.Text = outcome == EditOutcome.Unconfirmed
-            ? "TypeOn couldn’t confirm the change. Check the draft."
-            : "The draft changed or is unavailable. Reopen the suggestion to try again.";
+        ReviewStatus.Text = outcome switch
+        {
+            EditOutcome.Unconfirmed => "TypeOn couldn’t confirm the change. Check the draft.",
+            EditOutcome.Unavailable when snapshot.UsesComposerPaste =>
+                "No paste was sent. Check the draft and clipboard, then reopen the suggestion.",
+            _ => "The draft changed or is unavailable. Reopen the suggestion to try again.",
+        };
         SetExplanationExpanded(false);
         Dismiss.Text = "Close";
         Dismiss.Enabled = true;

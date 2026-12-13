@@ -29,7 +29,44 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
 
     public void Revoke() => Volatile.Write(ref revoked, 1);
 
-    public EditOutcome Apply()
+    public EditOutcome Apply() => ApplyCore(false);
+
+    public Task<EditOutcome> ApplyFromReviewAsync(Func<bool>? permitted = null)
+    {
+        if (!snapshot.UsesComposerPaste)
+            return Task.Run(() => permitted?.Invoke() != false ? Apply() : EditOutcome.Stale);
+        // WinRT clipboard calls need an OLE-initialized STA. Keep UIA and
+        // editor waits off both the review and the main dispatcher threads.
+        var result = new TaskCompletionSource<EditOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var worker = new Thread(() =>
+        {
+            if (OleInitialize(0) < 0)
+            {
+                result.TrySetResult(EditOutcome.Unavailable);
+                return;
+            }
+            try { result.TrySetResult(permitted?.Invoke() != false ? CopyAndReplace(permitted) : EditOutcome.Stale); }
+            catch (Exception error) { result.TrySetException(error); }
+            finally { OleUninitialize(); }
+        }) { IsBackground = true, Name = "TypeOn composer paste" };
+        worker.SetApartmentState(ApartmentState.STA);
+        worker.Start();
+        return result.Task;
+    }
+
+    [DllImport("ole32.dll")] private static extern int OleInitialize(nint reserved);
+    [DllImport("ole32.dll")] private static extern void OleUninitialize();
+
+    private EditOutcome CopyAndReplace(Func<bool>? permitted)
+    {
+        if (!snapshot.UsesComposerPaste || snapshot.CopyOnly || Volatile.Read(ref used) != 0 ||
+            Volatile.Read(ref revoked) != 0 || string.IsNullOrEmpty(replacement) || replacement.Contains('\0') ||
+            snapshot.Text.Length - original.Length + replacement.Length > NativeEditHost.MaxLength)
+            return EditOutcome.Unavailable;
+        return ApplyCore(true, permitted);
+    }
+
+    private EditOutcome ApplyCore(bool copyRequested, Func<bool>? permitted = null)
     {
         if (snapshot.CopyOnly)
             return EditOutcome.Unavailable;
@@ -39,6 +76,22 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
             : NativeEditHost.WaitForEditorFocus(snapshot);
         if (!focused)
             return EditOutcome.Stale;
+
+        if (snapshot.UsesComposerPaste)
+        {
+            if (!copyRequested)
+                return EditOutcome.Unavailable;
+            ComposerEdit? composer = null;
+            try
+            {
+                composer = new(snapshot, () => Volatile.Read(ref revoked) == 0 && permitted?.Invoke() != false);
+                return Apply(composer);
+            }
+            catch (Exception error) when (FocusMonitor.IsProviderFailure(error))
+            {
+                return composer?.Dispatched == true ? EditOutcome.Unconfirmed : EditOutcome.Unavailable;
+            }
+        }
 
         if (snapshot.Outlook is { } outlook)
         {
@@ -54,13 +107,14 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
             }
         }
 
-        var host = new NativeEditHost(snapshot, AllowMultiline, WholeNotepadDocument, RequirePlainText,
+        var host = new NativeEditHost(snapshot, AllowMultiline || snapshot.NativeParagraphStart is not null,
+            WholeNotepadDocument, RequirePlainText,
             WholeNotepadDocument ? intendedSelection : null);
         try
         {
             return Apply(host);
         }
-        catch (COMException)
+        catch (Exception error) when (FocusMonitor.IsProviderFailure(error))
         {
             return host.ReplaceDispatched ? EditOutcome.Unconfirmed : EditOutcome.Unavailable;
         }
@@ -84,18 +138,32 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
         string? current = host.Read();
         if (current is null)
             return EditOutcome.Unavailable;
-        if (current != snapshot.Text || !IsCurrent() ||
-            (intendedSelection is { } selection && !host.HasSelection(selection.Start, selection.End)))
+        int from = start, to = end;
+        if (!AllowMultiline && snapshot.NativeParagraphStart is int offset)
+        {
+            if (host is not NativeEditHost native ||
+                !NativeEditHost.ParagraphMatches(snapshot, current, native.ReadSimpleSelection()))
+                return EditOutcome.Stale;
+            if (current.Length - original.Length + replacement.Length > NativeEditHost.MaxLength)
+                return EditOutcome.Unavailable;
+            from += offset;
+            to += offset;
+        }
+        else if (current != snapshot.Text)
+            return EditOutcome.Stale;
+        if (!IsCurrent() || (intendedSelection is { } selection && !host.HasSelection(selection.Start, selection.End)))
             return EditOutcome.Stale;
 
-        if (!host.Select(start, end))
+        if (!host.Select(from, to))
             return EditOutcome.Unavailable;
-        if (!IsCurrent() || host.Read() != snapshot.Text || !host.HasSelection(start, end) || !IsCurrent())
+        if (!IsCurrent() || host.Read() != current || !host.HasSelection(from, to) || !IsCurrent())
             return EditOutcome.Stale;
 
-        string expected = string.Concat(snapshot.Text.AsSpan(0, start), replacement, snapshot.Text.AsSpan(end));
+        string expected = string.Concat(current.AsSpan(0, from), replacement, current.AsSpan(to));
         // A timed-out native call may already have been dispatched. Always read back and never retry it.
         host.Replace(replacement);
+        if (host is ComposerEdit { Dispatched: false })
+            return EditOutcome.Unavailable;
         if (host.Read() != expected)
             return EditOutcome.Unconfirmed;
         if (WholeNotepadDocument || snapshot.NotepadCaret is not null)

@@ -15,14 +15,15 @@ internal static class NativeEditFixture
         var field = new TextBox { Text = Draft, Dock = DockStyle.Top, AccessibleName = "Fixture draft" };
         form.Controls.Add(field);
         Environment.ExitCode = 1;
-        form.Shown += (_, _) => form.BeginInvoke(() =>
+        form.Shown += (_, _) => form.BeginInvoke(async () =>
         {
             try
             {
                 form.Activate();
                 field.Focus();
                 Check(form, field);
-                Console.WriteLine("Passed native correction, UTF-16 selection, Undo, duplicate, stale and protected field checks.");
+                await CheckMultiline(form, field);
+                Console.WriteLine("Passed native correction, multiline, UTF-16 selection, Undo, duplicate, stale and protected field checks.");
                 Environment.ExitCode = 0;
             }
             catch (Exception error)
@@ -65,6 +66,49 @@ internal static class NativeEditFixture
         field.ReadOnly = false;
         field.PasswordChar = '*';
         Require(!NativeEditHost.Supports(snapshot with { NativeWindow = field.Handle }), "The password field allowed edits.");
+    }
+
+    private static async Task CheckMultiline(Form form, TextBox field)
+    {
+        const string draft = "We was ready.\r\nWe was ready.\r\nLast line.";
+        const int second = 15;
+        field.PasswordChar = '\0';
+        field.Multiline = true;
+        field.Height = 70;
+        field.Text = draft;
+        field.Focus();
+        field.Select(second + 4, 0);
+        field.ClearUndo();
+        var window = new HostWindow(form.Handle, Environment.ProcessId);
+        nint edit = field.Handle;
+        var snapshot = await Task.Run(() =>
+        {
+            using var source = new WindowsFocusSource(_ => { });
+            if (source.Foreground != window || source.FocusedField is not { IsProtected: false } control ||
+                control.NativeWindow != edit || control.GetIdentity(window) is not { } identity ||
+                control.PrepareParagraph() is not { } paragraph || paragraph.Read() is not { } text)
+                throw new InvalidOperationException("The fixture multiline editor was unavailable.");
+            var captured = new FocusedParagraph(identity, 2, text, edit);
+            return captured with { NativeParagraphStart = NativeEditHost.LocateParagraph(captured, paragraph) };
+        });
+        Require(snapshot.NativeParagraphStart == second && snapshot.Text.TrimEnd() == "We was ready.",
+            $"Wrong paragraph mapping at {snapshot.NativeParagraphStart} with length {snapshot.Text.Length}.");
+        ReviewEdit Correction() => new(snapshot, 3, 6, "was", "were");
+        var result = await Correction().ApplyFromReviewAsync();
+        Require(result == EditOutcome.Applied && field.Text == "We was ready.\r\nWe were ready.\r\nLast line.",
+            $"Multiline replacement failed ({result}).");
+        field.Undo();
+        Require(field.Text == draft, "One native Undo must restore all lines.");
+        field.Select(second + 4, 0);
+        var selection = await Task.Run(() => RewriteSelection.CaptureReviewedParagraph(snapshot));
+        Require(selection is { CanApply: true, Passage: "We was ready." }, "Cannot improve the active paragraph.");
+        var improve = await selection!.Replacement("We were ready.").ApplyFromReviewAsync();
+        Require(improve == EditOutcome.Applied && field.Text == "We was ready.\r\nWe were ready.\r\nLast line.",
+            "Improving one paragraph changed an adjacent line.");
+        field.Undo();
+        field.Select(4, 0);
+        Require(await Correction().ApplyFromReviewAsync() == EditOutcome.Stale && field.Text == draft,
+            "A caret move to an identical paragraph allowed an outdated correction.");
     }
 
     private static void Require(bool condition, string message)

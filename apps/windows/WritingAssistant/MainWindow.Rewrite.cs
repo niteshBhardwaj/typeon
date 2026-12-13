@@ -13,6 +13,9 @@ public sealed partial class MainWindow
     private DraftWindow? draftWindow;
     private FocusedTarget? draftTarget;
 
+    private bool CanImprove(FocusedTarget target) => CanInspectTarget(target) &&
+        AllowsFeature(ManagedFeature.Ai | ManagedFeature.Rewrite);
+
     private bool CanRewrite(FocusedTarget target) => CanInspectTarget(target) &&
         (profiles?.Active is not null || ChatGptForCorrection is not null) &&
         AllowsFeature(ManagedFeature.Ai | ManagedFeature.Rewrite);
@@ -20,9 +23,9 @@ public sealed partial class MainWindow
     private Action? ImproveAction(FocusedParagraph snapshot, FocusedTarget target)
     {
         string? account = ChatGptForCorrection;
-        bool canImprovePassage = snapshot.Text.Length is > 0 and <= ImproveWriting.PassageLimit ||
+        bool canImprovePassage = snapshot.Text.Length > 0 && snapshot.Text.Length <= (account is null ? LocalWriting.PassageLimit : ImproveWriting.PassageLimit) ||
             ChecksNotepadDocument(snapshot, target) && snapshot.NotepadCaret is null;
-        if (account is null || !canImprovePassage) return null;
+        if (!CanImprove(target) || !canImprovePassage) return null;
 
         var dispatcher = DispatcherQueue;
         int generation = accountGeneration;
@@ -35,7 +38,7 @@ public sealed partial class MainWindow
 
     private void CloseRewriteIfRestricted()
     {
-        if (rewriteTarget is { } target && !CanRewrite(target))
+        if (rewriteTarget is { } target && !(rewriteWindow?.IsLocalPreview == true ? CanImprove(target) : CanRewrite(target)))
             rewriteWindow?.Close();
         if (draftTarget is { } blank && !CanRewrite(blank))
             draftWindow?.Close();
@@ -51,13 +54,14 @@ public sealed partial class MainWindow
             if (snapshot.Text.Length == 0)
                 OpenDraft(snapshot, target);
             else
-                OpenRewrite(snapshot, target);
+                OpenRewrite(snapshot, target, improve: !CanRewrite(target));
         }
     }
 
     private async void OpenLauncherDraftTool(object sender, RoutedEventArgs args)
     {
-        if (activeLauncherPopup is not { } popup || launcherDraftSource is not { } source || !CanRewrite(source.Target))
+        if (activeLauncherPopup is not { } popup || launcherDraftSource is not { } source ||
+            !(source.Draft.Text.Length > 0 ? CanImprove(source.Target) : CanRewrite(source.Target)))
         {
             GuidedWritingStatus.Text = "Focus a draft and open TypeOn with a connected writing account to use this tool.";
             return;
@@ -71,7 +75,7 @@ public sealed partial class MainWindow
         if (source.Draft.Text.Length == 0)
             OpenDraft(source.Draft, source.Target);
         else
-            OpenRewrite(source.Draft, source.Target);
+            OpenRewrite(source.Draft, source.Target, improve: !CanRewrite(source.Target));
         if (rewriteWindow?.LauncherHost is not > 0 && draftWindow?.LauncherHost is not > 0)
             GuidedWritingStatus.Text = "TypeOn couldn’t capture this draft. Return to the editor and try again.";
         ActivateWritingSurface();
@@ -108,12 +112,11 @@ public sealed partial class MainWindow
 
     private void OpenRewrite(FocusedParagraph snapshot, FocusedTarget target, bool improve = false)
     {
-        if (snapshot.Field != target.Field || !CanRewrite(target))
+        if (snapshot.Field != target.Field || !(improve ? CanImprove(target) : CanRewrite(target)))
             return;
         var account = profiles?.Active;
         string? chatGptId = ChatGptForCorrection;
-        if (improve && chatGptId is null)
-            return;
+        bool local = improve && chatGptId is null;
         bool useChatGptForWriting = chatGptId is not null && account is null;
 
         // The native selection route validates the active field, exact text and live selection.
@@ -143,6 +146,9 @@ public sealed partial class MainWindow
             {
                 if (!CanShareWritingSelection(source))
                     return WritingPreview.Failed("sensitive_passage");
+                if (local)
+                    return await Task.Run(() => LocalWriting.Preview(source.Passage, (ulong)snapshot.Revision, prefs,
+                        SelectionAction.Improve), token);
                 if (improve)
                     return await ImproveWriting.Preview(source.Passage, (ulong)snapshot.Revision, locale,
                         prefs.Options.PersonalWords, ChatGptSender(chatGptId!, preferLuna: true), token);
@@ -171,7 +177,8 @@ public sealed partial class MainWindow
                 return await Task.Run(() => multilingual.Preview(account, key, source.Passage, (ulong)snapshot.Revision,
                     locale, prefs.Options.PersonalWords, options, token), token);
             },
-            () => generation == accountGeneration && CanRewrite(target) && (chatGptId is null || chatGptId == ChatGptForCorrection),
+            () => generation == accountGeneration && (improve ? CanImprove(target) : CanRewrite(target)) &&
+                (chatGptId is null || chatGptId == ChatGptForCorrection),
             kind => trace?.Review(kind, snapshot),
             async (voice, token) => account is not null && await voiceClient.Read(account, ReadKey(account), token)
                 is { Enabled: true, Profile: { } saved } && saved.Revision == voice.Revision, account is not null, chatGptId is not null,

@@ -3,5 +3,6 @@
     <ProjectReference Include="../../../shared/preferences/TypeOn.Preferences.csproj" />
     <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
     <InternalsVisibleTo Include="WritingAssistant.Tests" />
+    <InternalsVisibleTo Include="WritingAssistant.TestEditor" />
   </ItemGroup>
 </Project>

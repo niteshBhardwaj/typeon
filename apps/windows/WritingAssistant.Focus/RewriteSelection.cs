@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using System.Runtime.InteropServices;
 using TypeOn.Inference;
 
 namespace WritingAssistant.Focus;
@@ -34,6 +33,8 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
         if (!focused) return null;
         try
         {
+            if (snapshot.UsesComposerPaste)
+                return CaptureComposer(snapshot);
             if (notepad && snapshot.NotepadCaret is null)
             {
                 var host = new NativeEditHost(snapshot, allowMultiline: false, notepadDocument: true);
@@ -42,6 +43,13 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
                     return editable;
                 return ReadCopySelection(snapshot) is { } text ? CreateCopySelection(snapshot, text, isNotepadEditor: true) : null;
             }
+            if (snapshot.NativeParagraphStart is not null)
+            {
+                var host = new NativeEditHost(snapshot, allowMultiline: true);
+                return ((IReviewHost)host).Read() is { } draft &&
+                    NativeEditHost.ParagraphMatches(snapshot, draft, host.ReadSimpleSelection())
+                    ? Create(snapshot, 0, snapshot.Text.Length, true, selected: false) : null;
+            }
             bool canApply = NativeEditHost.Supports(snapshot) && snapshot.Outlook is null;
             string? current = canApply ? ((IReviewHost)new NativeEditHost(snapshot)).Read() :
                 WindowsFocusSource.FindReviewField(WindowsFocusSource.CreateAutomation(), snapshot)?.PrepareParagraph()?.Read();
@@ -49,7 +57,7 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
                 ? Create(snapshot, 0, snapshot.Text.Length, canApply, selected: false)
                 : null;
         }
-        catch (COMException) { return null; }
+        catch (Exception error) when (FocusMonitor.IsProviderFailure(error)) { return null; }
     }
 
     internal static RewriteSelection? CreateNotepadSelection(FocusedParagraph snapshot, string draft, UnderlineSpan span)
@@ -70,6 +78,8 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
     {
         if (!NativeEditHost.IsActive(snapshot))
             return null;
+        if (snapshot.UsesComposerPaste)
+            return CaptureComposer(snapshot);
         var host = new NativeEditHost(snapshot);
         if (snapshot.Text.Length is > 0 and <= 4096 && host.ReadSimpleSelection() is { } selection)
         {
@@ -88,10 +98,39 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
             return (allowMultiline && !notepad ? CaptureMultiline(snapshot, selectedText) : null) ??
                 CreateCopySelection(snapshot, selectedText, notepad);
         }
+        if (snapshot.NativeParagraphStart is not null && allowMultiline)
+            return CaptureReviewedParagraph(snapshot);
         return snapshot.Text.Length is > 0 and < 4096 &&
             (snapshot.NotepadCaret is not null || snapshot.Outlook is not null || !NativeEditHost.Supports(snapshot))
             ? Create(snapshot, 0, snapshot.Text.Length, false, false)
             : null;
+    }
+
+    private static RewriteSelection? CaptureComposer(FocusedParagraph snapshot)
+    {
+        try
+        {
+            return new ComposerEdit(snapshot).Selection() is { } selection
+                ? ForComposerRange(snapshot, selection) : null;
+        }
+        catch (Exception error) when (FocusMonitor.IsProviderFailure(error)) { return null; }
+    }
+
+    internal static RewriteSelection? ForComposerRange(FocusedParagraph snapshot, (int Start, int End) range)
+    {
+        string text = snapshot.Text;
+        var (start, end) = range;
+        if (!snapshot.UsesComposerPaste || snapshot.CopyOnly || text.Length > NativeEditHost.MaxLength ||
+            start < 0 || end < start || end > text.Length || !IsBoundary(text, start) || !IsBoundary(text, end))
+            return null;
+        bool selected = start < end;
+        if (!selected)
+        {
+            while (start > 0 && !LineBreaks.Contains(text[start - 1])) start--;
+            while (end < text.Length && !LineBreaks.Contains(text[end])) end++;
+        }
+        var source = Create(snapshot, start, end, true, selected, allowParagraphBreaks: selected);
+        return source is null ? null : source with { EditorSelection = range };
     }
 
     private static RewriteSelection? CaptureMultiline(FocusedParagraph snapshot, string selectedText)
@@ -103,7 +142,7 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
                 host.ReadSimpleSelection() == range)
                 return CreateMultiline(snapshot, draft, range, selectedText);
         }
-        catch (COMException) { }
+        catch (Exception error) when (FocusMonitor.IsProviderFailure(error)) { }
         return null;
     }
 
@@ -160,12 +199,14 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
             return true;
         try
         {
+            if (Snapshot.UsesComposerPaste)
+                return new ComposerEdit(Snapshot).Selection() == previous;
             var host = new NativeEditHost(Snapshot, IsMultiline, WholeNotepadDocument);
             if (WholeNotepadDocument)
                 return ((IReviewHost)host).HasSelection(previous.Start, previous.End);
             return host.ReadSimpleSelection() == previous && ((IReviewHost)host).Read() == Snapshot.Text;
         }
-        catch (COMException) { return false; }
+        catch (Exception error) when (FocusMonitor.IsProviderFailure(error)) { return false; }
     }
 
     public bool WaitForMatchingSelection()
@@ -217,6 +258,6 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
                 NativeEditHost.IsActive(snapshot) && WindowsFocusSource.FindReviewField(automation, snapshot) is not null
                 ? selection : null;
         }
-        catch (COMException) { return null; }
+        catch (Exception error) when (FocusMonitor.IsProviderFailure(error)) { return null; }
     }
 }

@@ -94,6 +94,36 @@ public sealed class NativeEditHost : IReviewHost
             WindowClass(edit).StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase);
     }
 
+    // Only capture offsets here. Read the bounded EDIT contents on explicit
+    // review, when we can recheck the caret, paragraph and surrounding text.
+    internal static int? LocateParagraph(FocusedParagraph snapshot, PreparedParagraph paragraph)
+    {
+        nint edit = snapshot.NativeWindow;
+        if (edit == 0 || snapshot.CopyOnly || snapshot.NotepadCaret is not null || snapshot.Outlook is not null ||
+            snapshot.UsesComposerPaste || snapshot.Text.Length is 0 or > MaxLength ||
+            (GetWindowLongPtr(edit, -16).ToInt64() & 4) == 0 || !Supports(snapshot, allowMultiline: true) ||
+            !IsActive(snapshot) || SendMessageTimeout(edit, GetTextLength, 0, 0, AbortIfHung, Timeout, out nuint length) == 0 ||
+            length > MaxLength || paragraph.LocateCaret?.Invoke(snapshot.Text) is not int local ||
+            SendMessageTimeout(edit, GetSelection, 0, 0, AbortIfHung, Timeout, out nuint positions) == 0)
+            return null;
+        int caret = (int)(positions & 0xffff);
+        return positions == ((nuint)caret | (nuint)caret << 16) && local >= 0 && local <= snapshot.Text.Length &&
+            caret >= local && (nuint)(caret - local + snapshot.Text.Length) <= length ? caret - local : null;
+    }
+
+    internal static bool ParagraphMatches(FocusedParagraph paragraph, string draft, (int Start, int End)? selection)
+    {
+        if (selection is not { } caret || caret.Start != caret.End || paragraph.NativeParagraphStart is not int offset ||
+            offset < 0 || offset > draft.Length - paragraph.Text.Length || draft.Length > MaxLength ||
+            (offset != 0 && draft[offset - 1] != '\n'))
+            return false;
+        int end = offset + paragraph.Text.Length;
+        int contentEnd = offset + paragraph.Text.AsSpan().TrimEnd("\r\n").Length;
+        return caret.Start >= offset && caret.Start <= contentEnd &&
+            (end == draft.Length || draft[end] is '\r' or '\n' || end > offset && draft[end - 1] == '\n') &&
+            draft.AsSpan(offset, paragraph.Text.Length).SequenceEqual(paragraph.Text);
+    }
+
     internal static int? CaptureNotepadCaret(FieldIdentity field, nint edit) => CaptureNotepadCaret(field.Window, edit);
 
     public static int? CaptureNotepadCaret(HostWindow window, nint edit)
@@ -173,7 +203,8 @@ public sealed class NativeEditHost : IReviewHost
 
     internal static IDisposable? Watch(FocusedParagraph paragraph, Action changed, bool allowMultiline, bool notepadDocument = false)
     {
-        if (!Supports(paragraph, allowMultiline, notepadDocument))
+        if (paragraph.CopyOnly || !paragraph.UsesComposerPaste &&
+            !Supports(paragraph, allowMultiline || paragraph.NativeParagraphStart is not null, notepadDocument))
             return null;
         var watch = new EditWatch(paragraph, changed);
         if (watch.Start())
@@ -334,9 +365,10 @@ public sealed class NativeEditHost : IReviewHost
         public EditWatch(FocusedParagraph target, Action changed)
         {
             this.target = target;
-            callback = (_, _, window, item, child, _, _) =>
+            callback = (_, kind, window, item, child, _, _) =>
             {
-                if ((window == target.NativeWindow || target.Outlook is not null && window == target.Field.Window.Handle) &&
+                if ((window == target.NativeWindow && window != 0 ||
+                    (target.Outlook is not null || target.UsesComposerPaste && kind == 0x8001) && window == target.Field.Window.Handle) &&
                     item is 0 or -4 && child == 0)
                     changed();
             };
