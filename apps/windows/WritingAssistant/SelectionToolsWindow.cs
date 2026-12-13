@@ -501,7 +501,7 @@ internal sealed partial class SelectionToolsWindow : Form
 
     private async Task AcceptPreview()
     {
-        if (context is not { Source.CanApply: true } active || replacement is not { } text ||
+        if (context is not { } active || replacement is not { } text || !active.Source.CanReplace(text) ||
             request is not null || applying || !active.Permitted())
             return;
         applying = true;

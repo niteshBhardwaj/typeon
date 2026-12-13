@@ -29,6 +29,7 @@ public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string
     int? NotepadCaret = null)
 {
     internal int? NativeParagraphStart { get; init; }
+    internal RichEditRuns? Formatting { get; init; }
     internal string? NotepadReopenIdentity { get; init; }
     internal OutlookDraft? Outlook { get; init; }
     public bool CopyOnly { get; init; }

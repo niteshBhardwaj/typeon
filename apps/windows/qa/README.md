@@ -42,6 +42,8 @@ pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -Paused -OutputDirectory ./evidenc
 
 The script checks the foreground window once per second and records the assistant process's CPU time as a percentage of one core. It reports working set before and after the interval and the lifetime peak, including startup. An active run must paint the first underline before measurement. A paused run must show disabled checking with zero field read attempts. The trace counts paragraph read attempts separately from geometry updates. It does not measure power or system wakeups.
 
+Use results for an idle comparison only when `Uninterrupted` is true. The probe compares the Windows last-input timestamp at both ends of the interval. It records no key, pointer or timestamp data in the report. An interrupted run keeps its CPU, memory and `ReadsDuringMeasurement` totals and leaves `IdleReads` empty.
+
 ## Timing checks
 
 Build the Release x64 solution and the Word checker from the repository root. With the dependencies cached, use `./Build-TypeOn.cmd --offline` and `pwsh -File ./apps/word/build.ps1 -Offline` for the first two commands.

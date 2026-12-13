@@ -16,6 +16,7 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
         Snapshot.NativeParagraphStart is null && CapturedParagraph is not null;
     public string FocusText => CapturedParagraph ?? Snapshot.Text;
     public string Passage => CopySelectionPreview ?? Snapshot.Text[Start..End];
+    public bool CanReplace(string text) => CanApply && !ReviewEdit.NeedsCopy(Snapshot, Start, End, text);
 
     public static RewriteSelection? CaptureWritingSelection(FocusedParagraph snapshot)
     {
@@ -51,7 +52,7 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
                     !NativeEditHost.ParagraphMatches(snapshot, draft, host.ReadSimpleSelection()))
                     return null;
                 if (snapshot.Excerpt is not { } excerpt)
-                    return Create(snapshot, 0, snapshot.Text.Length, true, selected: false);
+                    return Create(snapshot, 0, snapshot.Text.Length, snapshot.Formatting is null, selected: false);
                 var full = snapshot with { Text = excerpt.Draft, Excerpt = null };
                 var source = Create(full, 0, full.Text.Length, true, selected: false);
                 return source is null ? null : source with { CapturedParagraph = snapshot.Text };
@@ -69,6 +70,8 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
                     return null;
                 return CaptureMultiline(snapshot, selectedText) ?? CreateCopySelection(snapshot, selectedText, false);
             }
+            if (!canApply && !notepad && snapshot.Outlook is null && ReadCopySelection(snapshot) is { } selectedCopy)
+                return CaptureMultiline(snapshot, selectedCopy) ?? CreateCopySelection(snapshot, selectedCopy, false);
             string? current = canApply ? ((IReviewHost)new NativeEditHost(snapshot)).Read() :
                 WindowsFocusSource.FindReviewField(WindowsFocusSource.CreateAutomation(), snapshot)?.PrepareParagraph()?.Read();
             return current == snapshot.Text && NativeEditHost.IsActive(snapshot)
@@ -158,6 +161,7 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
     {
         try
         {
+            snapshot = NativeEditHost.BindRichSelection(snapshot, selectedText) ?? snapshot;
             var host = new NativeEditHost(snapshot, allowMultiline: true);
             if (host.ReadSimpleSelection() is { } range && ((IReviewHost)host).Read() is { } draft &&
                 host.ReadSimpleSelection() == range)
@@ -171,7 +175,9 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
         (int Start, int End) range, string selectedText)
     {
         var (start, end) = range;
-        if (draft.Length > NativeEditHost.MaxDocumentLength || start < 0 || end <= start || end > draft.Length ||
+        if (snapshot.Formatting is { } runs && (snapshot.NativeParagraphStart is not null || !runs.Includes(start, end)) ||
+            draft.Length > NativeEditHost.MaxDocumentLength ||
+            start < 0 || end <= start || end > draft.Length ||
             end - start > WritingLanguages.SelectionLimit || !IsBoundary(draft, start) || !IsBoundary(draft, end) ||
             !draft.AsSpan(start, end - start).SequenceEqual(selectedText))
             return null;

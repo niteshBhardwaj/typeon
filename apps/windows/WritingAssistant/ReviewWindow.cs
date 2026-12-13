@@ -441,11 +441,12 @@ internal sealed partial class ReviewWindow : Form
         edit = document?.Source?.Edit(suggestion.Start, suggestion.End, suggestion.Original, suggestion.Replacements[index]) ??
             new(snapshot, suggestion.Start, suggestion.End, suggestion.Original, suggestion.Replacements[index]);
         SetPreview(suggestion, edit.Replacement);
-        Primary.Text = watch is null ? "Copy suggestion" : snapshot.UsesComposerPaste ? "Copy and replace" : "Accept";
+        Primary.Text = watch is null || edit.RequiresCopy ? "Copy suggestion" : snapshot.UsesComposerPaste ? "Copy and replace" : "Accept";
         if (targetChanged)
             MarkTargetChanged();
         else
-            ReviewStatus.Text = watch is null ? CopyOnlyStatus : snapshot.UsesComposerPaste
+            ReviewStatus.Text = watch is null ? CopyOnlyStatus : edit.RequiresCopy
+                ? "Copy this suggestion to keep the original formatting intact." : snapshot.UsesComposerPaste
                 ? "Replacing copies the suggestion to the clipboard and pastes it in the draft." : "";
     }
 
@@ -564,7 +565,7 @@ internal sealed partial class ReviewWindow : Form
             EnableInlineChoices(true);
         }
 
-        if (watch is null)
+        if (watch is null || action.RequiresCopy)
         {
             var content = new DataPackage();
             content.SetText(action.Replacement);

@@ -17,6 +17,15 @@ using System;
 using System.Runtime.InteropServices;
 public static class TypeOnIdleFocus {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [StructLayout(LayoutKind.Sequential)] private struct LastInput { public uint Size, Time; }
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput info);
+    private static uint initial;
+    public static bool Uninterrupted(bool start) {
+        var info = new LastInput { Size = 8 };
+        if (!GetLastInputInfo(ref info)) return false;
+        if (start) initial = info.Time;
+        return info.Time == initial;
+    }
 }
 '@
 $folder = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
@@ -46,6 +55,7 @@ try {
     $assistant.Refresh()
     $startMemory = $assistant.WorkingSet64
     $startCpu = $assistant.TotalProcessorTime
+    $uninterrupted = [TypeOnIdleFocus]::Uninterrupted($true)
     $startTick = [Diagnostics.Stopwatch]::GetTimestamp()
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt $Seconds) {
@@ -55,6 +65,7 @@ try {
         }
     }
     $assistant.Refresh()
+    $uninterrupted = $uninterrupted -and [TypeOnIdleFocus]::Uninterrupted($false)
     $cpuSeconds = ($assistant.TotalProcessorTime - $startCpu).TotalSeconds
     $elapsed = $timer.Elapsed.TotalSeconds
     $endMemory = $assistant.WorkingSet64
@@ -68,7 +79,7 @@ try {
     if (($Paused -and $reads.Count) -or (!$Paused -and !$reads.Count)) {
         throw 'The read count did not match the requested checking mode.'
     }
-    $idleReads = @($reads | Where-Object { $_ -match '\tqpc=(\d+)$' -and [long]$Matches[1] -ge $startTick })
+    $measuredReads = @($reads | Where-Object { $_ -match '\tqpc=(\d+)$' -and [long]$Matches[1] -ge $startTick })
     $report = [pscustomobject]@{
         Paused = $Paused.IsPresent
         Seconds = [Math]::Round($elapsed, 3)
@@ -78,7 +89,9 @@ try {
         EndWorkingSetMiB = [Math]::Round($endMemory / 1MB, 2)
         PeakWorkingSetMiBIncludingStartup = [Math]::Round($peakMemory / 1MB, 2)
         TotalReads = $reads.Count
-        IdleReads = $idleReads.Count
+        Uninterrupted = $uninterrupted
+        ReadsDuringMeasurement = $measuredReads.Count
+        IdleReads = if ($uninterrupted) { $measuredReads.Count } else { $null }
     }
     $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $folder 'summary.json')
     $report

@@ -445,3 +445,23 @@ The longer T3 Code trial stopped at preview to preserve the current clipboard. T
 ### Remaining verification
 
 T3 Code (Beta) on this PC passed long-draft inline replacement and selection replacement with one-step Undo. Whole-draft Improve was verified through preview. This pass used short replacements to keep clipboard changes bounded. Other T3 releases, formatted rich text editing, live hosted add-ins, spoken feedback, sustained tray uptime and cross-machine timing remain unverified. The English examples are regression cases, not a measure of general accuracy.
+
+## Whole-draft replacement and formatted Windows editing on 13 December 2026
+
+### Implementation
+
+- RichEdit 50W controls that report rich-text mode now use the Windows Text Object Model to verify editable character formatting. The test control exposed a protected word as writable through UI Automation. The native model correctly returned protected and denied editing. The adapter records eligible offsets and rechecks the live text, selection, protection and formatting before native replacement. It keeps no COM object between operations.
+- The inline popup, review window and selected-text preview offer direct replacement within one verified editable run. Mixed formatting, protected ranges, embedded objects, unsupported replacements and unverified controls fall back to Copy where available. Whole formatted paragraphs remain copy-only in the paragraph rewrite tool. The 4,096-unit limit applies to a formatted selection and automatic checks require a complete paragraph below that limit. The native document limit remains 32,768 units.
+- The idle measurement script now distinguishes reads during the measurement from reads during confirmed idle time. A change in the Windows last-input timestamp marks a run as interrupted without recording any key, pointer position or timestamp in the report.
+
+### Offline verification
+
+- On Windows 11 build 22631.6199, T3 Code (Beta) 0.1.16.0 accepted the exact local Improve preview for an entire 4,901-unit, two-line draft. The test verified the full selection, all three fixes, the unchanged prefix, the line break and the exact draft after a single Ctrl+Z. Both the initial and rebuilt Release runs passed. The probe restored the original clipboard text and cleared the unsent sample. Nothing was submitted.
+- The native fixture checked mixed styles, a protected word, a selection moved to an identical word, a formatting change without a text change, color and font preservation, and exact RTF restoration after one native Undo. A separate WinForms process using RichEdit 50W 10.0.22621.1 displayed all three underlines. The popup offered Copy for a word spanning styles and Accept for a single bold, italic, dark blue word. Accept and selected-sentence Improve both preserved formatting and passed full RTF comparison after Undo.
+- The root offline Release build finished with zero warnings and errors. All 333 Windows tests passed. Keyboard review through the launcher and shortcut, desktop resize, Undo and Redo, repeat launch, unsaved text and profile isolation passed. The local draft, checker, layout and workspace source checks passed.
+- A five-minute isolated run stayed responsive, but the trace showed popup and selection activity. Two subsequent 45-second runs had no intervening Windows input. With checking enabled, the process used 1.617% of one core, went from 153.98 to 160.77 MiB working set and made one paragraph read during measurement. With checking paused, it used 0.103% of one core, went from 140.56 to 140.21 MiB and made zero reads. These are short measurements on this PC. They do not establish a long-term memory trend or a power budget.
+- The previous normal tray process was absent again at the beginning of this pass. There was no matching Windows crash event. After the launcher freshness check passed, the Release executable started directly with the normal profile and no test arguments. The process responded and the floating launcher was visible.
+
+### Remaining verification
+
+The cause of the earlier tray exits is unknown. Extended normal-profile uptime across sessions, other T3 releases, other rich text providers, broader timing measurements, spoken screen reader output, hosted add-ins and connected account services remain unverified. All tests in this pass used local resources.

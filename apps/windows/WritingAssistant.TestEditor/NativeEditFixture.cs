@@ -32,6 +32,7 @@ internal static class NativeEditFixture
                 await CheckMultiline(form, field, prefix);
                 await CheckLongParagraph(form, field);
                 field.Hide();
+                await CheckFormattedParagraph(form);
                 using var rich = new RichTextBox { Dock = DockStyle.Fill, DetectUrls = false };
                 form.Controls.Add(rich);
                 rich.Focus();
@@ -42,7 +43,7 @@ internal static class NativeEditFixture
                 await CheckMultiline(form, rich, "");
                 await CheckMultiline(form, rich, prefix);
                 await CheckLongParagraph(form, rich);
-                Console.WriteLine("Passed EDIT and plain RichEdit correction, long drafts and paragraphs, selections, UTF-16, Undo, duplicate, stale and protected field checks.");
+                Console.WriteLine("Passed EDIT and RichEdit correction, formatting preservation, long drafts, selections, UTF-16, Undo, duplicate, stale and protected field checks.");
                 Environment.ExitCode = 0;
             }
             catch (Exception error)
@@ -116,6 +117,108 @@ internal static class NativeEditFixture
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendMessage(nint handle, uint message, nuint wParam, nint lParam);
+
+    private static async Task CheckFormattedParagraph(Form form)
+    {
+        const string lead = "😀 Heading\n";
+        const string line = "We was ready. Use teh box in order to go. We was ready.";
+        const string draft = lead + line + "\nFooter";
+        using var field = new RichTextBox { Dock = DockStyle.Fill, DetectUrls = false, Text = draft };
+        form.Controls.Add(field);
+        field.Focus();
+        int target = lead.Length + 3;
+        field.Select(0, lead.Length - 1);
+        field.SelectionColor = Color.DarkGreen;
+        field.Select(target, 3);
+        using var emphasis = new Font(field.Font, FontStyle.Bold | FontStyle.Italic);
+        field.SelectionFont = emphasis;
+        field.SelectionColor = Color.DarkBlue;
+        int spelling = line.IndexOf("teh", StringComparison.Ordinal);
+        field.Select(lead.Length + spelling, 1);
+        using var underline = new Font(field.Font, FontStyle.Underline);
+        field.SelectionFont = underline;
+        int locked = line.LastIndexOf("was", StringComparison.Ordinal);
+        field.Select(lead.Length + locked, 3);
+        field.SelectionProtected = true;
+        field.Select(target + 1, 0);
+        field.ClearUndo();
+        string? original = field.Rtf;
+        var window = new HostWindow(form.Handle, Environment.ProcessId);
+        nint edit = field.Handle;
+        var snapshot = await Task.Run(() =>
+        {
+            using var source = new WindowsFocusSource(_ => { });
+            var control = source.FocusedField!;
+            var range = control.PrepareParagraph()!;
+            var current = new FocusedParagraph(control.GetIdentity(window)!.Value, 8, range.Read()!, edit);
+            return NativeEditHost.CaptureParagraph(current, range).Snapshot;
+        });
+        Require(snapshot.Formatting is not null && snapshot.NativeParagraphStart == lead.Length,
+            $"Missing RichEdit format map at {snapshot.NativeParagraphStart}, length {snapshot.Text.Length}.");
+        ReviewEdit Correction() => new(snapshot, 3, 6, "was", "were");
+        Require(!Correction().RequiresCopy, "A single editable format run should allow correction.");
+        foreach (var blocked in new[]
+        {
+            new ReviewEdit(snapshot, spelling, spelling + 3, "teh", "the"),
+            new ReviewEdit(snapshot, locked, locked + 3, "was", "were"),
+            new ReviewEdit(snapshot, 3, 6, "was", "new\nparagraph")
+        })
+            Require(blocked.RequiresCopy && await blocked.ApplyFromReviewAsync() == EditOutcome.Unavailable &&
+                field.Rtf == original && !field.CanUndo, "An unsafe rich-text edit was allowed.");
+        var preview = await Task.Run(() => RewriteSelection.CaptureReviewedParagraph(snapshot));
+        Require(preview is { CanApply: false, Passage: line }, "Formatted paragraph rewrite must stay copy-only.");
+        var applied = await Correction().ApplyFromReviewAsync();
+        Require(applied == EditOutcome.Applied && field.Text == draft.Remove(target, 3).Insert(target, "were"),
+            $"Formatted replacement failed ({applied}).");
+        field.Select(target, 4);
+        Require(field.SelectionFont?.Style == emphasis.Style && field.SelectionColor.ToArgb() == Color.DarkBlue.ToArgb(),
+            "Replacement lost its formatting.");
+        field.Select(0, lead.Length - 1);
+        Require(field.SelectionColor.ToArgb() == Color.DarkGreen.ToArgb(), "The heading changed style.");
+        field.Select(lead.Length + spelling + 1, 1);
+        Require(field.SelectionFont?.Underline == true, "An unrelated underline was lost.");
+        field.Select(lead.Length + locked + 1, 3);
+        Require(field.SelectionProtected, "The neighboring protected run was unlocked.");
+        field.Undo();
+        Require(field.Text == draft && field.Rtf == original, "One Undo did not restore the original RTF.");
+
+        async Task<RewriteSelection?> SelectForReview(int start, int length)
+        {
+            field.Select(start, length);
+            return await Task.Run(() =>
+            {
+                using var source = new WindowsFocusSource(_ => { });
+                var range = source.FocusedField!.PrepareParagraph()!;
+                var focused = new FocusedParagraph(snapshot.Field, 9, range.Read()!, edit);
+                return RewriteSelection.CaptureWritingSelection(NativeEditHost.CaptureParagraph(focused, range).Snapshot);
+            });
+        }
+
+        var mixed = await SelectForReview(lead.Length + spelling, 3);
+        Require(mixed is { CanApply: false, Passage: "teh" }, "A mixed selection must stay copy-only.");
+        var protectedText = await SelectForReview(lead.Length + locked, 3);
+        Require(protectedText is { CanApply: false, Passage: "was" }, "A protected selection must stay copy-only.");
+        var selected = await SelectForReview(target, 3);
+        Require(selected is { CanApply: true, Passage: "was" } && selected.CanReplace("were") &&
+            !selected.CanReplace("new\nline"), "Formatted selection had incorrect replacement options.");
+        field.Select(lead.Length + locked, 3);
+        Require(await selected!.Replacement("were").ApplyFromReviewAsync() == EditOutcome.Stale &&
+            field.Rtf == original, "Moving to an identical word allowed a stale selection change.");
+        field.Select(target, 3);
+        Require(await selected.Replacement("were").ApplyFromReviewAsync() == EditOutcome.Applied &&
+            field.Text == draft.Remove(target, 3).Insert(target, "were"), "Rich selection replacement failed.");
+        field.Select(target, 4);
+        Require(field.SelectionFont?.Style == emphasis.Style && field.SelectionColor.ToArgb() == Color.DarkBlue.ToArgb(),
+            "Selected text lost its formatting.");
+        field.Undo();
+        Require(field.Rtf == original, "Selected text Undo did not restore the original RTF.");
+        field.Select(target + 1, 1);
+        field.SelectionColor = Color.Red;
+        field.Select(target + 1, 0);
+        string? reformatted = field.Rtf;
+        Require(await Correction().ApplyFromReviewAsync() == EditOutcome.Unavailable && field.Rtf == reformatted,
+            "Changing style without editing text allowed a stale correction.");
+    }
 
     private static async Task CheckLongParagraph(Form form, TextBoxBase field)
     {

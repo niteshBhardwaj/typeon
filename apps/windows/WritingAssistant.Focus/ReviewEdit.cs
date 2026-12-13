@@ -22,6 +22,12 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
     public FocusedParagraph Snapshot => snapshot;
     public string Original => original;
     public string Replacement => replacement;
+    public bool RequiresCopy => NeedsCopy(snapshot, start, end, replacement) ||
+        (AllowMultiline && snapshot.Formatting is not null && intendedSelection != (start, end));
+
+    public static bool NeedsCopy(FocusedParagraph paragraph, int from, int to, string text) =>
+        paragraph.CopyOnly || paragraph.Formatting is { } runs &&
+        (!runs.Includes(from, to) || !RichEditRuns.SimpleText(text));
     public NotepadAcceptedEdit? NotepadAcceptance { get; private set; }
     internal bool AllowMultiline { get; init; }
     internal bool WholeNotepadDocument { get; init; }
@@ -68,7 +74,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
 
     private EditOutcome ApplyCore(bool copyRequested, Func<bool>? permitted = null)
     {
-        if (snapshot.CopyOnly)
+        if (RequiresCopy)
             return EditOutcome.Unavailable;
 
         bool focused = WholeNotepadDocument || snapshot.NotepadCaret is not null
@@ -122,7 +128,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
 
     internal EditOutcome Apply(IReviewHost host)
     {
-        if (snapshot.CopyOnly)
+        if (RequiresCopy)
             return EditOutcome.Unavailable;
 
         if (Interlocked.Exchange(ref used, 1) != 0)
@@ -171,7 +177,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
         string expected = string.Concat(current.AsSpan(0, from), inserted, current.AsSpan(to));
         // A timed-out native call may already have been dispatched. Always read back and never retry it.
         host.Replace(inserted);
-        if (host is ComposerEdit { Dispatched: false })
+        if (host is ComposerEdit { Dispatched: false } or NativeEditHost { ReplaceDispatched: false })
             return EditOutcome.Unavailable;
         if (host.Read() != expected)
             return EditOutcome.Unconfirmed;

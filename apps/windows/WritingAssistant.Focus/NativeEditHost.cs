@@ -14,6 +14,7 @@ public sealed class NativeEditHost : IReviewHost
     private const uint ReplaceSelection = 0x00c2;
     private const uint GetTextMode = 0x045a;
     private const uint PlainTextMode = 0x0001;
+    private const uint RichTextMode = 0x0002;
     private const uint AbortIfHung = 0x0002;
     private const uint Timeout = 200;
     internal const int MaxLength = 4096;
@@ -29,6 +30,7 @@ public sealed class NativeEditHost : IReviewHost
     private IUIAutomation2? automation;
     private PreparedParagraph? notepadParagraph;
     private PreparedSelection? notepadSelection;
+    private (int Start, int End)? formattedSelection;
     private bool replaceDispatched;
     private nint Edit => snapshot.NativeWindow;
     internal bool ReplaceDispatched => replaceDispatched;
@@ -85,24 +87,37 @@ public sealed class NativeEditHost : IReviewHost
         if (paragraph.NotepadCaret is not null)
             return paragraph.Text.Length < MaxLength && IsNotepadEditor(paragraph.Field, paragraph.NativeWindow);
 
+        var expected = paragraph.Formatting is null ? EditMode.Plain : EditMode.Formatted;
+        return GetEditMode(paragraph, allowMultiline) == expected;
+    }
+
+    private enum EditMode { Unsupported, Plain, Formatted }
+
+    private static EditMode GetEditMode(FocusedParagraph paragraph, bool allowMultiline)
+    {
         nint edit = paragraph.NativeWindow;
         if (!IsEditableWindow(paragraph.Field.Window, edit) || (!allowMultiline && (GetWindowLongPtr(edit, -16).ToInt64() & 0x0004) != 0))
-            return false;
+            return EditMode.Unsupported;
 
         string windowClass = WindowClass(edit);
         if (IsRichEdit50(windowClass))
         {
-            // A formatted control may contain embedded objects and formatting
-            // runs. Only the native, explicitly plain-text mode is eligible.
-            return allowMultiline && (GetWindowLongPtr(edit, -16).ToInt64() & 4) != 0 &&
-                SendMessageTimeout(edit, GetTextMode, 0, 0, AbortIfHung, Timeout, out nuint mode) != 0 &&
-                (mode & 3) == PlainTextMode;
+            if (!allowMultiline || (GetWindowLongPtr(edit, -16).ToInt64() & 4) == 0 ||
+                SendMessageTimeout(edit, GetTextMode, 0, 0, AbortIfHung, Timeout, out nuint mode) == 0)
+                return EditMode.Unsupported;
+            return (mode & 3) switch
+            {
+                PlainTextMode => EditMode.Plain,
+                RichTextMode => EditMode.Formatted,
+                _ => EditMode.Unsupported,
+            };
         }
         var name = new StringBuilder(256);
         RealGetWindowClass(edit, name, (uint)name.Capacity);
         // WinForms registers a superclass of the standard EDIT control.
         return name.ToString().Equals("Edit", StringComparison.OrdinalIgnoreCase) ||
-            windowClass.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase);
+            windowClass.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase)
+            ? EditMode.Plain : EditMode.Unsupported;
     }
 
     private static bool IsRichEdit50(string name) =>
@@ -114,6 +129,26 @@ public sealed class NativeEditHost : IReviewHost
     internal string EditorText(string text) => allowMultiline && IsRichEdit50(WindowClass(Edit))
         ? text.Replace("\r\n", "\r", StringComparison.Ordinal) : text;
 
+    // A selection may be beyond the current UIA paragraph. Bind its format
+    // boundaries in document coordinates, then require the same native text
+    // and selection again when constructing and applying the rewrite.
+    internal static FocusedParagraph? BindRichSelection(FocusedParagraph snapshot, string selected)
+    {
+        nint edit = snapshot.NativeWindow;
+        if (edit == 0 || snapshot.CopyOnly || snapshot.UsesComposerPaste || snapshot.Outlook is not null ||
+            snapshot.NotepadCaret is not null || !IsActive(snapshot) ||
+            selected.Length > MaxLength || !RichEditRuns.SimpleText(selected) ||
+            GetEditMode(snapshot, allowMultiline: true) != EditMode.Formatted ||
+            SendMessageTimeout(edit, GetSelection, 0, 0, AbortIfHung, Timeout, out nuint positions) == 0)
+            return null;
+        int start = (int)(positions & 0xffff), end = (int)((positions >> 16) & 0xffff);
+        if (end - start != selected.Length || end > MaxDocumentLength ||
+            RichEditRuns.Capture(snapshot with { Text = selected }, start, documentOffsets: true) is not { } runs ||
+            !runs.Includes(start, end))
+            return null;
+        return snapshot with { NativeParagraphStart = null, Formatting = runs };
+    }
+
     // Automatic checks stay within the active UIA paragraph. Only an explicit
     // edit reads the surrounding native document to verify offsets and text.
     internal static (FocusedParagraph Snapshot, PreparedParagraph Source) CaptureParagraph(
@@ -124,12 +159,17 @@ public sealed class NativeEditHost : IReviewHost
             snapshot.UsesComposerPaste || snapshot.Text.Length is 0 or > MaxLength)
             return (snapshot, paragraph);
         bool multiline = (GetWindowLongPtr(edit, -16).ToInt64() & 4) != 0;
-        if ((!multiline && snapshot.Text.Length < MaxLength) || !Supports(snapshot, allowMultiline: true) ||
+        if (!multiline && snapshot.Text.Length < MaxLength)
+            return (snapshot, paragraph);
+        var mode = GetEditMode(snapshot, allowMultiline: true);
+        if (mode == EditMode.Unsupported ||
             !IsActive(snapshot) || SendMessageTimeout(edit, GetTextLength, 0, 0, AbortIfHung, Timeout, out nuint length) == 0 ||
             length > MaxDocumentLength || (nuint)snapshot.Text.Length > length || (!multiline && length <= MaxLength))
             return (snapshot, paragraph);
 
         string text = snapshot.Text;
+        if (mode == EditMode.Formatted && text.Length == MaxLength)
+            return (snapshot, paragraph);
         if (text.Length == MaxLength && length > MaxLength)
         {
             if (paragraph.ReadLongParagraph?.Invoke() is not { } full ||
@@ -146,6 +186,12 @@ public sealed class NativeEditHost : IReviewHost
             return (snapshot, paragraph);
 
         int offset = caret - local;
+        if (mode == EditMode.Formatted)
+        {
+            if (RichEditRuns.Capture(snapshot, offset) is not { } formatting)
+                return (snapshot, paragraph);
+            return (snapshot with { NativeParagraphStart = offset, Formatting = formatting }, paragraph);
+        }
         if (text.Length <= MaxLength)
             return (snapshot with { NativeParagraphStart = offset }, paragraph);
         var excerpt = TextExcerpt.Around(text, (local, local));
@@ -339,6 +385,12 @@ public sealed class NativeEditHost : IReviewHost
     {
         if (!IsCurrent)
             return false;
+        if (snapshot.Formatting is not null)
+        {
+            if (!RichEditRuns.Verify(snapshot, start, end) || !IsCurrent)
+                return false;
+            formattedSelection = (start, end);
+        }
         if (notepadDocument)
         {
             if (existingNotepadSelection is { } existing)
@@ -374,6 +426,10 @@ public sealed class NativeEditHost : IReviewHost
     void IReviewHost.Replace(string replacement)
     {
         if (!IsCurrent) return;
+        if (snapshot.Formatting is not null &&
+            (!RichEditRuns.SimpleText(replacement) || formattedSelection is not { } range ||
+             !RichEditRuns.Verify(snapshot, range.Start, range.End) || ReadSimpleSelection() != range))
+            return;
         if (existingNotepadSelection is { } existing)
         {
             if (!NotepadSelectionMatches(existing.Start, existing.End)) return;

@@ -205,8 +205,6 @@ internal sealed partial class ReviewWindow
         inlineReplacement.AutoSize = !multilineInline;
         inlineReplacement.TextAlign = multilineInline ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleCenter;
         inlineDismiss.Text = pointerInline ? "Dismiss" : "Dismiss   Esc";
-        inlineAccept.Text = watch is null ? "Copy" : snapshot.UsesComposerPaste ? "Copy and replace" : pointerInline ? "Accept" : "Accept   ↵";
-        inlineAccept.AccessibleName = watch is null ? "Copy replacement" : snapshot.UsesComposerPaste ? "Copy and replace" : "Accept replacement";
         inlineSurface.BringToFront();
         EnableInlineChoices(true);
 
@@ -374,6 +372,9 @@ internal sealed partial class ReviewWindow
             return;
         inlineSelection = index;
         string replacement = issue.Replacements[index];
+        bool copy = InlineCopyOnly(issue, replacement);
+        inlineAccept.Text = copy ? "Copy" : snapshot.UsesComposerPaste ? "Copy and replace" : pointerInline ? "Accept" : "Accept   ↵";
+        inlineAccept.AccessibleName = copy ? "Copy replacement" : snapshot.UsesComposerPaste ? "Copy and replace" : "Accept replacement";
         inlineReplacement.Text = multilineInline ? replacement : $"→  {replacement}";
         inlineReplacement.AccessibleName = InlineChoiceName(replacement);
         var colors = InlineCardPalette.For(reviewDark);
@@ -381,7 +382,11 @@ internal sealed partial class ReviewWindow
             option.BackColor = !SystemInformation.HighContrast && index == position ? colors.Selected : colors.Surface;
     }
 
-    private string InlineChoiceName(string replacement) => watch is null ? $"Copy {replacement}" :
+    private bool InlineCopyOnly(Suggestion issue, string replacement) => watch is null ||
+        ReviewEdit.NeedsCopy(snapshot, issue.Start, issue.End, replacement);
+
+    private string InlineChoiceName(string replacement) => inlineIssue is not { } issue || InlineCopyOnly(issue, replacement)
+        ? $"Copy {replacement}" :
         snapshot.UsesComposerPaste ? $"Copy and replace with {replacement}" : $"Replace with {replacement}";
 
     private void ApplyInlineChoice(int index)

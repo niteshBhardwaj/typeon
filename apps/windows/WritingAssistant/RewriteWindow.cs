@@ -378,6 +378,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
             Translating ? "Accept translation" : Proofreading ? "Accept correction" : "Accept rewrite";
         copy.Content = Translating ? "Copy translation" : Proofreading ? "Copy correction" : "Copy rewrite";
         accept.IsEnabled = watch is not null && Chosen is { CanApply: true, Text: not null } && editable &&
+            text is not null && source.CanReplace(text) &&
             (!source.IsMultiline || IsLocalPreview || Proofreading && chatGptAvailable);
         copy.IsEnabled = text is not null && !applying && pending is null;
         close.IsEnabled = !applying;

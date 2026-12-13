@@ -54,6 +54,8 @@ Without a connected ChatGPT account, **Improve**, **Proofread** and **Shorten** 
 
 In T3 Code, **Copy and replace** and clicking the suggested wording put the replacement on the Windows clipboard and paste it over the verified range. Use **Ctrl+Z** in the editor to undo it. Standard multiline Windows text boxes and supported plain-text RichEdit controls use native replacement. Direct editing requires a verified draft of up to 32,768 UTF-16 units, including the change. Where TypeOn offers **Copy**, paste the suggestion yourself.
 
+In supported Windows RichEdit 50W fields, TypeOn can also correct a word or a selection within one editable formatting run. The replacement keeps that run’s font and color. When a suggestion spans different styles, contains a line break or cannot be verified, use **Copy** to review the text before pasting it. To improve part of a formatted paragraph, select the part that shares a style.
+
 ## Review a draft
 
 Open the floating icon and select **Proofread**, or launch the executable with `--write` to go straight to the writing desk on startup. A new profile opens the welcome sample first. Use **Expand workspace** in the title bar for side-by-side review on wide displays.

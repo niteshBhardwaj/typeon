@@ -213,7 +213,7 @@ internal sealed partial class SelectionToolsWindow
 
         bool busy = applying || request is not null;
         connect.Visible = needsConnection;
-        accept.Visible = replacement is not null && context?.Source.CanApply == true;
+        accept.Visible = replacement is not null && context?.Source.CanReplace(replacement) == true;
         bool paste = context?.Source.Snapshot.UsesComposerPaste == true;
         accept.Text = paste ? "Copy and replace" : "Accept";
         accept.AccessibleName = accept.Text;

@@ -86,6 +86,27 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    public void RichTextReplacementRequiresSingleLineTextWithoutEmbeddedObjects()
+    {
+        foreach (var blocked in new[] { "", "one\r\ntwo", "one\ntwo", "a\u2028b", "a\u2029b", "a\tb",
+            "a\0b", "a\ufffcb", "a\u0001b", "https://example.test", "WWW.example.test" })
+            Assert.IsFalse(RichEditRuns.SimpleText(blocked));
+        Assert.IsTrue(RichEditRuns.SimpleText("😀 We were ready."));
+        Assert.IsTrue(RichEditRuns.SimpleText("résumé"));
+    }
+
+    [TestMethod]
+    public void CopyOnlySuggestionsCannotBeAppliedFromASelectionPreview()
+    {
+        var source = Composer("We was ready.") with { CopyOnly = true };
+        var preview = RewriteSelection.CreateCopySelection(source, source.Text, false);
+        Assert.IsFalse(preview.CanReplace("We were ready."));
+        Assert.IsTrue(preview.Replacement("We were ready.").RequiresCopy);
+        Assert.IsTrue(ReviewEdit.NeedsCopy(source, 3, 6, "were"));
+        Assert.IsFalse(ReviewEdit.NeedsCopy(Composer(source.Text), 3, 6, "were"));
+    }
+
+    [TestMethod]
     public void LongNativeParagraphRechecksTheEntireParagraphAndTheLiveCaret()
     {
         string line = string.Concat(Enumerable.Repeat("😀 The draft is ready. ", 270)) + "We was ready.";
