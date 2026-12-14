@@ -44,7 +44,7 @@ try {
     $initialFocus = if ($OpenWith -eq 'Launcher') { 'ReviewFocusDocumentOccurrences' } else { 'ReviewFocusOccurrences' }
     foreach ($expected in 'ReadAttempt',$initialFocus,'ReviewSuggestionSelected','ReviewFocusAlternatives',
         'ReviewAlternativesOpened','ReviewAlternativesClosed','ReviewEscape',
-        'ReviewFocusPrimary','ReviewAcceptRequested','ReviewApplied','ReviewFocusRestored') {
+        'ReviewFocusPrimary','ReviewAcceptRequested','ReviewKeyboardAccept','ReviewApplied','ReviewFocusRestored') {
         if ($expected -notin $events) { throw "Missing keyboard review event $expected." }
     }
     if ([array]::IndexOf($events, 'ReviewAlternativesOpened') -ge [array]::IndexOf($events, 'ReviewAlternativesClosed') -or
@@ -54,6 +54,12 @@ try {
     if (@($events -eq 'ReviewAcceptDispatched').Count -ne 1 -or @($events -eq 'ReviewApplied').Count -ne 1) {
         throw 'Expected exactly one correction in the native editor.'
     }
+    $ticks = @(Get-Content -LiteralPath $trace | ForEach-Object {
+        if ($_ -match '\tReviewAccept(Requested|Dispatched)\t.*qpc=(\d+)$') { [long]$Matches[2] }
+    })
+    if ($ticks.Count -ne 2 -or $ticks[1] -lt $ticks[0]) { throw 'Invalid acceptance timing trace.' }
+    $delay = [Math]::Round(($ticks[1] - $ticks[0]) * 1000 / [Diagnostics.Stopwatch]::Frequency, 2)
+    Write-Output "Space acceptance took $delay ms from request to dispatch."
     Write-Output "Passed $OpenWith keyboard navigation, alternatives, Escape, accept, editor focus, Undo and isolation of a second draft."
 } finally {
     foreach ($process in $fixture,$assistant) {

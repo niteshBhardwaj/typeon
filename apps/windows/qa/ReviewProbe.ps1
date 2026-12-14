@@ -100,10 +100,10 @@ function Wait-InlineResult([string]$what, [scriptblock]$probe) {
     throw "Timed out waiting for $what."
 }
 
-function Find-OwnedElement($process, [string]$name, [switch]$Edit) {
+function Find-OwnedElement($process, [string]$name, [switch]$Edit, [switch]$TextBlock) {
     $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)
     $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
-    $kind = if ($Edit -or $process.Id -eq $fixture.Id) { [Windows.Automation.ControlType]::Edit } else { [Windows.Automation.ControlType]::Button }
+    $kind = if ($TextBlock) { [Windows.Automation.ControlType]::Text } elseif ($Edit -or $process.Id -eq $fixture.Id) { [Windows.Automation.ControlType]::Edit } else { [Windows.Automation.ControlType]::Button }
     $type = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $kind)
     $match = [Windows.Automation.AndCondition]::new($named, $type)
     $windows = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner)

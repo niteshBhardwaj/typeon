@@ -172,7 +172,7 @@ internal sealed partial class ReviewWindow : Form
         string scope = document?.Scope ?? (launcherLayout ? "Active paragraph" : "");
         DocumentScope.Text = scope.Length == 0 ? "" : $"·  {scope}";
         DocumentFilter.Visibility = Display(!launcherLayout && document is { Failure: null });
-        suggestionChips.Visibility = Visibility.Collapsed;
+        if (!launcherLayout) suggestionChips.Visibility = Visibility.Collapsed;
         SetReviewFiltersEnabled(true);
         DocumentFilter.SelectedIndex = (int)DocumentSuggestionFilter.All;
         visibleDocumentSuggestions = launcherLayout ? FilterLauncherSuggestions() : document is null ? [] : suggestions;
@@ -497,15 +497,15 @@ internal sealed partial class ReviewWindow : Form
 
     private Func<Task<bool>>? verifyGuide;
 
-    private async void AcceptReview()
+    private async void AcceptReview(bool keyboard = false)
     {
         if (!open || accepting || targetChanged || edit is not { } action || !currentRequest())
             return;
 
-        await ApplyReview(action, selected?.Source == "organization");
+        await ApplyReview(action, selected?.Source == "organization", keyboard);
     }
 
-    private async Task ApplyReview(ReviewEdit action, bool requiresGuide, int batchCount = 0)
+    private async Task ApplyReview(ReviewEdit action, bool requiresGuide, bool keyboard, int batchCount = 0)
     {
         if (requiresGuide)
         {
@@ -570,8 +570,17 @@ internal sealed partial class ReviewWindow : Form
         Occurrences.IsEnabled = DocumentOccurrences.IsEnabled = Alternatives.IsEnabled = JumpToText.IsEnabled =
             ReviewDocument.IsEnabled = Pause.IsEnabled = ExcludeApp.IsEnabled = false;
         SetReviewFiltersEnabled(false);
-        // Keep the disabled button in place so the second click cannot land in the editor.
-        await Task.Delay((int)GetDoubleClickTime());
+        if (keyboard)
+        {
+            trace?.Invoke("ReviewKeyboardAccept");
+            // Finish routing key-up before returning focus to the editor.
+            await Task.Yield();
+        }
+        else
+        {
+            // A second pointer click must not land in the editor.
+            await Task.Delay((int)GetDoubleClickTime());
+        }
         if (!open || session != activeSession)
             return;
         if (!permitted())

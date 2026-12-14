@@ -88,6 +88,7 @@ internal sealed partial class ReviewWindow
             foreach (string key in keys)
             {
                 var chip = ActionButton("SuggestionCategory" + SuggestionCategoryLabel(key).Replace(" ", ""), "");
+                chip.CornerRadius = new CornerRadius(18);
                 chip.Click += (_, _) => SelectLauncherCategory(key);
                 categoryChips.Add(key, chip);
                 suggestionChips.Children.Add(chip);
@@ -96,10 +97,14 @@ internal sealed partial class ReviewWindow
         foreach (string key in keys)
         {
             var chip = categoryChips[key];
-            chip.Content = $"{SuggestionCategoryLabel(key)} ({counts[key]})";
-            chip.Style = key == launcherCategory ? WorkspaceLayout.Style("PagePrimaryButtonStyle") : null;
-            chip.CornerRadius = new CornerRadius(18);
-            AutomationProperties.SetItemStatus(chip, key == launcherCategory ? "Selected category" : "");
+            string label = $"{SuggestionCategoryLabel(key)} ({counts[key]})";
+            if (chip.Content as string != label)
+                chip.Content = label;
+            bool active = key == launcherCategory;
+            string status = active ? "Selected category" : "";
+            if (AutomationProperties.GetItemStatus(chip) == status) continue;
+            chip.Style = active ? WorkspaceLayout.Style("PagePrimaryButtonStyle") : null;
+            AutomationProperties.SetItemStatus(chip, status);
         }
         suggestionChips.Visibility = Display(suggestions.Length > 0);
     }

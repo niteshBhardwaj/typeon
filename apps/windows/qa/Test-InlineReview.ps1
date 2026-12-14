@@ -206,9 +206,69 @@ try {
             Select-Object -First 1
     } | Out-Null
     Write-Output 'Passed launcher recovery after paragraph acceptance and Undo.'
+
+    # Alternate two drafts faster than the debounce interval. A result for
+    # the previous field must never populate the final field's review.
+    $otherDraft = 'Check teh document.'
+    $other.SetFocus()
+    $neighbor.SetValue($otherDraft)
+    foreach ($turn in 1..6) {
+        $field.SetFocus()
+        Start-Sleep -Milliseconds 35
+        $other.SetFocus()
+        Start-Sleep -Milliseconds 35
+    }
+    $focusedLauncher = Wait-InlineResult 'single suggestion for Draft B' {
+        [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner) |
+            Where-Object { !$_.Current.IsOffscreen -and $_.Current.Name -like 'TypeOn Floating Launcher*1 suggestion*' } |
+            Select-Object -First 1
+    }
+    Invoke-TestLauncher $focusedLauncher
+    Wait-InlineResult 'only the new draft spelling issue' {
+        (Find-OwnedElement $assistant 'All (1)') -and (Find-OwnedElement $assistant "teh $([char]0x2192) the" -TextBlock)
+    } | Out-Null
+    # Mutate the editor behind the popup and verify the edit is revoked.
+    $neighbor.SetValue('Check the document.')
+    Wait-InlineResult 'stale review invalidated' {
+        Find-OwnedElement $assistant 'The draft changed. Return to the editor and open a fresh suggestion.' -TextBlock
+    } | Out-Null
+    Invoke-PanelButton 'Close TypeOn popup'
+    if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne 'Check the document.') {
+        throw 'A stale correction changed one of the drafts.'
+    }
+    $neighbor.SetValue($before)
+    $field.SetFocus()
+    Write-Output 'Passed rapid draft changes and invalidation of a stale review.'
+
+    # Exclude the live fixture through the same popup a user would use.
+    $restoredLauncher = Wait-InlineResult 'three suggestions after returning to Draft A' {
+        [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner) |
+            Where-Object { !$_.Current.IsOffscreen -and $_.Current.Name -like 'TypeOn Floating Launcher*3 suggestions*' } |
+            Select-Object -First 1
+    }
+    Invoke-TestLauncher $restoredLauncher
+    Invoke-PanelButton 'More actions'
+    Invoke-PanelButton "Exclude $($fixture.ProcessName)"
+    Wait-InlineResult 'excluded editor with focus restored' {
+        $field.Current.HasKeyboardFocus -and
+            (Select-String -LiteralPath $trace -Pattern "\tExcluded\t$($fixture.Id)\t" -Quiet)
+    } | Out-Null
+    $saved = Get-Content -LiteralPath (Join-Path $folder 'exclusions.json') -Raw | ConvertFrom-Json
+    if ($saved -notcontains "$($fixture.ProcessName).exe") { throw 'App exclusion did not persist.' }
+    $changed = "$text Another teh."
+    $value.SetValue($changed)
+    [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $changed.Length, $changed.Length)
+    Start-Sleep -Milliseconds 1200
+    if ($assistant.HasExited -or !$field.Current.HasKeyboardFocus -or $value.Current.Value -cne $changed -or
+        $neighbor.Current.Value -cne $before) { throw 'Excluded editor lost focus or changed unexpectedly.' }
+    $afterSave = (Get-Content -LiteralPath $trace -Raw) -split '\tExclusionsSaved\t'
+    if ($afterSave.Count -ne 2 -or $afterSave[1] -match '\t(ReadAttempt|UnderlinePainted|TraceDropped)\t') {
+        throw 'Unexpected read, underline or incomplete trace after excluding the editor.'
+    }
+    Write-Output 'Passed immediate app exclusion with no reads or marks on subsequent editing.'
     $lines = Get-Content -LiteralPath $trace
     $events = @{
-        ReviewAcceptDispatched = 3; ReviewApplied = 3; ImproveWritingApplied = 1
+        ReviewKeyboardAccept = 0; ReviewAcceptDispatched = 3; ReviewApplied = 3; ImproveWritingApplied = 1
         SelectionImproveApplied = 1; SelectionProofreadApplied = 1; SelectionShortenApplied = 1
     }
     foreach ($eventName in $events.Keys) {

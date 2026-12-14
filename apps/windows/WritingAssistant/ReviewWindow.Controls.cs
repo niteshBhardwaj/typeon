@@ -117,8 +117,8 @@ internal sealed partial class ReviewWindow
         Alternatives.SelectionChanged += (_, _) => { if (!updatingChoices) SelectReplacement(); };
         Alternatives.DropDownOpened += (_, _) => trace?.Invoke("ReviewAlternativesOpened");
         Alternatives.DropDownClosed += (_, _) => trace?.Invoke("ReviewAlternativesClosed");
-        Primary.Click += (_, _) => AcceptReview();
-        AcceptAll.Click += (_, _) => AcceptDocumentSuggestions();
+        WireAcceptance(Primary, AcceptReview);
+        WireAcceptance(AcceptAll, AcceptDocumentSuggestions);
         Dismiss.Click += (_, _) => DismissReview();
         DismissAll.Click += (_, _) => DismissDocumentSuggestions(visibleDocumentSuggestions, allVisible: true);
         UndoDismissAll.Click += (_, _) => UndoDocumentDismissAll();
@@ -149,6 +149,23 @@ internal sealed partial class ReviewWindow
         SetExtraActions(false);
         SetExplanationExpanded(false);
         SetTheme(reviewDark);
+    }
+
+    private static void WireAcceptance(Button button, Action<bool> accept)
+    {
+        // WinUI raises Click inside the Space key-up route. Keep the native
+        // button behavior and skip pointer protection only during that route.
+        bool releasingSpace = false;
+        button.PreviewKeyUp += (_, args) => releasingSpace = args.Key == VirtualKey.Space;
+        button.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, _) => releasingSpace = false),
+            handledEventsToo: true);
+        button.LostFocus += (_, _) => releasingSpace = false;
+        button.Click += (_, _) =>
+        {
+            bool keyboard = releasingSpace;
+            releasingSpace = false;
+            accept(keyboard);
+        };
     }
 
     private void ReviewKey(object sender, KeyRoutedEventArgs args)

@@ -14,7 +14,7 @@ internal sealed partial class ReviewWindow
     private bool refreshingDocumentSuggestions;
     private DocumentSuggestionFilter ActiveDocumentFilter => (DocumentSuggestionFilter)DocumentFilter.SelectedIndex;
 
-    private async void AcceptDocumentSuggestions()
+    private async void AcceptDocumentSuggestions(bool keyboard)
     {
         if (!open || accepting || targetChanged || watch is null || !currentRequest() ||
             document?.Source is not { CanReplaceAsBatch: true } source || visibleDocumentSuggestions.Length == 0)
@@ -29,7 +29,7 @@ internal sealed partial class ReviewWindow
         }
 
         var action = source.EditBatch(plan.Start, plan.End, plan.Original, plan.Text);
-        await ApplyReview(action, visible.Any(suggestion => suggestion.Source == "organization"), batchCount: visible.Length);
+        await ApplyReview(action, visible.Any(suggestion => suggestion.Source == "organization"), keyboard, batchCount: visible.Length);
     }
 
     private void ChangeDocumentFilter()
