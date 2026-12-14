@@ -136,6 +136,11 @@ public sealed class FocusMonitor : IDisposable
 
     public void Invalidate() => Invalidate(FocusChange.Reset);
 
+    // A provider may deliver the focus event before it finishes replacing a
+    // paragraph and omit the text event entirely. Use the regular edit quiet
+    // period so an immediate native Undo is included in the next capture.
+    public void NotifyEditApplied() => Invalidate(FocusChange.Text);
+
     public bool BeginNotepadPointerReview(FieldIdentity field, nint? foreground = null)
     {
         lock (gate)

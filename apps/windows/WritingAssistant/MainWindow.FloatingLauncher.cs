@@ -36,12 +36,6 @@ public sealed partial class MainWindow
             RefreshLauncherMode();
         };
         floatingLauncher.SetTheme(DarkAppearance);
-        if (floatingLauncher.Enabled)
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-            {
-                if (!launcherShuttingDown)
-                    GetLauncherReview();
-            });
     }
 
     private void RefreshLauncherMode()
@@ -107,6 +101,8 @@ public sealed partial class MainWindow
                     notepadParagraphCountRevision == current.Snapshot.Revision) ? current.Suggestions.Length : null;
         }
         floatingLauncher.Update(count, analyzing, textChanged, resetActivity, draftFocused);
+        if (count > 0)
+            reviewThread.Prepare();
     }
 
     private void OpenFloatingReview(Rectangle anchor)

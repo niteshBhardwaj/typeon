@@ -191,6 +191,8 @@ public sealed partial class MainWindow
             {
                 rewriteWindow = null;
                 rewriteTarget = null;
+                if (window.Applied && CanInspectTarget(target) && NativeEditHost.IsActive(snapshot))
+                    focusMonitor.NotifyEditApplied();
             }
         };
         PresentTool(window);

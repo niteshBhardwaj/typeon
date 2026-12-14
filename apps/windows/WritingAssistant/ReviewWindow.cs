@@ -77,7 +77,7 @@ internal sealed partial class ReviewWindow : Form
                 // Menus and hosted pages may activate a separate TypeOn window.
                 BeginInvoke(() =>
                 {
-                    if (!open || session != activeSession || returningFocus || popupRefreshing || popupThemeMenu?.Visible == true)
+                    if (!open || session != activeSession || returningFocus || popupRefreshing || chrome?.MenuOpen == true)
                         return;
                     GetWindowThreadProcessId(GetForegroundWindow(), out uint processId);
                     if (processId == Environment.ProcessId)
@@ -500,7 +500,7 @@ internal sealed partial class ReviewWindow : Form
         if (launcherDock is { } launcher)
         {
             PlaceLauncherPopup(launcher);
-            FitContents(ClientSize.Width - popupRail.Width, Math.Max(96, GetDpiForWindow(Handle)));
+            FitContents(popupSuggestions.Width, Math.Max(96, GetDpiForWindow(Handle)));
             return;
         }
         var field = target.Bounds;
@@ -821,7 +821,7 @@ internal sealed partial class ReviewWindow : Form
         if (preserveLauncher && popup is not null)
         {
             popupRefreshing = true;
-            popupEmpty.Text = "Checking the updated draft…";
+            popupNotice = "Checking the updated draft…";
             SelectLauncherPage(popupPage, focus: false, navigate: false);
         }
         else
@@ -896,6 +896,7 @@ internal sealed partial class ReviewWindow : Form
     public void Destroy()
     {
         CloseCard(restoreEditor: false);
+        DisposeChrome();
         destroying = true;
         Close();
         headingFont?.Dispose();
@@ -903,10 +904,6 @@ internal sealed partial class ReviewWindow : Form
         pointerReviewTimer.Dispose();
         inlineHeadingFont?.Dispose();
         inlineOriginalFont?.Dispose();
-        popupTitleFont?.Dispose();
-        popupIconFont?.Dispose();
-        popupHints.Dispose();
-        popupThemeMenu?.Dispose();
         suggestionSmallFont.Dispose();
         suggestionStrongFont.Dispose();
         suggestionStrikeFont.Dispose();

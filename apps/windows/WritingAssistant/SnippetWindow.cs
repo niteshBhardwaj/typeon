@@ -36,6 +36,7 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
     private readonly ComboBox collection = new() { Header = "Collection", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox search = new() { Header = "Find by name or keyword", MaxLength = 80 };
     private readonly ListBox results = new() { MaxHeight = 144 };
+    private readonly TextBlock emptyResults = WorkspaceLayout.Note("");
     private readonly StackPanel fields = new() { Spacing = 8 };
     private readonly TextBlock preview = new() { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
@@ -90,7 +91,13 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         var close = new Button { Content = "Close" };
         close.Click += (_, _) => Dismiss();
+        AutomationProperties.SetAutomationId(search, "SnippetSearch");
+        AutomationProperties.SetAutomationId(emptyResults, "SnippetEmpty");
+        AutomationProperties.SetLiveSetting(emptyResults, AutomationLiveSetting.Polite);
+        AutomationProperties.SetAutomationId(create, "NewSnippet");
+        create.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
         browse.Children.Add(search);
+        browse.Children.Add(emptyResults);
         browse.Children.Add(results);
         browse.Children.Add(WorkspaceLayout.Actions(create, edit));
         AddImportControls();
@@ -100,6 +107,7 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         browse.Children.Add(WorkspaceLayout.Actions(commit, close));
         var save = new Button { Content = "Save snippet", Style = WorkspaceLayout.Style("PagePrimaryButtonStyle") };
         var cancel = new Button { Content = "Cancel editing" };
+        AutomationProperties.SetAutomationId(cancel, "CancelSnippet");
         editor.Children.Add(name);
         editor.Children.Add(keyword);
         editor.Children.Add(template);
@@ -173,11 +181,8 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
     internal override void FocusHostedTool()
     {
         activated = true;
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!closed)
-                (editor.Visibility == Visibility.Visible ? name : search).Focus(FocusState.Programmatic);
-        });
+        var field = editor.Visibility == Visibility.Visible ? name : search;
+        WorkspaceLayout.FocusAfterLayout(field, () => !closed && LauncherHost != 0);
     }
 
     public void CheckDormantDraft(FocusObservation observation)
@@ -246,6 +251,12 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         Guid? id = preferred ?? selected?.Id;
         var filtered = source.Where(item => item.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
             item.Keyword.Contains(query, StringComparison.OrdinalIgnoreCase)).OrderBy(item => item.Name).ToArray();
+        results.Visibility = filtered.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        emptyResults.Visibility = filtered.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        emptyResults.Text = filtered.Length > 0 ? "" : query.Length > 0
+            ? "No matches. Try a different name or keyword."
+            : GroupId is null ? "Save a phrase you use often. Give it a keyword so you can find it while writing."
+            : "There are no snippets in this collection.";
         Snippet? next = filtered.FirstOrDefault(item => item.Id == id) ?? filtered.FirstOrDefault();
         changingResults = true;
         results.ItemsSource = filtered;
@@ -318,11 +329,14 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
 
     private void EndEdit()
     {
+        bool wasEditing = editor.Visibility == Visibility.Visible;
         editing = null;
         name.Text = keyword.Text = template.Text = "";
         editor.Visibility = Visibility.Collapsed;
         browse.Visibility = Visibility.Visible;
         collection.IsEnabled = !working;
+        if (wasEditing)
+            WorkspaceLayout.FocusAfterLayout(search, () => !closed && browse.Visibility == Visibility.Visible);
     }
 
     private async Task Save()

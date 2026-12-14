@@ -243,11 +243,7 @@ internal sealed partial class ReviewWindow
         {
             bool selected = key == launcherCategory;
             StyleInlineButton(chip, selected, !selected, colors);
-            if (selected && !contrast && !reviewDark)
-                StyleSuggestionPrimary(chip);
         }
-        if (!contrast && !reviewDark)
-            StyleSuggestionPrimary(Primary);
         DocumentOccurrences.Invalidate();
         Preview.Invalidate();
     }
@@ -259,14 +255,6 @@ internal sealed partial class ReviewWindow
             string? theme = launcherLayout && reviewDark && !SystemInformation.HighContrast ? "DarkMode_Explorer" : null;
             SetWindowTheme(DocumentOccurrences.Handle, theme, null);
         }
-    }
-
-    private static void StyleSuggestionPrimary(Button button)
-    {
-        button.BackColor = Color.FromArgb(21, 29, 47);
-        button.ForeColor = Color.White;
-        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(38, 52, 79);
-        button.FlatAppearance.MouseDownBackColor = button.FlatAppearance.MouseOverBackColor;
     }
 
     private void PaintSuggestionBorder(object? sender, PaintEventArgs args)

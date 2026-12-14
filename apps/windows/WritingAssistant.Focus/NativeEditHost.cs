@@ -263,10 +263,19 @@ public sealed class NativeEditHost : IReviewHost
         return name.ToString();
     }
 
+    public static bool IsReviewForeground(nint reviewWindow)
+    {
+        // An activated XAML island can report its input site as the foreground
+        // HWND. Match this exact top-level desk, never a sibling or owned dialog.
+        const uint root = 2;
+        nint active = GetForegroundWindow();
+        return reviewWindow != 0 && (active == reviewWindow || (active != 0 && GetAncestor(active, root) == reviewWindow));
+    }
+
     public static bool TryRestore(FocusedParagraph paragraph, nint reviewWindow)
     {
         nint host = paragraph.Field.Window.Handle;
-        return GetForegroundWindow() == reviewWindow && GetHostThread(paragraph.Field.Window) != 0 && SetForegroundWindow(host);
+        return IsReviewForeground(reviewWindow) && GetHostThread(paragraph.Field.Window) != 0 && SetForegroundWindow(host);
     }
 
     public static bool WaitForEditorFocus(FocusedParagraph paragraph) =>

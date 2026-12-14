@@ -1,5 +1,6 @@
 param([Parameter(Mandatory)][string]$AppPath,
     [switch]$CheckReopen,
+    [switch]$CheckNavigation,
     [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System')
 
 # Run against a disposable profile. Address only windows owned by the test process.
@@ -79,6 +80,83 @@ try {
         if (!$control.Current.IsKeyboardFocusable) { throw "$key does not support keyboard focus." }
         if ($Focused -and !$control.Current.HasKeyboardFocus) { throw "$key did not receive focus." }
     }
+    function Assert-VisibleInDesk([string]$key) {
+        $control = Find-ReviewControl $key
+        $bounds = $control.Current.BoundingRectangle
+        $window = $desk.Current.BoundingRectangle
+        if ($control.Current.IsOffscreen -or $bounds.Width -le 0 -or
+            $bounds.Left -lt $window.Left -or $bounds.Right -gt $window.Right) {
+            throw "Control $key is clipped or offscreen."
+        }
+        return $control
+    }
+    function Test-DeskNavigation {
+        foreach ($destination in 'Suggestions','Chat','WritingTools','Privacy','Connections','GetStarted','Preferences','Proofread') {
+            $key = "Open$destination"
+            Invoke-ReviewControl $key
+            $current = Assert-VisibleInDesk $key
+            if (!$current.Current.IsKeyboardFocusable -or $current.Current.ItemStatus -ne 'Current page') {
+                throw "Missing keyboard navigation or current page announcement for $destination."
+            }
+            if ($destination -eq 'WritingTools') { Assert-VisibleInDesk SnippetTool | Out-Null }
+            if ($destination -eq 'Preferences') { Assert-VisibleInDesk SettingsSection | Out-Null }
+        }
+        foreach ($name in 'Personal dictionary','Appearance and launcher','Keyboard shortcuts',
+            'Selection popup','ChatGPT models','Language and suggestions') {
+            $search = Assert-VisibleInDesk LauncherSearch
+            $box = $search.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'TextBox'))
+            $box.SetFocus()
+            $query = if ($name -eq 'Personal dictionary') { 'dictio' } else { $name }
+            $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($query)
+            Invoke-ReviewControl LauncherSearch
+            $picker = Assert-VisibleInDesk SettingsSection
+            $selected = $picker.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
+            if ($selected.Count -ne 1 -or $selected[0].Current.Name -ne $name) { throw "Failed to find $name via search." }
+        }
+        Invoke-ReviewControl OpenProofread
+        Find-ReviewControl DraftSuggestionPreview 'Suggestion 1 of 2. Spelling.' | Out-Null
+        Write-Output "Passed all destinations and settings search at $($desk.Current.BoundingRectangle.Width) pixels."
+    }
+    if ($CheckNavigation) {
+        Assert-AccessibleControl Sample 'Your draft' -Focused
+        $alternate = if ($Theme -eq 'Dark') { 'Light' } else { 'Dark' }
+        foreach ($mode in $alternate,$Theme) {
+            Invoke-ReviewControl PopupTheme
+            $item = Find-ReviewItemByName $mode 'ToggleMenuFlyoutItem'
+            $item.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            while ((Find-ReviewControl PopupTheme).Current.HelpText -ne "Current theme: $mode") {
+                if ($watch.Elapsed.TotalSeconds -ge 5) { throw "Theme did not change to $mode." }
+                Start-Sleep -Milliseconds 100
+            }
+            $saved = Get-Content -Raw -LiteralPath (Join-Path $profilePath 'appearance.json') | ConvertFrom-Json
+            if ($saved.mode -ne $mode) { throw "Theme $mode did not persist." }
+        }
+        Write-Output "Passed live theme change to $alternate and back to $Theme with local persistence."
+        Test-DeskNavigation
+        Invoke-ReviewControl OpenWritingTools
+        Invoke-ReviewControl SnippetTool
+        Assert-AccessibleControl SnippetSearch 'Find by name or keyword' -Focused
+        Find-ReviewControl SnippetEmpty 'Save a phrase' | Out-Null
+        Invoke-ReviewControl NewSnippet
+        Invoke-ReviewControl CancelSnippet
+        Assert-AccessibleControl SnippetSearch 'Find by name or keyword' -Focused
+        Invoke-ReviewControl ReturnFromTool
+        Assert-AccessibleControl SnippetTool 'Manage snippets' -Focused
+        foreach ($tool in 'RubricTool','LetterTool') {
+            Invoke-ReviewControl $tool
+            Find-ReviewControl GuidedWritingStatus 'Open Connections' | Out-Null
+        }
+        foreach ($tool in 'VoiceTool','WorkspaceTool') {
+            Invoke-ReviewControl $tool
+            Assert-AccessibleControl ReturnFromTool 'Back to Writing tools' -Focused
+            Invoke-ReviewControl ReturnFromTool
+            Assert-AccessibleControl $tool '' -Focused
+        }
+        Invoke-ReviewControl OpenProofread
+        Write-Output 'Passed offline guided writing, snippet editing and cancellation, voice, workspace and return focus.'
+    }
     Assert-AccessibleControl Sample 'Your draft'
     Assert-AccessibleControl SampleSuggestionPicker 'Choose a suggestion'
     Assert-AccessibleControl PreviousDraftSuggestion 'Previous suggestion'
@@ -93,6 +171,7 @@ try {
         $compact = Find-ReviewControl PopupWidth 'Use compact view'
         $expandedWidth = $desk.Current.BoundingRectangle.Width
         if ($expandedWidth -le $initialWidth) { throw 'Expand workspace did not increase the window width.' }
+        if ($CheckNavigation) { Test-DeskNavigation }
         Find-ReviewControl DraftSuggestionPreview 'Suggestion 1 of 2. Spelling.' | Out-Null
         $compact.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
         Find-ReviewControl PopupWidth 'Expand workspace' | Out-Null
@@ -195,7 +274,9 @@ try {
 using System;
 using System.Runtime.InteropServices;
 public static class TypeOnReviewFocus {
-    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    public static IntPtr ForegroundRoot() { return GetAncestor(GetForegroundWindow(), 2); }
 }
 '@
         $unsaved = 'This draft is still open. We was ready for teh trip.'
@@ -253,7 +334,7 @@ public static class TypeOnReviewFocus {
                 # WinUI can publish focus before the top-level activation completes.
                 # Require both signals in the same poll before testing the relaunch.
                 $foreground = $sampleButton.Current.HasKeyboardFocus -and
-                    [TypeOnReviewFocus]::GetForegroundWindow().ToInt64() -eq $secondDesk.Current.NativeWindowHandle
+                    [TypeOnReviewFocus]::ForegroundRoot().ToInt64() -eq $secondDesk.Current.NativeWindowHandle
                 if ($foreground) { break }
                 Start-Sleep -Milliseconds 100
             } while ($watch.Elapsed.TotalSeconds -lt 5)
@@ -264,9 +345,9 @@ public static class TypeOnReviewFocus {
             $repeat = Start-Process -FilePath $app.Path -WindowStyle Hidden -ArgumentList $arguments -PassThru
             if (!$repeat.WaitForExit(12000) -or $repeat.ExitCode -ne 0) { throw 'Duplicate launch did not exit cleanly.' }
             $watch = [Diagnostics.Stopwatch]::StartNew()
-            while ([TypeOnReviewFocus]::GetForegroundWindow().ToInt64() -ne $desk.Current.NativeWindowHandle) {
+            while ([TypeOnReviewFocus]::ForegroundRoot().ToInt64() -ne $desk.Current.NativeWindowHandle) {
                 if ($watch.Elapsed.TotalSeconds -gt 5) {
-                    if ([TypeOnReviewFocus]::GetForegroundWindow().ToInt64() -eq $secondDesk.Current.NativeWindowHandle) {
+                    if ([TypeOnReviewFocus]::ForegroundRoot().ToInt64() -eq $secondDesk.Current.NativeWindowHandle) {
                         throw 'The second profile remained in front after relaunch.'
                     }
                     throw 'The original writing desk did not regain focus.'

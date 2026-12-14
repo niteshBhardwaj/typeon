@@ -27,6 +27,12 @@ public static class LayoutChecks
             checks++;
         }
         static TimeSpan Ms(double n) => TimeSpan.FromMilliseconds(n);
+        foreach (double scale in new[] { 1d, 1.25, 1.5, 2d, 2.25 })
+        {
+            double pairWidth = 2 * Math.Ceiling(360 * scale) + 16;
+            Require(WorkspaceSizing.PairTools(pairWidth, scale), "Side-by-side writing tools");
+            Require(!WorkspaceSizing.PairTools(pairWidth - 1, scale), "Stack before text clips");
+        }
         var activity = new LauncherActivity();
         LauncherFrame At(int ms, bool pending = false, bool motion = false, bool pinned = false, bool visible = true) =>
             activity.Frame(Ms(ms), visible, pinned, pending, motion);

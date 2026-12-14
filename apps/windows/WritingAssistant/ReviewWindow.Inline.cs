@@ -190,7 +190,7 @@ internal sealed partial class ReviewWindow
         inlineExplain.Text = "ⓘ  Explain this fix";
         inlineExplain.Visible = !string.IsNullOrWhiteSpace(issue.Explanation);
         inlineExplanation.Text = issue.Explanation;
-        inlineCategory.Text = $"✓  {CategoryLabel.Text}";
+        inlineCategory.Text = CategoryLabel.Text;
         inlineOriginal.Text = issue.Original;
         multilineInline = new UnderlineSpan(issue.Start, issue.End, issue.Original, issue.Category).IsWritingSuggestion ||
             issue.Original.Length > 40 || issue.Replacements.Any(replacement => replacement.Length > 40);
@@ -230,7 +230,7 @@ internal sealed partial class ReviewWindow
 
     private void LayoutInline()
     {
-        int width = Math.Min(inlineWorkArea.Width, InlineScale(312));
+        int width = Math.Min(inlineWorkArea.Width, InlineScale(multilineInline ? 388 : 320));
         int padding = InlineScale(16);
         int pointer = InlineScale(9);
         int lineWidth = Math.Max(1, width - 2 * padding - InlineScale(5));
@@ -250,18 +250,28 @@ internal sealed partial class ReviewWindow
         inlineCategory.Margin = new(0, 0, 0, InlineScale(6));
         inlineExplain.Margin = new(0, InlineScale(3), 0, InlineScale(4));
         inlineExplanation.Margin = new(0, 0, 0, InlineScale(7));
-        inlineAccept.MinimumSize = new(InlineScale(88), InlineScale(34));
-        inlineDismiss.MinimumSize = new(InlineScale(78), InlineScale(34));
+        inlineAccept.MinimumSize = new(InlineScale(92), InlineScale(36));
+        inlineDismiss.MinimumSize = new(InlineScale(80), InlineScale(36));
         var footer = (FlowLayoutPanel)inlineAccept.Parent!;
         footer.Width = lineWidth;
         footer.AutoSize = false;
-        footer.Height = InlineScale(42);
+        // Keep both actions reachable when the copy-and-replace label or
+        // larger system fonts exceed the available width.
+        int gapBetween = InlineScale(6);
+        inlineAccept.MaximumSize = inlineDismiss.MaximumSize = new(lineWidth, 0);
+        var acceptSize = inlineAccept.GetPreferredSize(Size.Empty);
+        var dismissSize = inlineDismiss.GetPreferredSize(Size.Empty);
+        int remaining = lineWidth - dismissSize.Width - acceptSize.Width;
+        bool stacked = remaining < gapBetween;
+        footer.FlowDirection = stacked ? FlowDirection.TopDown : FlowDirection.LeftToRight;
+        footer.WrapContents = false;
+        footer.Height = InlineScale(10) + (stacked ? dismissSize.Height + gapBetween + acceptSize.Height
+            : Math.Max(dismissSize.Height, acceptSize.Height));
         footer.Margin = new(0, InlineScale(6), 0, 0);
         footer.Padding = new(0, InlineScale(6), 0, 0);
         footer.Paint -= PaintInlineDivider;
         footer.Paint += PaintInlineDivider;
-        inlineAccept.Margin = new(Math.Max(0, lineWidth - inlineDismiss.GetPreferredSize(Size.Empty).Width -
-            inlineAccept.GetPreferredSize(Size.Empty).Width - InlineScale(4)), 0, 0, 0);
+        inlineAccept.Margin = stacked ? new(0, gapBetween, 0, 0) : new(remaining, 0, 0, 0);
         inlineDismiss.Margin = new(0);
         inlineSurface.Padding = new(padding, padding + pointer, padding, padding);
         int height = Math.Min(InlineScale(430), inlineSurface.GetPreferredSize(new(width, 0)).Height);
@@ -321,9 +331,12 @@ internal sealed partial class ReviewWindow
     {
         var colors = InlineCardPalette.For(reviewDark);
         inlineSurface.BackColor = colors.Surface;
-        inlineCategory.ForeColor = inlineOriginal.ForeColor = inlineExplanation.ForeColor = inlineStatus.ForeColor = colors.Muted;
+        inlineCategory.ForeColor = colors.Accent;
+        inlineOriginal.ForeColor = SystemInformation.HighContrast ? colors.Ink : SuggestionRemovedInk;
+        inlineExplanation.ForeColor = inlineStatus.ForeColor = colors.Ink;
         inlineOriginalLabel.ForeColor = inlineReplacementLabel.ForeColor = colors.Muted;
-        StyleInlineButton(inlineReplacement, primary: false, outline: true, colors);
+        StyleInlineButton(inlineReplacement, primary: false, outline: false, colors);
+        inlineReplacement.BackColor = colors.Inset;
         inlineReplacement.ForeColor = colors.Suggestion;
         StyleInlineButton(inlineExplain, primary: false, outline: false, colors);
         StyleInlineButton(inlineDismiss, primary: false, outline: false, colors);
@@ -347,6 +360,7 @@ internal sealed partial class ReviewWindow
         button.BackColor = contrast ? SystemColors.Window : primary ? colors.Accent : colors.Surface;
         button.ForeColor = contrast ? SystemColors.WindowText : primary ? colors.OnAccent : colors.Ink;
         button.FlatAppearance.MouseOverBackColor = primary ? colors.AccentHover : colors.Hover;
+        button.FlatAppearance.MouseDownBackColor = primary ? colors.AccentHover : colors.Selected;
         button.Cursor = Cursors.Hand;
     }
 

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using TypeOn.Preferences;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
@@ -24,8 +25,25 @@ public sealed partial class MainWindow
         ChatPageHost.Content = null;
         ChatPageHost.Visibility = Visibility.Collapsed;
         window.Dispose();
-        if (wasVisible && launcherReview is not { HasLauncherPopup: true, Destination: LauncherDestination.Chat })
-            ReturnToWritingTools();
+        if (wasVisible && !launcherShuttingDown)
+        {
+            if (launcherReview is { HasLauncherPopup: true, Destination: LauncherDestination.Chat } && !AllowsFeature(ManagedFeature.Ai))
+                ShowUnavailableChat();
+            else
+                ReturnToWritingTools();
+        }
+    }
+
+    private void ShowUnavailableChat()
+    {
+        var page = WorkspaceLayout.ToolPage();
+        page.Children.Add(WorkspaceLayout.Heading("Chat"));
+        var back = new Button { Content = "Open writing tools", Style = WorkspaceLayout.Style("PagePrimaryButtonStyle") };
+        back.Click += (_, _) => ReturnToWritingTools();
+        page.Children.Add(WorkspaceLayout.Card("Chat is unavailable",
+            WorkspaceLayout.Note("Your current work policy does not allow AI chat."), back));
+        ChatPageHost.Content = WorkspaceLayout.Scroll(page);
+        ShowChatPage();
     }
 
     private void OpenChatAtFocus()
@@ -39,7 +57,13 @@ public sealed partial class MainWindow
     private void OpenChat(FocusedParagraph? snapshot = null, FocusedTarget? target = null)
     {
         if (!AllowsFeature(ManagedFeature.Ai))
+        {
+            if (navigatingLauncher)
+                ShowUnavailableChat();
+            else if (ToolsPage.Visibility == Visibility.Visible)
+                GuidedWritingStatus.Text = "Your current work policy does not allow AI chat.";
             return;
+        }
         if (chatWindow is not { } window)
         {
             chatSource = null;

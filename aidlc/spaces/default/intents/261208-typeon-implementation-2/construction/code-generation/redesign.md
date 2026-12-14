@@ -578,3 +578,7 @@ The live editor checks used disposable TypeOn profiles on this PC. WordPad cover
 ### Remaining verification
 
 This pass built the Word package locally. It did not install the add-in or open a hosted Office.js session. Actual Word range behavior, formatting, Track Changes, annotation support and native Undo grouping still require a hosted test. Hosted Docs, connected accounts, screen reader speech, other devices, a real Explorer restart and prolonged shell outages remain open.
+
+## WinUI 3 desktop work on 14 December 2026
+
+The [Windows UI migration record](winui-migration.md) contains the initial pending inventory, dependency analysis, phased plan, interface changes, measured results and remaining verification.

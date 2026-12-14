@@ -24,7 +24,7 @@ public sealed partial class MainWindow
     {
         welcomePending = showFirstUse;
         foreach (var status in new[] { GuidedWritingStatus, WorkspaceStatus, ManagedStatus, KnowledgeStatus, ProgressStatus,
-            ProgressSummary, ExclusionsStatus, SyncStatus, ShortcutStatus, WritingStatus })
+            DocumentStatus, ProgressSummary, ExclusionsStatus, SyncStatus, ShortcutStatus, WritingStatus })
             WorkspaceLayout.CollapseWhenEmpty(status);
         Sample.GotFocus += (_, _) =>
         {
@@ -52,7 +52,7 @@ public sealed partial class MainWindow
         foreach (var view in new[] { FirstUsePage, ProofreadPage, ToolsPage, PreferencesPage, PrivacyPage, ConnectionsPage })
             view.Visibility = page == view ? Visibility.Visible : Visibility.Collapsed;
         ChatPageHost.Visibility = Visibility.Collapsed;
-        if (launcherIsland != null && !navigatingLauncher)
+        if (launcherWorkspaceRoot != null && !navigatingLauncher)
             launcherReview?.SelectLauncherPage(destination, focus: false, navigate: false);
         if (entering)
             WorkspaceLayout.Reveal(page);
@@ -90,6 +90,20 @@ public sealed partial class MainWindow
     }
 
     private double WorkspaceTextScale => Math.Max(1, systemAppearance.TextScaleFactor);
+    private void LayoutToolCards(object sender, SizeChangedEventArgs args) =>
+        ArrangeToolCards((Grid)sender, args.NewSize.Width);
+
+    private void ArrangeToolCards(Grid pair, double width)
+    {
+        bool wide = WorkspaceSizing.PairTools(width, WorkspaceTextScale);
+        pair.ColumnSpacing = wide ? 16 : 0;
+        pair.RowSpacing = wide ? 0 : 16;
+        pair.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        var second = (FrameworkElement)pair.Children[1];
+        Grid.SetColumn(second, wide ? 1 : 0);
+        Grid.SetRow(second, wide ? 0 : 1);
+    }
+
     private bool ReviewMotionEnabled => systemAppearance.AnimationsEnabled &&
         !System.Windows.Forms.SystemInformation.HighContrast;
 
@@ -119,7 +133,7 @@ public sealed partial class MainWindow
         ProofreadLayout.RowSpacing = sideBySide ? 0 : 16;
         Grid.SetColumn(SuggestionsPane, sideBySide ? 1 : 0);
         Grid.SetRow(SuggestionsPane, sideBySide ? 0 : 1);
-        Sample.MinHeight = sideBySide ? 336 : 180;
+        Sample.MinHeight = sideBySide ? 280 : 154;
         ReturnToDraft.Visibility = sideBySide ? Visibility.Collapsed : Visibility.Visible;
         UpdateReviewShortcut();
     }

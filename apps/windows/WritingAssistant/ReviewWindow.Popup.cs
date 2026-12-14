@@ -7,178 +7,72 @@ namespace WritingAssistant;
 
 internal sealed partial class ReviewWindow
 {
+    // Keep a native host for ownership, DPI and the no-activate editor
+    // contract. Only the primary STA creates the WinUI navigation island.
     private readonly Panel popupSurface = new() { Visible = false };
-    private readonly Panel popupBody = new() { Dock = DockStyle.Fill };
-    private readonly Panel popupSuggestions = new() { Dock = DockStyle.Fill };
+    private readonly Panel popupSuggestions = new();
     private readonly Panel popupPageHost = new() { Dock = DockStyle.Fill };
-    private readonly Panel popupHeader = new() { Dock = DockStyle.Top };
-    private readonly FlowLayoutPanel popupRail = new()
-    {
-        Dock = DockStyle.Right, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true,
-        AccessibleName = "TypeOn navigation",
-    };
-    private readonly Label popupTitle = CreateLabel("PopupTitle", "TypeOn");
-    private readonly Label popupMark = CreateLabel("PopupMark", "\uE70F");
-    private readonly Button popupWidth = CreateButton("PopupWidth", "\uE8A7");
+    private LauncherChrome? chrome;
+    private Microsoft.UI.Xaml.Hosting.DesktopWindowXamlSource? shellIsland;
+    private string popupNotice = "";
     private bool expandedDesk;
-    private readonly Button popupTheme = CreateButton("PopupTheme", "\uE706");
-    private readonly Button popupClose = CreateButton("PopupClose", "×");
-    private ContextMenuStrip? popupThemeMenu;
-    private readonly Panel popupEmptyView = new() { Dock = DockStyle.Fill };
-    private readonly Panel popupEmptyCard = new();
-    private readonly Label popupEmptyTitle = CreateLabel("EmptySuggestionsTitle", "Suggestions");
-    private readonly Label popupEmpty = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
-    private readonly Panel popupRailDivider = new() { TabStop = false };
-    private readonly ToolTip popupHints = new();
-    private readonly Dictionary<LauncherDestination, Button> popupIcons = [];
     private LauncherPopup? popup;
     private LauncherDestination popupPage;
     private bool popupRefreshing;
     private bool popupNeedsActivation;
     private Action? launcherAfterEntrance;
-    private Font? popupTitleFont;
-    private Font? popupIconFont;
 
     private void InitializePopup()
     {
         Controls.Add(popupSurface);
-        popupSurface.Controls.AddRange([popupBody, popupRail, popupHeader]);
-        popupHeader.Controls.AddRange([popupMark, popupTitle, popupWidth, popupTheme, popupClose]);
-        popupBody.Controls.AddRange([popupSuggestions, popupPageHost]);
-        popupSuggestions.Controls.Add(popupEmptyView);
-        popupEmptyView.Controls.AddRange([popupEmptyTitle, popupEmptyCard]);
-        popupEmptyCard.Controls.Add(popupEmpty);
-        popupEmptyTitle.Font = suggestionTitleFont;
-        popupEmptyCard.Paint += (_, args) =>
-        {
-            if (popupEmptyCard.Width < 16 || popupEmptyCard.Height < 16)
-                return;
-            using var outline = RoundedRectangle(Rectangle.Inflate(popupEmptyCard.ClientRectangle, -1, -1),
-                Math.Max(1, 9 * popupEmptyCard.DeviceDpi / 96));
-            using var stroke = new Pen(InlineCardPalette.For(reviewDark).Border);
-            args.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            args.Graphics.DrawPath(stroke, outline);
-        };
-        popupWidth.Click += (_, _) =>
-        {
-            if (launcherDock is null || popupNeedsActivation || revealingLauncher)
-                return;
-            expandedDesk = !expandedDesk;
-            RefreshLauncherPlacement();
-        };
-        popupWidth.Paint += PaintHeaderButton;
-        popupClose.AccessibleName = "Close TypeOn popup";
-        popupTheme.AccessibleName = "Change theme";
-        popupHints.SetToolTip(popupClose, popupClose.AccessibleName);
-        popupClose.Click += (_, _) => CloseCard(restoreEditor: true);
-        popupTheme.Click += (_, _) => ShowThemeMenu();
-        popupTheme.Paint += PaintHeaderButton;
-        popupClose.Paint += PaintHeaderButton;
-        popupTitleFont = new Font(Font.FontFamily, 12, FontStyle.Bold);
-        popupIconFont = new Font("Segoe MDL2 Assets", 13);
-        popupTitle.Font = popupTitleFont;
-        popupMark.Font = popupWidth.Font = popupTheme.Font = popupIconFont;
-        popupHeader.Paint += (_, args) =>
-        {
-            using var line = new Pen(InlineCardPalette.For(reviewDark).Border);
-            int y = popupHeader.ClientSize.Height - 1;
-            args.Graphics.DrawLine(line, 0, y, popupHeader.ClientSize.Width, y);
-        };
-        popupRail.Paint += (_, args) =>
-        {
-            using var line = new Pen(InlineCardPalette.For(reviewDark).Border);
-            args.Graphics.DrawLine(line, 0, 0, 0, popupRail.ClientSize.Height);
-        };
+        popupSurface.Controls.AddRange([popupSuggestions, popupPageHost]);
+    }
 
-        Add(LauncherDestination.Proofread, "Proofread", '\uE70F');
-        Add(LauncherDestination.Suggestions, "Suggestions", '\uE9D5');
-        Add(LauncherDestination.Chat, "Chat", '\uE8BD');
-        Add(LauncherDestination.WritingTools, "Writing tools", '\uE8A5');
-        popupRail.Controls.Add(popupRailDivider);
-        Add(LauncherDestination.Preferences, "Preferences", '\uE713');
-        Add(LauncherDestination.Privacy, "Privacy and apps", '\uE72E');
-        Add(LauncherDestination.Connections, "Connections", '\uE71B');
-        Add(LauncherDestination.GetStarted, "Get started", '\uE82D');
-
-        void Add(LauncherDestination page, string label, char glyph)
-        {
-            var button = CreateButton($"Open{page}", glyph.ToString());
-            button.AutoSize = false;
-            button.Font = popupIconFont;
-            button.AccessibleName = label;
-            button.Click += (_, _) =>
+    private void EnsureChrome(LauncherPopup initial)
+    {
+        if (chrome is not null) return;
+        chrome = new LauncherChrome(
+            page => { if (!popupNeedsActivation) SelectLauncherPage(page); },
+            () =>
             {
-                if (!popupNeedsActivation)
-                    SelectLauncherPage(page);
-            };
-            popupHints.SetToolTip(button, label);
-            popupIcons.Add(page, button);
-            popupRail.Controls.Add(button);
-        }
+                if (launcherDock is null || popupNeedsActivation || revealingLauncher) return;
+                expandedDesk = !expandedDesk;
+                RefreshLauncherPlacement();
+            },
+            () => CloseCard(restoreEditor: true),
+            mode => popup?.SelectAppearance(mode), initial.GetSettingsTitles(),
+            section =>
+            {
+                if (popupNeedsActivation || accepting || popup is null) return;
+                SelectLauncherPage(LauncherDestination.Preferences, focus: false);
+                if (popupPage == LauncherDestination.Preferences) popup?.SelectSettings(section);
+            });
+        shellIsland = new();
+        // Create parents first. A child created under the WinForms parking
+        // window is not a valid XAML island host on a cold tray launch.
+        _ = popupSurface.Handle;
+        shellIsland.Initialize(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(popupPageHost.Handle));
+        shellIsland.Content = chrome.Root;
+        popupPageHost.SizeChanged += (_, _) => SizeChrome();
+        SizeChrome();
+        shellIsland.SiteBridge.Show();
     }
 
-    private void PaintHeaderButton(object? sender, PaintEventArgs args)
+    private void SizeChrome()
     {
-        if (SystemInformation.HighContrast || sender is not Button { Width: >= 16, Height: >= 16 } button)
-            return;
-        var bounds = Rectangle.Inflate(button.ClientRectangle, -1, -1);
-        int radius = Math.Max(1, Math.Min(bounds.Height / 2, 7 * button.DeviceDpi / 96));
-        args.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using var outline = RoundedRectangle(bounds, radius);
-        using var line = new Pen(InlineCardPalette.For(reviewDark).Border);
-        args.Graphics.DrawPath(line, outline);
+        if (shellIsland is not null && popupPageHost is { Width: > 0, Height: > 0 })
+            shellIsland.SiteBridge.MoveAndResize(new Windows.Graphics.RectInt32(0, 0, popupPageHost.Width, popupPageHost.Height));
     }
 
-    internal void UpdateThemeHint(AppearanceMode mode)
-    {
-        string hint = $"Current theme: {mode}";
-        if (popupTheme.AccessibleDescription == hint)
-            return;
-        popupTheme.AccessibleDescription = hint;
-        popupHints.SetToolTip(popupTheme, popupTheme.AccessibleDescription);
-    }
+    internal void UpdateThemeHint(AppearanceMode mode) => chrome?.Appearance(reviewDark, mode);
 
-    private void ShowThemeMenu()
+    private void DisposeChrome()
     {
-        if (popup is not { } current || popupNeedsActivation)
-            return;
-        var menu = popupThemeMenu ??= CreateThemeMenu();
-        var colors = InlineCardPalette.For(reviewDark);
-        menu.Renderer = SystemInformation.HighContrast ? new ToolStripSystemRenderer() :
-            new ToolStripProfessionalRenderer(new ThemeMenuColors(colors)) { RoundedEdges = false };
-        menu.BackColor = colors.Surface;
-        AppearanceMode selected = current.GetAppearance();
-        foreach (ToolStripMenuItem item in menu.Items)
-        {
-            item.ForeColor = colors.Ink;
-            item.Checked = Equals(item.Tag, selected);
-        }
-        menu.Show(popupTheme, new Point(popupTheme.Width, popupTheme.Height), ToolStripDropDownDirection.BelowLeft);
-    }
-
-    private ContextMenuStrip CreateThemeMenu()
-    {
-        var menu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true, AccessibleName = "Theme" };
-        foreach (AppearanceMode mode in Enum.GetValues<AppearanceMode>())
-        {
-            var item = new ToolStripMenuItem(mode.ToString()) { Tag = mode };
-            item.Click += (_, _) => popup?.SelectAppearance(mode);
-            menu.Items.Add(item);
-        }
-        return menu;
-    }
-
-    private sealed class ThemeMenuColors(InlineCardPalette colors) : ProfessionalColorTable
-    {
-        public override Color ToolStripDropDownBackground => colors.Surface;
-        public override Color ImageMarginGradientBegin => colors.Surface;
-        public override Color ImageMarginGradientMiddle => colors.Surface;
-        public override Color ImageMarginGradientEnd => colors.Surface;
-        public override Color MenuBorder => colors.Border;
-        public override Color MenuItemBorder => colors.Border;
-        public override Color MenuItemSelected => colors.Hover;
-        public override Color CheckBackground => colors.Selected;
-        public override Color CheckSelectedBackground => colors.Selected;
+        if (shellIsland is null) return;
+        shellIsland.Content = null;
+        shellIsland.Dispose();
+        shellIsland = null;
+        chrome = null;
     }
 
     private void BeginLauncherPopup(LauncherPopup next)
@@ -189,27 +83,26 @@ internal sealed partial class ReviewWindow
             CloseCard(restoreEditor: false);
         popup = next;
         launcherCategory = "";
-        UpdateThemeHint(next.GetAppearance());
         popupPage = LauncherDestination.Suggestions;
         launcherDock = next.Anchor;
-        popupEmpty.Text = "No suggestions in the current draft.";
+        popupNotice = "No suggestions in the current draft.";
         Text = "TypeOn Floating Popup";
         popupSurface.Visible = true;
+        EnsureChrome(next);
+        UpdateThemeHint(next.GetAppearance());
     }
 
     public nint LauncherHandle => Handle;
     public bool HasLauncherPopup => popup is not null;
-    public bool OwnsLauncherFocus => popup is not null && FloatingLauncher.IsForeground(Handle);
+    public bool OwnsLauncherFocus => popup is not null && NativeEditHost.IsReviewForeground(Handle);
     public LauncherDestination Destination => popupPage;
 
     public void ShowLauncherShell(LauncherPopup next, Action afterEntrance)
     {
         BeginLauncherPopup(next);
-        popupTitle.Text = "TypeOn";
         popupNeedsActivation = true;
         launcherAfterEntrance = afterEntrance;
-        ReviewSurface.Visible = popupPageHost.Visible = popupEmptyView.Visible = false;
-        popupSuggestions.Visible = true;
+        ReviewSurface.Visible = popupSuggestions.Visible = false;
         PlaceLauncherPopup(next.Anchor);
         StylePopup();
 
@@ -260,8 +153,8 @@ internal sealed partial class ReviewWindow
     {
         if (!ReferenceEquals(popup, expected) || !popupNeedsActivation)
             return;
-        popupEmpty.Text = notice;
-        popupEmptyView.Visible = true;
+        popupNotice = notice;
+        chrome?.Show(LauncherDestination.Suggestions, false, notice);
     }
 
     public void ShowLauncherPage(LauncherPopup next, LauncherDestination destination, string? notice)
@@ -274,7 +167,7 @@ internal sealed partial class ReviewWindow
         if (DeferUntilLauncherEntranceEnds(() => ShowLauncherPage(next, destination, notice)))
             return;
         popupRefreshing = false;
-        popupEmpty.Text = notice ?? "No suggestions in the current draft.";
+        popupNotice = notice ?? "No suggestions in the current draft.";
         if (popupNeedsActivation)
             OpenLauncherPopup(destination);
         else
@@ -323,7 +216,7 @@ internal sealed partial class ReviewWindow
         {
             CloseCard(restoreEditor: false, expected, preserveLauncher: true);
             popupRefreshing = false;
-            popupEmpty.Text = "Return to the draft to check it again.";
+            popupNotice = "Return to the draft to check it again.";
         }
         else
             CloseCard(restoreEditor, expected);
@@ -334,7 +227,7 @@ internal sealed partial class ReviewWindow
         if (popup is not { } current)
             return;
         popup = null;
-        popupThemeMenu?.Close();
+        chrome?.CloseMenu();
         popupRefreshing = false;
         popupNeedsActivation = false;
         launcherAfterEntrance = null;
@@ -352,17 +245,10 @@ internal sealed partial class ReviewWindow
         if (DeferUntilLauncherEntranceEnds(() => SelectLauncherPage(page, focus, navigate)))
             return;
         popupPage = page;
-        popupTitle.Text = "TypeOn   /   " + popupIcons[page].AccessibleName;
-        foreach (var (destination, button) in popupIcons)
-            button.AccessibleDescription = page == destination ? "Current page" : null;
-        bool suggestionsPage = page == LauncherDestination.Suggestions;
-        popupSuggestions.Visible = suggestionsPage;
-        ReviewSurface.Visible = open && suggestionsPage;
-        popupEmptyView.Visible = !open && suggestionsPage;
-        popupPageHost.Visible = !suggestionsPage;
+        popupSuggestions.Visible = ReviewSurface.Visible = open && page == LauncherDestination.Suggestions;
         StylePopup();
         if (navigate)
-            current.Navigate(page, suggestionsPage ? 0 : popupPageHost.Handle);
+            current.Navigate(page, chrome!.Workspace);
         if (focus)
             FocusPopupPage();
     }
@@ -375,7 +261,7 @@ internal sealed partial class ReviewWindow
                 DocumentOccurrences.Focus();
         }
         else
-            popupIcons[popupPage].Focus();
+            chrome?.FocusCurrent();
     }
 
     public void RaiseLauncherPopup()
@@ -393,7 +279,7 @@ internal sealed partial class ReviewWindow
             return;
         PlaceLauncherPopup(anchor);
         if (open)
-            FitContents(Math.Max(1, ClientSize.Width - popupRail.Width), Math.Max(96, GetDpiForWindow(Handle)));
+            FitContents(Math.Max(1, popupSuggestions.Width), Math.Max(96, GetDpiForWindow(Handle)));
     }
 
     private (Rectangle Work, uint Dpi, bool Expanded, bool Contrast, Size Client) popupPlacement;
@@ -410,78 +296,26 @@ internal sealed partial class ReviewWindow
         if (popupPlacement == (work, dpi, expandedDesk, SystemInformation.HighContrast, ClientSize) &&
             Bounds == bounds && popupSurface.Bounds == ClientRectangle)
             return;
-        popupWidth.Visible = work.Width > Scale(585);
-        popupWidth.AutoSize = false;
-        popupWidth.Text = expandedDesk ? "\uE92E" : "\uE8A7";
-        popupWidth.AccessibleName = expandedDesk ? "Use compact view" : "Expand workspace";
-        popupHints.SetToolTip(popupWidth, popupWidth.AccessibleName);
+        bool canExpand = work.Width > Scale(585);
+        bool labels = expandedDesk && bounds.Width >= Scale(968);
         Bounds = bounds;
         popupSurface.Bounds = ClientRectangle;
-        popupHeader.Height = Scale(42);
-        popupRail.Width = Scale(54);
-        popupRail.Padding = new Padding(Scale(8), Scale(8), 0, Scale(6));
-        popupEmptyTitle.Location = new Point(Scale(24), Scale(20));
-        popupEmptyCard.SetBounds(Scale(24), Scale(61), Math.Max(1, ClientSize.Width - popupRail.Width - Scale(48)), Scale(64));
-        popupEmptyCard.Padding = new Padding(Scale(16), Scale(8), Scale(16), Scale(8));
-        ClearSuggestionRounding(popupEmptyCard);
-        if (!SystemInformation.HighContrast && popupEmptyCard.Width > Scale(24))
-        {
-            using var outline = RoundedRectangle(popupEmptyCard.ClientRectangle, Scale(10));
-            popupEmptyCard.Region = new Region(outline);
-        }
-        popupMark.Location = new Point(Scale(15), Scale(10));
-        popupTitle.Location = new Point(Scale(41), Scale(10));
-        popupClose.AutoSize = false;
-        popupClose.SetBounds(ClientSize.Width - Scale(41), Scale(6), Scale(31), Scale(29));
-        popupTheme.AutoSize = false;
-        popupTheme.SetBounds(popupClose.Left - Scale(37), popupClose.Top, popupClose.Width, popupClose.Height);
-        popupWidth.SetBounds(popupTheme.Left - Scale(37), popupTheme.Top, popupTheme.Width, popupTheme.Height);
-        popupTitle.AutoSize = false;
-        popupTitle.AutoEllipsis = true;
-        int firstControl = work.Width > Scale(585) ? popupWidth.Left : popupTheme.Left;
-        popupTitle.Size = new Size(Math.Max(1, firstControl - popupTitle.Left - Scale(6)), Scale(24));
-        popupRailDivider.Size = new Size(Scale(30), Scale(1));
-        popupRailDivider.Margin = new Padding(Scale(3), Scale(2), 0, Scale(8));
-        foreach (Button icon in popupIcons.Values)
-        {
-            icon.Size = new Size(Scale(37), Scale(37));
-            icon.Margin = new Padding(0, 0, 0, Scale(6));
-        }
-        UpdatePopupShapes();
+        int left = Scale(labels ? LauncherChrome.ExpandedWidth : LauncherChrome.CompactWidth);
+        int top = Scale(LauncherChrome.HeaderHeight);
+        popupSuggestions.SetBounds(left, top, Math.Max(1, ClientSize.Width - left), Math.Max(1, ClientSize.Height - top));
+        chrome!.Resize(expandedDesk, canExpand, labels);
+        SizeChrome();
         popupPlacement = (work, dpi, expandedDesk, SystemInformation.HighContrast, ClientSize);
-    }
-
-    private void UpdatePopupShapes()
-    {
-        // Replacing a region forces a native repaint. The button sizes only
-        // change during placement, and high contrast uses square corners.
-        SetRoundedAction(popupWidth);
-        SetRoundedAction(popupClose);
-        SetRoundedAction(popupTheme);
-        foreach (var icon in popupIcons.Values)
-            SetRoundedAction(icon);
     }
 
     private void StylePopup()
     {
         var colors = InlineCardPalette.For(reviewDark);
-        popupSurface.BackColor = popupHeader.BackColor = popupBody.BackColor = popupEmptyCard.BackColor = popupEmpty.BackColor = colors.Surface;
-        popupEmptyView.BackColor = colors.Canvas;
-        popupRail.BackColor = reviewDark ? colors.Inset : colors.Surface;
-        popupRailDivider.BackColor = colors.Border;
+        popupSurface.BackColor = popupSuggestions.BackColor = colors.Surface;
         popupPageHost.BackColor = colors.Canvas;
-        popupTitle.ForeColor = popupMark.ForeColor = popupEmptyTitle.ForeColor = colors.Ink;
-        popupEmpty.ForeColor = colors.Muted;
-        StyleInlineButton(popupClose, primary: false, outline: false, colors);
-        StyleInlineButton(popupWidth, primary: false, outline: false, colors);
-        StyleInlineButton(popupTheme, primary: false, outline: false, colors);
-        foreach (var (page, icon) in popupIcons)
-        {
-            bool selected = !popupNeedsActivation && page == popupPage;
-            StyleInlineButton(icon, primary: selected, outline: false, colors);
-            if (!selected)
-                icon.BackColor = popupRail.BackColor;
-        }
+        if (chrome is null || popup is null) return;
+        chrome.Appearance(reviewDark, popup.GetAppearance());
+        chrome.Show(popupNeedsActivation && !open ? null : popupPage, open, popupNotice);
     }
 
     private static void SetRoundedAction(Button button)

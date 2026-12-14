@@ -231,6 +231,8 @@ public sealed partial class MainWindow : Window
                 if (launcherShuttingDown || preferenceLifetime.IsCancellationRequested)
                     return;
                 ArrangeProofreading(ProofreadLayout.ActualWidth);
+                ArrangeToolCards(RevisionCards, RevisionCards.ActualWidth);
+                ArrangeToolCards(WorkspaceCards, WorkspaceCards.ActualWidth);
                 ArrangeShortcutFields(ShortcutFields.ActualWidth);
                 ArrangeSuggestionNavigation(SuggestionNavigation.ActualWidth);
             });

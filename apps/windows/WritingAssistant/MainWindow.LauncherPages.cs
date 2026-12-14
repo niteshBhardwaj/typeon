@@ -1,9 +1,6 @@
 using System.Drawing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Hosting;
-using Windows.Graphics;
-using Forms = System.Windows.Forms;
 
 namespace WritingAssistant;
 
@@ -11,8 +8,6 @@ public sealed partial class MainWindow
 {
     private ReviewWindow? launcherReview;
     private LauncherPopup? reviewedLauncherPopup;
-    private DesktopWindowXamlSource? launcherIsland;
-    private Forms.Control? launcherIslandHost;
     private Grid? launcherWorkspaceRoot;
     private bool navigatingLauncher;
     private bool launcherShuttingDown;
@@ -32,34 +27,28 @@ public sealed partial class MainWindow
     {
         LauncherPopup popup = null!;
         popup = new(anchor,
-            DisplayLauncherPage, () => appearanceMode, SelectAppearance, () => LauncherPopupClosed(popup));
+            DisplayLauncherPage, () => appearanceMode, SelectAppearance,
+            () => SettingsSection.Items.Cast<ComboBoxItem>().Select(item => (string)item.Content).ToArray(),
+            section =>
+            {
+                SettingsSection.SelectedIndex = section;
+                SettingsSection.Focus(FocusState.Keyboard);
+            }, () => LauncherPopupClosed(popup));
         return popup;
     }
 
-    private void DisplayLauncherPage(LauncherDestination destination, nint host)
+    private void DisplayLauncherPage(LauncherDestination destination, Grid host)
     {
         HideHostedTool();
         if (destination == LauncherDestination.Suggestions)
-        {
-            launcherIsland?.SiteBridge.Hide();
             return;
-        }
-
-        if (launcherIsland is null)
+        if (launcherWorkspaceRoot is null)
         {
-            launcherIsland = new DesktopWindowXamlSource();
-            launcherIsland.Initialize(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(host));
-            launcherIslandHost = Forms.Control.FromHandle(host);
-            if (launcherIslandHost is not null)
-                launcherIslandHost.SizeChanged += ResizeLauncherIsland;
-            launcherWorkspaceRoot = new Grid { RequestedTheme = appearanceTheme, Background = appearanceCanvas };
+            launcherWorkspaceRoot = host;
             Content = null;
             LauncherDraftButton.Visibility = Visibility.Visible;
-            launcherWorkspaceRoot.Children.Add(WorkspaceRoot);
-            launcherIsland.Content = launcherWorkspaceRoot;
+            host.Children.Add(WorkspaceRoot);
         }
-        ResizeLauncherIsland(null, EventArgs.Empty);
-        launcherIsland.SiteBridge.Show();
         navigatingLauncher = true;
         try
         {
@@ -71,24 +60,12 @@ public sealed partial class MainWindow
         finally { navigatingLauncher = false; }
     }
 
-    private void ResizeLauncherIsland(object? sender, EventArgs args)
-    {
-        if (launcherIsland is { } island && launcherIslandHost is { Width: > 0, Height: > 0 } host)
-            island.SiteBridge.MoveAndResize(new RectInt32(0, 0, host.Width, host.Height));
-    }
-
     private void RestoreLauncherWorkspace()
     {
-        if (launcherIsland is not { } island)
+        if (launcherWorkspaceRoot is not { } host)
             return;
         ReleaseHostedTools();
-        if (launcherIslandHost is { } host)
-            host.SizeChanged -= ResizeLauncherIsland;
-        launcherIslandHost = null;
-        launcherWorkspaceRoot!.Children.Remove(WorkspaceRoot);
-        island.Content = null;
-        island.Dispose();
-        launcherIsland = null;
+        host.Children.Clear();
         launcherWorkspaceRoot = null;
         LauncherDraftButton.Visibility = Visibility.Collapsed;
         if (!launcherShuttingDown)

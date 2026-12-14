@@ -13,6 +13,27 @@ public sealed class FocusMonitorTests
     private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(5);
     private const int OwnProcess = 100;
 
+    [TestMethod]
+    public async Task AppliedRewriteRecapturesUndoEvenIfProviderOmitsTextEvent()
+    {
+        const string original = "We was ready in order to go.";
+        string text = "We were ready to go.";
+        var field = new Field(200, "draft", "") { ReadOverride = () => Volatile.Read(ref text) };
+        var source = new Source(field, "drafts", 201);
+        var events = Channel.CreateUnbounded<FocusObservation>();
+        using var monitor = Open(source, events, (_, _) => { });
+        monitor.Configure(true, []);
+        var first = await Expect(events, FocusState.Captured);
+        Assert.AreEqual(text, first.Paragraph?.Text);
+
+        monitor.NotifyEditApplied();
+        Volatile.Write(ref text, original);
+        var restored = await Expect(events, FocusState.Captured);
+        Assert.AreEqual(original, restored.Paragraph?.Text);
+        Assert.IsGreaterThan(first.Revision, restored.Revision);
+        Assert.AreEqual(2, field.ReadCalls);
+    }
+
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]

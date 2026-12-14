@@ -95,6 +95,13 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Left,
             };
             back.Click += (_, _) => ReturnFromHostedTool();
+            var goBack = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
+            {
+                Key = Windows.System.VirtualKey.Left,
+                Modifiers = Windows.System.VirtualKeyModifiers.Menu,
+            };
+            goBack.Invoked += (_, args) => { args.Handled = true; ReturnFromHostedTool(); };
+            back.KeyboardAccelerators.Add(goBack);
             launcherToolBack = back;
             page.Children.Add(back);
             var body = new ContentControl
@@ -113,12 +120,18 @@ public sealed partial class MainWindow
         const string productPrefix = "TypeOn ";
         if (parent.StartsWith(productPrefix, StringComparison.Ordinal))
             parent = parent[productPrefix.Length..];
-        launcherToolBack!.Content = $"‹ {parent}";
+        var breadcrumb = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        breadcrumb.Children.Add(new FontIcon { Glyph = "\uE72B", FontSize = 14 });
+        breadcrumb.Children.Add(new TextBlock { Text = parent });
+        launcherToolBack!.Content = breadcrumb;
+        AutomationProperties.SetAutomationId(launcherToolBack, "ReturnFromTool");
         AutomationProperties.SetName(launcherToolBack, $"Back to {parent}");
         launcherToolContent!.Content = view;
         WorkspaceRoot.Visibility = Visibility.Collapsed;
         launcherToolPage.Visibility = Visibility.Visible;
         WorkspaceLayout.Reveal(launcherToolPage);
+        if (window is not SnippetWindow)
+            WorkspaceLayout.FocusAfterLayout(launcherToolBack, () => currentLauncherTool == window);
         window.FocusHostedTool();
     }
 
@@ -131,7 +144,18 @@ public sealed partial class MainWindow
             ShowHostedTool(previous, hostedTools[previous].View);
         }
         else
+        {
+            var source = currentLauncherTool switch
+            {
+                SnippetWindow => SnippetTool,
+                PersonalVoiceWindow => VoiceTool,
+                WorkspaceWindow => WorkspaceTool,
+                _ => LauncherDraftButton,
+            };
             HideHostedTool();
+            WorkspaceLayout.FocusAfterLayout(source, () => currentLauncherTool is null &&
+                launcherReview is { HasLauncherPopup: true, Destination: LauncherDestination.WritingTools });
+        }
     }
 
     private void HideHostedTool()

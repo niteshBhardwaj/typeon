@@ -28,13 +28,13 @@ internal sealed partial class SelectionToolsWindow
         BackColor = surface.BackColor = actions.BackColor = extras.BackColor = footer.BackColor = tonePanel.BackColor = paper;
         headerRule.BackColor = footerRule.BackColor = closeRule.BackColor = stroke;
         language.BackColor = paper;
-        preview.BackColor = contrast ? paper : colors.Selected;
+        preview.BackColor = contrast ? paper : colors.Inset;
         preview.ForeColor = language.ForeColor = ink;
         previewModel.ForeColor = colors.Muted;
         previewModel.BackColor = paper;
         status.ForeColor = replacement is not null ? colors.Muted : ink;
         toneSummary.ForeColor = colors.Muted;
-        toneTip.BackColor = colors.Selected;
+        toneTip.BackColor = contrast ? paper : colors.Inset;
         toneTip.ForeColor = ink;
         status.BackColor = paper;
         status.Style(scaleDpi, positive,
@@ -50,10 +50,11 @@ internal sealed partial class SelectionToolsWindow
             bool tone = button == ToneButton || button.Parent == tonePanel;
             bool selected = tone && (button == activeTab || button == activeTone);
             bool primary = button == activeTab && !tone || button == accept || button == connect || button == launcher;
-            button.ForeColor = primary ? colors.OnAccent : selected ? colors.Suggestion : ink;
+            bool highlight = primary || (selected && contrast);
+            button.ForeColor = highlight ? colors.OnAccent : selected ? colors.Suggestion : ink;
             button.BackColor = paper;
-            button.Style(scaleDpi, button == launcher, primary ? colors.Accent : selected ? colors.Selected : paper,
-                primary ? colors.AccentHover : colors.Hover,
+            button.Style(scaleDpi, button == launcher, highlight ? colors.Accent : selected ? colors.Selected : paper,
+                highlight ? colors.AccentHover : colors.Hover,
                 button == actionButtons[SelectionAction.Proofread] ? stroke : Color.Empty,
                 tone ? selected ? colors.Accent : stroke : Color.Empty,
                 alignLeft: button.Parent == extras);
@@ -280,6 +281,7 @@ internal sealed partial class SelectionToolsWindow
     {
         private readonly Glyph glyph;
         private bool hover;
+        private bool pressed;
         private int paintDpi = 96;
         private bool round;
         private bool alignLeft;
@@ -308,6 +310,9 @@ internal sealed partial class SelectionToolsWindow
             DoubleBuffered = true;
             MouseEnter += (_, _) => { hover = true; Invalidate(); };
             MouseLeave += (_, _) => { hover = false; Invalidate(); };
+            MouseDown += (_, args) => { pressed = args.Button == MouseButtons.Left; Invalidate(); };
+            MouseUp += (_, _) => { pressed = false; Invalidate(); };
+            MouseCaptureChanged += (_, _) => { pressed = false; Invalidate(); };
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -317,12 +322,14 @@ internal sealed partial class SelectionToolsWindow
             int Px(int dip) => (dip * paintDpi + 48) / 96;
             g.Clear(BackColor);
             using var fill = new SolidBrush(Enabled ? hover ? hoverFill : accent : BackColor);
-            using var outline = Rounded(ClientRectangle, round ? Height / 2 : Px(7));
+            var bounds = pressed && hover && Enabled && Width > 6 && Height > 6
+                ? Rectangle.Inflate(ClientRectangle, -1, -1) : ClientRectangle;
+            using var outline = Rounded(bounds, round ? bounds.Height / 2 : Px(9));
             g.FillPath(fill, outline);
             Color ink = Enabled ? ForeColor : SystemColors.GrayText;
             if (!border.IsEmpty && Width > 2 && Height > 2)
             {
-                using var edge = Rounded(Rectangle.Inflate(ClientRectangle, -1, -1), Px(6));
+                using var edge = Rounded(Rectangle.Inflate(bounds, -1, -1), Px(8));
                 using var stroke = new Pen(border);
                 g.DrawPath(stroke, edge);
             }
@@ -332,7 +339,7 @@ internal sealed partial class SelectionToolsWindow
                 g.DrawLine(line, 0, Height - 1, Width, Height - 1);
             }
             if (Focused && ShowFocusCues)
-                ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -Px(3), -Px(3)), ink, BackColor);
+                ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -Px(3), -Px(3)), ink, fill.Color);
 
             Rectangle label = ClientRectangle;
             var horizontal = TextFormatFlags.HorizontalCenter;

@@ -1,0 +1,60 @@
+# TypeOn Windows interface migration
+
+14 December 2026. Inventory taken before UI changes, starting from fe66247. See [the redesign log](redesign.md) for earlier evidence. This is the work queue. A check here means implementation and the stated local checks are complete. Host and release checks stay separate.
+
+## Outstanding work at intake
+
+- [ ] Exercise the rebuilt Office.js pane in a hosted Word desktop and web session. Check selection tracking, repeated text, formatting, Track Changes, protected ranges, annotation ownership, native Undo grouping and managed sensitivity events. Installed Word has passed desktop delegation only.
+- [ ] Exercise live hosted Google Docs and the installed browser extensions, including selection, replacement, permission changes, Undo and disabled domains. Local synthetic hosts have passed.
+- [ ] Verify connected sign-in and sign-out, account recovery, remote model and ChatGPT previews, sync, sharing, team features, managed policies, agents, connectors, live mail and reports with authorized test accounts. Keep automatic checking local.
+- [ ] Check NVDA and JAWS speech in actual editors, large text, keyboard-only recovery, reduced motion and forced colors. Test physical mixed-DPI monitors and resize across monitors.
+- [ ] Extend typing, first-open and warm review measurements across machines and refresh rates. Profile steady memory and idle CPU over time. Test a real Explorer restart, prolonged taskbar absence and normal-profile uptime without disrupting this desktop.
+- [ ] Qualify additional T3 Code and Notepad versions, rich text providers and other editor hosts. Recheck the existing Windows and T3 acceptance cases after changing shared presentation.
+- [ ] Evaluate English and multilingual corrections on a fresh independent corpus. The previous fixtures are regression evidence. Keep the Rust engine and UTF-16 contracts shared with the companions.
+- [ ] Validate clean install, publish output, offline launch, update and rollback on a clean PC. Keep external dependencies limited to authorized official build and package sources.
+
+## Source and dependency map
+
+- The unpackaged x64 app targets net10.0-windows10.0.19041.0 with Windows App SDK 1.8.260921001. App.xaml and MainWindow.xaml already compile to WinUI 3. Publishing explicitly copies the XAML and theme resources. The native Rust checker, preferences, badge geometry and focus provider are separate projects. The requested CommunityToolkit packages are absent from this clone’s NuGet cache.
+- The main UI thread uses a WinForms popup as a top-level HWND. It hosts WinUI through DesktopWindowXamlSource for six workspace pages, chat and hosted tools. The right rail and header, suggestions and transient empty states live in ReviewWindow. There is another review window on a dedicated STA message loop. Keyboard routing, no-activate behavior, editor ownership and UI Automation names cross these boundaries.
+- SelectionToolsWindow and FloatingLauncher have their own rendering, focus and hit testing. InlineUnderline and the tray rely on native Windows messages. Keep those capabilities, the global shortcuts, the single-instance handoff and the Rust editing checks independent of presentation.
+- MainWindow eagerly initializes preferences, editor services and review controls. Existing transitions have limited coverage. Theme values are duplicated between XAML and native drawing. Navigation is icon-only and the status area competes with editing space. Preserve the compact and expanded desktop, draft history, local mode and redaction rules.
+
+## Phased implementation plan
+
+1. [x] Establish the baseline and restore official MVVM and WinUI Toolkit dependencies. Build a shared theme, typography, spacing, radius, control, dialog and Composition motion system. Respect Windows animation and contrast preferences.
+2. [x] Migrate launcher chrome and navigation. Preserve all eight destinations, theme switching, resizing, shortcuts, editor return and accessible IDs. Provide clear current-page state, text labels when expanded, focus and keyboard navigation.
+3. [x] Redesign welcome, draft editing, inline review of the draft, filters, live status, proofreading, insights, corrections, saving and draft dialogs. Cover keyboard focus, responsive layout, Undo and Redo.
+4. [ ] Redesign writing tools, all six preference sections, keyboard shortcuts, privacy, diagnostics, apps and connections. Improve discovery and reduce visual clutter without hiding important policy or consent states.
+5. [ ] Apply shared presentation and navigation to chat, rewrite and draft previews, guided writing, snippets and import, voice, workspace, routines, agents, connectors, mail, account and sharing flows. Exercise local states and separate remote verification.
+6. [ ] Migrate and verify floating suggestions, document review, explanations, spelling alternatives, selection tools, translation, tone, launcher and empty/error states. Preserve editor focus and target verification for every action, including single-step Undo where supported.
+7. [ ] Profile startup, rendering, idle use and cancellation. Remove obsolete presentation paths only after equivalent behavior is proven. Check Release build, launch, themes, navigation, every available local feature, tray and published output. Record test scope, regressions and items requiring separate hosts here.
+
+## Progress
+
+- Baseline recorded before implementation. The regular Release app was running. The working tree was clean and there were no root patch files to integrate.
+
+### Windows desktop, 14 December
+
+- Restored CommunityToolkit.Mvvm 8.4.2 and CommunityToolkit.WinUI.Controls.SettingsControls 8.3.261208 from NuGet. Kept the installed .NET 10 and Windows App SDK paths. No remote writing service, account or model is required to open the new local UI.
+- Replaced the native launcher header, navigation and empty states with one reusable WinUI island. The view model owns page and width state. The shell has compact and labeled navigation, a theme picker, Ctrl+K search, F6, arrow/Home/End navigation, settings deep links and Alt+Left in hosted tools. Shared app resources and compositor transitions cover desktop pages and tool views. Animations check Windows motion and contrast settings.
+- Reworked welcome, Proofread, Writing tools, settings, privacy and connections. Added Toolkit settings cards, labeled icons, adaptive two-column tools and improved draft and Snippets focus. Verified the earlier over-wide settings page now fits. Corrected input-site foreground checks using the exact root HWND to distinguish the two independent desks. External editor identity and permission checks are unchanged.
+- The existing WinUI chat and secondary tool views share the shell and updated styles. Reworked Snippets empty and search states. The desktop uses a native owner for activation, positioning, DPI and editor return. The external suggestion list and active document review, no-activate hover card, selection toolbar, tray, underlines and floating launcher still use native UI. Updated popup colors, selection contrast and press feedback, spacing and long replacement layout. Full conversion of these native views is pending. Native test fixtures currently address their HWNDs and measure the owner-drawn rows.
+- Deferred creation of the separate review STA until a marked draft or review request. Deferred the launcher review form until the first open. Closing an unused desk no longer starts the review loop. The app starts local checking with the existing Rust engine and hook paths.
+- A repeat check found that Undo restored the text, but the next check had two of three expected suggestions. Added a notification to the existing focus monitor after a successful rewrite in the same active editor. Its normal debounce and eligibility checks handle recapture even when a provider omits the text event. Added a provider test for immediate Undo without a text event.
+
+### Evidence from this machine
+
+- The offline Release build completed with no warnings or errors. Publishing the win-x64 build included the Rust DLL, Toolkit assemblies, both app XBFs, both WinUI theme XBFs and the resource index. The Windows test project passed all 339 tests. The Rust workspace passed 48 tests, followed by the separate native and WebAssembly equivalence test on 1,578 responses.
+- The workspace audit checked 125 labels, 91 event bindings, headings, live status and both palettes. All 39,224 layout, positioning and timing assertions passed. Tested Windows UI Automation at 731 and 1,350 physical pixels. Verified eight destinations, settings search, dirty draft protection, repeat activation, profile isolation, keyboard focus, cancellation, saving, draft review, dismissal, restoration, bulk edits, Undo, Redo and local connection validation. The new navigation checks also visit Snippets, personal voice and Workspace and exercise the offline rubric and cover letter prompts.
+- Both keyboard review paths passed alternatives, Escape, correction, focus return, Undo and adjacent draft isolation. Three consecutive runs after the notification change passed underlining and hover, correction and one Undo for grammar, spelling and clarity, selection Improve, Proofread and Shorten, paragraph Improve and the launcher count after Undo.
+- Notepad and WordPad passed individual corrections, selection and paragraph Improve, launcher Accept followed by refreshed Improve, and independent Undo. A mixed-format WordPad word stayed copy-only. Both suites passed again on the final build including the rewrite notification. The tray test covered repeated taskbar messages, hiding and reopening, and native Quit.
+- The published app passed the full Light desk and navigation run. The Release app passed Dark with repeat activation and System with navigation. Live theme changes also verified the theme hint and the saved preference in an isolated profile. The root offline launcher reported a current build.
+- Relaunched the regular Release app through the root launcher. Confirmed a responsive process outside the test job and the floating icon visible at startup. Both keyboard review tests passed again with the final build. The live T3 Code composer lost foreground to the running TypeOn workspace before the guarded test started. No clipboard data or composer text was changed. Repeat the T3 Code paste and single-Undo checks on this build in a dedicated session. Earlier successful T3 Code runs are recorded in the redesign log.
+- The desktop presentation probe under two checker workers observed 24 of 24 readable openings and focus restorations. The 95th percentile was 72.732 ms and 23 met 100 ms. All 150 movement positions were observed on a 60 Hz display. One short tray-only observation before deferred creation used 47.3 MiB private memory, followed by 44.8 MiB with deferred creation. Both were flat in the following five seconds. The single startup samples were variable (999 and 1,345 ms respectively). There is insufficient evidence of a general startup speed improvement.
+
+### Next work in priority order
+
+1. Migrate the remaining native suggestion, document and selection views incrementally. Keep the no-activate and editor-identity contracts. Add WinUI UI Automation equivalents for the native row and click probes before retiring their HWND paths. Verify mouse, keyboard, assistive technology, mixed DPI and high contrast for each surface.
+2. Finish individual design and keyboard review for settings subdialogs, snippet import, guided results, voice configuration, translation and tone, workspace tasks and routines, agents, mail, connectors, sharing and account states. Verify the managed-policy Chat message with a restricted profile. Check all accelerators with a physical keyboard and screen reader.
+3. Repeat performance and resource measurements on other systems and at larger text sizes. Check long-running idle use, cancellation under disk or provider delays, clean-device packaging and upgrade. Complete the remaining host, account, speech and corpus checks in the intake list.

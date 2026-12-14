@@ -11,10 +11,12 @@ if ($LASTEXITCODE) { throw 'Native edit verification failed.' }
 powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-TrayLifecycle.ps1 -AppPath "apps/windows/WritingAssistant/$release/WritingAssistant.exe"
 if ($LASTEXITCODE) { throw 'Tray lifecycle verification failed.' }
 foreach ($theme in 'Light','Dark','System') {
-    powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-DraftReview.ps1 -Theme $theme -AppPath "apps/windows/WritingAssistant/$release/WritingAssistant.exe"
+    powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-DraftReview.ps1 -CheckNavigation -Theme $theme -AppPath "apps/windows/WritingAssistant/$release/WritingAssistant.exe"
     if ($LASTEXITCODE) { throw "Draft review failed for $theme" }
 }
 ```
+
+With `-CheckNavigation`, the desk test opens all eight pages and uses the search box to select each of the six settings sections. It checks the compact and expanded layouts where available, then exercises local Snippets, personal voice, Workspace, guided writing while disconnected and keyboard focus on return. Use `-CheckReopen` to also test two independent desks, unsaved text, repeat activation and saving before exit.
 
 The test editor runs the local checker and applies a correction to the second repeated word after an emoji. It checks the Windows Undo buffer, stale snapshots, duplicate dispatch and protected fields in its own controls. Starting the fixture with a hidden window can prevent focus and invalidate the check.
 

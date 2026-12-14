@@ -285,7 +285,7 @@ internal sealed partial class ReviewWindow : Form
         ApplyPalette();
         popupPlacement = default;
         if (launcherDock is not null)
-            UpdatePopupShapes();
+            RefreshLauncherPlacement();
         if (inline)
             ApplyInlinePalette();
     }
@@ -375,6 +375,8 @@ internal sealed partial class ReviewWindow : Form
 
     private bool HandleReviewEscape()
     {
+        if (popup is not null && chrome?.DismissSearch() == true)
+            return true;
         if (popup is not null && (!open || popupPage != LauncherDestination.Suggestions))
         {
             CloseCard(restoreEditor: true);

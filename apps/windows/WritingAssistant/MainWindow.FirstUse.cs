@@ -56,7 +56,7 @@ public sealed partial class MainWindow
         }
         welcomePending = false;
         ShowDesktopPage(LauncherDestination.Proofread);
-        Sample.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+        WorkspaceLayout.FocusAfterLayout(Sample, () => ProofreadPage.Visibility == Visibility.Visible);
     }
 
     private void OpenFirstUseNotepad(object sender, RoutedEventArgs args)
