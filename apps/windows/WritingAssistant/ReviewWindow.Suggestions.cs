@@ -6,13 +6,50 @@ using static WritingAssistant.FloatingSurface;
 
 namespace WritingAssistant;
 
-public sealed record ReviewRow(string Category, string Wording)
+public sealed class ReviewRow : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
 {
+    private string category = "";
+    private string wording = "";
+    public string Category { get => category; internal set => SetProperty(ref category, value); }
+    public string Wording { get => wording; internal set => SetProperty(ref wording, value); }
     public override string ToString() => $"{Category} · {Wording}";
 }
 
 internal sealed partial class ReviewWindow
 {
+    private ReviewRow[] reviewRows = [];
+
+    private void UpdateReviewRows(Suggestion[] items)
+    {
+        // Keep realized containers for repeated reviews of short paragraphs.
+        // Replacing ItemsSource on every open forces a full measure and rebind.
+        bool resize = reviewRows.Length != items.Length;
+        if (resize) reviewRows = new ReviewRow[items.Length];
+        for (int i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            var row = reviewRows[i] ??= new ReviewRow();
+            string location = SuggestionLocation(item, showLine: false);
+            string category = SuggestionCategoryLabel(SuggestionCategory(item));
+            row.Category = location.Length == 0 ? category : $"{location} · {category}";
+            row.Wording = $"{item.Original} → {item.Replacements[0]}";
+        }
+        if (resize) DocumentOccurrences.ItemsSource = reviewRows;
+    }
+
+    private void ClearReviewRows()
+    {
+        if (reviewRows.Length > 8)
+        {
+            DocumentOccurrences.ItemsSource = null;
+            reviewRows = [];
+            return;
+        }
+        // Retain only the layout. Never keep a previous editor's text in a hidden row.
+        foreach (var row in reviewRows)
+            row.Category = row.Wording = "";
+    }
+
     private readonly Dictionary<string, Button> categoryChips = new(StringComparer.Ordinal);
     private string launcherCategory = "";
     private string? launcherContextSource;

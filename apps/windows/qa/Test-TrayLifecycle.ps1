@@ -2,6 +2,7 @@ param([Parameter(Mandatory)][string]$AppPath)
 
 # Address only the disposable profile. Never broadcast or send global input.
 $ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 Add-Type -ReferencedAssemblies Accessibility -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;

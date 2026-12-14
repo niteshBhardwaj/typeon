@@ -5,6 +5,7 @@ param([Parameter(Mandatory)][string]$AppPath,
 
 # Run against a disposable profile. Address only windows owned by the test process.
 $ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $testDir = Join-Path ([IO.Path]::GetTempPath()) ("TypeOn-review-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDir | Out-Null

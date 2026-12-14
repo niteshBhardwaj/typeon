@@ -9,6 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 $windowsRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = 'bin/Release/net10.0-windows10.0.19041.0/win-x64'
 $app = if ($AppPath) { (Resolve-Path -LiteralPath $AppPath).Path } else {

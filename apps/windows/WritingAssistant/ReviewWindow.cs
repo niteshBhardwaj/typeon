@@ -253,13 +253,7 @@ internal sealed partial class ReviewWindow : Form
         ImpactDetails.Visibility = Display(impact is not null);
         if (UsesSuggestionList)
         {
-            DocumentOccurrences.ItemsSource = next.Select(item =>
-            {
-                string location = SuggestionLocation(item, showLine: false);
-                string category = SuggestionCategoryLabel(SuggestionCategory(item));
-                return new ReviewRow(location.Length == 0 ? category : $"{location} · {category}",
-                    $"{item.Original} → {item.Replacements[0]}");
-            }).ToArray();
+            UpdateReviewRows(next);
             if (hasSuggestion)
             {
                 DocumentOccurrences.SelectedIndex = initialSuggestion;
@@ -800,7 +794,7 @@ internal sealed partial class ReviewWindow : Form
     private void ClearContent()
     {
         Occurrences.ItemsSource = null;
-        DocumentOccurrences.ItemsSource = null;
+        ClearReviewRows();
         Alternatives.ItemsSource = null;
         occurrencesLabel.Text = "";
         SetExplanationExpanded(false);

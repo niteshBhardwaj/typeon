@@ -3,6 +3,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
 
 # Windows PowerShell 5.1. Drive only a disposable TypeOn instance and its native test editor.
 $ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 . (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -151,6 +152,9 @@ try {
     } | Out-Null
     Write-Output 'Passed launcher drag along the screen edge without moving focus.'
     Invoke-TestLauncher $launcher
+    $originalByCategory = @{ Spelling = 'teh'; Conciseness = 'in order to'; Grammar = 'try' }
+    $wording = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'ReviewWording')
     foreach ($category in 'Spelling','Conciseness','Grammar','All') {
         $count = if ($category -eq 'All') { 3 } else { 1 }
         $name = "$category ($count)"
@@ -159,6 +163,21 @@ try {
             $chip = Find-OwnedElement $assistant $name
             $chip -and $chip.Current.ItemStatus -eq 'Selected category'
         } | Out-Null
+        # Consecutive single-result filters reuse a row. Verify the wording
+        # itself has changed before proceeding to a different category.
+        if ($count -eq 1) {
+            $word = $originalByCategory[$category]
+            $wanted = "$word $([char]0x2192) $($cases[$word])"
+            Wait-InlineResult "fresh $category wording" {
+                $panel = [Windows.Automation.AutomationElement]::RootElement.FindAll(
+                    [Windows.Automation.TreeScope]::Children, $owner) |
+                    Where-Object { $_.Current.Name -eq 'TypeOn Floating Popup' } | Select-Object -First 1
+                if ($panel) {
+                    $rows = $panel.FindAll([Windows.Automation.TreeScope]::Descendants, $wording)
+                    $rows.Count -eq 1 -and !$rows[0].Current.IsOffscreen -and $rows[0].Current.Name -ceq $wanted
+                }
+            } | Out-Null
+        }
     }
     Invoke-PanelButton 'Explain this fix'
     Invoke-PanelButton 'Hide explanation'
