@@ -12,6 +12,12 @@ header button { margin: 0 4px 4px 0; }
 p { margin: 12px 0; }
 #status:empty { display: none; }
 #scope { color: GrayText; }
+#improve-help { font-size: .94rem; margin-block: 6px 12px; }
+#passage-title { font-size: 1.12rem; margin: 0 0 6px; }
+#passage :is(#suggested, #original) { white-space: pre-wrap; overflow-wrap: anywhere; }
+#passage ins { color: var(--accent, Highlight); font-weight: 650; text-underline-offset: .18em; }
+#passage details { color: var(--muted, GrayText); }
+#passage > .actions button { flex: auto; }
 ol { list-style: none; margin: 18px 0 0; padding: 0; }
 li { padding: 14px 0; border-top: 1px solid ButtonBorder; overflow-wrap: anywhere; }
 li strong { font-size: 1.1rem; }

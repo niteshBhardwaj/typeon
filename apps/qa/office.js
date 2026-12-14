@@ -1,19 +1,11 @@
-// Minimal WordApi 1.4 cursor selection, with no account or document access.
-const paragraph = {
-  parentBody: { type: "MainDoc", load() {} },
-  isNullObject: false, load() {}, track() {}, untrack() {},
-  getRange: () => ({ getReviewedText: () => ({ value: "We was ready." }) }),
-  getPreviousOrNullObject: () => null, getNextOrNullObject: () => null,
-};
+// Simulated WordApi 1.4 with no account or document access.
+import { FakeWord } from "./fake-word.mjs";
+
+globalThis.Word = new FakeWord(["We was ready."]);
 globalThis.Office = {
   HostType: { Word: "Word" }, PlatformType: { OfficeOnline: "web" },
   EventType: { DocumentSelectionChanged: "change" },
   context: { requirements: { isSetSupported: (name, version) => name === "WordApi" && version === "1.4" },
-    document: { addHandlerAsync() {} } },
+    document: { addHandlerAsync(_event, changed) { Word.selectionChanged = changed; } } },
   onReady: callback => callback({ host: "Word", platform: "desktop" }),
-};
-globalThis.Word = {
-  run: (...args) => args.at(-1)({ sync: async () => {}, document: {
-    getSelection: () => ({ paragraphs: { getFirstOrNullObject: () => paragraph } }),
-  } }),
 };

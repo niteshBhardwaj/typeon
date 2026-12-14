@@ -9,6 +9,14 @@ import { connectKnowledge } from "./knowledge-pane.mjs";
 import { deploymentSensitivity, SensitivityDenied } from "./sensitivity.mjs";
 
 const review = document.querySelector("#review");
+const improve = document.querySelector("#improve");
+const passageBox = document.querySelector("#passage");
+const passageTitle = document.querySelector("#passage-title");
+const passageBefore = document.querySelector("#passage-before");
+const original = document.querySelector("#original");
+const suggested = document.querySelector("#suggested");
+const applyPassage = document.querySelector("#apply-passage");
+const cancelPassage = document.querySelector("#cancel-passage");
 const reviewDocument = document.querySelector("#review-document");
 const undoDismiss = document.querySelector("#undo-dismiss");
 const restoreAll = document.querySelector("#restore-all");
@@ -54,11 +62,43 @@ function element(tag, text, className) {
   return node;
 }
 
+function renderPassage(scope) {
+  const passage = scope?.passage;
+  passageBox.hidden = !passage;
+  original.textContent = "";
+  suggested.replaceChildren();
+  if (!passage) {
+    passageBefore.open = false;
+    return;
+  }
+  passageTitle.textContent = passage.selected ? "Improved selection" : "Improved paragraph";
+  original.textContent = passage.original;
+  const preview = session.preview;
+  const count = preview?.changes.length ?? 0;
+  applyPassage.textContent = count === 1 ? "Apply 1 change" : count ? `Apply ${count} changes` : "Apply changes";
+  applyPassage.disabled = busy || !preview || Boolean(webHost && !webHost.canWrite());
+  if (!preview) {
+    status.textContent = scope.items.length ? "These fixes can’t be combined. Dismiss individual suggestions or use Review at cursor." :
+      scope.dismissed.length ? "All suggestions dismissed." : "No local changes suggested.";
+    suggested.textContent = passage.original;
+    return;
+  }
+  status.textContent = "Review the preview before applying it. Dismiss individual suggestions below.";
+  let offset = passage.start;
+  for (const change of preview.changes) {
+    suggested.append(passage.original.slice(offset - passage.start, change.start - passage.start),
+      element("ins", change.replacement));
+    offset = change.end;
+  }
+  suggested.append(passage.original.slice(offset - passage.start));
+}
+
 function render(scope) {
   elements.clear();
   list.replaceChildren();
   consistencyList.replaceChildren();
   brandList.replaceChildren();
+  renderPassage(scope);
   const last = scope?.dismissed.at(-1);
   undoDismiss.hidden = !last;
   restoreAll.hidden = (scope?.dismissed.length ?? 0) < 2;
@@ -75,11 +115,12 @@ function render(scope) {
     scope.mode === "document" ? scope.truncated ?
     ` of the first ${scope.scanned} document body paragraphs. Review stopped at the scan limit` :
     " in the document body" : " near the cursor";
-  scopeText.textContent = `Reviewed ${total} ${total === 1 ? "paragraph" : "paragraphs"}${portion}.` +
+  scopeText.textContent = scope.passage ? "Checked on this device." :
+    `Reviewed ${total} ${total === 1 ? "paragraph" : "paragraphs"}${portion}.` +
     (scope.skipped ? ` Skipped ${scope.skipped} overlong ${scope.skipped === 1 ? "paragraph" : "paragraphs"}.` : "");
   const annotations = webHost ? "" : scope.annotationState === "unavailable" ? " Inline annotations are unavailable. Review in this list." :
     scope.annotationState === "partial" ? " Some suggestions are available only in this list." : "";
-  status.textContent = `${scope.items.length} writing suggestions and ${scope.consistency.length} consistency groups.${annotations}` +
+  if (!scope.passage) status.textContent = `${scope.items.length} writing suggestions and ${scope.consistency.length} consistency groups.${annotations}` +
     (scope.oversizedGroups ? " Some consistency groups exceeded the 48-change review limit." : "");
 
   for (const { paragraph, feedback } of scope.brandTones) {
@@ -109,7 +150,10 @@ function render(scope) {
         alternative.append(element("option", value || "Remove the highlighted text"));
       alternative.selectedIndex = item.selectedAlternative ?? 0;
       alternative.addEventListener("change", () => {
-        if (!busy && session.choose(item, alternative.selectedIndex)) showWording();
+        if (!busy && session.choose(item, alternative.selectedIndex)) {
+          showWording();
+          if (scope.passage) renderPassage(scope);
+        }
         else alternative.selectedIndex = item.selectedAlternative ?? 0;
       });
       preview.setAttribute("aria-live", "polite");
@@ -121,7 +165,9 @@ function render(scope) {
     if (item.category !== "clarity" && context !== item.original) entry.append(element("p", context, "context"));
     entry.append(element("p", item.explanation));
     const actions = element("div", "", "actions");
-    for (const [kind, label] of [["replace", "Accept"], ["dismiss", "Dismiss"], ["select", "Go to text"]]) {
+    const commands = scope.passage ? [["dismiss", "Dismiss"]] :
+      [["replace", "Accept"], ["dismiss", "Dismiss"], ["select", "Go to text"]];
+    for (const [kind, label] of commands) {
       const button = element("button", label, kind === "replace" ? "accept" : "");
       button.type = "button";
       button.addEventListener("click", () => act(item, kind));
@@ -158,7 +204,9 @@ function setControlsDisabled(disabled) {
   webAccess.hidden = !differentDocument && !readOnly;
   if (!webAccess.hidden) webAccess.textContent = differentDocument ? "Reopen TypeOn in the current document to review it." :
     "Viewing mode. You can review suggestions here. Switch to Editing to accept them.";
-  review.disabled = reviewDocument.disabled = disabled;
+  review.disabled = reviewDocument.disabled = improve.disabled = disabled;
+  applyPassage.disabled = disabled || readOnly || !session?.preview;
+  cancelPassage.disabled = disabled;
   sections.hidden = !(webHost && reviewing && mode === "document");
   previousSection.disabled = disabled || sectionStarts.length < 2;
   refreshSection.disabled = disabled;
@@ -175,6 +223,27 @@ undoDismiss.addEventListener("click", () => {
   const last = session?.lastDismissal;
   if (last) void act(last.item, "restore", last.group, last);
 });
+applyPassage.addEventListener("click", () => {
+  if (session?.scope?.passage && session.preview) void act(session.scope.passage, "replace");
+});
+cancelPassage.addEventListener("click", () => {
+  if (!busy && session?.scope?.passage) {
+    closePassage("Preview closed.");
+    improve.focus();
+  }
+});
+
+function closePassage(message) {
+  reviewing = refreshRequested = false;
+  clearTimeout(timer);
+  // A Word edit can raise selection and content events before the final
+  // read-back. Stop new writes now, release tracked ranges after it finishes.
+  if (busy) session.invalidate();
+  else void session.clear().catch(() => {});
+  render(null);
+  status.textContent = message;
+  setControlsDisabled(busy);
+}
 restoreAll.addEventListener("click", () => {
   const last = session?.lastDismissal;
   if (last && !restoreAll.hidden) void act(last.item, "restoreAll", last.group, last);
@@ -183,10 +252,11 @@ restoreAll.addEventListener("click", () => {
 async function act(item, action, group = false, dismissal = null) {
   if (busy || !session.scope || document.hidden) return;
   const scope = session.scope;
+  const applyingPassage = item === scope.passage && action === "replace";
   let restoreFocus = false;
   const targetList = group ? consistencyList : list;
   let index = dismissal?.index ?? (group ? scope.consistency : scope.items).indexOf(item);
-  if (index < 0) return;
+  if (!applyingPassage && index < 0) return;
   if (action === "replace" && webHost && !webHost.canWrite()) {
     setControlsDisabled(false);
     status.textContent = actionStatus.readonly;
@@ -210,7 +280,8 @@ async function act(item, action, group = false, dismissal = null) {
     const hasFocus = () => document.hasFocus() && !document.hidden && (!webHost || webHost.isCurrent()) &&
       (!sensitivity || sensitivity.current(permission));
     if (session.scope !== scope) return;
-    const outcome = await (dismissal ? session.restore(dismissal, hasFocus, action === "restoreAll") :
+    const outcome = await (applyingPassage ? session.acceptPreview(item, hasFocus) :
+      dismissal ? session.restore(dismissal, hasFocus, action === "restoreAll") :
       group ? session.actOnConsistency(item, action, hasFocus) : session.act(item, action, hasFocus));
     if (action !== "replace" && session.scope !== scope) return;
     if (outcome === "dismissed" || outcome === "restored") {
@@ -219,11 +290,13 @@ async function act(item, action, group = false, dismissal = null) {
       restoreFocus = true;
     }
     if (action === "replace" && outcome !== "readonly" && outcome !== "structured") {
+      if (applyingPassage) reviewing = false;
       // Keep the outcome visible and require fresh review before another replacement.
       await session.clear();
       render(null);
     }
-    if (action === "restoreAll" && outcome === "restored") status.textContent = "All dismissed suggestions and groups restored.";
+    if (applyingPassage && outcome === "applied") status.textContent = "Changes applied. Use Word’s Undo to reverse the edits.";
+    else if (action === "restoreAll" && outcome === "restored") status.textContent = "All dismissed suggestions and groups restored.";
     else if (group && outcome === "dismissed") status.textContent = "Consistency group dismissed.";
     else if (group && outcome === "restored") status.textContent = "Consistency group restored.";
     else if (group && outcome === "applied") status.textContent = "Consistency changes applied to the reviewed text.";
@@ -236,6 +309,7 @@ async function act(item, action, group = false, dismissal = null) {
       status.textContent = action === "replace" ? actionStatus.unconfirmed : actionStatus.unavailable;
     }
   } finally {
+    if (mode === "improve" && !reviewing) await session.clear().catch(() => {});
     busy = false;
     setControlsDisabled(false);
     if (restoreFocus && session.scope === scope && document.hasFocus() &&
@@ -244,6 +318,8 @@ async function act(item, action, group = false, dismissal = null) {
       (neighbor?.querySelector("button:enabled") ?? list.querySelector("button:enabled") ??
         consistencyList.querySelector("button:enabled") ?? (!undoDismiss.hidden ? undoDismiss : review)).focus();
     }
+    if (applyingPassage && !session.scope && document.hasFocus() && document.activeElement === document.body)
+      improve.focus();
     if (refreshRequested && action !== "replace") scheduleRefresh();
     else refreshRequested = false;
   }
@@ -251,6 +327,10 @@ async function act(item, action, group = false, dismissal = null) {
 
 function scheduleRefresh() {
   if (!reviewing || document.hidden || sensitivity && !sensitivity.signal) return;
+  if (mode === "improve") {
+    closePassage("The text or selection changed. Choose Improve writing to preview it again.");
+    return;
+  }
   // Go to text can raise DocumentSelectionChanged before Word confirms the
   // selection. It should not invalidate a full-document review on either host.
   if (mode === "document") return;
@@ -283,23 +363,32 @@ async function refresh() {
   refreshRequested = false;
   setControlsDisabled(true);
   render(null);
-  status.textContent = mode === "document" ? "Checking the document body…" : "Checking nearby paragraphs…";
+  status.textContent = mode === "improve" ? "Checking on this device…" :
+    mode === "document" ? "Checking the document body…" : "Checking nearby paragraphs…";
   try {
     const account = accountRevision;
     const permission = await sensitivity?.begin();
     if (!reviewing || account !== accountRevision || document.hidden) return;
-    const guide = await loadGuide();
+    const guide = mode === "improve" ? null : await loadGuide();
     if (permission) await sensitivity.verify(permission);
     if (!reviewing || account !== accountRevision || document.hidden) return;
     const snapshot = await session.refresh(mode, guide, webHost && mode === "document" ? sectionStarts.at(-1) : 0);
     if (!reviewing || account !== accountRevision || document.hidden) return;
-    if (snapshot) render(snapshot);
+    if (snapshot) {
+      render(snapshot);
+      if (snapshot.passage && document.hasFocus()) passageTitle.focus();
+    }
+    else if (mode === "improve") {
+      reviewing = false;
+      status.textContent = "Select text within one body paragraph or place the cursor in it. The paragraph limit is 4,096 characters.";
+    }
     else status.textContent = webHost && mode === "document" ? "Refresh the section to review it again." :
       "Place the cursor in the document body and review again.";
   } catch (error) {
-    if (!(error instanceof SensitivityDenied))
+    if (reviewing && !(error instanceof SensitivityDenied))
       status.textContent = "TypeOn couldn’t review this part of the document. Try again from the document body.";
   } finally {
+    if (mode === "improve" && !reviewing) await session.clear().catch(() => {});
     busy = false;
     setControlsDisabled(false);
     if (refreshRequested) scheduleRefresh();
@@ -382,13 +471,16 @@ async function initializeWordFeatures(host, platform) {
   });
   await adapter.listen({
     changed: scheduleRefresh,
-    contentChanged: webHost ? webDocumentChanged : undefined,
+    contentChanged: kind => {
+      if (webHost) webDocumentChanged(kind);
+      else if (mode === "improve") scheduleRefresh();
+    },
     clicked: id => elements.get(session.annotationClicked(id))?.scrollIntoView({ block: "nearest" }),
     removed: ids => session.annotationsRemoved(ids),
   });
   setControlsDisabled(false);
   function startReview(selectedMode) {
-    if (sensitivity && !sensitivity.signal) return;
+    if (busy || document.hidden || sensitivity && !sensitivity.signal) return;
     mode = selectedMode;
     reviewing = true;
     lastSection = null;
@@ -397,6 +489,7 @@ async function initializeWordFeatures(host, platform) {
     refresh();
   }
   review.addEventListener("click", () => startReview("cursor"));
+  improve.addEventListener("click", () => startReview("improve"));
   reviewDocument.addEventListener("click", () => startReview("document"));
   if (webHost) {
     previousSection.addEventListener("click", () => {
@@ -414,6 +507,7 @@ async function initializeWordFeatures(host, platform) {
   }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
+      if (mode === "improve") { closePassage(""); return; }
       clearTimeout(timer);
       session.invalidate();
       lastSection = null;

@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 
 const routes = new Map([["/", "./review.html"], ["/run.mjs", "./run.mjs"],
-  ["/docs.html", "../google-docs/dist/Sidebar.html"], ["/office.js", "./office.js"]]);
+  ["/docs.html", "../google-docs/dist/Sidebar.html"], ["/office.js", "./office.js"],
+  ["/fake-word.mjs", "../word/fake-word.mjs"]]);
 for (const [name, directory, files] of [
   ["browser", "browser/dist/chromium", "content.js policy.js sites.mjs background.mjs checker.mjs writing_engine.wasm marks.css"],
   ["word", "word/dist", "taskpane.html taskpane.css taskpane.mjs checker-worker.mjs checker.mjs writing_engine.wasm review.mjs word-adapter.mjs sensitivity.mjs ai-text-pane.mjs authorship-pane.mjs authorship.mjs authorship-report.mjs guide-pane.mjs knowledge-pane.mjs managed-authorship.mjs report-client.mjs report-pane.mjs report-view.mjs source-match-pane.mjs source-match-worker.mjs source-matches.mjs"],
@@ -15,7 +16,8 @@ const assets = new Map();
 for (const [url, path] of routes) {
   let bytes = await readFile(new URL(path, import.meta.url));
   if (path.endsWith("taskpane.html")) bytes = bytes.toString().replace(
-    "https://appsforoffice.microsoft.com/lib/1/hosted/office.js", "/office.js");
+    '<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js">',
+    '<script type="module" src="/office.js">');
   assets.set(url, { bytes, type: mime[path.split(".").pop()] });
 }
 export const server = createServer((req, res) => {

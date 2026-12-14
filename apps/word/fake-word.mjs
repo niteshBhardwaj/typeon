@@ -1,7 +1,9 @@
 // Shared in-memory Word host for isolated adapter and packaged checker tests.
 export class FakeWord {
   reads = [];
+  searches = [];
   tracked = new Set();
+  trackedSelections = new Set();
   trackedCollections = new Set();
   history = [];
   pending = [];
@@ -28,7 +30,14 @@ export class FakeWord {
     return callback({
       document: {
         body: { paragraphs },
-        getSelection: () => ({ paragraphs: { getFirstOrNullObject: () => this.paragraph(this.cursor) } }),
+        getSelection: () => {
+          const { index, start, end } = this.selection ?? { index: this.cursor, start: 0, end: 0 };
+          const range = this.range(index, start, end);
+          range.track = () => this.trackedSelections.add(range);
+          range.untrack = () => this.trackedSelections.delete(range);
+          range.paragraphs = { getFirstOrNullObject: () => this.paragraph(index) };
+          return range;
+        },
       },
       sync: async () => {
         this.syncs++;
@@ -46,8 +55,8 @@ export class FakeWord {
       parentBody: { type: "MainDoc", load() {} },
       getPreviousOrNullObject: () => this.paragraph(index - 1),
       getNextOrNullObject: () => this.paragraph(index + 1),
-      getRange: () => {
-        const range = this.range(index);
+      getRange: location => {
+        const range = this.range(index, 0, location === "Whole" ? this.lines[index].length + 1 : undefined);
         const change = this.reportDeletedText && this.history.findLast(edit => edit.index === index && edit.tracking);
         if (change) {
           range.getReviewedText = () => ({ value: this.lines[index] + change.oldText });
@@ -72,21 +81,25 @@ export class FakeWord {
 
   range(index, start = 0, end) {
     const host = this;
-    const text = () => host.lines[index].slice(start, end);
+    const text = () => (end > host.lines[index].length ? host.lines[index] + "\r" : host.lines[index]).slice(start, end);
     const notFound = { isNullObject: true, load() {} };
     return {
-      end,
+      index, start, end,
       get text() { return text(); },
       load() {},
       getReviewedText() { host.reads.push(index); return { value: text() }; },
       getRange: location => this.range(index, location === "Start" ? start : end, location === "Start" ? start : end),
-      expandTo: other => this.range(index, start, other.end),
+      expandTo: other => this.range(index, Math.min(start, other.start), other.index === index ?
+        Math.max(end ?? this.lines[index].length, other.end ?? this.lines[index].length) : Infinity),
+      compareLocationWith: other => ({ value: other.index === index && other.start === start && other.end === end ?
+        "Equal" : "Unrelated" }),
       parentContentControlOrNullObject: notFound,
       contentControls: { getFirstOrNullObject: () => notFound },
       fields: { getFirstOrNullObject: () => ({ isNullObject: this.fieldParagraph !== index, load() {} }) },
       select: () => { this.pending.push(() => { this.selection = { index, start, end }; }); },
       search: original => {
         original = original.replaceAll("^^", "^");
+        this.searches.push({ index, original });
         const items = [];
         for (let offset = text().indexOf(original); offset >= 0; offset = text().indexOf(original, offset + original.length)) {
           if (index !== this.hideSearchIndex) items.push(this.range(index, start + offset, start + offset + original.length));

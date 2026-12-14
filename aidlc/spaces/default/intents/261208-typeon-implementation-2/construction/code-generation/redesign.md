@@ -558,3 +558,23 @@ The timing runs cover warm reopening on one 60 Hz display and preceded the separ
 ### Remaining verification
 
 The live editor checks used disposable TypeOn profiles on this PC. WordPad covers the Windows RichEdit control. Microsoft Word, other rich text providers and other versions of Notepad need their own checks. The most recent live T3 Code results are in the preceding entry. This pass did not repeat the clipboard test there. Spoken feedback, other hardware, a real shell restart, prolonged tray outages and connected services remain unverified.
+
+## Improve writing in Word and live composer verification on 14 December 2026
+
+### Implementation
+
+- The Word task pane now offers Improve writing on one selected passage or the paragraph at the caret. The local checker uses the body paragraph for grammar and casing, then keeps changes fully inside the selection. This action skips organization guide requests and inline annotations. The paragraph limit remains 4,096 UTF-16 units. A selection can include its final paragraph mark, which stays outside the edit.
+- The preview highlights changed wording, offers the original text, and updates after an alternative, dismissal or restore. Apply rechecks the tracked selection against the current Word range, the full paragraph and the exact prefix and wording of each change. It sends up to 48 separate range edits from right to left. Overlapping fixes, stale selections, fields and affected content controls prevent the combined edit. Selection events during a write defer releasing the ranges until Word finishes confirming the change.
+- Word now reuses a search for identical wording within the same paragraph. The regression uses two identical paragraphs after emoji. Correcting 24 alternating occurrences took two simulated host searches instead of 24. The text of every other occurrence stayed intact.
+
+### Offline verification
+
+- On installed Word 16.0 build 16.0.18014, the Release desktop focus monitor reported delegation to the add-in for both a caret and a selection with zero field reads. The probe created and closed its own unsaved sample. The regular tray process stayed running.
+- The rebuilt Word pane and packaged Rust checker passed the simulated Word tests in Edge and Chrome with light, dark with reduced motion, and forced colors. The checks included preview focus, 240 px width at 200% text, dismissal and restore, cancellation, a stale selection, confirmation during a selection event, and exact edits to a selection and a paragraph. The local browser and Docs checks passed in the same runs.
+- All 224 JavaScript tests passed with connections limited to loopback. The package checks passed 313 examples in each of two language modes on the Chromium, Firefox, Word and Docs checkers. The simulations covered read-only mode, duplicate clicks, adjacent and repeated text, malformed boundaries, changes outside a selection, incorrect document positions and tracked handle cleanup.
+- The running Release app passed eight edits in the live T3 Code (Beta) composer. Four hover corrections, selected Improve, Proofread and Shorten, and paragraph Improve each produced the expected text and reversed with one Ctrl+Z. The launcher recovered with all suggestions. The test confirmed an empty composer and clipboard and submitted nothing.
+- All 338 Windows tests passed. The source audit checked 125 labels, 89 handler references, headings, status announcements and theme contrast. The offline launcher reported a current build, with the regular process responsive and its launcher visible.
+
+### Remaining verification
+
+This pass built the Word package locally. It did not install the add-in or open a hosted Office.js session. Actual Word range behavior, formatting, Track Changes, annotation support and native Undo grouping still require a hosted test. Hosted Docs, connected accounts, screen reader speech, other devices, a real Explorer restart and prolonged shell outages remain open.

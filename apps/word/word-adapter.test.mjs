@@ -14,6 +14,20 @@ function change(host, index, start, end, replacement) {
   return { text, paragraph: host.paragraph(index), start, end, original: text.slice(start, end), replacement };
 }
 
+test("Word resolves repeated typos once per paragraph and verifies every target independently", async () => {
+  const text = "😀 " + "teh box. ".repeat(24);
+  const host = new FakeWord([text, text]);
+  const adapter = new WordAdapter(host, false);
+  const paragraphs = [0, 1].map(index => ({ text, paragraph: host.paragraph(index) }));
+  const changes = paragraphs.flatMap(({ paragraph }, index) =>
+    [...text.matchAll(/teh/g)].filter((_, n) => n % 2 === index).map(({ index: start }) =>
+      ({ paragraph, text, original: "teh", start, end: start + 3, replacement: "the" })));
+  assert.equal(await adapter.editGroup(changes.reverse(), { paragraphs }, current), "applied");
+  assert.deepEqual(host.lines, ["😀 " + "the box. teh box. ".repeat(12), "😀 " + "teh box. the box. ".repeat(12)]);
+  assert.equal(host.history.length, 24);
+  assert.deepEqual(host.searches.map(search => search.index).sort(), [0, 1]);
+});
+
 test("invalid or overlapping Word edits abort the entire group before any writes", async () => {
   for (const invalid of [
     { start: 4, end: 6, original: "as" },

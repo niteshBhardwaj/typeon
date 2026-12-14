@@ -37,6 +37,36 @@ function wholeParagraphDeletion(text, revisions) {
   return null;
 }
 
+// Verify containment before asking for selection text. A selection ending in
+// the paragraph mark is valid, but the mark must never be part of an edit.
+async function capturePassage(context, paragraph, selection, isCurrent) {
+  const whole = paragraph.getRange("Whole");
+  const contained = whole.expandTo(selection).compareLocationWith(whole);
+  await context.sync();
+  if (!isCurrent() || contained.value !== "Equal") return null;
+
+  const range = paragraph.getRange("Content");
+  range.load("text");
+  selection.load("text");
+  const reviewed = range.getReviewedText("Current");
+  const prefix = range.getRange("Start").expandTo(selection.getRange("Start")).getReviewedText("Current");
+  await context.sync();
+  if (!isCurrent()) return null;
+  const text = reviewed.value;
+  const selected = selection.text.length > 0;
+  const start = selected ? prefix.value.length : 0;
+  const original = selected ? selection.text.replace(/\r$/, "") : text;
+  const end = start + original.length;
+  if (text !== range.text || text.length > MAX_PARAGRAPH_UNITS || !original.trim() ||
+      !text.startsWith(prefix.value) || text.slice(start, end) !== original ||
+      /[\r\n\u0007\u2028\u2029\p{Cs}]/u.test(original)) return null;
+  paragraph.track();
+  selection.track();
+  await context.sync();
+  return { mode: "improve", paragraphs: [{ id: "0", paragraph, text }], skipped: 0,
+    passage: { start, end, selected, original, selection }, annotations: new Map() };
+}
+
 export class WordAdapter {
   constructor(word, annotationsSupported, trackedChangesSupported = false, authorship = null, sensitivity = null, web = null) {
     this.word = word;
@@ -66,7 +96,8 @@ export class WordAdapter {
     return this.word.run(async context => {
       if (mode === "document") return this.web ? this.captureWebSection(context, isCurrent, offset) :
         this.captureDocument(context, isCurrent);
-      const current = context.document.getSelection().paragraphs.getFirstOrNullObject();
+      const selection = context.document.getSelection();
+      const current = selection.paragraphs.getFirstOrNullObject();
       current.load("isNullObject");
       await context.sync();
       if (current.isNullObject || !isCurrent()) return null;
@@ -74,6 +105,7 @@ export class WordAdapter {
       current.parentBody.load("type");
       await context.sync();
       if (current.parentBody.type !== "MainDoc" || !isCurrent()) return null;
+      if (mode === "improve") return capturePassage(context, current, selection, isCurrent);
 
       const currentRange = current.getRange("Content");
       const before = [];
@@ -215,7 +247,7 @@ export class WordAdapter {
   }
 
   async editGroup(items, scope, isCurrent) {
-    return this.apply(items, isCurrent, "replace", scope?.paragraphs);
+    return this.apply(items, isCurrent, "replace", scope?.paragraphs, "proofreading", scope?.passage);
   }
 
   async applyGenerated(item, isCurrent) {
@@ -223,7 +255,7 @@ export class WordAdapter {
     return this.apply([item], isCurrent, "replace", [{ paragraph: item.paragraph, text: item.text }], "generative");
   }
 
-  async apply(items, isCurrent, action, snapshots, origin = "proofreading") {
+  async apply(items, isCurrent, action, snapshots, origin = "proofreading", passage = null) {
     isCurrent = this.guard(isCurrent);
     if (!isCurrent()) return "stale";
     const wouldWrite = action === "replace";
@@ -231,14 +263,19 @@ export class WordAdapter {
     if (!wouldWrite && (action !== "select" || items.length !== 1)) return "unavailable";
     const ordered = orderedTargets(items, snapshots, wouldWrite);
     if (!ordered) return "unavailable";
+    if (passage && (snapshots.length !== 1 || !passage.selection ||
+        snapshots[0].text.slice(passage.start, passage.end) !== passage.original ||
+        ordered.some(item => item.start < passage.start || item.end > passage.end))) return "unavailable";
     let dispatched = false;
     let record;
     let ranges;
     try {
-      const outcome = await this.word.run(snapshots.map(item => item.paragraph), async context => {
+      const handles = snapshots.map(item => item.paragraph);
+      if (passage) handles.push(passage.selection);
+      const outcome = await this.word.run(handles, async context => {
         if (!isCurrent()) return "stale";
         const paragraphs = new Map(snapshots.map(({ paragraph, text }) => [paragraph, {
-          range: paragraph.getRange("Content"), expected: text,
+          range: paragraph.getRange("Content"), expected: text, searches: new Map(),
         }]));
         const currentText = () => Array.from(paragraphs.values(), ({ range, expected }) =>
           ({ read: range.getReviewedText("Current"), expected }));
@@ -247,13 +284,19 @@ export class WordAdapter {
         await context.sync();
         if (!isCurrent() || !unchanged(initial)) return "stale";
 
-        const searches = ordered.map(item => {
-          const { range } = paragraphs.get(item.paragraph);
+        // Word returns every occurrence. Share the host query and its prefix
+        // reads, but verify a unique exact offset for each requested edit.
+        const searches = [];
+        for (const item of ordered) {
+          const { range, searches: byText } = paragraphs.get(item.paragraph);
+          if (byText.has(item.original)) continue;
           // Word uses carets in literal search strings for control sequences.
           const matches = range.search(item.original.replaceAll("^", "^^"), { matchCase: true });
           matches.load("items");
-          return { item, matches, start: range.getRange("Start") };
-        });
+          const search = { matches, start: range.getRange("Start") };
+          byText.set(item.original, search);
+          searches.push(search);
+        }
         await context.sync();
         if (!isCurrent()) return "stale";
         for (const search of searches) {
@@ -266,7 +309,8 @@ export class WordAdapter {
         if (!isCurrent()) return "stale";
 
         const targets = [];
-        for (const { item, start, candidates } of searches) {
+        for (const item of ordered) {
+          const { start, candidates } = paragraphs.get(item.paragraph).searches.get(item.original);
           const expected = item.text.slice(0, item.end);
           const exact = candidates.filter(({ prefix, original }) => original.value === item.original && prefix.value === expected);
           if (exact.length !== 1) return "unavailable";
@@ -275,18 +319,21 @@ export class WordAdapter {
             prefix: start.expandTo(target.getRange("End")).getReviewedText("Current") });
         }
         const final = currentText();
-        const protectedRanges = wouldWrite && this.web ? targets.flatMap(({ target, item }) => [
-          target.parentContentControlOrNullObject,
-          target.contentControls.getFirstOrNullObject(),
-          paragraphs.get(item.paragraph).range.fields.getFirstOrNullObject(),
-        ]) : [];
+        const location = passage?.selection.compareLocationWith(context.document.getSelection());
+        const protectedRanges = [];
+        if (wouldWrite && (this.web || passage)) {
+          for (const { target } of targets)
+            protectedRanges.push(target.parentContentControlOrNullObject, target.contentControls.getFirstOrNullObject());
+          for (const paragraph of new Set(items.map(item => item.paragraph)))
+            protectedRanges.push(paragraphs.get(paragraph).range.fields.getFirstOrNullObject());
+        }
         for (const range of protectedRanges) range.load("isNullObject");
         if (action === "replace") {
           record = this.authorship?.beginOperation(origin);
           if (record) new Set(items.map(item => item.paragraph)).forEach(paragraph => paragraph.load("uniqueLocalId"));
         }
         await context.sync();
-        if (!isCurrent() || !unchanged(final) || targets.some(({ prefix, original, expected, item }) =>
+        if (!isCurrent() || (passage && location.value !== "Equal") || !unchanged(final) || targets.some(({ prefix, original, expected, item }) =>
           prefix.value !== expected || original.value !== item.original)) return "stale";
 
         if (wouldWrite && this.web && !this.web.canWrite()) return "readonly";
@@ -442,6 +489,7 @@ export class WordAdapter {
     try {
       await this.word.run(scope.paragraphs[0].paragraph, async context => {
         for (const { paragraph } of scope.paragraphs) paragraph.untrack();
+        scope.passage?.selection.untrack();
         scope.collection?.untrack();
         await context.sync();
       });

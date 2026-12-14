@@ -10,6 +10,139 @@ import { FakeWord } from "./fake-word.mjs";
 const checker = await openChecker(await readFile(new URL("./dist/writing_engine.wasm", import.meta.url)));
 const fixture = JSON.parse(await readFile(new URL("../../fixtures/agreement.json", import.meta.url)));
 
+const sample = "We was ready. Use teh box in order to go.";
+const fixed = "We were ready. Use the box to go.";
+
+function localSession(host, analyze = checker) {
+  return new ReviewSession(new WordAdapter(host, true), analyze, "word-local");
+}
+
+test("Improve previews the middle paragraph locally and writes only the three verified corrections", async () => {
+  const host = new FakeWord(["Heading.", sample, "After."], 1, true);
+  const session = localSession(host);
+  const scope = await session.refresh("improve");
+  assert.equal(scope.passage.selected, false);
+  assert.equal(session.preview.text, fixed);
+  assert.equal(session.preview.changes.length, 3);
+  assert.deepEqual([...new Set(host.reads)], [1]);
+  assert.equal(host.annotations.size, 0);
+  assert.deepEqual(host.history, []);
+  assert.equal(await session.acceptPreview(scope.passage, () => true), "applied");
+  assert.equal(await session.acceptPreview(scope.passage, () => true), "stale");
+  assert.deepEqual(host.lines, ["Heading.", fixed, "After."]);
+  assert.equal(host.history.length, 3);
+  assert.ok(host.history.every(edit => edit.tracking && edit.index === 1));
+  await session.clear();
+  assert.equal(host.tracked.size, 0);
+  assert.equal(host.trackedSelections.size, 0);
+});
+
+test("Improve selects the exact repeated sentence after emoji, honors dismiss and restore, and keeps its neighbors", async () => {
+  const sentence = "Use teh box in order to go.";
+  const prefix = "😀 " + sentence + " ";
+  const host = new FakeWord([prefix + sentence + " We was ready."]);
+  host.selection = { index: 0, start: prefix.length, end: prefix.length + sentence.length };
+  const session = localSession(host);
+  const scope = await session.refresh("improve");
+  assert.equal(scope.passage.selected, true);
+  assert.deepEqual(scope.items.map(item => item.original), ["teh", "in order to"]);
+  assert.equal(session.preview.text, "Use the box to go.");
+  assert.equal(await session.act(scope.items[0], "dismiss", () => true), "dismissed");
+  assert.equal(session.preview.text, "Use teh box to go.");
+  assert.equal(await session.restore(session.lastDismissal, () => true), "restored");
+  assert.equal(session.preview.text, "Use the box to go.");
+  assert.equal(await session.acceptPreview(scope.passage, () => true), "applied");
+  assert.deepEqual(host.lines, [prefix + "Use the box to go. We was ready."]);
+});
+
+test("Improve rejects a moved selection, identical paragraph, stale document, lost focus and fields", async () => {
+  for (const reason of ["selection", "paragraph", "text", "focus", "field"]) {
+    const host = new FakeWord([sample, sample]);
+    host.selection = { index: 0, start: 3, end: 6 };
+    const session = localSession(host);
+    const scope = await session.refresh("improve");
+    assert.equal(session.preview.text, "were");
+    if (reason === "selection") host.selection = { index: 0, start: 0, end: 6 };
+    if (reason === "paragraph") host.selection.index = 1;
+    if (reason === "text") host.lines[0] += " Changed.";
+    if (reason === "field") host.fieldParagraph = 0;
+    assert.equal(await session.acceptPreview(scope.passage, () => reason !== "focus"),
+      reason === "field" ? "structured" : "stale", reason);
+    assert.equal(host.history.length, 0);
+  }
+});
+
+test("Improve excludes partial words, keeps a paragraph terminator and refuses multi-paragraph ranges before reading", async () => {
+  const host = new FakeWord([sample, "Another paragraph."]);
+  const session = localSession(host);
+  host.selection = { index: 0, start: 0, end: sample.length + 2 };
+  assert.equal(await session.refresh("improve"), null);
+  assert.deepEqual(host.reads, []);
+  host.selection = { index: 0, start: 4, end: sample.indexOf("teh") + 2 };
+  const partial = await session.refresh("improve");
+  assert.deepEqual(partial.items, []);
+  assert.equal(session.preview, null);
+  assert.equal(await session.acceptPreview(partial.passage, () => true), "unavailable");
+  host.selection = { index: 0, start: 0, end: sample.length + 1 };
+  const full = await session.refresh("improve");
+  assert.equal(full.passage.original, sample);
+  assert.equal(session.preview.text, fixed);
+  assert.equal(await session.acceptPreview(full.passage, () => true), "applied");
+  assert.deepEqual(host.lines, [fixed, "Another paragraph."]);
+  await session.clear();
+  assert.equal(host.trackedSelections.size, 0);
+});
+
+test("a local Word preview stays editable while read-only, but never dispatches a write without permission", async () => {
+  const host = new FakeWord([sample]);
+  let writable = false;
+  const web = { isCurrent: () => true, canWrite: () => writable };
+  const session = new ReviewSession(new WordAdapter(host, false, false, null, null, web), request => {
+    assert.equal(request.organizationGuide, undefined);
+    const result = checker(request);
+    result.suggestions.find(item => item.original === "teh").replacements.push("a");
+    return result;
+  }, "web-improve");
+  const scope = await session.refresh("improve", { version: 1 });
+  const typo = scope.items.find(item => item.original === "teh");
+  assert.equal(session.choose(typo, typo.replacements.indexOf("a")), true);
+  assert.equal(session.preview.text, "We were ready. Use a box to go.");
+  assert.equal(await session.acceptPreview(scope.passage, () => true), "readonly");
+  assert.deepEqual(host.history, []);
+  writable = true;
+  const first = session.acceptPreview(scope.passage, () => true);
+  assert.equal(await session.acceptPreview(scope.passage, () => true), "stale");
+  assert.equal(await first, "applied");
+  assert.deepEqual(host.lines, ["We were ready. Use a box to go."]);
+});
+
+test("Improve cancels a late preview and rejects overlapping corrections and unsafe selection boundaries", async () => {
+  for (const text of [" ", "a".repeat(4097)]) {
+    const host = new FakeWord([text]);
+    assert.equal(await localSession(host).refresh("improve"), null);
+    assert.equal(host.tracked.size, 0);
+  }
+  const host = new FakeWord(["😀 " + sample]);
+  host.selection = { index: 0, start: 1, end: 8 };
+  assert.equal(await localSession(host).refresh("improve"), null);
+  host.selection = null;
+  const session = localSession(host, request => {
+    session.invalidate();
+    return checker(request);
+  });
+  assert.equal(await session.refresh("improve"), null);
+  assert.equal(host.trackedSelections.size, 0);
+  const overlap = localSession(host, request => {
+    const result = checker(request);
+    result.suggestions.push({ ...result.suggestions[0], occurrenceId: "conflict" });
+    return result;
+  });
+  const scope = await overlap.refresh("improve");
+  assert.equal(overlap.preview, null);
+  assert.equal(await overlap.acceptPreview(scope.passage, () => true), "unavailable");
+  assert.deepEqual(host.history, []);
+});
+
 test("a stalled Word checker releases tracked paragraphs and retries only on a new review", async () => {
   const workers = [];
   const analyze = createReviewChecker(null, () => {

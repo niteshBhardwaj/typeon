@@ -2,6 +2,16 @@
 
 The Word task pane owns review in Word. The Windows assistant skips Word before requesting text or drawing an overlay. Open the pane and choose **Review at cursor** to start a session in that document window.
 
+## Improve a selection or paragraph
+
+Select a passage within one body paragraph, or place the cursor in the paragraph, then choose **Improve writing**. The local checker uses the paragraph for context and keeps only changes fully inside the selection. The paragraph limit is 4,096 UTF-16 units. Improve skips guide requests and inline annotations. Loading the add-in itself still requires the Office host and Office.js.
+
+Expand **Original text** to compare wording. Choose a different replacement or dismiss a suggestion to update the preview. **Cancel** leaves Word unchanged. **Apply changes** writes the verified ranges individually, from right to left. Word controls how many native Undo steps these edits require. The paragraph mark stays untouched.
+
+Previewing another selection requires a fresh **Improve writing** action. Moved selections, changed text, overlapping fixes and unverified targets prevent the edit. The combined preview accepts up to 48 changes. For a larger set, dismiss individual changes or use **Review at cursor**. Fields and content controls require manual editing. In Word Online, viewing mode permits preview only.
+
+## Review individual corrections
+
 Choose a replacement from the list to preview the full wording. **Undo dismiss** restores a card and its selected wording. **Undo group dismissal** brings back a consistency group. You can undo dismissals one at a time, most recent first. After two or more dismissals, **Restore all** brings both cards and groups back together. A fresh review clears this history. Accepting an edit requires another review before making a second edit.
 
 Review covers the body paragraph at the cursor and up to two on either side. Paragraphs longer than 4,096 UTF-16 units are skipped and reported in the pane. The checker runs in a WebAssembly worker in the pane. If the worker stops responding for 15 seconds, the check ends. Start a new review to try again. **Go to text** selects the checked occurrence. **Accept** uses one Word range replacement and preserves the document’s Track Changes setting. Focus the Word document body to use native **Ctrl+Z**.

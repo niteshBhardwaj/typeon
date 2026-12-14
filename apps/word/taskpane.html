@@ -15,7 +15,9 @@
       <p class="typeon-label">TYPEON</p>
       <h1>Review writing</h1>
       <button type="button" id="review" disabled>Review at cursor</button>
+      <button type="button" id="improve" aria-describedby="improve-help" disabled>Improve writing</button>
       <button type="button" id="review-document" disabled>Review document</button>
+      <p id="improve-help" class="context">Improve a selection or the paragraph at the cursor. Preview local changes before applying them.</p>
     </header>
     <p id="web-review-access" role="status" hidden></p>
     <nav id="document-sections" class="actions" aria-label="Document review sections" hidden>
@@ -23,6 +25,20 @@
       <button type="button" id="refresh-section" disabled>Refresh section</button>
       <button type="button" id="next-section" disabled>Next section</button>
     </nav>
+    <p id="scope" aria-live="polite">Place the cursor in the document body to review up to five nearby paragraphs.</p>
+    <p id="status" role="status"></p>
+    <section id="passage" class="review-box" aria-labelledby="passage-title" hidden>
+      <h2 id="passage-title" tabindex="-1"></h2>
+      <details id="passage-before">
+        <summary>Original text</summary>
+        <p id="original" dir="auto"></p>
+      </details>
+      <p id="suggested" dir="auto" aria-live="polite"></p>
+      <div class="actions">
+        <button id="apply-passage" class="accept" type="button" disabled>Apply changes</button>
+        <button id="cancel-passage" type="button">Cancel</button>
+      </div>
+    </section>
     <details class="report-panel" id="organization-guide" hidden>
       <summary>Organization style guide</summary>
       <form method="post">
@@ -137,8 +153,6 @@
       </section>
       <ol id="report-links" aria-label="Links owned by this account"></ol>
     </details>
-    <p id="scope" aria-live="polite">Place the cursor in the document body to review up to five nearby paragraphs.</p>
-    <p id="status" role="status"></p>
     <div class="actions">
       <button id="undo-dismiss" type="button" hidden>Undo dismiss</button>
       <button id="restore-all" type="button" hidden>Restore all</button>

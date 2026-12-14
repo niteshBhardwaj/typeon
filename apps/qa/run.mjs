@@ -99,6 +99,7 @@ async function checkPanes() {
       undo.click();
       await until(() => findButton(pane, "Dismiss") && undo.hidden, "Word dismissal restored");
       await until(() => pane.activeElement === findButton(pane, "Accept"), "Word restored suggestion focus");
+      await checkWordImprove(pane, html, base);
     } else {
       const undo = pane.getElementById("restore");
       await until(() => pane.activeElement === undo && !undo.hidden && !undo.disabled, "Docs dismissal focus");
@@ -112,6 +113,57 @@ async function checkPanes() {
   docs.getElementById("check").click();
   await until(() => docs.getElementById("status").textContent.includes("Select some text"), "Docs empty state");
   report("PASS Docs keyboard focus and empty selection");
+}
+
+async function checkWordImprove(pane, html, base) {
+  const host = pane.defaultView.Word;
+  const sample = "We was ready. Use teh box in order to go.";
+  host.lines[0] = sample;
+  host.selection = { index: 0, start: sample.indexOf("Use"), end: sample.length };
+  const control = id => pane.getElementById(id);
+  const improve = control("improve");
+  const apply = control("apply-passage");
+  const preview = control("suggested");
+  improve.focus();
+  improve.click();
+  await until(() => !apply.disabled && preview.textContent === "Use the box to go.", "Word selection preview");
+  assert(pane.activeElement === control("passage-title"), "Word preview focus");
+  assert(host.history.length === 0 && preview.querySelectorAll("ins").length === 2, "Word preview modified text");
+  const original = html.style.fontSize;
+  try {
+    html.style.fontSize = base * 2 + "px";
+    assert(html.scrollWidth <= html.clientWidth + 1 && apply.scrollWidth <= apply.clientWidth + 1, "Word preview overflow");
+  } finally { html.style.fontSize = original; }
+  findButton(pane, "Dismiss").click();
+  await until(() => preview.textContent === "Use teh box to go." && !apply.disabled, "Word preview after dismissal");
+  control("undo-dismiss").click();
+  await until(() => preview.textContent === "Use the box to go." && !apply.disabled, "Word restored preview");
+  // Word can notify the pane before acknowledging our own range writes.
+  host.onSync = () => {
+    if (host.pending.length) host.selectionChanged();
+  };
+  apply.focus();
+  apply.click();
+  await until(() => !improve.disabled && host.lines[0] === "We was ready. Use the box to go.", "Word selection apply");
+  assert(control("status").textContent.includes("Changes applied") && control("passage").hidden &&
+    !preview.textContent && !control("original").textContent, "Word preview not confirmed and cleared");
+  host.onSync = undefined;
+  host.selection = { index: 0, start: 0, end: 0 };
+  improve.click();
+  await until(() => !apply.disabled && preview.textContent === "We were ready. Use the box to go.", "Word paragraph preview");
+  host.selectionChanged();
+  await until(() => apply.disabled && !preview.textContent, "Word stale preview");
+  improve.click();
+  await until(() => !apply.disabled, "Word refreshed paragraph preview");
+  control("cancel-passage").click();
+  await until(() => apply.disabled && !preview.textContent && pane.activeElement === improve, "Word cancelled preview");
+  assert(host.history.length === 2, "Word cancellation changed the document");
+  improve.click();
+  await until(() => !apply.disabled, "Word paragraph preview after cancellation");
+  apply.focus();
+  apply.click();
+  await until(() => !improve.disabled && host.lines[0] === "We were ready. Use the box to go.", "Word paragraph apply");
+  assert(!host.trackedSelections.size && host.history.length === 3, "Word leaked a selection or repeated an edit");
 }
 async function checkEditor() {
   editor.innerHTML = "<strong>We was ready.</strong> Today.";

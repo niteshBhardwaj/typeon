@@ -47,6 +47,16 @@ powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-WindowsEdit
 
 Each run creates a uniquely named three-paragraph sample and checks three hover replacements, Improve on the selected sentence and Improve writing on the middle paragraph. It also accepts one correction through the launcher, runs Improve writing on the refreshed text and reverses the two edits independently. It checks the complete text, editor focus, launcher count and native Undo. WordPad also checks font, size, emphasis, color and the copy-only fallback for a word containing two styles. The script uses no clipboard. It targets the restored sample tab or WordPad document for cleanup. A failed check can leave the sample open.
 
+## Desktop Word handoff
+
+With desktop Word closed and the Release build available, run this in a fresh PowerShell 7 process on .NET 10 on an unlocked desktop.
+
+```powershell
+pwsh.exe -NoProfile -NonInteractive -STA -File apps/windows/qa/Test-WordDelegation.ps1
+```
+
+The check opens one unsaved sample in installed Word and runs the Release focus monitor with access restricted to Word. It checks that both a selection and a caret produce the delegated state with zero desktop field reads. It closes only the unchanged synthetic sample. The Office.js pane needs separate host testing.
+
 ## Live T3 Code composer
 
 This optional interactive Windows PowerShell 5.1 check types a short, unsent sample into a real T3 Code composer. Use a blank test conversation, an empty clipboard, and a single offline TypeOn Release instance from this checkout. Enable English spelling, grammar and clarity checking and leave Improve visible in the selection toolbar. Identify the T3 Code window's process ID in Task Manager and substitute it for `1234`.

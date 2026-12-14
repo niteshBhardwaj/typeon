@@ -64,6 +64,8 @@ node apps/qa/verify-review.mjs
 
 Set `TYPEON_BROWSER` to `msedge` to use Edge. Chrome is the default. Each run starts a short-lived fixture on 127.0.0.1 and uses disposable browser contexts. The page blocks off-origin requests and substitutes a local clipboard stub for Copy. It runs in light, dark with reduced motion, and forced colors. The keyboard checks exercise dismissal, restoration, accepting a correction, native Undo and a narrow textarea with different errors on two lines.
 
+The simulated Word host exercises Improve on a selection and a paragraph, dismissal and restore, focus, cancellation, and a selection event during a write. It uses the packaged checker and pane. These tests do not establish behavior in a hosted Office.js session.
+
 For a manual run, use `node apps/qa/serve-review.mjs`. Open its loopback URL and choose **Run checks**. Keep this tab focused. Restart the server after a rebuild. It stops automatically after 15 minutes.
 
 The packaged panes use synthetic Office and Apps Script data. The page simulates extension services and retains a test-only handle to the closed browser card. It checks dismissal focus, button names, horizontal overflow at 240 and 300 CSS pixels, root text at 100%, 150% and 200%, contenteditable formatting, native undo and field exclusion. To check keyboard review, focus the sample text after completion and use Alt+Shift+R, Alt+Shift+D, Alt+Shift+U and Alt+Shift+Enter. The first sentence should stay bold and change to “We were ready.”

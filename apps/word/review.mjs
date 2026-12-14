@@ -4,6 +4,7 @@ import { MAX_PARAGRAPH_UNITS } from "./word-adapter.mjs";
 
 const RESULT_KEYS = ["schemaVersion", "editorId", "paragraphId", "revision", "preferencesVersion"];
 const MAX_GROUP_CHANGES = 48;
+const LOCAL_CATEGORIES = new Set(["grammar", "spelling", "punctuation", "clarity", "fluency", "consistency", "vocabulary"]);
 
 export const CONSISTENCY_LABELS = {
   "consistency.date-style": "Date format",
@@ -95,6 +96,7 @@ export class ReviewSession {
   }
 
   async refresh(mode = "cursor", guide = null, offset = 0) {
+    if (mode === "improve") guide = null;
     const revision = ++this.#revision;
     const current = () => revision === this.#revision;
     const previous = this.#scope;
@@ -106,6 +108,7 @@ export class ReviewSession {
     const scope = await this.adapter.capture(current, mode, offset);
     if (!scope) return null;
     try {
+      if (mode === "improve" && !scope.passage) return null;
       const items = [];
       const brandTones = [];
       const requestFor = (paragraphId, text) => ({ schemaVersion: 1, editorId: this.editorId, paragraphId, revision,
@@ -132,6 +135,10 @@ export class ReviewSession {
         for (const suggestion of result.suggestions) {
           if (!validSpan(text, suggestion) || seen.has(suggestion.occurrenceId) ||
               includesDeletion(deleted, suggestion.start, suggestion.end)) continue;
+          // Keep the sentence context for agreement and casing, but never
+          // suggest an edit that crosses either edge of the selection.
+          if (scope.passage && (!LOCAL_CATEGORIES.has(suggestion.category) ||
+              suggestion.start < scope.passage.start || suggestion.end > scope.passage.end)) continue;
           const replacements = usableReplacements(suggestion);
           if (replacements.length) {
             seen.add(suggestion.occurrenceId);
@@ -170,7 +177,7 @@ export class ReviewSession {
         }
       }
       if (current()) {
-        const annotationState = await this.adapter.annotate(scope, items, current);
+        const annotationState = scope.passage ? "preview" : await this.adapter.annotate(scope, items, current);
         if (current()) {
           const consistency = [...groups.values()].filter(group => group.changes.length <= MAX_GROUP_CHANGES);
           Object.assign(scope, { revision, items, annotationState, consistency, brandTones, guide, dismissed: [],
@@ -189,10 +196,39 @@ export class ReviewSession {
     return this.scope?.dismissed.at(-1);
   }
 
+  get preview() {
+    const scope = this.scope;
+    if (!scope?.passage || !scope.items.length || scope.items.length > MAX_GROUP_CHANGES) return null;
+    const { original, start, end } = scope.passage;
+    const changes = scope.items.map(item => ({ ...item, replacement: item.replacements[item.selectedAlternative ?? 0] }))
+      .sort((a, b) => a.start - b.start);
+    let position = start;
+    let text = "";
+    for (const change of changes) {
+      if (change.start < position || change.end > end || typeof change.replacement !== "string") return null;
+      text += original.slice(position - start, change.start - start) + change.replacement;
+      position = change.end;
+    }
+    text += original.slice(position - start);
+    if (!text.trim() || text === original || text.length > MAX_PARAGRAPH_UNITS) return null;
+    return { text, changes };
+  }
+
+  async acceptPreview(passage, hasFocus) {
+    const scope = this.scope;
+    const current = () => this.scope === scope && hasFocus();
+    if (!passage || scope?.passage !== passage || !current() || scope.restoring || this.#claimed.has(passage)) return "stale";
+    const preview = this.preview;
+    if (!preview) return "unavailable";
+    this.#claimed.add(passage);
+    return this.#finishEdit(scope, passage, await this.adapter.editGroup(preview.changes, scope, current));
+  }
+
   async restore(dismissal, hasFocus, all = false) {
     const scope = this.scope;
     const current = () => this.scope === scope && hasFocus();
-    if (!scope || scope.restoring || !dismissal || this.lastDismissal !== dismissal || !current()) return "stale";
+    if (!scope || scope.restoring || this.#claimed.has(scope.passage) ||
+        !dismissal || this.lastDismissal !== dismissal || !current()) return "stale";
     const undo = all ? scope.dismissed.slice().reverse() : [dismissal];
     const marks = undo.filter(entry => entry.annotated).map(entry => entry.item);
     // Preserve history and claims until Word confirms the marks or falls
@@ -213,7 +249,7 @@ export class ReviewSession {
         this.#claimed.delete(item.key);
       }
       scope.dismissed.length -= undo.length;
-      scope.annotationState = state === "unavailable" ? state :
+      scope.annotationState = scope.passage || state === "unavailable" ? state :
         scope.annotations.size === scope.items.length ? "available" : "partial";
       return "restored";
     } finally {
@@ -222,7 +258,7 @@ export class ReviewSession {
   }
 
   choose(item, index) {
-    if (!this.scope?.items.includes(item) || this.#claimed.has(item.key) ||
+    if (!this.scope?.items.includes(item) || this.#claimed.has(this.scope.passage) || this.#claimed.has(item.key) ||
         !Number.isInteger(index) || index < 0 || index >= item.replacements.length) return false;
     item.selectedAlternative = index;
     return true;
@@ -232,6 +268,7 @@ export class ReviewSession {
     const scope = this.scope;
     const isCurrent = () => scope && this.scope === scope && hasFocus();
     if (!isCurrent() || scope.restoring || !scope.items.includes(item) || this.#claimed.has(item.key)) return "stale";
+    if (scope.passage && (action !== "dismiss" || this.#claimed.has(scope.passage))) return "unavailable";
     if (action === "select") return this.adapter.edit(item, isCurrent, "select");
 
     if (action !== "dismiss" && (action !== "replace" || !this.choose(item, alternative))) return "unavailable";
