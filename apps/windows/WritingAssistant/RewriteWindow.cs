@@ -14,6 +14,8 @@ namespace WritingAssistant;
 
 internal sealed class RewriteWindow : LauncherToolWindow
 {
+    internal bool Applied { get; private set; }
+
     private readonly RewriteSelection source;
     private readonly Func<WritingRequest, CancellationToken, Task<WritingPreview>> generate;
     private readonly Func<bool> permitted;
@@ -432,7 +434,10 @@ internal sealed class RewriteWindow : LauncherToolWindow
             return;
         applying = false;
         if (outcome == EditOutcome.Applied)
+        {
+            Applied = true;
             Close();
+        }
         else
         {
             MarkStale();

@@ -34,7 +34,21 @@ Close other instances of TypeOn and its test editor. Use Windows PowerShell 5.1 
 powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-InlineReview.ps1 -OutputDirectory ./evidence/build/inline-review
 ```
 
-This test opens an isolated local profile and restricts field reads to the test editor. It waits for three painted underlines on the same revision and uses their screen locations to open the grammar, spelling and clarity popups. It checks the target window before each pointer action. It exercises both the suggested wording and Accept, then checks the selection arrow and the launcher's **Improve writing** action without a selection. It compares each preview and replacement with the expected text, sends one native Undo to the test field after each change and checks that a second draft is unchanged. The test uses no clipboard or connected account.
+This test opens an isolated local profile and restricts field reads to the test editor. It waits for three painted underlines on the same revision and uses their screen locations to open the grammar, spelling and clarity popups. It checks the target window before each pointer action. It exercises both the suggested wording and Accept, then checks **Improve**, **Proofread** and **Shorten** on a selection and the launcher's **Improve writing** action without a selection. It compares each preview and replacement with the expected text, sends one native Undo to the test field after each change and checks that a second draft is unchanged. The test uses no clipboard or connected account.
+
+## Live T3 Code composer
+
+This optional interactive Windows PowerShell 5.1 check types a short, unsent sample into a real T3 Code composer. Use a blank test conversation, an empty clipboard, and a single offline TypeOn Release instance from this checkout. Enable English spelling, grammar and clarity checking and leave Improve visible in the selection toolbar. Identify the T3 Code window's process ID in Task Manager and substitute it for `1234`.
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-T3Composer.ps1 -ComposerProcessId 1234 -WaitForFocus
+```
+
+Focus the empty composer during the eight-second countdown. Leave the mouse and keyboard untouched until the test finishes. The script checks the process, focused Chromium editor and empty field before typing. It hovers over four marked spans and applies each change separately. It checks Improve, Proofread and Shorten on the last two sentences and Improve on the whole paragraph. It verifies a single Ctrl+Z after each change. It checks the help text for local processing before clicking a selection action and uses **Preview local fixes** for the paragraph. It sends no Enter key.
+
+Both inline tests check that the floating launcher returns with the original suggestion count after the paragraph edit and Undo. Start with the launcher visible and the Writing tools panel closed.
+
+The T3 Code paste route writes each correction to the clipboard. The script clears only the expected phrase and removes only an exact sample from the original focused composer. If interrupted, inspect the composer and clipboard before continuing. An interrupted run can leave the sample in place.
 
 ## Keyboard review in the test editor
 

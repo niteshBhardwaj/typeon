@@ -2,93 +2,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory)
 
 # Windows PowerShell 5.1. Drive only a disposable TypeOn instance and its native test editor.
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class InlineProbe {
-    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
-    [StructLayout(LayoutKind.Sequential)] struct Input { public uint Type; public MouseInput Mouse; }
-    [StructLayout(LayoutKind.Sequential)] struct MouseInput {
-        public int X, Y;
-        public uint Data, Flags, Time;
-        public UIntPtr Extra;
-    }
-    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
-    [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point p);
-    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int id);
-    [DllImport("user32.dll")] static extern uint SendInput(uint n, Input[] inputs, int size);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
-        IntPtr hwnd, int msg, IntPtr w, IntPtr l, int flags, uint timeout, out IntPtr result);
-    static bool Owned(IntPtr window, int pid) {
-        int owner;
-        return window != IntPtr.Zero && GetWindowThreadProcessId(window, out owner) != 0 && owner == pid;
-    }
-    public static void Move(int editor, int target, IntPtr control, int x, int y, bool click) {
-        var p = new Point { X=x, Y=y };
-        if (!Owned(GetForegroundWindow(), editor) || !Owned(control, target) || WindowFromPoint(p) != control ||
-            !SetCursorPos(x,y)) throw new InvalidOperationException("The test target is covered or no longer active.");
-        if (!click) return;
-        if (!GetCursorPos(out p) || p.X != x || p.Y != y || WindowFromPoint(p) != control ||
-            !Owned(control, target) || !Owned(GetForegroundWindow(), editor))
-            throw new InvalidOperationException("The test target changed before the click.");
-        var pair = new Input[2];
-        pair[0].Mouse.Flags = 2;
-        pair[1].Mouse.Flags = 4;
-        if (SendInput(2, pair, Marshal.SizeOf(typeof(Input))) != 2)
-            throw new InvalidOperationException("The popup click was not delivered.");
-    }
-    public static void Undo(int editor, IntPtr field) {
-        IntPtr result;
-        if (!Owned(field,editor) || !Owned(GetForegroundWindow(),editor) ||
-            SendMessageTimeout(field, 0x304, IntPtr.Zero, IntPtr.Zero, 2, 1000, out result) == IntPtr.Zero ||
-            result == IntPtr.Zero) throw new InvalidOperationException("Native Undo failed.");
-    }
-    public static void Select(int editor, IntPtr field, int start, int end) {
-        IntPtr result;
-        if (!Owned(field,editor) || !Owned(GetForegroundWindow(),editor) ||
-            SendMessageTimeout(field, 0xb1, (IntPtr)start, (IntPtr)end, 2, 1000, out result) == IntPtr.Zero)
-            throw new InvalidOperationException("Could not select the fixture passage.");
-    }
-}
-'@
-
-function Wait-InlineResult([string]$what, [scriptblock]$probe) {
-    $watch = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        if ($assistant.HasExited -or $fixture.HasExited) { throw "Test window closed while waiting for $what." }
-        $result = & $probe
-        if ($result) { return $result }
-        Start-Sleep -Milliseconds 80
-    } while ($watch.Elapsed.TotalSeconds -lt 8)
-    throw "Timed out waiting for $what."
-}
-
-function Find-OwnedElement($process, [string]$name, [switch]$Edit) {
-    $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)
-    $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
-    $kind = if ($Edit -or $process.Id -eq $fixture.Id) { [Windows.Automation.ControlType]::Edit } else { [Windows.Automation.ControlType]::Button }
-    $type = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $kind)
-    $match = [Windows.Automation.AndCondition]::new($named, $type)
-    $windows = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner)
-    foreach ($window in $windows) {
-        $element = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
-        if ($element -and $element.Current.IsEnabled -and !$element.Current.IsOffscreen) { return $element }
-    }
-}
-
-function Invoke-TestButton($button) {
-    $b = $button.Current.BoundingRectangle
-    [InlineProbe]::Move($fixture.Id, $assistant.Id, [IntPtr]$button.Current.NativeWindowHandle, $b.X+$b.Width/2, $b.Y+$b.Height/2, $true)
-}
-
-function Invoke-PanelButton([string]$name) {
-    $button = Wait-InlineResult $name { Find-OwnedElement $assistant $name }
-    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-}
+. (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = 'bin/Release/net10.0-windows10.0.19041.0/win-x64'
@@ -153,18 +67,26 @@ try {
     }
     $start = $text.IndexOf('I am', [StringComparison]::Ordinal)
     $improved = 'I am trying to fix the app to go.'
-    [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $start, $text.Length)
-    Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
-    Invoke-TestButton (Wait-InlineResult 'Improve' { Find-OwnedElement $assistant 'Improve' })
-    Wait-InlineResult 'exact local preview' {
-        $preview = Find-OwnedElement $assistant 'Suggested text' -Edit
-        if ($preview) { $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $improved }
-    } | Out-Null
-    Invoke-TestButton (Wait-InlineResult 'Accept selection' { Find-OwnedElement $assistant 'Accept' })
-    Wait-InlineResult 'updated selection only' { $value.Current.Value -ceq ($text.Substring(0, $start) + $improved) } | Out-Null
-    [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
-    if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Selection Undo or draft isolation failed.' }
-    Write-Output 'Passed selection arrow, Improve, exact preview, replacement, preserved prefix and one Undo.'
+    $actions = [ordered]@{
+        Improve = $improved
+        Proofread = 'I am trying to fix the app in order to go.'
+        Shorten = 'I am try to fix teh app to go.'
+    }
+    foreach ($action in $actions.Keys) {
+        $expected = $actions[$action]
+        [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $start, $text.Length)
+        Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+        Invoke-LocalSelectionAction $action
+        Wait-InlineResult "exact $action preview" {
+            $preview = Find-OwnedElement $assistant 'Suggested text' -Edit
+            if ($preview) { $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $expected }
+        } | Out-Null
+        Invoke-TestButton (Wait-InlineResult 'Accept selection' { Find-OwnedElement $assistant 'Accept' })
+        Wait-InlineResult 'updated selection only' { $value.Current.Value -ceq ($text.Substring(0, $start) + $expected) } | Out-Null
+        [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
+        if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Selection Undo or draft isolation failed.' }
+        Write-Output "Passed selection arrow, $action, exact preview, replacement, preserved prefix and one Undo."
+    }
 
     # With a caret and no selection the launcher should preview the full paragraph.
     [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $start, $start)
@@ -173,7 +95,7 @@ try {
         [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner) |
             Where-Object { $_.Current.Name -like 'TypeOn Floating Launcher*3 suggestions*' } | Select-Object -First 1
     }
-    Invoke-TestButton $launcher
+    Invoke-TestLauncher $launcher
     Invoke-PanelButton 'Improve writing'
     Invoke-PanelButton 'Preview local fixes'
     $full = $text.Substring(0, $start) + $improved
@@ -189,8 +111,17 @@ try {
     Wait-InlineResult 'paragraph application in the trace' {
         Select-String -LiteralPath $trace -Pattern '\tImproveWritingApplied\t' -Quiet
     } | Out-Null
+    Wait-InlineResult 'launcher restored after paragraph acceptance and Undo' {
+        [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner) |
+            Where-Object { !$_.Current.IsOffscreen -and $_.Current.Name -like 'TypeOn Floating Launcher*3 suggestions*' } |
+            Select-Object -First 1
+    } | Out-Null
+    Write-Output 'Passed launcher recovery after paragraph acceptance and Undo.'
     $lines = Get-Content -LiteralPath $trace
-    $events = @{ ReviewAcceptDispatched = 3; ReviewApplied = 3; SelectionImproveApplied = 1; ImproveWritingApplied = 1 }
+    $events = @{
+        ReviewAcceptDispatched = 3; ReviewApplied = 3; ImproveWritingApplied = 1
+        SelectionImproveApplied = 1; SelectionProofreadApplied = 1; SelectionShortenApplied = 1
+    }
     foreach ($eventName in $events.Keys) {
         if (@($lines -match ("\t" + $eventName + "\t")).Count -ne $events[$eventName]) {
             throw "Unexpected event count for $eventName."

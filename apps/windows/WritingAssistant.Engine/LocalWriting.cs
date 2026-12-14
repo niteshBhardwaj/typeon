@@ -34,7 +34,7 @@ public static class LocalWriting
         {
             SelectionAction.Proofread => s.Category is "grammar" or "spelling" or "punctuation",
             SelectionAction.Shorten => s.Category == "clarity" && s.Replacements[0].Length < s.Original.Length,
-            _ => s.Category is "grammar" or "spelling" or "punctuation" or "clarity" or "fluency" or "consistency",
+            _ => s.Category is "grammar" or "spelling" or "punctuation" or "clarity" or "fluency" or "consistency" or "vocabulary",
         }).ToArray();
         string? updated = new DraftReview().Apply(passage, changes);
         if (updated == passage || string.IsNullOrWhiteSpace(updated))

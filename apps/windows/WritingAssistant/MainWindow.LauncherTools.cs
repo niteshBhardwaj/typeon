@@ -61,8 +61,23 @@ public sealed partial class MainWindow
             if (hostedTools.Remove(window, out var closed))
                 closed.Unsubscribe();
             toolHistory.Remove(window);
-            if (currentLauncherTool == window)
-                ReturnFromHostedTool();
+            if (currentLauncherTool != window)
+                return;
+            var completed = window is RewriteWindow { Applied: true } && toolHistory.Count == 0
+                ? activeLauncherPopup : null;
+            ReturnFromHostedTool();
+            if (completed is null)
+                return;
+
+            // The editor has focus again. Leaving the empty Writing tools page
+            // open hides the launcher and can cover the text just corrected.
+            // Release the XAML island after the tool's Closed handlers finish.
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (ReferenceEquals(activeLauncherPopup, completed) && currentLauncherTool is null &&
+                    launcherReview is { Destination: LauncherDestination.WritingTools })
+                    CancelLauncherPopup(completed);
+            });
         }
     }
 

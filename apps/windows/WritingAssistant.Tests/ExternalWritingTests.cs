@@ -28,6 +28,18 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    [DataRow(SelectionAction.Improve, "👩🏽‍💻 Please use the template to save time.")]
+    [DataRow(SelectionAction.Shorten, "👩🏽‍💻 Please utilize the template to save time.")]
+    [DataRow(SelectionAction.Proofread, null)]
+    public void LocalPreviewKeepsIndependentVocabularyAndClarityEditsInScope(SelectionAction action, string? expected)
+    {
+        const string text = "👩🏽‍💻 Please utilize the template in order to save time.";
+        var result = LocalWriting.Preview(text, 1, English, action);
+        Assert.AreEqual(expected, result.WholeSelection);
+        Assert.AreEqual(text, result.Paragraphs.Single().Original);
+    }
+
+    [TestMethod]
     public void LocalPreviewComposesCountNounChangesAndRespectsTheGrammarPreference()
     {
         const string input = "😀 Most of the feature are working. One of the buttons are missing. Use teh menu.";

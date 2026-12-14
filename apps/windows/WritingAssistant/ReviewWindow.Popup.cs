@@ -288,7 +288,18 @@ internal sealed partial class ReviewWindow
         // Reuse the prepared native list on a warm open, as for inline cards.
         // The first show and page transitions still initialize via WinForms.
         if (open && !Visible && !wasOpening && DocumentOccurrences.IsHandleCreated)
-            ShowWindow(Handle, 5); // SW_SHOW
+        {
+            // Showing the form changes effective visibility for each child.
+            // Measure the nested flows once after all children have appeared.
+            ReviewSurface.SuspendLayout();
+            Preview.SuspendLayout();
+            try { ShowWindow(Handle, 5); } // SW_SHOW
+            finally
+            {
+                Preview.ResumeLayout();
+                ReviewSurface.ResumeLayout();
+            }
+        }
         if (!Visible)
             Show();
         if (destination is { } page)

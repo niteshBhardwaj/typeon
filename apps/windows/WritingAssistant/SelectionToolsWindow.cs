@@ -112,6 +112,11 @@ internal sealed partial class SelectionToolsWindow : Form
                 _ => Glyph.None,
             };
             actionButtons.Add(tab.Action, Button(tab.Name, async () => await SelectTab(tab), glyph));
+            if (LocalWriting.Supports(tab.Action))
+            {
+                var button = actionButtons[tab.Action];
+                button.QueryAccessibilityHelp += (_, args) => args.HelpString = button.AccessibleDescription;
+            }
         }
         InitializeToneControls();
         language.Items.AddRange(WritingLanguages.Translation.Select(entry => entry.Label).ToArray());
@@ -366,6 +371,23 @@ internal sealed partial class SelectionToolsWindow : Form
         trace?.Invoke(trigger, current);
         context = capture(current);
         expanded = true;
+        // A tab can start a request on the first click. Describe its actual
+        // destination before the user chooses it, including on keyboard focus.
+        foreach (var (action, button) in actionButtons)
+        {
+            if (!LocalWriting.Supports(action))
+                continue;
+            string hint = context switch
+            {
+                null => "Select editable text to use writing tools.",
+                { UsesChatGpt: true } => "Send this selection to ChatGPT for a preview.",
+                _ when action == SelectionAction.Shorten => "Preview shorter wording on this device.",
+                _ when action == SelectionAction.Proofread => "Check spelling, grammar and punctuation on this device.",
+                _ => "Preview corrections and clarity suggestions on this device.",
+            };
+            button.AccessibleDescription = hint;
+            tabNames.SetToolTip(button, hint);
+        }
         if (context is { } active)
         {
             watch = active.Source.Watch(() =>
