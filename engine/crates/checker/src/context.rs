@@ -372,12 +372,27 @@ pub(super) fn check(
                     "Write the verb as two words here.",
                 )
             }
-            ("there", "is", "several" | "many" | "numerous" | "multiple" | "both") => (
-                "grammar.existential",
-                "grammar",
-                "are",
-                "Use “there are” to introduce more than one item.",
-            ),
+            ("there", "is", "several" | "many" | "numerous" | "multiple" | "both")
+                if !text[..words[i - 1].start].ends_with(['"', '“', '‘', '\'']) =>
+            {
+                (
+                    "grammar.existential",
+                    "grammar",
+                    "are",
+                    "Use “there are” to introduce more than one item.",
+                )
+            }
+            ("there", "is" | "are" | "was" | "were", _)
+            | (_, "is" | "are" | "was" | "were", "there")
+                if let Some(form) = crate::grammar::existential(text, words, i) =>
+            {
+                (
+                    "grammar.existential",
+                    "grammar",
+                    form,
+                    "Match the verb to the number of items introduced by “there”.",
+                )
+            }
             (
                 "proposal" | "option" | "answer" | "document" | "file" | "request" | "report",
                 "are",
@@ -495,6 +510,9 @@ fn perfect_context(text: &str, words: &[Word<'_>], i: usize) -> bool {
         };
         aux = previous;
     }
+    if text[..words[aux].start].ends_with(['"', '“', '‘', '\'']) {
+        return false;
+    }
     if !words[aux..=i]
         .windows(2)
         .all(|p| horizontal(&text[p[0].end..p[1].start]))
@@ -521,7 +539,9 @@ fn perfect_context(text: &str, words: &[Word<'_>], i: usize) -> bool {
     let Some(subject) = aux.checked_sub(1) else {
         return false;
     };
-    if !horizontal(&text[words[subject].end..words[aux].start]) {
+    if !horizontal(&text[words[subject].end..words[aux].start])
+        || text[..words[subject].start].ends_with(['"', '“', '‘', '\''])
+    {
         return false;
     }
     match words[subject].lower.as_str() {

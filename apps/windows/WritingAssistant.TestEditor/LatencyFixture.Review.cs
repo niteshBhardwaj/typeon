@@ -107,26 +107,35 @@ internal sealed partial class LatencyFixture
         for (int attempt = 0; attempt < 100; attempt++)
         {
             EnsureForeground(host);
-            if (FindVisibleWindow("TypeOn Floating Launcher", owner) != 0 &&
-                FindVisibleWindow("TypeOn Inline Underline", owner) != 0)
+            if (FindVisibleWindow("TypeOn Inline Underline", owner) != 0 &&
+                LauncherTarget(owner) is not null)
                 return;
             await Task.Delay(25);
         }
-        throw new InvalidOperationException("The floating launcher and marks did not appear for the synthetic draft.");
+        throw new InvalidOperationException("The launcher did not become clickable with the synthetic draft marked.");
+    }
+
+    // During reveal the window already has its full width, but the active
+    // region may still be a narrow strip at the edge of the screen.
+    private static (nint Window, Point Center)? LauncherTarget(int owner)
+    {
+        nint launcher = FindVisibleWindow("TypeOn Floating Launcher", owner);
+        if (launcher == 0 || !GetWindowRect(launcher, out var bounds))
+            return null;
+        var point = new Point((bounds.Left + bounds.Right) / 2, (bounds.Top + bounds.Bottom) / 2);
+        return WindowFromPoint(point) == launcher ? (launcher, point) : null;
     }
 
     private static long ClickLauncher(nint host, int owner, Action<long>? onClick = null)
     {
         EnsureForeground(host);
-        nint launcher = FindVisibleWindow("TypeOn Floating Launcher", owner);
-        if (launcher == 0 || !GetWindowRect(launcher, out var bounds))
-            throw new InvalidOperationException("The floating launcher did not appear for the synthetic draft.");
-        var point = new Point((bounds.Left + bounds.Right) / 2, (bounds.Top + bounds.Bottom) / 2);
-        if (WindowFromPoint(point) != launcher || !SetCursorPos(point.X, point.Y))
+        if (LauncherTarget(owner) is not { } target || !SetCursorPos(target.Center.X, target.Center.Y))
             throw new InvalidOperationException("The floating launcher is covered.");
 
         Input[] click = [new() { MouseFlags = 2 }, new() { MouseFlags = 4 }];
         EnsureForeground(host);
+        if (!GetCursorPos(out var actual) || actual != target.Center || WindowFromPoint(actual) != target.Window)
+            throw new InvalidOperationException("The floating launcher or pointer moved before the click.");
         long time = Stopwatch.GetTimestamp();
         onClick?.Invoke(time);
         if (SendInput((uint)click.Length, click, Marshal.SizeOf<Input>()) != click.Length)

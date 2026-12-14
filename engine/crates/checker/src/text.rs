@@ -194,8 +194,13 @@ pub fn prose_sentences(text: &str) -> Vec<Range<usize>> {
                     continue;
                 }
                 let candidate = &line[start..end];
-                let leading = candidate.len() - candidate.trim_start().len();
-                let sentence = &candidate[leading..];
+                // A leading emoji in a chat message isn't part of a rewrite.
+                // Leave list markers, quotation marks and code boundaries alone.
+                let sentence = candidate.trim_start().trim_start_matches(|ch| {
+                    matches!(ch, '\u{1f300}'..='\u{1faff}' | '\u{2600}'..='\u{27bf}'
+                        | '\u{fe0f}' | '\u{200d}' | ' ')
+                });
+                let leading = candidate.len() - sentence.len();
                 // Bound host range lookup and leave drafts without terminal punctuation alone.
                 if sentence.encode_utf16().count() <= 200
                     && sentence.starts_with(char::is_uppercase)

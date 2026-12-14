@@ -269,6 +269,7 @@ fn common_typo(word: &str) -> Option<&'static str> {
         "maintanance" | "maintenence" => "maintenance",
         "definately" | "definatly" | "definetly" => "definitely",
         "seperate" => "separate",
+        "severel" => "several",
         "recipts" => "receipts",
         "occured" => "occurred",
         "embarass" => "embarrass",

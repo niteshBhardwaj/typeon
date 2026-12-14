@@ -24,6 +24,7 @@ internal static class NativeEditFixture
                 form.Activate();
                 field.Focus();
                 await CheckTextRanges(form, field);
+                CheckMixedCorrections(form, field);
                 Check(form, field);
                 field.PasswordChar = '\0';
                 string prefix = string.Concat(Enumerable.Repeat("😀 First paragraph.\r\n", 300));
@@ -82,6 +83,32 @@ internal static class NativeEditFixture
                 Require(prefix.GetText(i + 1) == repeated[..i], $"Wrong occurrence at {i}.");
             }
         });
+        field.Text = Draft;
+    }
+
+    private static void CheckMixedCorrections(Form form, TextBox field)
+    {
+        const string message = "😀 I am try to fixed teh popup in order to continue.";
+        field.Text = message;
+        field.ClearUndo();
+        var snapshot = new FocusedParagraph(new(new(form.Handle, Environment.ProcessId), "mixed"), 1, message, field.Handle);
+        using var checker = new CheckerClient();
+        var result = checker.Analyze(new(CheckerClient.SupportedSchemaVersion, "fixture", "mixed", 1, "en-US", message, 1));
+        (string Original, string Replacement)[] expected =
+            [("try", "trying"), ("fixed", "fix"), ("teh", "the"), ("in order to", "to")];
+        Require(result.Suggestions.Length == expected.Length, "The checker lost a mixed correction.");
+        foreach (var (original, replacement) in expected)
+        {
+            var issue = result.Suggestions.Single(item => item.Original == original);
+            Require(message[issue.Start..issue.End] == original && issue.Replacements[0] == replacement,
+                $"Wrong UTF-16 range or replacement for {original}.");
+            var correction = new ReviewEdit(snapshot, issue.Start, issue.End, issue.Original, issue.Replacements[0]);
+            Require(correction.Apply() == EditOutcome.Applied &&
+                field.Text == message[..issue.Start] + replacement + message[issue.End..],
+                $"Applying {original} changed neighboring text.");
+            field.Undo();
+            Require(field.Text == message, $"Undo did not restore {original}.");
+        }
         field.Text = Draft;
     }
 

@@ -67,6 +67,45 @@ pub fn check(
             .checked_sub(1)
             .map(|n| &words[n])
             .filter(|prior| horizontal(&text[prior.end..first.start]));
+        if matches!(left, "a" | "an")
+            && matches!(right, "some" | "few")
+            && let Some(edit) = quantity(text, words, index, dialect, punctuation)
+        {
+            edits.push(edit);
+        }
+        if second.text == "to"
+            && let Some(ongoing) = pronoun_clause(text, words, index)
+        {
+            if ongoing && let Some(edit) = progressive(first) {
+                edits.push(edit);
+            }
+            // Limit this to infinitive complements. In "look forward to" or
+            // "be used to", the same word introduces a noun or a gerund.
+            if matches!(
+                first.text,
+                "want"
+                    | "wants"
+                    | "wanted"
+                    | "need"
+                    | "needs"
+                    | "needed"
+                    | "try"
+                    | "tries"
+                    | "tried"
+                    | "trying"
+                    | "able"
+                    | "unable"
+                    | "decided"
+                    | "plan"
+                    | "plans"
+                    | "planning"
+                    | "hope"
+                    | "hoping"
+                    | "expect"
+            ) {
+                check_base_verb(text, second, second.end, &words[index + 2..], edits);
+            }
+        }
         // Inverted questions and coordinated subjects do not follow the usual
         // pronoun + finite verb pattern. "Did she have" and "you and he have"
         // must not become "she has" and "he has".
@@ -471,7 +510,10 @@ pub(super) fn direct_question(text: &str, words: &[Word<'_>], index: usize) -> b
     {
         return false;
     }
-    let mut end = subject.end;
+    ends_question(text, subject.end, rest)
+}
+
+fn ends_question(text: &str, mut end: usize, rest: &[Word<'_>]) -> bool {
     for next in rest.iter().take(24) {
         if !horizontal(&text[end..next.start]) {
             break;
@@ -627,15 +669,23 @@ fn check_base_verb(
         verb = next;
         following = rest;
     }
-    // "We did visits" and "we did starts and stops" have plural objects.
+    if text[verb.end..].starts_with(['-', '‑']) {
+        return;
+    }
+    // "We did visits" and "we did fixed costs" have plural objects.
     let possible_object = auxiliary.end == after
         && matches!(auxiliary.lower.as_str(), "did" | "does")
         && phrase[0].lower != "not";
     if possible_object
-        && matches!(
+        && (matches!(
             verb.text,
             "visits" | "starts" | "works" | "likes" | "finishes" | "takes"
-        )
+        ) || verb.text.ends_with("ed")
+            && following.first().is_some_and(|next| {
+                horizontal(&text[verb.end..next.start])
+                    && next.text.ends_with('s')
+                    && !matches!(next.text, "this" | "his" | "us" | "its")
+            }))
     {
         return;
     }
@@ -659,6 +709,17 @@ fn check_base_verb(
         "called" => "call",
         "replied" => "reply",
         "worked" => "work",
+        "built" => "build",
+        "fixed" => "fix",
+        "verified" => "verify",
+        "opened" => "open",
+        "closed" => "close",
+        "installed" => "install",
+        "updated" => "update",
+        "corrected" => "correct",
+        "submitted" => "submit",
+        "saved" => "save",
+        "created" => "create",
         "wanted" | "wants" => "want",
         "needed" | "needs" => "need",
         "asked" | "asks" => "ask",
@@ -767,6 +828,54 @@ fn singular_agreement(
     ))
 }
 
+fn progressive(verb: &Word<'_>) -> Option<Edit> {
+    let form = match verb.text {
+        "try" => "trying",
+        "hope" => "hoping",
+        "plan" => "planning",
+        "wait" => "waiting",
+        _ => return None,
+    };
+    Some(Edit::one(
+        verb.range(),
+        "grammar.progressive",
+        "grammar",
+        form.to_owned(),
+        format!("Use the -ing form ‘{form}’ for an action in progress."),
+    ))
+}
+
+// Restrict infinitive corrections to clear subjects. Report whether a form
+// of "be" is present, distinguishing "I try to" from "I am trying to".
+fn pronoun_clause(text: &str, words: &[Word<'_>], index: usize) -> Option<bool> {
+    let mut aux = index.checked_sub(1)?;
+    if matches!(
+        words[aux].text,
+        "also" | "still" | "just" | "not" | "really" | "currently"
+    ) {
+        aux = aux.checked_sub(1)?;
+    }
+    let (start, ongoing) = match words[aux].lower.as_str() {
+        "i" | "he" | "she" | "it" | "we" | "you" | "they" => (aux, false),
+        "i'm" | "we're" | "they're" | "you're" | "he's" | "she's" | "it's" => (aux, true),
+        "am" | "is" | "are" | "was" | "were" => {
+            let subject = aux.checked_sub(1)?;
+            if !matches!(
+                words[subject].lower.as_str(),
+                "i" | "he" | "she" | "it" | "we" | "you" | "they"
+            ) {
+                return None;
+            }
+            (subject, true)
+        }
+        _ => return None,
+    };
+    if !joined(text, &words[start..=index]) || !sentence_start(text, words, start) {
+        return None;
+    }
+    Some(ongoing)
+}
+
 fn count_noun(word: &str) -> bool {
     matches!(
         word,
@@ -783,9 +892,12 @@ fn count_noun(word: &str) -> bool {
             | "issue"
             | "link"
             | "message"
+            | "mistake"
             | "option"
             | "page"
             | "paragraph"
+            | "popup"
+            | "problem"
             | "report"
             | "request"
             | "sentence"
@@ -796,41 +908,14 @@ fn count_noun(word: &str) -> bool {
             | "tool"
             | "update"
             | "window"
+            | "word"
     )
 }
 
-fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<Edit> {
-    let noun = &words[index];
-    let finite = &words[index + 1];
-    let verb = finite.text;
-    let plural = match verb {
-        "is" => "are",
-        "was" => "were",
-        "has" => "have",
-        "does" => "do",
-        "holds" => "hold",
-        "belongs" => "belong",
-        "needs" => "need",
-        "contains" => "contain",
-        "includes" => "include",
-        "requires" => "require",
-        "shows" => "show",
-        "looks" => "look",
-        "seems" => "seem",
-        "are" | "were" | "have" => verb,
-        _ => return None,
-    };
-    let singular = match verb {
-        "are" => Some("is"),
-        "were" => Some("was"),
-        "have" => Some("has"),
-        _ => None,
-    };
-    let single = count_noun(noun.text);
-    if !single
-        && !noun.text.strip_suffix('s').is_some_and(count_noun)
-        && !matches!(
-            noun.text,
+fn plural_count_noun(word: &str) -> bool {
+    word.strip_suffix('s').is_some_and(count_noun)
+        || matches!(
+            word,
             "emails"
                 | "forms"
                 | "invoices"
@@ -854,24 +939,203 @@ fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<Edit> 
                 | "folders"
                 | "customers"
         )
+}
+
+fn sentence_start(text: &str, words: &[Word<'_>], index: usize) -> bool {
+    let from = index.checked_sub(1).map_or(0, |prior| words[prior].end);
+    let gap = &text[from..words[index].start];
+    !gap.contains(['"', '“', '”', '\'', '‘', '’', '`', ':'])
+        && (index == 0 || sentence_boundary(gap))
+}
+
+fn joined(text: &str, words: &[Word<'_>]) -> bool {
+    words
+        .windows(2)
+        .all(|pair| horizontal(&text[pair[0].end..pair[1].start]))
+}
+
+// Do not pluralize a modifier in "a few problem reports" or infer a
+// singular subject from the first item in "a file and a folder".
+fn ends_noun_phrase(text: &str, words: &[Word<'_>], index: usize) -> bool {
+    let rest = &text[words[index].end..];
+    if rest.is_empty() || rest.starts_with(['.', '!', '?', ';', '\r', '\n']) || horizontal(rest) {
+        return true;
+    }
+    words.get(index + 1).is_some_and(|next| {
+        horizontal(&text[words[index].end..next.start])
+            && matches!(
+                next.text,
+                "with"
+                    | "in"
+                    | "on"
+                    | "at"
+                    | "for"
+                    | "to"
+                    | "from"
+                    | "after"
+                    | "before"
+                    | "during"
+                    | "when"
+                    | "that"
+                    | "here"
+                    | "there"
+                    | "left"
+                    | "remaining"
+            )
+    })
+}
+
+pub(super) fn existential(text: &str, words: &[Word<'_>], verb: usize) -> Option<&'static str> {
+    let inverted = words.get(verb + 1).is_some_and(|w| w.lower == "there");
+    let index = if inverted { verb } else { verb.checked_sub(1)? };
+    let finite = &words[verb];
+    let first = words.get(index + 2)?;
+    if !sentence_start(text, words, index)
+        || inverted && !ends_question(text, first.end, &words[index + 3..])
     {
         return None;
     }
+    let gap = &text[words[index + 1].end..first.start];
+    let many = if horizontal(gap) {
+        let noun = words.get(index + 3)?;
+        if !horizontal(&text[first.end..noun.start]) {
+            return None;
+        }
+        match first.text {
+            "a" | "an" | "one"
+                if count_noun(noun.text) && ends_noun_phrase(text, words, index + 3) =>
+            {
+                false
+            }
+            "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten"
+            | "some" | "any" | "no" | "many" | "multiple" | "several" | "both" | "few"
+                if plural_count_noun(noun.text) =>
+            {
+                true
+            }
+            _ => return None,
+        }
+    } else {
+        // The prose tokenizer skips digits. Accept just a separated count,
+        // never a version, a URL, a range or a number across a line break.
+        let number = gap.trim_matches([' ', '\t']);
+        if !gap.starts_with([' ', '\t'])
+            || !gap.ends_with([' ', '\t'])
+            || !number.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        let count = number.parse::<u32>().ok()?;
+        if count == 1 && count_noun(first.text) && ends_noun_phrase(text, words, index + 2) {
+            false
+        } else if count != 1 && plural_count_noun(first.text) {
+            true
+        } else {
+            return None;
+        }
+    };
+    Some(match (finite.lower.as_str(), many) {
+        ("is", true) => "are",
+        ("was", true) => "were",
+        ("are", false) => "is",
+        ("were", false) => "was",
+        _ => return None,
+    })
+}
 
-    let start_of_sentence = |determiner: usize| {
-        let word = &words[determiner];
-        let from = determiner
-            .checked_sub(1)
-            .map_or(0, |prior| words[prior].end);
-        let gap = &text[from..word.start];
-        !gap.contains(['"', '“', '”', '\'', '‘', '’', '`', ':'])
-            && (determiner == 0 || sentence_boundary(gap))
+fn quantity(
+    text: &str,
+    words: &[Word<'_>],
+    index: usize,
+    dialect: Dialect,
+    punctuation: bool,
+) -> Option<Edit> {
+    let first = &words[index];
+    let second = &words[index + 1];
+    let noun = words.get(index + 2)?;
+    if !horizontal(&text[second.end..noun.start])
+        || !ends_noun_phrase(text, words, index + 2)
+        || text[..first.start].ends_with(['"', '“', '‘', '\''])
+    {
+        return None;
+    }
+    if second.text == "few" && count_noun(noun.text) {
+        return Some(Edit::one(
+            noun.range(),
+            "grammar.plural-noun",
+            "grammar",
+            format!("{}s", noun.text),
+            "Use a plural noun after ‘a few’.",
+        ));
+    }
+    if second.text != "some" {
+        return None;
+    }
+    let correct = if plural_count_noun(noun.text) {
+        "some"
+    } else if count_noun(noun.text) {
+        article("a", noun, dialect).unwrap_or("a")
+    } else {
+        return None;
     };
-    let joined = |start: usize| {
-        words[start..=index]
-            .windows(2)
-            .all(|pair| horizontal(&text[pair[0].end..pair[1].start]))
+    Some(Edit::one(
+        first.start..second.end,
+        "grammar.determiner",
+        "grammar",
+        crate::punctuation::replacement_case(text, words, index, correct, punctuation),
+        "Use one determiner before this noun.",
+    ))
+}
+
+fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<Edit> {
+    let noun = &words[index];
+    let finite = &words[index + 1];
+    // In "The word do is a verb", the word itself is being discussed.
+    if noun.text == "word"
+        && words.get(index + 2).is_some_and(|w| {
+            matches!(
+                w.text,
+                "is" | "was" | "means" | "appears" | "has" | "can" | "refers"
+            )
+        })
+    {
+        return None;
+    }
+    let verb = finite.text;
+    let plural = match verb {
+        "is" => "are",
+        "was" => "were",
+        "has" => "have",
+        "does" => "do",
+        "holds" => "hold",
+        "belongs" => "belong",
+        "needs" => "need",
+        "contains" => "contain",
+        "includes" => "include",
+        "requires" => "require",
+        "shows" => "show",
+        "looks" => "look",
+        "seems" => "seem",
+        "doesn't" => "don't",
+        "doesn’t" => "don’t",
+        "are" | "were" | "have" | "do" | "don't" | "don’t" => verb,
+        _ => return None,
     };
+    let singular = match verb {
+        "are" => Some("is"),
+        "were" => Some("was"),
+        "have" => Some("has"),
+        "do" => Some("does"),
+        "don't" => Some("doesn't"),
+        "don’t" => Some("doesn’t"),
+        _ => None,
+    };
+    let single = count_noun(noun.text);
+    if !single && !plural_count_noun(noun.text) {
+        return None;
+    }
+    let starts_subject =
+        |start: usize| sentence_start(text, words, start) && joined(text, &words[start..=index]);
 
     let fix_verb = |correct: &str, explanation: String| {
         Edit::one(
@@ -887,10 +1151,8 @@ fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<Edit> 
         determiner,
         "the" | "these" | "those" | "my" | "your" | "his" | "her" | "our" | "their"
     );
-    let direct = start_of_sentence(index - 1) && joined(index - 1);
-    let group = index
-        .checked_sub(3)
-        .filter(|&start| start_of_sentence(start) && joined(start));
+    let direct = starts_subject(index - 1);
+    let group = index.checked_sub(3).filter(|&start| starts_subject(start));
     let quantifier = group
         .filter(|&start| definite && words[start + 1].text == "of")
         .map(|start| words[start].lower.as_str());
@@ -1010,6 +1272,38 @@ fn article(article: &str, next: &Word<'_>, dialect: Dialect) -> Option<&'static 
 }
 
 pub(super) fn past_participle(word: &str, next: &str) -> Option<&'static str> {
+    // A direct object helps distinguish "have send the message" from
+    // noun phrases such as "have send and receive permissions".
+    if matches!(
+        next,
+        "a" | "an"
+            | "the"
+            | "it"
+            | "this"
+            | "that"
+            | "these"
+            | "those"
+            | "my"
+            | "our"
+            | "your"
+            | "their"
+    ) {
+        match word {
+            "send" => return Some("sent"),
+            "write" => return Some("written"),
+            "take" => return Some("taken"),
+            "give" => return Some("given"),
+            "see" => return Some("seen"),
+            "choose" => return Some("chosen"),
+            "receive" => return Some("received"),
+            "finish" => return Some("finished"),
+            "submit" => return Some("submitted"),
+            "check" => return Some("checked"),
+            "fix" => return Some("fixed"),
+            "build" => return Some("built"),
+            _ => {}
+        }
+    }
     Some(match word {
         // "Saw" is also a noun in phrases such as "have saw blades".
         "saw"

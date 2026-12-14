@@ -1329,6 +1329,58 @@ mod tests {
     }
 
     #[test]
+    fn respects_boundaries_and_preferences_in_verb_and_quantity_checks() {
+        for text in [
+            "I typed “I am try to built the app” as an example.",
+            "She wrote 'There is two errors' here.",
+            "We copied `I want to fixed the bug`.",
+            "I am\ntry to read the file.",
+            "I need to\nopened the file.",
+            "There is\n3 problems.",
+            "There is 2.5 errors per page.",
+            "There are a few error messages.",
+            "I look forward to meeting you.",
+            "The change to fixed rates was planned.",
+            "We are going to closed sessions.",
+            "He has work to do.",
+        ] {
+            let result = analyze(request(text)).unwrap();
+            assert!(
+                !result.suggestions.iter().any(|s| s.category == "grammar"),
+                "{text}"
+            );
+        }
+        let mut sample = request(
+            "There is two errors. I am try to fixed teh app. I have send the file. This feature do not work.",
+        );
+        sample.preferences = Some(CheckerPreferences {
+            grammar: false,
+            ..Default::default()
+        });
+        let result = analyze(sample).unwrap();
+        assert_eq!(result.suggestions.len(), 1);
+        assert_eq!(result.suggestions[0].original, "teh");
+    }
+
+    #[test]
+    fn keeps_emoji_outside_clarity_and_preserves_independent_word_choices() {
+        let sentence = "Please utilize the template in order to save time.";
+        let prefix = "👩🏽‍💻 ";
+        let result = analyze(request(&format!("{prefix}{sentence}"))).unwrap();
+        assert_eq!(result.suggestions.len(), 2);
+        assert_eq!(result.suggestions[0].category, "vocabulary");
+        assert_eq!(result.suggestions[1].category, "clarity");
+        assert_eq!(result.suggestions[1].original, "in order to");
+        let result = analyze(request("👩🏽‍💻 Please read the file in order to continue.")).unwrap();
+        assert_eq!(result.suggestions.len(), 1);
+        assert_eq!(result.suggestions[0].start, prefix.encode_utf16().count());
+        assert_eq!(
+            result.suggestions[0].replacements[0],
+            "Please read the file to continue."
+        );
+    }
+
+    #[test]
     fn reports_clarity_spelling_and_grammar_together_in_one_sentence() {
         let result = analyze(request("We was in teh hall in order to help.")).unwrap();
         let edits: Vec<_> = result

@@ -314,8 +314,9 @@ fn check_sentence(
         }
     }
 
-    // Keep clarity edits narrow when another fix needs part of the sentence.
-    if clarity.is_empty() || correctness.overlaps(&sentence) {
+    // A sentence-wide replacement would hide independent vocabulary and
+    // fluency edits during overlap resolution, just like a correctness fix.
+    if clarity.is_empty() || !local.is_empty() || correctness.overlaps(&sentence) {
         edits.extend(clarity);
         edits.extend(local);
         return;

@@ -26,6 +26,16 @@ The draft review script opens an isolated TypeOn profile with external checking 
 
 Add `-CheckReopen` to open a second test profile, relaunch the first and check that focus returns to its unsaved draft with the suggestions intact. The test reserves the second profile's activation mapping name with a temporary event. The second profile must still open and report that the optional mapping was unavailable.
 
+## Inline corrections and Improve in the test editor
+
+Close other instances of TypeOn and its test editor. Use Windows PowerShell 5.1 on an unlocked desktop. Supply a new output directory and leave the mouse and keyboard untouched during the run.
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-InlineReview.ps1 -OutputDirectory ./evidence/build/inline-review
+```
+
+This test opens an isolated local profile and restricts field reads to the test editor. It waits for three painted underlines on the same revision and uses their screen locations to open the grammar, spelling and clarity popups. It checks the target window before each pointer action. It exercises both the suggested wording and Accept, then checks the selection arrow and the launcher's **Improve writing** action without a selection. It compares each preview and replacement with the expected text, sends one native Undo to the test field after each change and checks that a second draft is unchanged. The test uses no clipboard or connected account.
+
 ## Keyboard review in the test editor
 
 Close other instances of TypeOn. Run these checks one at a time on an unlocked desktop with the test editor in front. The launcher test moves the pointer and both tests send keystrokes. The fixture checks the expected foreground window before each input. Give each run a new output directory.

@@ -488,3 +488,27 @@ The cause of the earlier tray exits is unknown. Extended normal-profile uptime a
 ### Remaining verification
 
 Long-term normal-profile uptime, actual Explorer restarts and tray recovery during a prolonged real outage remain unverified. Warm popup timing still varies around the 100 ms goal. Verification on other machines, additional T3 Code versions, other formatted controls, spoken screen reader output, hosted add-ins and connected account flows remains open. This pass used local resources.
+
+## Mixed corrections, inline popups and Improve on 14 December 2026
+
+### Implementation
+
+- The shared Rust checker now handles common verb forms in “I am also try to build”, “I want to fixed the errors” and “I have send the message”. It checks agreement in “This feature do not work”, statements and questions with counts, and phrases such as “a few problem” and “a some issue”. The spelling suggestion for “severel” now favors “several”.
+- The rules use nearby words and sentence boundaries to limit guesses. Added 59 shared examples covering corrections and unchanged text, including quoted mistakes, compound nouns, coordinated subjects, questions and ambiguous verbs. Separate unit tests exercise code spans, line breaks, decimal counts and disabling grammar while keeping spelling enabled.
+- A leading emoji no longer blocks a clarity review or becomes part of the replacement. When clarity would cover an independent vocabulary or fluency suggestion, TypeOn offers the smaller edits separately. The native editor fixture checks four individual corrections after an emoji and exact Undo after each.
+- Added a repeatable Windows test for hovering over painted underlines and using both popup actions. It also exercises the selection arrow and the launcher's Improve writing action with only a caret. It uses a disposable profile, restricts reads to its test editor, checks window ownership before input and leaves the clipboard alone. The keyboard and timing fixture now waits until the center of the launcher can receive a click and rechecks it immediately before clicking.
+
+### Offline verification
+
+- The root Release build finished with zero warnings and errors. All 335 Windows, 217 JavaScript and 48 ordinary Rust tests passed, along with Rust formatting and strict Clippy. Native EDIT and RichEdit checks passed, including formatting, long text, protected fields, stale edits, duplicate prevention and Undo.
+- Three consecutive runs of the new inline test passed on the final build. Each run hovered over “try”, “teh” and “in order to”, accepted each correction separately, then previewed and applied the selected text and the whole paragraph. Each of the five actions produced the exact expected text and one native Undo restored the original. The second draft was unchanged. The trace confirmed three inline edits, one selection and one paragraph application per run.
+- Both keyboard paths passed navigation, alternatives, Escape, acceptance, focus restoration, Undo and second-draft isolation. The System theme draft test passed live checking, bulk edits, Undo, Redo, unsaved draft recovery, Cancel and save on exit. The tray test passed simulated taskbar recreation, reopening and clean Quit.
+- Model checks passed 598 draft assertions, 242 checker and worker assertions, 594 synthetic JavaScript replies against both editing models and 39,214 layout assertions. The source check covered 125 labels and 89 handler references.
+- Rebuilt the Chromium, Firefox, Word and Google Docs packages. Each passed 313 examples in each of two language modes. All 1,578 complete native and Wasm responses matched. Delivery passed 37/37, brand tone 66/66 and multilingual cases 358/358.
+- In both English and automatic mode the two independent English sets matched 86/88 and 47/48 expected rewrites. None of the 100 unchanged controls were flagged. The style set matched all 21 expected wordings. One result, “look forward to meeting”, was classified as grammar where the set expects fluency. These are local test results, not a general accuracy estimate.
+- With two local Wasm workers and tracing off, all 24 launcher clicks produced readable text and all 24 dismissals restored focus. The 95th percentile was 106.622 ms with 22/24 within 100 ms. All 150 movement positions appeared, with one missed refresh interval. Capture coalesced 56 frames during movement and none during the clicks.
+- The previous regular process was still running about 19 minutes after its 13 December launch in a separate command session. Windows subsequently rebooted. After this build the offline freshness check passed and Windows Explorer opened the normal Release profile. The app was responsive with its launcher visible and Windows reported that it was outside any job. No startup setting changed.
+
+### Remaining verification
+
+The live T3 Code (Beta) checks on 13 December covered the popup, selection and whole-draft replacement with one Undo. The new Windows runs used the native test editor. The new checker still needs a live T3 Code pass. Consistent popup timing within 100 ms, extended tray uptime and actual shell recovery, other editor and machine combinations, spoken screen reader feedback, hosted add-ins and connected account flows remain open.
