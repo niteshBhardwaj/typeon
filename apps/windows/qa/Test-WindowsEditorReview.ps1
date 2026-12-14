@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Notepad', 'WordPad')][string]$Editor,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$CheckDocumentActions
 )
 
 # Windows PowerShell 5.1 with a local TypeOn instance. Only the uniquely
@@ -221,6 +222,17 @@ try {
         Assert-EditorEdit $fixed 0 $before $count
     }
     Invoke-TestLauncher (Wait-EditorCount 3)
+    if ($CheckDocumentActions -and !$rich) {
+        # Use a disposable preference profile when exercising the document dismissal history.
+        Invoke-PanelButton 'More actions'
+        Invoke-PanelButton 'Dismiss all (3)'
+        Wait-InlineResult 'document dismiss undo' { Find-OwnedElement $assistant 'Undo dismiss' } | Out-Null
+        Assert-EditorDraft $line
+        Invoke-PanelButton 'Undo dismiss'
+        Wait-InlineResult 'all document categories restored' { Find-OwnedElement $assistant 'All (3)' } | Out-Null
+        Assert-EditorDraft $line
+        Write-Output 'Passed Notepad document Dismiss all and restoration without a text edit.'
+    }
     Test-ParagraphImprove $line 3
     Write-Output "Passed $Editor paragraph Improve, launcher recovery and one Undo."
 

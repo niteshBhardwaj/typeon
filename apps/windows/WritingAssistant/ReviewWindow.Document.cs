@@ -1,4 +1,4 @@
-using System.Windows.Forms.Automation;
+using Microsoft.UI.Xaml;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
 
@@ -24,8 +24,7 @@ internal sealed partial class ReviewWindow
         if (DocumentReview.PlanReplacement(source.Snapshot.Text, visible) is not { } plan)
         {
             ReviewStatus.Text = "These suggestions can’t be applied together. Review them individually.";
-            ReviewStatus.AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.Other,
-                AutomationNotificationProcessing.MostRecent, ReviewStatus.Text);
+            Announce(ReviewStatus.Text);
             return;
         }
 
@@ -40,8 +39,7 @@ internal sealed partial class ReviewWindow
 
         RefreshDocumentSuggestions(selected?.OccurrenceId, 0);
         trace?.Invoke($"ReviewDocumentFilter{ActiveDocumentFilter}");
-        occurrencesLabel.AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.Other,
-            AutomationNotificationProcessing.MostRecent, occurrencesLabel.Text);
+        Announce(occurrencesLabel.Text);
     }
 
     private void RefreshDocumentSuggestions(string? preferredOccurrence, int fallbackIndex)
@@ -52,7 +50,6 @@ internal sealed partial class ReviewWindow
             index = Math.Min(fallbackIndex, Math.Max(0, visibleDocumentSuggestions.Length - 1));
 
         refreshingDocumentSuggestions = true;
-        ReviewSurface.SuspendLayout();
         try
         {
             edit?.Revoke();
@@ -67,7 +64,6 @@ internal sealed partial class ReviewWindow
         finally
         {
             refreshingDocumentSuggestions = false;
-            ReviewSurface.ResumeLayout(true);
         }
     }
 
@@ -94,8 +90,7 @@ internal sealed partial class ReviewWindow
         FocusDocumentSuggestions();
         ReviewStatus.Text = items.Length == 1 ? "Suggestion dismissed." : $"{items.Length} suggestions dismissed.";
         trace?.Invoke(allVisible ? "ReviewDocumentDismissedAll" : "ReviewDismissed");
-        AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.ActionCompleted,
-            AutomationNotificationProcessing.ImportantMostRecent, ReviewStatus.Text);
+        Announce(ReviewStatus.Text);
     }
 
     private async void UndoDocumentDismissAll()
@@ -117,20 +112,19 @@ internal sealed partial class ReviewWindow
         FocusDocumentSuggestions();
         ReviewStatus.Text = $"{batch.Length} suggestions restored.";
         trace?.Invoke("ReviewDocumentDismissAllUndone");
-        AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.ActionCompleted,
-            AutomationNotificationProcessing.ImportantMostRecent, ReviewStatus.Text);
+        Announce(ReviewStatus.Text);
     }
 
     private void FocusDocumentSuggestions()
     {
         if (visibleDocumentSuggestions.Length > 0)
-            DocumentOccurrences.Focus();
+            FloatingSurface.Focus(DocumentOccurrences);
         else if (!launcherLayout)
-            DocumentFilter.Focus();
-        else if (suggestionChips.Visible && categoryChips.TryGetValue(launcherCategory, out var chip))
-            chip.Focus();
+            FloatingSurface.Focus(DocumentFilter);
+        else if (suggestionChips.Visibility == Visibility.Visible && categoryChips.TryGetValue(launcherCategory, out var chip))
+            FloatingSurface.Focus(chip);
         else
-            MoreActions.Focus();
+            FloatingSurface.Focus(MoreActions);
     }
 
     private bool FinishDismissalUpdate(long activeSession, bool saved)

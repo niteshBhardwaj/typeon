@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     private readonly NotepadDismissalHistory dismissedDocument;
     private FocusedTarget? documentReviewTarget;
     private (FocusedTarget Target, nint Editor)? editedNotepadDocument;
-    private (FocusedTarget Target, nint Editor, long Input)? pendingNotepadReview;
+    private (FocusedTarget Target, nint Editor, long Input)? pendingKeyboardReview;
     private (HostWindow Window, nint Editor, long Input)? pendingDocumentShortcut;
 
     private bool TryUpdateDismissalHistory(Func<bool> update)
@@ -35,7 +35,7 @@ public sealed partial class MainWindow
 
         // The shortcut may arrive before the focus event for a tab switch or an Undo.
         // Bind it to the native editor focused at keypress and request a fresh, policy-checked capture.
-        pendingNotepadReview = null;
+        pendingKeyboardReview = null;
         CloseReview(restoreEditor: false);
         pendingDocumentShortcut = (editor.Window, editor.Editor, Stopwatch.GetTimestamp());
         focusMonitor.Invalidate();
@@ -74,33 +74,48 @@ public sealed partial class MainWindow
 
         // Native Undo can happen before Notepad sends its next text event. Wait for a new
         // capture of this editor instead of opening a cached suggestion or bringing TypeOn forward.
-        pendingNotepadReview = (document.Target, document.Editor, Stopwatch.GetTimestamp());
+        pendingKeyboardReview = (document.Target, document.Editor, Stopwatch.GetTimestamp());
         trace?.Policy("ReviewNotepadRefreshRequested");
         focusMonitor.Invalidate();
         return true;
     }
 
-    private void CancelNotepadReviewOnFocusChange(FocusObservation observation)
+    private bool RefreshActiveReview()
     {
-        if (pendingNotepadReview is { } pending && (observation.Window != pending.Target.Field.Window ||
-            (observation.Paragraph is { } paragraph && paragraph.Field != pending.Target.Field) ||
-            !NativeEditHost.IsEditorActive(pending.Target.Field.Window, pending.Editor)))
-            pendingNotepadReview = null;
+        // A provider can revoke the revision between painting the mark and
+        // receiving the hotkey. Recheck the same field before opening it.
+        var last = currentParagraph ?? previousSnippetParagraph;
+        if (last is null || currentTarget is not { } target || target.Field != last.Field ||
+            !CanInspectTarget(target) || !NativeEditHost.IsActive(last))
+            return false;
+        pendingKeyboardReview = (target, last.NativeWindow, Stopwatch.GetTimestamp());
+        trace?.Policy("ReviewRefreshRequested");
+        focusMonitor.Invalidate();
+        return true;
     }
 
-    private void OpenRefreshedNotepadReview()
+    private void CancelKeyboardReviewOnFocusChange(FocusObservation observation)
     {
-        if (pendingNotepadReview is not { } pending)
+        if (pendingKeyboardReview is { } pending && (observation.Window != pending.Target.Field.Window ||
+            (observation.Paragraph is { } paragraph && paragraph.Field != pending.Target.Field) ||
+            !NativeEditHost.IsEditorActive(pending.Target.Field.Window, pending.Editor)))
+            pendingKeyboardReview = null;
+    }
+
+    private void OpenRefreshedKeyboardReview()
+    {
+        if (pendingKeyboardReview is not { } pending)
             return;
 
-        pendingNotepadReview = null;
+        pendingKeyboardReview = null;
         if (Stopwatch.GetElapsedTime(pending.Input) > TimeSpan.FromSeconds(2) ||
             currentParagraph is not { } paragraph || paragraph.Field != pending.Target.Field ||
             paragraph.NativeWindow != pending.Editor || !NativeEditHost.IsActive(paragraph))
             return;
 
         editedNotepadDocument = null;
-        TryOpenReview("Keyboard", input: pending.Input);
+        if (!TryOpenReview("Keyboard", input: pending.Input))
+            OpenLauncherHome(LauncherDestination.Suggestions);
     }
 
     private static string NotepadHistoryScope(PreferenceSnapshot settings) =>
@@ -168,7 +183,7 @@ public sealed partial class MainWindow
                     await Task.Delay(80);
                     document = await Task.Run(() => CurrentSwitch() ? NotepadDocument.Capture(marks.Origin, out _) : null);
                 }
-                if (!CurrentSwitch() || !CanInspectTarget(target) || reviewThread.IsApplyingSuggestion)
+                if (!CurrentSwitch() || !CanInspectTarget(target) || reviewDispatcher.IsApplyingSuggestion)
                     return;
                 if (document?.Matches(marks.Source) != true)
                 {
@@ -177,7 +192,7 @@ public sealed partial class MainWindow
                 }
 
                 bool retargeted = false;
-                await reviewThread.Run(card =>
+                await reviewDispatcher.Run(card =>
                 {
                     if (CurrentSwitch())
                         retargeted = card.TryRetargetNotepadPointer(document, hit.Span, hit.Anchor);

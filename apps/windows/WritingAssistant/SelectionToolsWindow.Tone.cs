@@ -1,5 +1,7 @@
-using System.Drawing;
-using System.Windows.Forms;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
 
@@ -7,26 +9,26 @@ namespace WritingAssistant;
 
 internal sealed partial class SelectionToolsWindow
 {
-    private readonly Panel tonePanel = new();
-    private readonly Label toneSummary = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-    private readonly Label toneTip = new() { Visible = false, BorderStyle = BorderStyle.FixedSingle, TextAlign = ContentAlignment.MiddleLeft };
-    private readonly Dictionary<TonePreset, CardButton> toneChoices = [];
-    private readonly Dictionary<ToneEmoji, Image> toneArtwork = [];
+    private readonly StackPanel tonePanel = new() { Spacing = 8 };
+    private readonly TextBlock toneSummary = WorkspaceLayout.Note("");
+    private readonly Dictionary<TonePreset, Button> toneChoices = [];
+    private readonly Dictionary<ToneEmoji, BitmapImage> toneArtwork = [];
     private TonePreset? selectedTone;
     private bool toneEnabled;
     private bool toneRequested;
     private CancellationTokenSource? toneCheck;
 
-    private CardButton ToneButton => actionButtons[SelectionAction.Tone];
+    private Button ToneButton => actionButtons[SelectionAction.Tone];
     private enum ToneEmoji { Speech, Urgent, Appreciative, Friendly, Professional, Direct, Neutral }
 
     private void InitializeToneControls()
     {
-        surface.Controls.Add(toneTip);
-        tonePanel.Controls.Add(toneSummary);
+        var tones = new ActionRow();
+        tonePanel.Children.Add(toneSummary);
+        tonePanel.Children.Add(tones);
         foreach (TonePreset preset in Enum.GetValues<TonePreset>())
         {
-            var option = Button(preset.ToString(), async () =>
+            var option = MakeButton(preset.ToString(), async () =>
             {
                 if (context is null || selectedAction != SelectionAction.Tone || applying)
                     return;
@@ -36,16 +38,8 @@ internal sealed partial class SelectionToolsWindow
                 await GeneratePreview();
             });
             toneChoices.Add(preset, option);
-            tonePanel.Controls.Add(option);
+            tones.Children.Add(option);
         }
-        ToneButton.MouseEnter += (_, _) => ShowToneTip();
-        ToneButton.MouseLeave += (_, _) => toneTip.Hide();
-        ToneButton.GotFocus += (_, _) =>
-        {
-            if (CardHasFocus)
-                ShowToneTip();
-        };
-        ToneButton.LostFocus += (_, _) => toneTip.Hide();
     }
 
     private void InitializeToneFeedback(bool enabled)
@@ -101,78 +95,32 @@ internal sealed partial class SelectionToolsWindow
         var pending = toneCheck;
         toneCheck = null;
         pending?.Cancel();
-        toneTip.Hide();
     }
 
     private void ShowToneFeedback(ToneEmoji? emoji, string label, string details)
     {
-        Image? art = LoadToneArtwork(emoji ?? ToneEmoji.Speech);
-        launcher.SetEmoji(emoji is null ? null : art);
-        launcher.AccessibleDescription = emoji is null ? "" : label;
-        ToneButton.SetEmoji(art);
-        ToneButton.AccessibleDescription = details;
-        toneTip.Text = details;
+        var art = LoadToneArtwork(emoji ?? ToneEmoji.Speech);
+        launcher.Content = emoji is null || art is null ? new FontIcon { Glyph = "\uE70D", FontSize = 12 } :
+            new Image { Source = art, Width = 18, Height = 18 };
+        AutomationProperties.SetHelpText(launcher, label);
+        var caption = new StackPanel { Spacing = 5, Orientation = Orientation.Horizontal };
+        if (art is not null) caption.Children.Add(new Image { Source = art, Width = 17, Height = 17 });
+        caption.Children.Add(new TextBlock { Text = "Tone" });
+        ToneButton.Content = caption;
+        AutomationProperties.SetHelpText(ToneButton, details);
+        ToolTipService.SetToolTip(ToneButton, new TextBlock { Text = details, MaxWidth = 280, TextWrapping = TextWrapping.Wrap });
         toneSummary.Text = label.Length == 0 ? details : label;
-        if (toneTip.Visible)
-            LayoutToneTip();
+        if (expanded) LayoutCard();
     }
 
-    private Image? LoadToneArtwork(ToneEmoji emoji)
+    private BitmapImage? LoadToneArtwork(ToneEmoji emoji)
     {
-        if (toneArtwork.TryGetValue(emoji, out var cached))
-            return cached;
+        if (toneArtwork.TryGetValue(emoji, out var cached)) return cached;
         using var stream = typeof(SelectionToolsWindow).Assembly.GetManifestResourceStream($"WritingAssistant.Assets.SelectionTone.{emoji}.png");
-        if (stream is null)
-            return null;
-        using var image = Image.FromStream(stream);
-        return toneArtwork[emoji] = new Bitmap(image);
-    }
-
-    private void ShowToneTip()
-    {
-        if (!expanded || more || toneTip.Text.Length == 0)
-            return;
-        LayoutToneTip();
-        toneTip.BringToFront();
-        toneTip.Show();
-    }
-
-    private void LayoutToneTip()
-    {
-        int margin = Px(12);
-        int width = Math.Max(1, Math.Min(Px(306), surface.Width - 2 * margin));
-        int left = Math.Clamp(actions.Left + ToneButton.Right - width, margin, Math.Max(margin, surface.Width - margin - width));
-        int top = actions.Bottom + Px(4);
-        toneTip.Padding = new Padding(Px(8), Px(5), Px(8), Px(5));
-        int height = TextRenderer.MeasureText(toneTip.Text, toneTip.Font, new Size(Math.Max(1, width - Px(20)), int.MaxValue),
-            TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
-        toneTip.SetBounds(left, top, width, Math.Max(1, Math.Min(height + Px(12), surface.Height - top - Px(3))));
-    }
-
-    private int LayoutTonePanel(int pad, int top, int width, int rowHeight)
-    {
-        toneSummary.SetBounds(0, 0, width, Px(23));
-        int gap = Px(5);
-        bool wrap = width < Px(326);
-        int[] weights = wrap ? [1, 1, 1, 1] : [105, 78, 67, 95];
-        int perRow = wrap ? 2 : toneChoices.Count;
-        int total = wrap ? 2 : weights.Sum();
-        int left = 0, weight = 0;
-        int y = toneSummary.Bottom + gap;
-        int i = 0;
-        foreach (var button in toneChoices.Values)
-        {
-            weight += weights[i];
-            int end = weight * (width + gap) / total;
-            button.SetBounds(left, y, Math.Max(1, end - left - gap), rowHeight);
-            left = end;
-            if (++i % perRow == 0)
-            {
-                y += rowHeight + gap;
-                left = weight = 0;
-            }
-        }
-        tonePanel.SetBounds(pad, top, width, y);
-        return tonePanel.Bottom + gap;
+        if (stream is null) return null;
+        using var source = stream.AsRandomAccessStream();
+        var image = new BitmapImage { DecodePixelWidth = 48 };
+        image.SetSource(source);
+        return toneArtwork[emoji] = image;
     }
 }

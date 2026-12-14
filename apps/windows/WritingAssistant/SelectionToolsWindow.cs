@@ -1,7 +1,17 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
-using System.Windows.Forms;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
+using static WritingAssistant.FloatingSurface;
+using Forms = System.Windows.Forms;
+using CreateParams = System.Windows.Forms.CreateParams;
+using Message = System.Windows.Forms.Message;
+using Point = System.Drawing.Point;
 using TypeOn.Inference;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
@@ -12,7 +22,7 @@ internal sealed record SelectionPreviewContext(RewriteSelection Source, bool Use
     Func<SelectionAction, WritingRequest, Action<string>?, CancellationToken, Task<WritingPreview>> Generate,
     Action<string> Trace);
 
-internal sealed partial class SelectionToolsWindow : Form
+internal sealed partial class SelectionToolsWindow : Forms.Form
 {
     private readonly Func<WritingSelectionAnchor, SelectionPreviewContext?> capture;
     private readonly Func<WritingSelectionAnchor, RewriteSelection?, CancellationToken, Task<SelectionTone?>> analyzeTone;
@@ -20,29 +30,28 @@ internal sealed partial class SelectionToolsWindow : Form
     private readonly Action<string, WritingSelectionAnchor>? trace;
     private readonly bool taskbarForQa;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 40 };
-    private readonly Panel surface = new();
-    private readonly Panel actions = new();
-    private readonly FlowLayoutPanel extras = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-    private readonly Panel footer = new();
-    private readonly List<CardButton> buttons = [];
-    private readonly Dictionary<SelectionAction, CardButton> actionButtons = new();
-    private readonly Dictionary<SelectionTab, CardButton> tabButtons = new();
-    private readonly ToolTip tabNames = new();
-    private readonly CardButton launcher;
-    private readonly CardButton moreButton;
-    private readonly CardButton close;
-    private readonly CardButton connect;
-    private readonly CardButton accept;
-    private readonly CardButton copy;
-    private readonly CardButton cancel;
-    private readonly SuccessLabel status = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-    private readonly Font cardFont = new("Segoe UI", 10);
-    private readonly Font modelFont = new("Segoe UI", 8);
-    private readonly Label previewModel = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleRight };
-    private readonly TextBox preview = new() { Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None,
-        AccessibleName = "Suggested text" };
-    private Point? previewPress;
-    private readonly ComboBox language = new() { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Translate into" };
+    private readonly FloatingSurface island;
+    private readonly Canvas canvas = new();
+    private readonly StackPanel body = new() { Spacing = 10, Padding = new Thickness(14) };
+    private readonly Border surface = new() { Style = WorkspaceLayout.Style("FloatingCard") };
+    private readonly ActionRow actions = new();
+    private readonly ActionRow extras = new();
+    private readonly ActionRow footer = new();
+    private readonly Dictionary<SelectionAction, Button> actionButtons = [];
+    private readonly Dictionary<SelectionTab, Button> tabButtons = [];
+    private readonly Button launcher, moreButton, close, connect, accept, copy, cancel;
+    private readonly TextBlock status = Label("SelectionStatus");
+    private readonly TextBlock previewModel = Label("SelectionModel");
+    private readonly TextBox preview = Identify(new TextBox
+    {
+        IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
+        AllowFocusOnInteraction = false, MaxHeight = 188, MinHeight = 50,
+    }, "SelectionPreview", "Suggested text");
+    private readonly ComboBox language = Identify(new ComboBox
+    {
+        Header = "Translate into", PlaceholderText = "Choose a language",
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+    }, "SelectionLanguage", "Translate into");
     private WritingSelectionAnchor? anchor;
     private SelectionPreviewContext? context;
     private CancellationTokenSource? request;
@@ -77,128 +86,109 @@ internal sealed partial class SelectionToolsWindow : Form
         this.trace = trace;
         Text = "TypeOn Selection Tools";
         AccessibleName = "TypeOn selection tools";
-        FormBorderStyle = FormBorderStyle.None;
-        StartPosition = FormStartPosition.Manual;
+        FormBorderStyle = Forms.FormBorderStyle.None;
+        StartPosition = Forms.FormStartPosition.Manual;
         ShowInTaskbar = taskbarForQa;
-        AutoScaleMode = AutoScaleMode.None;
-        DoubleBuffered = true;
-        Font = cardFont;
-        KeyPreview = true;
-        launcher = Button("", () => OpenActions("SelectionArrowClicked"), Glyph.Chevron);
-        launcher.AccessibleName = "Open writing tools for selection";
-        launcher.MouseEnter += (_, _) => OpenActions("SelectionArrowHovered");
-        moreButton = Button("More", () =>
+        AutoScaleMode = Forms.AutoScaleMode.None;
+        island = new FloatingSurface(this);
+        island.Root.Children.Add(canvas);
+        surface.Child = WorkspaceLayout.Scroll(body);
+        canvas.Children.Add(surface);
+        launcher = MakeButton("Open writing tools for selection", () => OpenActions("SelectionArrowClicked"));
+        launcher.Content = new FontIcon { Glyph = "\uE70D", FontSize = 12 };
+        launcher.MinHeight = launcher.MinWidth = 0;
+        launcher.Padding = new Thickness(0);
+        launcher.CornerRadius = new CornerRadius(20);
+        launcher.PointerEntered += (_, _) => OpenActions("SelectionArrowHovered");
+        canvas.Children.Add(launcher);
+
+        moreButton = MakeButton("More", () =>
         {
             more = !more;
-            toneTip.Hide();
             context?.Trace(more ? "SelectionMoreOpened" : "SelectionMoreClosed");
             LayoutCard();
-            if (more)
-                extras.AutoScrollPosition = Point.Empty;
+            if (more && CardHasFocus && extras.Children.FirstOrDefault() is Button first)
+                FloatingSurface.Focus(first);
         });
-        close = Button("", CloseDropdown, Glyph.Close);
-        close.AccessibleName = "Close writing tools";
-        Controls.Add(surface);
-        Controls.Add(launcher);
-        previewModel.Font = modelFont;
-        surface.Controls.AddRange([actions, extras, tonePanel, language, status, preview, previewModel, footer, headerRule, footerRule]);
-        actions.Controls.AddRange([moreButton, close, closeRule]);
+        close = MakeButton("Close writing tools", CloseDropdown);
+        close.Content = new FontIcon { Glyph = "\uE8BB", FontSize = 13 };
+        ToolTipService.SetToolTip(close, "Close writing tools (Esc)");
         foreach (var tab in SelectionTabs.Default)
-        {
-            var glyph = tab.Action switch
-            {
-                SelectionAction.Proofread => Glyph.Check,
-                SelectionAction.Shorten => Glyph.Shorten,
-                _ => Glyph.None,
-            };
-            actionButtons.Add(tab.Action, Button(tab.Name, async () => await SelectTab(tab), glyph));
-            if (LocalWriting.Supports(tab.Action))
-            {
-                var button = actionButtons[tab.Action];
-                button.QueryAccessibilityHelp += (_, args) => args.HelpString = button.AccessibleDescription;
-            }
-        }
+            actionButtons.Add(tab.Action, MakeButton(tab.Name, async () => await SelectTab(tab)));
+
         InitializeToneControls();
-        language.Items.AddRange(WritingLanguages.Translation.Select(entry => entry.Label).ToArray());
-        language.SelectionChangeCommitted += async (_, _) =>
+        language.ItemsSource = WritingLanguages.Translation.Select(entry => entry.Label).ToArray();
+        language.SelectionChanged += async (_, _) =>
         {
-            if (selectedAction != SelectionAction.Translate || context is null || applying)
-                return;
+            if (language.SelectedIndex < 0 || selectedAction != SelectionAction.Translate || context is null || applying) return;
             context.Trace("SelectionLanguageSelected");
             await GeneratePreview();
         };
-        connect = Button("Connect ChatGPT", () =>
+        connect = MakeButton("Connect ChatGPT", () =>
         {
             CloseDropdown();
             this.openConnections();
         });
-        accept = Button("Accept", async () => await AcceptPreview());
-        preview.MouseDown += (_, args) => previewPress = args.Button == MouseButtons.Left ? args.Location : null;
-        preview.MouseUp += async (_, args) =>
+        accept = MakeButton("Accept", async () => await AcceptPreview());
+        preview.AddHandler(UIElement.TappedEvent, new TappedEventHandler(async (_, args) =>
         {
-            var press = previewPress;
-            previewPress = null;
-            if (context?.Source.Snapshot.UsesComposerPaste != true && args.Button == MouseButtons.Left &&
-                press is { } start && accept.Enabled &&
-                preview.ClientRectangle.Contains(args.Location) && preview.SelectionLength == 0 &&
-                new Rectangle(start.X - Px(4), start.Y - Px(4), Px(8), Px(8)).Contains(args.Location))
-                await AcceptPreview();
-        };
-        copy = Button("Copy", CopyPreview, Glyph.Copy);
-        cancel = Button("Cancel", () =>
+            if (context?.Source.Snapshot.UsesComposerPaste == true || preview.SelectionLength != 0 ||
+                accept.Visibility != Visibility.Visible || !accept.IsEnabled) return;
+            args.Handled = true;
+            await AcceptPreview();
+        }), true);
+        copy = MakeButton("Copy", CopyPreview);
+        cancel = MakeButton("Cancel", () =>
         {
             StopRequest();
             SetResult(null, "Request cancelled.");
         });
-        footer.Controls.AddRange([connect, accept, copy, cancel]);
+        foreach (var button in new[] { copy, connect, cancel, accept }) footer.Children.Add(button);
+        footer.HorizontalAlignment = HorizontalAlignment.Right;
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        foreach (var element in new FrameworkElement[] { actions, extras, tonePanel, language, status, preview, previewModel, footer })
+            body.Children.Add(element);
         timer.Tick += (_, _) => UpdateVisibility();
-        KeyDown += (_, args) =>
+        island.Root.KeyDown += (_, args) =>
         {
-            if (args.KeyCode != Keys.Escape || applying)
-                return;
-            args.Handled = args.SuppressKeyPress = true;
+            if (args.Key != VirtualKey.Escape || applying) return;
+            args.Handled = true;
             CloseDropdown();
         };
-
         SetTabs(initialTabs);
+    }
+
+    private static Button MakeButton(string label, Action invoke)
+    {
+        var button = new Button { Content = label, Padding = new Thickness(10, 6, 10, 6),
+            CornerRadius = new CornerRadius(8), AllowFocusOnInteraction = false };
+        AutomationProperties.SetName(button, label);
+        button.Click += (_, _) => invoke();
+        return button;
     }
 
     internal void SetTabs(IReadOnlyList<SelectionTab> configured)
     {
         Dismiss();
         anchor = null;
-        foreach (var (tab, button) in tabButtons)
-        {
-            if (tab.Action != SelectionAction.Custom)
-                continue;
-            tabNames.SetToolTip(button, null);
-            buttons.Remove(button);
-            button.Dispose();
-        }
         tabButtons.Clear();
-        extras.Controls.Clear();
+        actions.Children.Clear();
+        extras.Children.Clear();
         tabs = configured;
         selectedTab = tabs[0];
         for (int i = 0; i < tabs.Count; i++)
         {
             var tab = tabs[i];
             var button = tab.Action == SelectionAction.Custom ?
-                Button(tab.Name, async () => await SelectTab(tab)) : actionButtons[tab.Action];
+                MakeButton(tab.Name, async () => await SelectTab(tab)) : actionButtons[tab.Action];
             if (tab.Action == SelectionAction.Custom)
-                tabNames.SetToolTip(button, tab.Name);
-            button.Margin = Padding.Empty;
-            button.TabIndex = i;
-            if (i < SelectionTabs.VisibleCount)
-                actions.Controls.Add(button);
-            else
-            {
-                extras.Controls.Add(button);
-                extras.Controls.SetChildIndex(button, i - SelectionTabs.VisibleCount);
-            }
+                ToolTipService.SetToolTip(button, tab.Name);
+            (i < SelectionTabs.VisibleCount ? actions : extras).Children.Add(button);
             tabButtons.Add(tab, button);
         }
-        moreButton.TabIndex = SelectionTabs.VisibleCount;
-        close.TabIndex = SelectionTabs.VisibleCount + 1;
+        actions.Children.Add(moreButton);
+        actions.Children.Add(close);
+        moreButton.Visibility = Display(extras.Children.Count > 0);
         SetTheme(dark);
     }
 
@@ -207,7 +197,6 @@ internal sealed partial class SelectionToolsWindow : Form
         if (applying)
             return;
         more = false;
-        toneTip.Hide();
         bool switched = tab != selectedTab;
         if (!switched && (selectedAction == SelectionAction.Tone || request is not null || replacement is not null || positive))
         {
@@ -265,7 +254,7 @@ internal sealed partial class SelectionToolsWindow : Form
         public uint Flags;
     }
 
-    private bool CardHasFocus => IsHandleCreated && GetForegroundWindow() == Handle;
+    private bool CardHasFocus => IsHandleCreated && NativeEditHost.IsReviewForeground(Handle);
     private bool RestoringEditor => restoringAt != 0 && Stopwatch.GetElapsedTime(restoringAt) < TimeSpan.FromMilliseconds(900);
     private void PrepareAction()
     {
@@ -358,7 +347,11 @@ internal sealed partial class SelectionToolsWindow : Form
         Reveal();
         timer.Start();
         SetForegroundWindow(Handle);
-        tabButtons[tabs[0]].Focus();
+        if (CardHasFocus)
+        {
+            island.Enter();
+            FloatingSurface.Focus(tabButtons[tabs[0]]);
+        }
         return true;
     }
 
@@ -385,8 +378,8 @@ internal sealed partial class SelectionToolsWindow : Form
                 _ when action == SelectionAction.Proofread => "Check spelling, grammar and punctuation on this device.",
                 _ => "Preview corrections and clarity suggestions on this device.",
             };
-            button.AccessibleDescription = hint;
-            tabNames.SetToolTip(button, hint);
+            AutomationProperties.SetHelpText(button, hint);
+            ToolTipService.SetToolTip(button, hint);
         }
         if (context is { } active)
         {
@@ -480,7 +473,7 @@ internal sealed partial class SelectionToolsWindow : Form
                 LayoutCard();
                 if (completed is not null)
                 {
-                    preview.Update();
+                    preview.UpdateLayout();
                     active.Trace(completed);
                 }
             }
@@ -497,10 +490,10 @@ internal sealed partial class SelectionToolsWindow : Form
             preview.Text = text.ReplaceLineEndings(Environment.NewLine);
             if (first)
             {
-                preview.ShortcutsEnabled = false;
+                preview.IsEnabled = false;
                 status.Text = "Preview in progress…";
                 LayoutCard();
-                preview.Update();
+                preview.UpdateLayout();
                 active.Trace($"Selection{action}FirstText");
             }
             else
@@ -575,22 +568,14 @@ internal sealed partial class SelectionToolsWindow : Form
     {
         replacement = text;
         receivingText = false;
-        preview.ShortcutsEnabled = true;
+        preview.IsEnabled = true;
         preview.Text = (text ?? "").ReplaceLineEndings(Environment.NewLine);
         status.Text = message;
         positive = success;
         previewModel.Text = model ?? "";
-        previewModel.AccessibleName = model is null ? "" : $"Model used {model}";
+        AutomationProperties.SetName(previewModel, model is null ? "" : $"Model used {model}");
         needsConnection = connectRequired;
         LayoutCard();
-    }
-
-    private CardButton Button(string label, Action invoke, Glyph glyph = Glyph.None)
-    {
-        var button = new CardButton(label, glyph);
-        button.Click += (_, _) => invoke();
-        buttons.Add(button);
-        return button;
     }
 
     private void StopRequest()
@@ -618,12 +603,11 @@ internal sealed partial class SelectionToolsWindow : Form
         expanded = more = false;
         StopToneFeedback();
         pointerInsideCard = false;
-        previewPress = null;
         restoringAt = 0;
         context = null;
         replacement = null;
         receivingText = false;
-        preview.Clear();
+        preview.Text = "";
         StopRequest();
         edit?.Revoke();
         watch?.Dispose();
@@ -642,11 +626,11 @@ internal sealed partial class SelectionToolsWindow : Form
         }
         if (Visible)
         {
-            if (GetAsyncKeyState(0x1b) != 0)
+            if (GetAsyncKeyState(0x1b) != 0 && !language.IsDropDownOpen)
                 CloseDropdown();
             if (trace is { } report && expanded && Visible)
             {
-                bool inside = card.Contains(PointToClient(Cursor.Position));
+                bool inside = card.Contains(PointToClient(Forms.Cursor.Position));
                 if (inside != pointerInsideCard)
                 {
                     pointerInsideCard = inside;
@@ -655,7 +639,7 @@ internal sealed partial class SelectionToolsWindow : Form
             }
             return;
         }
-        if (dismissed || Control.MouseButtons != MouseButtons.None ||
+        if (dismissed || Forms.Control.MouseButtons != Forms.MouseButtons.None ||
             Stopwatch.GetElapsedTime(changedAt) < TimeSpan.FromMilliseconds(160))
             return;
         Point reference = new(live.FirstLine.Left + live.FirstLine.Width / 2, live.FirstLine.Top + live.FirstLine.Height / 2);
@@ -685,17 +669,9 @@ internal sealed partial class SelectionToolsWindow : Form
             edit?.Revoke();
             watch?.Dispose();
             timer.Dispose();
-            tabNames.Dispose();
+            island?.Dispose();
         }
         base.Dispose(disposing);
-        if (disposing)
-        {
-            foreach (var image in toneArtwork.Values)
-                image.Dispose();
-            toneArtwork.Clear();
-            cardFont.Dispose();
-            modelFont.Dispose();
-        }
     }
 
     [DllImport("user32.dll", ExactSpelling = true)] private static extern nint GetForegroundWindow();

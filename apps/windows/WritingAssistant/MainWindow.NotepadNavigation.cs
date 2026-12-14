@@ -25,7 +25,7 @@ public sealed partial class MainWindow
 
         pendingInlineShortcut = null;
         pendingDocumentShortcut = null;
-        pendingNotepadReview = null;
+        pendingKeyboardReview = null;
         long request = notepadJumpRequest;
         var editor = NativeEditHost.GetFocusedNotepadEditor();
         if (editor is null && reviewedParagraph is { NotepadCaret: not null } reviewed)
@@ -35,7 +35,7 @@ public sealed partial class MainWindow
                 return;
 
             bool returned = false;
-            await reviewThread.Run(card => returned = card.TryReturnFromInline(reviewed));
+            await reviewDispatcher.Run(card => returned = card.TryReturnFromInline(reviewed));
             if (!returned || !await Task.Run(() => NativeEditHost.WaitForNotepadEditorFocus(reviewed)))
                 return;
             editor = (reviewed.Field.Window, reviewed.NativeWindow);

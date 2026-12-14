@@ -20,7 +20,7 @@ public sealed partial class MainWindow
 
         // Refresh even if the provider hasn't reported the last caret movement or native Undo yet.
         pendingDocumentShortcut = null;
-        pendingNotepadReview = null;
+        pendingKeyboardReview = null;
         pendingInlineShortcut = new(focused.Window, focused.Editor, NativeEditHost.CaptureNotepadCaret(focused.Window, focused.Editor),
             Stopwatch.GetTimestamp());
         focusMonitor.Invalidate();

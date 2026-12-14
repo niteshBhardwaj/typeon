@@ -1,4 +1,5 @@
-param([Parameter(Mandatory)][string]$OutputDirectory)
+param([Parameter(Mandatory)][string]$OutputDirectory,
+    [ValidateSet('System','Dark','Light')][string]$Theme = 'System')
 
 # Windows PowerShell 5.1. Drive only a disposable TypeOn instance and its native test editor.
 $ErrorActionPreference = 'Stop'
@@ -11,6 +12,8 @@ if (Get-Process WritingAssistant,WritingAssistant.TestEditor -ErrorAction Silent
 }
 $folder = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
 $trace = Join-Path $folder 'focus.tsv'
+$profilePath = (New-Item -ItemType Directory -Path (Join-Path $folder 'profile')).FullName
+@{ mode = $Theme } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'appearance.json') -Encoding ascii
 $options = @('--qa-test-editor-only', ('"--preferences-dir=' + $folder + '\profile"'),
     ('"--exclusions-file=' + $folder + '\exclusions.json"'), ('"--focus-trace=' + $trace + '"'))
 $assistant = $fixture = $null
@@ -57,6 +60,12 @@ try {
         $choice = Wait-InlineResult "replacement for $original" { Find-OwnedElement $assistant "Replace with $replacement" }
         $button = if ($index -eq 1) { $choice } else { Find-OwnedElement $assistant 'Accept replacement' }
         if (!$button) { throw 'The inline popup has no editable replacement.' }
+        if ($index -eq 0) {
+            Invoke-TestButton (Wait-InlineResult 'inline explanation' { Find-OwnedElement $assistant 'Explain this fix' })
+            Invoke-TestButton (Wait-InlineResult 'collapse inline explanation' { Find-OwnedElement $assistant 'Hide explanation' })
+            $button = Wait-InlineResult 'accept after explanation' { Find-OwnedElement $assistant 'Accept replacement' }
+            Write-Output 'Passed inline explanation and collapse without moving editor focus.'
+        }
         Invoke-TestButton $button
         $expected = $text.Replace($original, $replacement)
         Wait-InlineResult 'exact correction' { $value.Current.Value -ceq $expected } | Out-Null
@@ -76,6 +85,15 @@ try {
         $expected = $actions[$action]
         [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $start, $text.Length)
         Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+        if ($action -eq 'Improve') {
+            Wait-InlineResult 'available tone presets' { Find-OwnedElement $assistant 'Diplomatic' } | Out-Null
+            Invoke-TestButton (Wait-InlineResult 'translation tab' { Find-OwnedElement $assistant 'Translate' })
+            Wait-InlineResult 'offline translation prompt' { Find-OwnedElement $assistant 'Connect ChatGPT' } | Out-Null
+            if ((Find-OwnedElement $assistant 'Accept') -or $value.Current.Value -cne $text) {
+                throw 'Offline translation offered an edit or changed the draft.'
+            }
+            Write-Output 'Passed tone choices and offline translation prompt without editing or connecting.'
+        }
         Invoke-LocalSelectionAction $action
         Wait-InlineResult "exact $action preview" {
             $preview = Find-OwnedElement $assistant 'Suggested text' -Edit
@@ -88,6 +106,28 @@ try {
         Write-Output "Passed selection arrow, $action, exact preview, replacement, preserved prefix and one Undo."
     }
 
+    # Ctrl+Shift+F9 should move keyboard focus into the selection island.
+    Add-Type -AssemblyName System.Windows.Forms
+    [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $start, $text.Length)
+    Wait-InlineResult 'arrow for keyboard selection' { Find-OwnedElement $assistant 'Open writing tools for selection' } | Out-Null
+    if (![Windows.Automation.Automation]::Compare($field, [Windows.Automation.AutomationElement]::FocusedElement)) {
+        throw 'The fixture lost focus before the selection shortcut.'
+    }
+    [Windows.Forms.SendKeys]::SendWait('^+{F9}')
+    Wait-InlineResult 'keyboard focus on Tone' {
+        $tone = Find-OwnedElement $assistant 'Tone'
+        $tone -and $tone.Current.HasKeyboardFocus
+    } | Out-Null
+    [Windows.Forms.SendKeys]::SendWait('{TAB}')
+    Wait-InlineResult 'keyboard focus on Improve' {
+        $improve = Find-OwnedElement $assistant 'Improve'
+        $improve -and $improve.Current.HasKeyboardFocus
+    } | Out-Null
+    [Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Wait-InlineResult 'Escape returning to the original draft' { $field.Current.HasKeyboardFocus } | Out-Null
+    if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Keyboard preview changed a draft.' }
+    Write-Output 'Passed selection keyboard shortcut, Tab and Escape with both drafts intact.'
+
     # With a caret and no selection the launcher should preview the full paragraph.
     [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $start, $start)
     $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
@@ -95,7 +135,37 @@ try {
         [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner) |
             Where-Object { $_.Current.Name -like 'TypeOn Floating Launcher*3 suggestions*' } | Select-Object -First 1
     }
+    # Drag only the disposable launcher and stay inside its bounds. Always release the mouse.
+    $at = $launcher.Current.BoundingRectangle
+    $point = New-Object InlineProbe+Point
+    $point.X = $at.Left + $at.Width / 2
+    $point.Y = $at.Top + $at.Height / 2
+    $window = [IntPtr]$launcher.Current.NativeWindowHandle
+    Wait-InlineResult 'uncovered launcher center' {
+        [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($point), 2) -eq $window
+    } | Out-Null
+    [InlineProbe]::DragLauncher($fixture.Id, $assistant.Id, $window, $point)
+    Wait-InlineResult 'new launcher position' {
+        $moved = $launcher.Current.BoundingRectangle
+        $moved.Left -eq $at.Left -and $moved.Top -gt ($at.Top + 10) -and $field.Current.HasKeyboardFocus
+    } | Out-Null
+    Write-Output 'Passed launcher drag along the screen edge without moving focus.'
     Invoke-TestLauncher $launcher
+    foreach ($category in 'Spelling','Conciseness','Grammar','All') {
+        $count = if ($category -eq 'All') { 3 } else { 1 }
+        $name = "$category ($count)"
+        Invoke-PanelButton $name
+        Wait-InlineResult "selected $category category" {
+            $chip = Find-OwnedElement $assistant $name
+            $chip -and $chip.Current.ItemStatus -eq 'Selected category'
+        } | Out-Null
+    }
+    Invoke-PanelButton 'Explain this fix'
+    Invoke-PanelButton 'Hide explanation'
+    Invoke-PanelButton 'More actions'
+    Invoke-PanelButton 'Fewer actions'
+    if ($value.Current.Value -cne $text) { throw 'Browsing the review changed the draft.' }
+    Write-Output 'Passed category filters, explanations and additional actions without editing.'
     Invoke-PanelButton 'Improve writing'
     Invoke-PanelButton 'Preview local fixes'
     $full = $text.Substring(0, $start) + $improved

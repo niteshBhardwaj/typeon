@@ -39,6 +39,7 @@ internal sealed class LauncherChrome
     ];
 
     internal Grid Root { get; } = new();
+    internal Grid Review { get; } = new();
     internal Grid Workspace { get; } = new();
     internal LauncherNavigation Navigation { get; }
     private readonly Dictionary<LauncherDestination, (Button Button, TextBlock Label, Border Marker)> links = [];
@@ -219,12 +220,13 @@ internal sealed class LauncherChrome
         grid.Children.Add(canvas);
         canvas.Children.Add(new Border { Style = WorkspaceLayout.Style("ShellCanvasStyle") });
         canvas.Children.Add(Workspace);
+        canvas.Children.Add(Review);
         // Constrain scroll viewers and their popups to the island's viewport.
         // A long menu item can otherwise widen a page past the visible edge.
         canvas.SizeChanged += (_, args) =>
         {
-            Workspace.MaxWidth = args.NewSize.Width;
-            Workspace.MaxHeight = args.NewSize.Height;
+            Review.MaxWidth = Workspace.MaxWidth = args.NewSize.Width;
+            Review.MaxHeight = Workspace.MaxHeight = args.NewSize.Height;
         };
         canvas.Children.Add(empty);
         empty.Children.Add(new FontIcon { Glyph = "\uE9D5", FontSize = 30, Style = WorkspaceLayout.Style("AccentGlyphStyle") });
@@ -282,6 +284,7 @@ internal sealed class LauncherChrome
         Navigation.Current = page;
         message.Text = notice;
         empty.Visibility = page == LauncherDestination.Suggestions && !hasReview ? Visibility.Visible : Visibility.Collapsed;
+        Review.Visibility = FloatingSurface.Display(page == LauncherDestination.Suggestions && hasReview);
         Workspace.Visibility = page is null or LauncherDestination.Suggestions ? Visibility.Collapsed : Visibility.Visible;
     }
 

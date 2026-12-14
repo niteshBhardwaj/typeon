@@ -1,118 +1,128 @@
-using System.Drawing;
-using System.Windows.Forms;
-using System.Windows.Forms.Automation;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 using WritingAssistant.Engine;
+using static WritingAssistant.FloatingSurface;
+using MoveFocus = WritingAssistant.FloatingSurface;
+using Forms = System.Windows.Forms;
 
 namespace WritingAssistant;
 
-internal sealed partial class ReviewWindow : Form
+internal sealed partial class ReviewWindow
 {
-    private readonly FlowLayoutPanel ReviewSurface = new()
+    private FloatingSurface surface = null!;
+    private readonly StackPanel reviewPage = new() { Spacing = 12, Padding = new Thickness(18) };
+    private ScrollViewer ReviewSurface = null!;
+    private readonly ComboBox Occurrences = Picker("Occurrences", "Suggestion");
+    private readonly ListView DocumentOccurrences = Identify(new ListView
     {
-        Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false,
-        AccessibleName = "Suggestion review", TabStop = false,
-    };
-    private readonly ComboBox Occurrences = CreateCombo("Occurrences", "Suggestion");
-    private readonly ListBox DocumentOccurrences = new()
-    {
-        Name = "DocumentOccurrences", AccessibleName = "Document suggestions", IntegralHeight = false,
-        HorizontalScrollbar = true, Visible = false,
-    };
-    private readonly Label DocumentScope = CreateLabel("DocumentScope");
-    private readonly FlowLayoutPanel DocumentFilterGroup = VerticalGroup();
-    private readonly Label DocumentFilterLabel = CreateLabel("DocumentFilterLabel", "Filter by category");
-    private readonly ComboBox DocumentFilter = CreateCombo("DocumentFilter", "Filter suggestions by category");
-    private readonly ComboBox Alternatives = CreateCombo("Alternatives", "Replacement");
-    private readonly Label CategoryLabel = CreateLabel("CategoryLabel");
-    private readonly Label Change = CreateLabel("Change");
-    private readonly FlowLayoutPanel Preview = VerticalGroup();
-    private readonly FlowLayoutPanel ExtraActions = VerticalGroup();
-    private readonly Label Explanation = CreateLabel("Explanation");
-    private readonly Label ToneDetails = CreateLabel("ToneDetails");
-    private readonly Label ImpactDetails = CreateLabel("ImpactDetails");
-    private readonly Label ReviewStatus = CreateLabel("ReviewStatus");
-    private readonly Button Primary = CreateButton("Primary", "Accept");
-    private readonly Button AcceptAll = CreateButton("AcceptAll", "Accept all");
-    private readonly Button Dismiss = CreateButton("Dismiss", "Dismiss");
-    private readonly Button DismissAll = CreateButton("DismissAll", "Dismiss all");
-    private readonly Button UndoDismissAll = CreateButton("UndoDismissAll", "Undo dismiss");
-    private readonly Button MoreActions = CreateButton("MoreActions", "More actions");
-    private readonly Button ExplainFix = CreateButton("ExplainFix", "Explain this fix");
-    private readonly Button Improve = CreateButton("ImproveWriting", "Improve writing");
-    private readonly Button ReviewDocument = CreateButton("ReviewDocument", "Review document");
-    private readonly Button JumpToText = CreateButton("JumpToText", "Go to text");
-    private readonly Button AddWord = CreateButton("AddWord", "Add to personal dictionary");
-    private readonly Button Rewrite = CreateButton("Rewrite", "Rewrite paragraph…");
-    private readonly Button Chat = CreateButton("Chat", "Open chat…");
-    private readonly Button Pause = CreateButton("Pause", "Pause for one hour");
-    private readonly Button ExcludeApp = CreateButton("ExcludeApp", "Exclude this app");
-    private readonly Label occurrencesLabel = CreateLabel("SuggestionLabel", "Suggestion");
-    private readonly Label alternativesLabel = CreateLabel("ReplacementLabel", "Replacement");
-    private readonly Label keyboardHint = CreateLabel("KeyboardHint");
-    private Font? headingFont;
-    private Font? previewFont;
-    private FormBorderStyle reviewBorderStyle;
-    private (int Width, uint Dpi, bool Launcher) fitted;
+        SelectionMode = ListViewSelectionMode.Single, SingleSelectionFollowsFocus = true,
+        ItemTemplate = (DataTemplate)Application.Current.Resources["ReviewRowTemplate"],
+        ItemContainerTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection(),
+        MaxHeight = 215, CornerRadius = new CornerRadius(10),
+    }, "DocumentOccurrences", "Writing suggestions");
+
+    private readonly TextBlock DocumentScope = Label("DocumentScope");
+    private readonly ComboBox DocumentFilter = Picker("DocumentFilter", "Filter suggestions by category");
+    private readonly ComboBox Alternatives = Picker("Alternatives", "Replacement");
+    private readonly TextBlock CategoryLabel = Identify(new TextBlock { Style = WorkspaceLayout.Style("EyebrowStyle") }, "CategoryLabel");
+    private readonly TextBlock Change = Identify(new TextBlock { TextWrapping = TextWrapping.Wrap,
+        FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }, "Change");
+    private readonly TextBlock popupOriginal = Identify(new TextBlock { TextWrapping = TextWrapping.Wrap,
+        TextDecorations = Windows.UI.Text.TextDecorations.Strikethrough }, "PopupOriginal");
+    private readonly TextBlock suggestionPosition = Label("SuggestionPosition");
+    private readonly TextBlock suggestionContext = Label("SuggestionContext");
+    private Border Preview = null!;
+    private readonly StackPanel ExtraActions = new() { Spacing = 8 };
+    private readonly TextBlock Explanation = Label("Explanation");
+    private readonly TextBlock ToneDetails = Label("ToneDetails");
+    private readonly TextBlock ImpactDetails = Label("ImpactDetails");
+    private readonly TextBlock ReviewStatus = Label("ReviewStatus");
+    private readonly TextBlock occurrencesLabel = Label("SuggestionLabel");
+    private readonly TextBlock keyboardHint = Label("KeyboardHint");
+    private readonly ActionRow suggestionChips = new();
+    private readonly Button Primary = ActionButton("Primary", "Accept", true);
+    private readonly Button AcceptAll = ActionButton("AcceptAll", "Accept all");
+    private readonly Button Dismiss = ActionButton("Dismiss", "Dismiss");
+    private readonly Button DismissAll = ActionButton("DismissAll", "Dismiss all");
+    private readonly Button UndoDismissAll = ActionButton("UndoDismissAll", "Undo dismiss");
+    private readonly Button MoreActions = ActionButton("MoreActions", "More actions");
+    private readonly Button ExplainFix = ActionButton("ExplainFix", "Explain this fix");
+    private readonly Button Improve = ActionButton("ImproveWriting", "Improve writing");
+    private readonly Button ReviewDocument = ActionButton("ReviewDocument", "Review document");
+    private readonly Button JumpToText = ActionButton("JumpToText", "Go to text");
+    private readonly Button AddWord = ActionButton("AddWord", "Add to personal dictionary");
+    private readonly Button Rewrite = ActionButton("Rewrite", "Rewrite paragraph…");
+    private readonly Button Chat = ActionButton("Chat", "Open chat…");
+    private readonly Button Pause = ActionButton("Pause", "Pause for one hour");
+    private readonly Button ExcludeApp = ActionButton("ExcludeApp", "Exclude this app");
     private bool explanationExpanded;
+    private bool reviewDark;
+    private bool updatingChoices;
 
     protected override bool ShowWithoutActivation => showWithoutActivating || pointerInline;
 
-    private void InitializeControls(bool taskbarForQa)
+    private static ComboBox Picker(string id, string name) =>
+        Identify(new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Header = name }, id, name);
+
+    private void InitializeControls(bool taskbarForQa, bool launcher)
     {
         Text = "TypeOn Review";
-        // Keep a selectable caption in desktop QA. The normal card is a clean, borderless surface.
-        FormBorderStyle = reviewBorderStyle = taskbarForQa ? FormBorderStyle.FixedSingle : FormBorderStyle.None;
-        StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None;
+        FormBorderStyle = taskbarForQa ? Forms.FormBorderStyle.FixedSingle : Forms.FormBorderStyle.None;
+        StartPosition = Forms.FormStartPosition.Manual;
+        AutoScaleMode = Forms.AutoScaleMode.None;
         ShowInTaskbar = taskbarForQa;
         TopMost = true;
         MinimizeBox = MaximizeBox = false;
-        Font = SystemFonts.MessageBoxFont!;
-        ReviewSurface.Paint += PaintReviewSurface;
-        Controls.Add(ReviewSurface);
+        surface = new FloatingSurface(this);
+        ReviewSurface = WorkspaceLayout.Scroll(reviewPage);
+        AutomationProperties.SetName(ReviewSurface, "Suggestion review");
+        var canvas = new Border { Style = WorkspaceLayout.Style("ShellCanvasStyle") };
+        surface.Root.Children.Add(canvas);
+        surface.Root.Children.Add(ReviewSurface);
         InitializeInlineControls();
-        var actions = suggestionActions = ButtonRow(Primary, AcceptAll, Dismiss, MoreActions);
-        actions.AccessibleName = "Suggestion actions";
-        var writing = ButtonRow(Rewrite, Chat);
-        var settings = ButtonRow(Pause, ExcludeApp);
-        DocumentFilterGroup.AccessibleName = "Suggestion filter";
-        DocumentFilterGroup.Controls.AddRange([DocumentFilterLabel, DocumentFilter]);
-        DocumentFilterGroup.Visible = false;
-        Preview.Controls.AddRange([popupOriginalLabel, popupOriginal, popupReplacementLabel, Change]);
-        InitializeSuggestionLayout();
-        popupOriginalLabel.Visible = popupOriginal.Visible = popupReplacementLabel.Visible = false;
-        ExtraActions.Controls.AddRange([JumpToText, ReviewDocument, DismissAll, AddWord, writing, settings]);
-        ReviewSurface.Controls.AddRange([occurrencesLabel, DocumentScope, DocumentFilterGroup, DocumentOccurrences, Occurrences, CategoryLabel, Preview,
-            alternativesLabel, Alternatives, ReviewStatus, UndoDismissAll, actions, Improve, ExplainFix,
-            Explanation, ToneDetails, ImpactDetails, ExtraActions, keyboardHint]);
-        DocumentFilterGroup.TabIndex = 0;
-        Occurrences.TabIndex = DocumentOccurrences.TabIndex = 1;
-        Alternatives.TabIndex = 2;
-        UndoDismissAll.TabIndex = 3;
-        actions.TabIndex = 4;
-        Improve.TabIndex = 5;
-        ExplainFix.TabIndex = 6;
-        ExtraActions.TabIndex = 7;
-        JumpToText.TabIndex = ReviewDocument.TabIndex = 2;
-        DismissAll.TabIndex = 3;
-        AddWord.TabIndex = 4;
-        writing.TabIndex = 5;
-        settings.TabIndex = 6;
-        Occurrences.SelectedIndexChanged += (_, _) => SelectSuggestion();
-        DocumentOccurrences.SelectedIndexChanged += (_, _) => SelectSuggestion();
-        DocumentOccurrences.DrawItem += DrawLauncherSuggestion;
-        DocumentFilter.Items.AddRange(Enum.GetValues<DocumentSuggestionFilter>()
-            .Select(filter => filter == DocumentSuggestionFilter.All ? "All suggestions" : filter.ToString()).ToArray());
-        DocumentFilter.SelectedIndexChanged += (_, _) => ChangeDocumentFilter();
-        Alternatives.SelectedIndexChanged += (_, _) => SelectReplacement();
-        Alternatives.DropDown += (_, _) => trace?.Invoke("ReviewAlternativesOpened");
+        var title = WorkspaceLayout.Heading("Suggestions");
+        var close = ActionButton("CloseReview", "Close");
+        close.Click += (_, _) => CloseCard(restoreEditor: true);
+        close.Visibility = Display(!launcher);
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition());
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(title);
+        Grid.SetColumn(close, 1);
+        header.Children.Add(close);
+        DocumentFilter.ItemsSource = Enum.GetValues<DocumentSuggestionFilter>()
+            .Select(filter => filter == DocumentSuggestionFilter.All ? "All suggestions" : filter.ToString()).ToArray();
+        Preview = WorkspaceLayout.Card(null, WorkspaceLayout.Actions(CategoryLabel, suggestionPosition), popupOriginal,
+            Change, suggestionContext, Alternatives, WorkspaceLayout.Actions(Primary, AcceptAll, Dismiss, ExplainFix),
+            Explanation);
+        ExtraActions.Children.Add(WorkspaceLayout.Actions(JumpToText, ReviewDocument, DismissAll, AddWord));
+        ExtraActions.Children.Add(WorkspaceLayout.Actions(Rewrite, Chat, Pause, ExcludeApp));
+        foreach (var element in new FrameworkElement[] { header, WorkspaceLayout.Actions(occurrencesLabel, DocumentScope),
+            DocumentFilter, suggestionChips, DocumentOccurrences, Occurrences, Preview, ReviewStatus, UndoDismissAll,
+            WorkspaceLayout.Actions(Improve, MoreActions), ExtraActions, ToneDetails, ImpactDetails, keyboardHint })
+            reviewPage.Children.Add(element);
+        foreach (var label in new[] { DocumentScope, ReviewStatus, suggestionPosition, suggestionContext })
+            WorkspaceLayout.CollapseWhenEmpty(label);
+        AutomationProperties.SetLiveSetting(ReviewStatus, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(Change, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(occurrencesLabel, AutomationLiveSetting.Polite);
+        ReviewStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => UpdateInlineStatus());
+        Occurrences.SelectionChanged += (_, _) => SelectSuggestion();
+        DocumentOccurrences.SelectionChanged += (_, _) => SelectSuggestion();
+        DocumentFilter.SelectionChanged += (_, _) => ChangeDocumentFilter();
+        Alternatives.SelectionChanged += (_, _) => { if (!updatingChoices) SelectReplacement(); };
+        Alternatives.DropDownOpened += (_, _) => trace?.Invoke("ReviewAlternativesOpened");
         Alternatives.DropDownClosed += (_, _) => trace?.Invoke("ReviewAlternativesClosed");
         Primary.Click += (_, _) => AcceptReview();
         AcceptAll.Click += (_, _) => AcceptDocumentSuggestions();
         Dismiss.Click += (_, _) => DismissReview();
         DismissAll.Click += (_, _) => DismissDocumentSuggestions(visibleDocumentSuggestions, allVisible: true);
         UndoDismissAll.Click += (_, _) => UndoDocumentDismissAll();
-        MoreActions.Click += (_, _) => SetExtraActions(!ExtraActions.Visible);
+        MoreActions.Click += (_, _) => SetExtraActions(ExtraActions.Visibility != Visibility.Visible);
         ExplainFix.Click += (_, _) => ToggleExplanation();
         Improve.Click += (_, _) => OpenDraftTool(improve);
         ReviewDocument.Click += (_, _) => OpenDraftTool(reviewDocument);
@@ -122,281 +132,71 @@ internal sealed partial class ReviewWindow : Form
         Chat.Click += (_, _) => OpenDraftTool(chat);
         Pause.Click += (_, _) => PauseReview();
         ExcludeApp.Click += (_, _) => ExcludeCurrentApp();
-        Improve.AccessibleDescription = "Preview improvements to the selection or current paragraph.";
-        UndoDismissAll.AccessibleDescription = "Restore the suggestions from the last Dismiss all action.";
-        foreach (Control control in new Control[] { Occurrences, DocumentOccurrences, DocumentFilter, Alternatives, Primary, AcceptAll,
-            Dismiss, DismissAll, UndoDismissAll, MoreActions,
-            JumpToText, ReviewDocument, ExplainFix, Improve, AddWord, Rewrite, Chat, Pause, ExcludeApp })
-            control.GotFocus += (_, _) => trace?.Invoke($"ReviewFocus{control.Name}");
-        ReviewStatus.TextChanged += (_, _) => ReviewStatus.Visible = ReviewStatus.Text.Length > 0;
-        ReviewStatus.Visible = false;
-        InitializePopup();
-        // Launcher controls run on the WinUI dispatcher. Unlike the separate
-        // WinForms review thread it doesn't preprocess dialog keys for us.
-        KeyPreview = true;
-        KeyDown += (_, args) =>
+        AutomationProperties.SetHelpText(Improve, "Preview improvements to the selection or current paragraph.");
+        AutomationProperties.SetHelpText(UndoDismissAll, "Restore the suggestions from the last Dismiss all action.");
+        AutomationProperties.SetHelpText(AcceptAll, "Apply the listed replacements as one undoable change.");
+        AutomationProperties.SetHelpText(DismissAll, "Hide the listed suggestions for this draft without editing it.");
+        foreach (Control control in new Control[] { Occurrences, DocumentOccurrences, DocumentFilter, Alternatives, Primary,
+            AcceptAll, Dismiss, DismissAll, UndoDismissAll, MoreActions, JumpToText, ReviewDocument, ExplainFix, Improve,
+            AddWord, Rewrite, Chat, Pause, ExcludeApp })
+            control.GotFocus += (_, _) => trace?.Invoke($"ReviewFocus{AutomationProperties.GetAutomationId(control)}");
+        surface.Root.KeyDown += (_, args) =>
         {
-            if (popup is null || !ContainsFocus)
-                return;
-            if (OpenReviewList(args.KeyData))
-                args.SuppressKeyPress = true;
-            else if (args.KeyData == Keys.Escape)
-            {
-                HandleReviewEscape();
-                args.SuppressKeyPress = true;
-            }
-            else if (args.KeyData is Keys.Tab or (Keys.Shift | Keys.Tab))
-            {
-                args.SuppressKeyPress = ProcessDialogKey(args.KeyData);
-            }
-            else if (args.KeyData == Keys.Enter && ActiveControl is Button { Enabled: true } button)
-            {
-                args.SuppressKeyPress = true;
-                button.PerformClick();
-            }
+            if (!args.Handled && args.Key == VirtualKey.Escape && (open || popup is not null))
+                args.Handled = HandleReviewEscape();
         };
+        surface.Root.PreviewKeyDown += ReviewKey;
         SetExtraActions(false);
         SetExplanationExpanded(false);
-        ApplyPalette();
+        SetTheme(reviewDark);
     }
 
-    private void ToggleExplanation()
+    private void ReviewKey(object sender, KeyRoutedEventArgs args)
     {
-        if (!open || accepting || targetChanged || !currentRequest() || string.IsNullOrWhiteSpace(Explanation.Text))
-            return;
-
-        SetExplanationExpanded(!explanationExpanded);
-        trace?.Invoke(explanationExpanded ? "ReviewExplanationOpened" : "ReviewExplanationClosed");
-        if (explanationExpanded)
+        if (!open || (popup is not null && popupPage != LauncherDestination.Suggestions)) return;
+        if (args.Key == VirtualKey.Escape && (Alternatives.IsDropDownOpen || Occurrences.IsDropDownOpen || DocumentFilter.IsDropDownOpen))
         {
-            ReviewSurface.ScrollControlIntoView(Explanation);
-            AnnounceExplanation();
-        }
-    }
-
-    private void SetExplanationExpanded(bool expanded)
-    {
-        explanationExpanded = Explanation.Visible = expanded;
-        ExplainFix.AccessibleName = expanded ? "Hide explanation" : "Explain this fix";
-        ExplainFix.Text = launcherDock is not null ? "ⓘ" : ExplainFix.AccessibleName;
-        ExplainFix.AccessibleDescription = expanded ? "Hide the reason for the selected correction." : "Show the reason for the selected correction.";
-    }
-
-    private void AnnounceExplanation() => Explanation.AccessibilityObject.RaiseAutomationNotification(
-        AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, Explanation.Text);
-
-    private void SetExtraActions(bool expanded)
-    {
-        ExtraActions.Visible = expanded;
-        MoreActions.AccessibleName = expanded ? "Fewer actions" : "More actions";
-        MoreActions.Text = launcherDock is not null ? "⋯" : MoreActions.AccessibleName;
-        if (expanded)
-            ReviewSurface.ScrollControlIntoView(ExtraActions);
-    }
-
-    private bool reviewDark;
-
-    public void SetTheme(bool dark)
-    {
-        reviewDark = dark;
-        ApplyPalette();
-        if (inline)
-            ApplyInlinePalette();
-        Invalidate(true);
-    }
-
-    private void ApplyPalette()
-    {
-        bool contrast = SystemInformation.HighContrast;
-        var colors = InlineCardPalette.For(reviewDark);
-        BackColor = ReviewSurface.BackColor = colors.Surface;
-        ForeColor = ReviewSurface.ForeColor = Preview.ForeColor = colors.Ink;
-        foreach (Control selector in new Control[] { Occurrences, DocumentOccurrences, DocumentFilter, Alternatives })
-        {
-            selector.BackColor = colors.Inset;
-            selector.ForeColor = colors.Ink;
-        }
-        foreach (Button button in new[] { Primary, AcceptAll, Dismiss, DismissAll, UndoDismissAll, MoreActions, ExplainFix, Improve,
-            JumpToText, ReviewDocument, AddWord, Rewrite, Chat, Pause, ExcludeApp })
-        {
-            button.BackColor = colors.Surface;
-            button.ForeColor = colors.Ink;
-            button.FlatStyle = contrast ? FlatStyle.System : FlatStyle.Flat;
-            button.UseVisualStyleBackColor = contrast;
-            if (!contrast)
-            {
-                button.FlatAppearance.BorderColor = colors.Border;
-                button.FlatAppearance.BorderSize = 1;
-                button.FlatAppearance.MouseOverBackColor = colors.Hover;
-                button.FlatAppearance.MouseDownBackColor = colors.Selected;
-            }
-        }
-        foreach (Label label in new[] { occurrencesLabel, DocumentScope, DocumentFilterLabel, alternativesLabel, Change,
-            Explanation, ToneDetails, ImpactDetails, ReviewStatus, keyboardHint })
-            label.ForeColor = colors.Muted;
-        if (revealingLauncher)
-            FinishLauncherEntrance();
-        else
-            StopCardEntrance();
-        CategoryLabel.ForeColor = colors.Suggestion;
-        Change.ForeColor = colors.Ink;
-        Primary.UseVisualStyleBackColor = contrast;
-        Primary.FlatStyle = contrast ? FlatStyle.System : FlatStyle.Flat;
-        if (!contrast)
-        {
-            Primary.BackColor = colors.Accent;
-            Primary.ForeColor = colors.OnAccent;
-            Primary.FlatAppearance.BorderSize = 0;
-            Primary.FlatAppearance.MouseOverBackColor = colors.AccentHover;
-            Primary.FlatAppearance.MouseDownBackColor = colors.AccentHover;
-        }
-        popupOriginalLabel.ForeColor = popupOriginal.ForeColor = popupReplacementLabel.ForeColor = colors.Muted;
-        UpdateSuggestionListTheme();
-        ApplySuggestionPalette(colors);
-        StylePopup();
-    }
-
-    private void PaintReviewSurface(object? sender, PaintEventArgs args)
-    {
-        if (launcherLayout || SystemInformation.HighContrast)
-            return;
-        args.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        var bounds = new Rectangle(0, 0, ReviewSurface.ClientSize.Width - 1, ReviewSurface.ClientSize.Height - 1);
-        using var pen = new Pen(InlineCardPalette.For(reviewDark).Border);
-        using var path = RoundedRectangle(bounds, 14);
-        args.Graphics.DrawPath(pen, path);
-    }
-
-    private static System.Drawing.Drawing2D.GraphicsPath RoundedRectangle(Rectangle bounds, int radius)
-    {
-        int diameter = radius * 2;
-        var path = new System.Drawing.Drawing2D.GraphicsPath();
-        path.AddArc(bounds.X, bounds.Y, diameter, diameter, 180, 90);
-        path.AddArc(bounds.Right - diameter, bounds.Y, diameter, diameter, 270, 90);
-        path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
-        path.AddArc(bounds.X, bounds.Bottom - diameter, diameter, diameter, 90, 90);
-        path.CloseFigure();
-        return path;
-    }
-
-    protected override void OnSystemColorsChanged(EventArgs e)
-    {
-        base.OnSystemColorsChanged(e);
-        ApplyPalette();
-        popupPlacement = default;
-        if (launcherDock is not null)
-            RefreshLauncherPlacement();
-        if (inline)
-            ApplyInlinePalette();
-    }
-
-    private void FitContents(int width, uint dpi)
-    {
-        bool docked = launcherDock is not null;
-        if (fitted == (width, dpi, docked))
-            return;
-        fitted = (width, dpi, docked);
-        int Scale(int dip) => (int)((dip * dpi + 48) / 96);
-        if (docked)
-        {
-            FitSuggestionContents(width, dpi);
+            args.Handled = HandleReviewEscape();
             return;
         }
-        int margin = Scale(18);
-        ReviewSurface.Padding = new Padding(margin, Scale(12), margin, Scale(10));
-        int contentWidth = Math.Max(80, width - margin * 2 - Scale(22));
-        foreach (Control control in ReviewSurface.Controls)
+        if (args.Key == VirtualKey.D && Forms.Control.ModifierKeys == Forms.Keys.Alt && dismissAndContinue is not null)
         {
-            control.Margin = new Padding(0, 0, 0, Scale(control is ComboBox or FlowLayoutPanel ? 9 : 6));
-            if (control is ComboBox)
-                control.Width = contentWidth;
-            else if (control is ListBox)
-            {
-                control.Size = new Size(contentWidth, Scale(115));
-            }
-            else if (control is Label)
-                control.MaximumSize = new Size(contentWidth, 0);
-            else if (control is FlowLayoutPanel row)
-                row.MaximumSize = new Size(contentWidth, 0);
+            if (!args.KeyStatus.WasKeyDown) DismissAndContinue();
+            args.Handled = true;
         }
-        foreach (var row in ExtraActions.Controls.OfType<FlowLayoutPanel>())
-            row.MaximumSize = new Size(contentWidth, 0);
-        DocumentFilterLabel.Margin = new Padding(0, 0, 0, Scale(4));
-        DocumentFilterLabel.MaximumSize = new Size(contentWidth, 0);
-        DocumentFilter.Margin = Padding.Empty;
-        DocumentFilter.Width = contentWidth;
-        int inset = Scale(10);
-        Preview.Padding = new Padding(inset);
-        Preview.MinimumSize = new Size(contentWidth, 0);
-        Change.Margin = Padding.Empty;
-        popupOriginal.MaximumSize = Change.MaximumSize = new Size(Math.Max(40, contentWidth - 2 * inset), 0);
-        foreach (Button button in new[] { Primary, AcceptAll, Dismiss, DismissAll, UndoDismissAll, MoreActions, ExplainFix, Improve,
-            JumpToText, ReviewDocument, AddWord, Rewrite, Chat, Pause, ExcludeApp })
-            button.Padding = new Padding(Scale(4), Scale(2), Scale(4), Scale(2));
-        if (headingFont is null)
+        else if (inline)
+            args.Handled = ProcessInlineKey(args.Key);
+        else if (args.Key == VirtualKey.Down && Forms.Control.ModifierKeys == Forms.Keys.Alt &&
+            FocusManager.GetFocusedElement(surface.Root.XamlRoot) is ComboBox picker)
         {
-            headingFont = new Font(Font.FontFamily, 10.5F, FontStyle.Bold);
-            occurrencesLabel.Font = headingFont;
+            picker.IsDropDownOpen = true;
+            args.Handled = true;
         }
-        if (previewFont is null)
-            previewFont = new Font(Font.FontFamily, 13F, FontStyle.Bold);
-        Change.Font = previewFont;
-    }
-
-    protected override bool ProcessCmdKey(ref Message message, Keys keyData)
-    {
-        if (keyData == Keys.Escape && (popup is not null || open))
-            return HandleReviewEscape();
-        if (!open)
-            return base.ProcessCmdKey(ref message, keyData);
-        if (OpenReviewList(keyData))
-            return true;
-        if (keyData == (Keys.Alt | Keys.D) && dismissAndContinue is not null)
-        {
-            if ((message.LParam.ToInt64() & (1L << 30)) == 0)
-                DismissAndContinue();
-            return true;
-        }
-        if (ProcessInlineKey(keyData))
-            return true;
-        return base.ProcessCmdKey(ref message, keyData);
-    }
-
-    private bool OpenReviewList(Keys keyData)
-    {
-        if (!open || accepting || keyData != (Keys.Alt | Keys.Down) ||
-            ActiveControl is not ComboBox { Enabled: true, Visible: true } combo ||
-            (combo != Alternatives && combo != Occurrences && combo != DocumentFilter))
-            return false;
-        if (!combo.DroppedDown)
-            combo.DroppedDown = true;
-        return true;
     }
 
     private bool HandleReviewEscape()
     {
-        if (popup is not null && chrome?.DismissSearch() == true)
-            return true;
+        if (popup is not null && chrome?.DismissSearch() == true) return true;
         if (popup is not null && (!open || popupPage != LauncherDestination.Suggestions))
         {
             CloseCard(restoreEditor: true);
             return true;
         }
-        if (Occurrences.DroppedDown || Alternatives.DroppedDown || DocumentFilter.DroppedDown)
+        if (Occurrences.IsDropDownOpen || Alternatives.IsDropDownOpen || DocumentFilter.IsDropDownOpen)
         {
-            Occurrences.DroppedDown = Alternatives.DroppedDown = DocumentFilter.DroppedDown = false;
+            Occurrences.IsDropDownOpen = Alternatives.IsDropDownOpen = DocumentFilter.IsDropDownOpen = false;
             return true;
         }
-        if (ExtraActions.Visible)
+        if (ExtraActions.Visibility == Visibility.Visible)
         {
             SetExtraActions(false);
-            MoreActions.Focus();
+            MoveFocus.Focus(MoreActions);
             return true;
         }
         if (!accepting && explanationExpanded)
         {
             SetExplanationExpanded(false);
-            ExplainFix.Focus();
+            MoveFocus.Focus(ExplainFix);
             trace?.Invoke("ReviewExplanationClosed");
             return true;
         }
@@ -405,31 +205,46 @@ internal sealed partial class ReviewWindow : Form
         return true;
     }
 
-    private static ComboBox CreateCombo(string name, string label) => new()
+    private void ToggleExplanation()
     {
-        Name = name, AccessibleName = label, DropDownStyle = ComboBoxStyle.DropDownList, IntegralHeight = true,
-    };
-
-    private static Label CreateLabel(string name, string label = "") => new()
-    {
-        Name = name, Text = label, AutoSize = true, UseMnemonic = false, TabStop = false,
-    };
-
-    private static Button CreateButton(string name, string label) => new()
-    {
-        Name = name, Text = label, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, UseMnemonic = false,
-    };
-
-    private static FlowLayoutPanel ButtonRow(params Control[] buttons)
-    {
-        var row = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, TabStop = false };
-        row.Controls.AddRange(buttons);
-        return row;
+        if (!open || accepting || targetChanged || !currentRequest() || string.IsNullOrWhiteSpace(Explanation.Text)) return;
+        SetExplanationExpanded(!explanationExpanded);
+        trace?.Invoke(explanationExpanded ? "ReviewExplanationOpened" : "ReviewExplanationClosed");
+        if (explanationExpanded)
+        {
+            Explanation.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            AnnounceExplanation();
+        }
     }
 
-    private static FlowLayoutPanel VerticalGroup() => new()
+    private void SetExplanationExpanded(bool expanded)
     {
-        AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, TabStop = false,
-        FlowDirection = FlowDirection.TopDown, WrapContents = false,
-    };
+        explanationExpanded = expanded;
+        Explanation.Visibility = Display(expanded);
+        ExplainFix.Content = expanded ? "Hide explanation" : "Explain this fix";
+    }
+
+    private void AnnounceExplanation() => Announce(Explanation.Text);
+
+    private void Announce(string message)
+    {
+        var peer = FrameworkElementAutomationPeer.FromElement(ReviewSurface) ??
+            FrameworkElementAutomationPeer.CreatePeerForElement(ReviewSurface);
+        peer?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent,
+            message, "TypeOnReview");
+    }
+
+    private void SetExtraActions(bool expanded)
+    {
+        ExtraActions.Visibility = Display(expanded);
+        MoreActions.Content = expanded ? "Fewer actions" : "More actions";
+        if (expanded) ExtraActions.StartBringIntoView();
+    }
+
+    public void SetTheme(bool dark)
+    {
+        reviewDark = dark;
+        surface.SetTheme(dark);
+        StylePopup();
+    }
 }

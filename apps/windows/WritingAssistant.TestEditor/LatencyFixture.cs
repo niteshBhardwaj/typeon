@@ -277,7 +277,7 @@ internal sealed partial class LatencyFixture : Form
 
     private static void EnsureForeground(nint window)
     {
-        if (GetForegroundWindow() != window)
+        if (ForegroundRoot() != window)
             throw new InvalidOperationException("Another window became active during the typing probe.");
     }
 

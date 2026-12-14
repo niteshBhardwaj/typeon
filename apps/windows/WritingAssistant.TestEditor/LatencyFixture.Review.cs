@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Interop.UIAutomationClient;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -89,7 +90,7 @@ internal sealed partial class LatencyFixture
         }
         finally
         {
-            nint foreground = GetForegroundWindow();
+            nint foreground = ForegroundRoot();
             if (foreground == host || foreground == ReviewWindow(owner))
                 SetCursorPos(cursor.X, cursor.Y);
         }
@@ -123,7 +124,7 @@ internal sealed partial class LatencyFixture
         if (launcher == 0 || !GetWindowRect(launcher, out var bounds))
             return null;
         var point = new Point((bounds.Left + bounds.Right) / 2, (bounds.Top + bounds.Bottom) / 2);
-        return WindowFromPoint(point) == launcher ? (launcher, point) : null;
+        return GetAncestor(WindowFromPoint(point), 2) == launcher ? (launcher, point) : null;
     }
 
     private static long ClickLauncher(nint host, int owner, Action<long>? onClick = null)
@@ -134,7 +135,7 @@ internal sealed partial class LatencyFixture
 
         Input[] click = [new() { MouseFlags = 2 }, new() { MouseFlags = 4 }];
         EnsureForeground(host);
-        if (!GetCursorPos(out var actual) || actual != target.Center || WindowFromPoint(actual) != target.Window)
+        if (!GetCursorPos(out var actual) || actual != target.Center || GetAncestor(WindowFromPoint(actual), 2) != target.Window)
             throw new InvalidOperationException("The floating launcher or pointer moved before the click.");
         long time = Stopwatch.GetTimestamp();
         onClick?.Invoke(time);
@@ -153,7 +154,7 @@ internal sealed partial class LatencyFixture
         uint coalesced = 0;
         while (Stopwatch.GetElapsedTime(click).TotalMilliseconds < 1000)
         {
-            nint foreground = GetForegroundWindow();
+            nint foreground = ForegroundRoot();
             nint review = ReviewWindow(owner);
             if (foreground != host && foreground != review)
                 throw new InvalidOperationException("A different app took focus during the review measurement.");
@@ -230,27 +231,25 @@ internal sealed partial class LatencyFixture
 
     private static Rectangle ReviewContentArea(nint review, int row = 0)
     {
+        // Locate the actual wording in the realized WinUI item. A header or
+        // an empty row must never count as a readable correction.
+        IUIAutomation automation = new CUIAutomation();
+        var root = automation.ElementFromHandle(review);
+        var match = automation.CreatePropertyCondition(UIA_PropertyIds.UIA_AutomationIdPropertyId, "ReviewWording");
+        var rows = root.FindAll(Interop.UIAutomationClient.TreeScope.TreeScope_Descendants, match);
+        if (row >= rows.Length)
+            throw new InvalidOperationException("Missing WinUI suggestion row.");
+        var item = rows.GetElement(row);
+        var bounds = item.CurrentBoundingRectangle;
         int dpi = (int)GetDpiForWindow(review);
-        nint selection = 0;
-        EnumChildWindows(review, (window, _) =>
-        {
-            var type = new System.Text.StringBuilder(96);
-            GetClassName(window, type, type.Capacity);
-            if (!type.ToString().Contains(".LISTBOX.", StringComparison.OrdinalIgnoreCase) || !IsWindowVisible(window))
-                return true;
-            selection = window;
-            return false;
-        }, 0);
-        if (selection == 0 || !GetWindowRect(selection, out var list) || dpi <= 0)
-            throw new InvalidOperationException("The review did not show the suggestion list.");
-        // DrawLauncherSuggestion puts the wording on line two of the first
-        // selected row. The category chips and the window heading appear earlier.
-        int Scale(int value) => (int)Math.Round(value * dpi / 96.0);
-        int top = list.Top + Scale(23) + row * Scale(43);
-        if (top + Scale(17) > list.Bottom)
+        if (item.CurrentIsOffscreen != 0 || item.CurrentProcessId != root.CurrentProcessId ||
+            bounds.right <= bounds.left || bounds.bottom <= bounds.top || dpi <= 0)
             throw new InvalidOperationException("The requested suggestion row is clipped.");
-        return new(list.Left + Scale(12), top, Math.Min(list.Right - list.Left - Scale(24), Scale(170)), Scale(17));
+        return new(bounds.left, bounds.top, Math.Min(bounds.right - bounds.left, 170 * dpi / 96), bounds.bottom - bounds.top);
     }
+
+    [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);
+    private static nint ForegroundRoot() => GetAncestor(GetForegroundWindow(), 2);
 
     private static void SendEscape(nint review)
     {
@@ -265,7 +264,7 @@ internal sealed partial class LatencyFixture
         for (int attempt = 0; attempt < 80; attempt++)
         {
             nint review = ReviewWindow(owner);
-            if (review != 0 && GetForegroundWindow() == review)
+            if (review != 0 && ForegroundRoot() == review)
                 return review;
             await Task.Delay(15);
         }

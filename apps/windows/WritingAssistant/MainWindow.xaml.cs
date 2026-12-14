@@ -27,7 +27,7 @@ public sealed partial class MainWindow : Window
     private FocusedTarget? currentTarget;
     private FocusedParagraph? currentParagraph;
     private ReviewCandidate? candidate;
-    private readonly ReviewThread reviewThread;
+    private readonly ReviewDispatcher reviewDispatcher;
     private readonly bool reviewTaskbarForQa;
     private readonly bool draftOnlyForQa;
     private readonly bool testEditorOnly;
@@ -86,13 +86,13 @@ public sealed partial class MainWindow : Window
             ExclusionsStatus.Text = "TypeOn couldn’t load your exclusions. Automatic checking is off. Review and save the list to resume.";
         trace?.Policy(exclusionsLoaded ? "ExclusionsLoaded" : "ExclusionsLoadFailed", exclusions.Length.ToString());
         DispatcherQueue queue = DispatcherQueue;
-        reviewThread = new ReviewThread(reviewTaskbarForQa, DarkAppearance);
+        reviewDispatcher = new ReviewDispatcher(reviewTaskbarForQa, DarkAppearance);
 
         try
         {
             underline = new InlineUnderline(trace is null ? null : trace.Underline, hit =>
             {
-                if (reviewThread.IsApplyingSuggestion || launcherReview?.IsApplyingSuggestion == true)
+                if (reviewDispatcher.IsApplyingSuggestion || launcherReview?.IsApplyingSuggestion == true)
                     return;
                 long input = Stopwatch.GetTimestamp();
                 if (!hit.IsDocument)
@@ -191,7 +191,7 @@ public sealed partial class MainWindow : Window
             StopWorkspace();
             preferenceLifetime.Cancel();
             CancelNotepadUnderlines();
-            _ = reviewThread.Close();
+            reviewDispatcher.Close();
             ShutdownLauncherHome();
             focusMonitor.Dispose();
             paragraphChecks.Dispose();
@@ -440,8 +440,8 @@ public sealed partial class MainWindow : Window
             if (pendingNotepadIssueJump is { } jump && (observation.Window != jump.Window ||
                 observation.Paragraph is { } navigated && (navigated.NativeWindow != jump.Editor || navigated.NotepadCaret != jump.Caret)))
                 CancelNotepadIssueJump();
-            if (pendingNotepadReview is not null)
-                CancelNotepadReviewOnFocusChange(observation);
+            if (pendingKeyboardReview is not null)
+                CancelKeyboardReviewOnFocusChange(observation);
             if (currentParagraph is { } paragraph)
             {
                 dismissed.Get(paragraph);
@@ -466,7 +466,7 @@ public sealed partial class MainWindow : Window
                 if (observation.Paragraph is not { } paragraph || !SameReviewedField(reviewed, paragraph))
                     CloseReview(restoreEditor: false);
                 else if (reviewed.Text != paragraph.Text)
-                    _ = reviewThread.Run(card => card.CloseChangedParagraph(reviewed));
+                    _ = reviewDispatcher.Run(card => card.CloseChangedParagraph(reviewed));
             }
             OpenDocumentFromShortcut(observation);
             snippetWindow?.CheckDormantDraft(observation);
@@ -526,7 +526,7 @@ public sealed partial class MainWindow : Window
             trace?.Analysis(check);
             OpenRefreshedFloatingReview();
             CompleteWaitingLauncherReview();
-            OpenRefreshedNotepadReview();
+            OpenRefreshedKeyboardReview();
             if ((underline is not null || floatingLauncher is not null) && check.Result is not null && currentParagraph is { } origin &&
                 origin.Revision == (long)check.Request.Revision && currentTarget is { } target &&
                 ChecksNotepadDocument(origin, target) && CanInspectTarget(target))
@@ -568,7 +568,7 @@ public sealed partial class MainWindow : Window
             if (launcherPopup is null && trigger != "Underline" && (currentParagraph is not { } active || active.Revision == reviewed.Revision))
             {
                 if (trigger == "Keyboard")
-                    _ = reviewThread.Run(card => card.CloseCard(restoreEditor: true));
+                    _ = reviewDispatcher.Run(card => card.CloseCard(restoreEditor: true));
                 return true;
             }
 
@@ -778,7 +778,7 @@ public sealed partial class MainWindow : Window
             case TrayCommand.Review:
                 CancelNotepadIssueJump();
                 pendingDocumentShortcut = null;
-                if (!RefreshNotepadReview() && !TryOpenReview("Keyboard"))
+                if (!RefreshNotepadReview() && !TryOpenReview("Keyboard") && !RefreshActiveReview())
                     OpenLauncherHome(LauncherDestination.Suggestions);
                 break;
             case TrayCommand.ReviewDocument:

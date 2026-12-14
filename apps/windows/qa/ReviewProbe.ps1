@@ -17,6 +17,7 @@ public static class InlineProbe {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int id);
     [DllImport("user32.dll")] static extern uint SendInput(uint n, Input[] inputs, int size);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
@@ -38,6 +39,31 @@ public static class InlineProbe {
         pair[1].Mouse.Flags = 4;
         if (SendInput(2, pair, Marshal.SizeOf(typeof(Input))) != 2)
             throw new InvalidOperationException("The popup click was not delivered.");
+    }
+    public static void DragLauncher(int editor, int target, IntPtr launcher, Point p) {
+        IntPtr hit = WindowFromPoint(p);
+        if (GetAncestor(hit, 2) != launcher || !Owned(launcher, target))
+            throw new InvalidOperationException("Launcher obscured.");
+        Move(editor, target, hit, p.X, p.Y, false);
+        Point current;
+        if (!GetCursorPos(out current) || current.X != p.X || current.Y != p.Y ||
+            WindowFromPoint(p) != hit || !Owned(GetForegroundWindow(), editor))
+            throw new InvalidOperationException("Launcher or focus moved.");
+        var mouse = new Input[1];
+        mouse[0].Mouse.Flags = 2;
+        if (SendInput(1, mouse, Marshal.SizeOf(typeof(Input))) != 1)
+            throw new InvalidOperationException("Unable to press launcher.");
+        try {
+            System.Threading.Thread.Sleep(90);
+            if (!Owned(GetForegroundWindow(), editor) || GetAncestor(WindowFromPoint(p), 2) != launcher ||
+                !GetCursorPos(out current) || current.X != p.X || current.Y != p.Y || !SetCursorPos(p.X, p.Y + 26))
+                throw new InvalidOperationException("Drag interrupted.");
+            System.Threading.Thread.Sleep(100);
+        } finally {
+            mouse[0].Mouse.Flags = 4;
+            if (SendInput(1, mouse, Marshal.SizeOf(typeof(Input))) != 1)
+                throw new InvalidOperationException("Unable to release launcher.");
+        }
     }
     public static void Undo(int editor, IntPtr field) {
         IntPtr result;
@@ -88,7 +114,34 @@ function Find-OwnedElement($process, [string]$name, [switch]$Edit) {
 
 function Invoke-TestButton($button) {
     $b = $button.Current.BoundingRectangle
-    [InlineProbe]::Move($fixture.Id, $assistant.Id, [IntPtr]$button.Current.NativeWindowHandle, $b.X+$b.Width/2, $b.Y+$b.Height/2, $true)
+    $point = New-Object InlineProbe+Point
+    $point.X = $b.X+$b.Width/2
+    $point.Y = $b.Y+$b.Height/2
+    $hit = [InlineProbe]::WindowFromPoint($point)
+    $native = [IntPtr]$button.Current.NativeWindowHandle
+    if ($native -eq [IntPtr]::Zero) {
+        # WinUI children share one input site. Require the exact accessible
+        # button at the click point, in addition to the process/foreground checks.
+        $element = [Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($point.X,$point.Y))
+        # Some Windows builds stop hit testing at DesktopChildSiteBridge.
+        # Confirm the unique button containing this physical point in that site.
+        if ($element.Current.ClassName -eq 'Microsoft.UI.Content.DesktopChildSiteBridge' -and
+            $element.Current.ProcessId -eq $assistant.Id) {
+            $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
+                [Windows.Automation.ControlType]::Button)
+            $atPoint = @($element.FindAll([Windows.Automation.TreeScope]::Descendants, $condition) |
+                Where-Object { !$_.Current.IsOffscreen -and $_.Current.BoundingRectangle.Contains($point.X,$point.Y) })
+            if ($atPoint.Count -eq 1) { $element = $atPoint[0] }
+        }
+        while ($element -and $element.Current.ProcessId -eq $assistant.Id -and
+                ![Windows.Automation.Automation]::Compare($element,$button)) {
+            $element = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($element)
+        }
+        if (!$element -or ![Windows.Automation.Automation]::Compare($element,$button)) { throw 'The WinUI action is covered.' }
+    } elseif ($native -ne $hit -and [InlineProbe]::GetAncestor($hit,2) -ne $native) {
+        throw 'The target window is covered.'
+    }
+    [InlineProbe]::Move($fixture.Id, $assistant.Id, $hit, $point.X, $point.Y, $true)
 }
 
 function Invoke-TestLauncher($launcher) {
@@ -96,13 +149,18 @@ function Invoke-TestLauncher($launcher) {
     # reports the expanded bounds throughout the reveal animation.
     $b = $launcher.Current.BoundingRectangle
     $handle = [IntPtr]$launcher.Current.NativeWindowHandle
-    [InlineProbe]::Move($fixture.Id, $assistant.Id, $handle, $b.Right-1, $b.Y+$b.Height/2, $false)
+    $edge = New-Object InlineProbe+Point
+    $edge.X = $b.Right-1
+    $edge.Y = $b.Y+$b.Height/2
+    $hit = [InlineProbe]::WindowFromPoint($edge)
+    if ([InlineProbe]::GetAncestor($hit,2) -ne $handle) { throw 'Launcher edge is covered.' }
+    [InlineProbe]::Move($fixture.Id, $assistant.Id, $hit, $edge.X, $edge.Y, $false)
     Wait-InlineResult 'the launcher to reveal its center' {
         $rect = $launcher.Current.BoundingRectangle
         $center = New-Object InlineProbe+Point
         $center.X = $rect.X + $rect.Width/2
         $center.Y = $rect.Y + $rect.Height/2
-        [InlineProbe]::WindowFromPoint($center) -eq $handle
+        [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($center),2) -eq $handle
     } | Out-Null
     Invoke-TestButton $launcher
 }

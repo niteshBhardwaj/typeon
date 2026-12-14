@@ -98,7 +98,7 @@ public sealed partial class MainWindow
         floatingLauncher?.SetTheme(dark);
         selectionTools?.SetTheme(dark);
         launcherReview?.SetTheme(dark);
-        reviewThread.SetTheme(dark);
+        reviewDispatcher.SetTheme(dark);
         UpdateSampleFilterChips();
         UpdateSampleDecorationOverlay(sampleAnalysis);
     }

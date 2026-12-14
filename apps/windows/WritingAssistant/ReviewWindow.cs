@@ -2,10 +2,11 @@ using System.Runtime.InteropServices;
 using System.Drawing;
 using System.Diagnostics;
 using System.Windows.Forms;
-using System.Windows.Forms.Automation;
+using Microsoft.UI.Xaml.Automation;
+using Visibility = Microsoft.UI.Xaml.Visibility;
+using static WritingAssistant.FloatingSurface;
 using TypeOn.Preferences;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.UI.ViewManagement;
 using WritingAssistant.Badge;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
@@ -46,24 +47,18 @@ internal sealed partial class ReviewWindow : Form
     public bool IsApplyingSuggestion => accepting;
     private bool returningFocus;
     private bool showWithoutActivating;
-    private readonly UISettings systemSettings = new();
-    private System.Windows.Forms.Timer? cardEntranceTimer;
-    private long cardEntranceStart;
     private const string CopyOnlyStatus = "Automatic changes are unavailable in this field.";
 
-    public ReviewWindow(bool taskbarForQa, bool dark)
+    public ReviewWindow(bool taskbarForQa, bool dark, bool launcher = false)
     {
         reviewDark = dark;
-        InitializeControls(taskbarForQa);
+        InitializeControls(taskbarForQa, launcher);
         _ = Handle;
         Activated += (_, _) =>
         {
             if (!open || activated || pointerInline)
                 return;
             activated = true;
-            if (popup is not null && DocumentOccurrences.Visible)
-                DocumentOccurrences.Update();
-            FocusReviewControl();
         };
         Deactivate += (_, _) =>
         {
@@ -135,7 +130,6 @@ internal sealed partial class ReviewWindow : Form
             BeginLauncherPopup(launcherPopup);
         else if (popup is not null)
             CloseCard(restoreEditor: false);
-        StopCardEntrance();
         long activeSession = ++session;
         this.snapshot = snapshot;
         this.suggestions = suggestions;
@@ -162,25 +156,23 @@ internal sealed partial class ReviewWindow : Form
         this.pointerSwitchPending = pointerSwitchPending;
         this.cancelPointerSwitch = cancelPointerSwitch;
         lastDismissedBatch = document?.LastDismissedBatch ?? [];
-        ReviewSurface.SuspendLayout();
-        Preview.SuspendLayout();
-        ConfigureLauncherActions();
         launcherContextSource = launcherLayout
             ? ContentRedaction.Apply(document?.Source?.Snapshot.Text ?? snapshot.Text, previewRedaction).Text
             : null;
-        Primary.Enabled = AcceptAll.Enabled = Dismiss.Enabled = DismissAll.Enabled = ExplainFix.Enabled = AddWord.Enabled = true;
-        UndoDismissAll.Enabled = true;
-        Rewrite.Enabled = Rewrite.Visible = popup is null && rewrite is not null;
-        Improve.Enabled = Improve.Visible = improve is not null;
-        Chat.Enabled = Chat.Visible = popup is null && chat is not null;
-        ReviewDocument.Enabled = ReviewDocument.Visible = popup is null && reviewDocument is not null;
-        Occurrences.Enabled = DocumentOccurrences.Enabled = JumpToText.Enabled = Alternatives.Enabled = Pause.Enabled = ExcludeApp.Enabled = true;
-        Dismiss.Text = "Dismiss";
+        Primary.IsEnabled = AcceptAll.IsEnabled = Dismiss.IsEnabled = DismissAll.IsEnabled = ExplainFix.IsEnabled = AddWord.IsEnabled = true;
+        UndoDismissAll.IsEnabled = true;
+        Rewrite.Visibility = Display(Rewrite.IsEnabled = popup is null && rewrite is not null);
+        Improve.Visibility = Display(Improve.IsEnabled = improve is not null);
+        Chat.Visibility = Display(Chat.IsEnabled = popup is null && chat is not null);
+        ReviewDocument.Visibility = Display(ReviewDocument.IsEnabled = popup is null && reviewDocument is not null);
+        Occurrences.IsEnabled = DocumentOccurrences.IsEnabled = JumpToText.IsEnabled = Alternatives.IsEnabled = Pause.IsEnabled = ExcludeApp.IsEnabled = true;
+        Dismiss.Content = "Dismiss";
         if (!inline && popup is null)
             Text = document is null ? "TypeOn Review" : "TypeOn Document Review";
-        DocumentScope.Text = document?.Scope ?? (launcherLayout ? "Active paragraph" : "");
-        DocumentScope.Visible = launcherLayout || document is not null;
-        DocumentFilterGroup.Visible = !launcherLayout && document is { Failure: null };
+        string scope = document?.Scope ?? (launcherLayout ? "Active paragraph" : "");
+        DocumentScope.Text = scope.Length == 0 ? "" : $"·  {scope}";
+        DocumentFilter.Visibility = Display(!launcherLayout && document is { Failure: null });
+        suggestionChips.Visibility = Visibility.Collapsed;
         SetReviewFiltersEnabled(true);
         DocumentFilter.SelectedIndex = (int)DocumentSuggestionFilter.All;
         visibleDocumentSuggestions = launcherLayout ? FilterLauncherSuggestions() : document is null ? [] : suggestions;
@@ -192,7 +184,7 @@ internal sealed partial class ReviewWindow : Form
         }
         SetExtraActions(false);
         SetExplanationExpanded(false);
-        ReviewSurface.AutoScrollPosition = Point.Empty;
+        ReviewSurface.ChangeView(null, 0, null, true);
         if (suggestions.Length > 0 || lastDismissedBatch.Length > 0 || tones.Length > 0 || impact is not null || improve is not null)
         {
             void Invalidate()
@@ -209,49 +201,39 @@ internal sealed partial class ReviewWindow : Form
             ShowReplacement(available[initialSuggestion], 0);
         if (document?.Failure is { } failure)
             ReviewStatus.Text = failure;
-        ExcludeApp.AccessibleName = $"Exclude {target.Executable}";
+        AutomationProperties.SetName(ExcludeApp, $"Exclude {target.Executable}");
         if (anchor is { } location && selected is { } issue)
             PrepareInline(issue, location, target, pointerInline);
         else
             Place(target, tones.Length, impact is not null);
         if (popup is not null)
             SelectLauncherPage(popupPage, focus: false);
-        // A hidden launcher lays out its children as they become visible.
-        // Avoid measuring the same nested flows twice during a warm open.
-        Preview.ResumeLayout(Visible || popup is null);
-        ReviewSurface.ResumeLayout(Visible || popup is null);
     }
 
     private void FocusReviewControl()
     {
-        (inline ? inlineAccept : DocumentOccurrences.Visible ? DocumentOccurrences :
-            DocumentFilterGroup.Visible ? DocumentFilter : Occurrences.Visible ? Occurrences : Alternatives.Visible ? Alternatives :
-            Primary.Visible ? (Control)Primary : Improve.Visible ? Improve : MoreActions).Focus();
+        if (pointerInline) return;
+        FloatingSurface.Focus(inline ? inlineAccept : DocumentOccurrences.Visibility == Visibility.Visible ? DocumentOccurrences :
+            DocumentFilter.Visibility == Visibility.Visible ? DocumentFilter :
+            Occurrences.Visibility == Visibility.Visible ? Occurrences : Alternatives.Visibility == Visibility.Visible ? Alternatives :
+            Primary.Visibility == Visibility.Visible ? Primary : Improve.Visibility == Visibility.Visible ? Improve : MoreActions);
     }
 
     private void SetContent(Suggestion[] next, ToneFinding[] tones, ImpactNote? impact, int initialSuggestion)
     {
         bool hasSuggestion = next.Length > 0;
-        CategoryLabel.Visible = ExplainFix.Visible = Primary.Visible = Dismiss.Visible = hasSuggestion;
-        AcceptAll.Visible = document?.Source is { CanReplaceAsBatch: true } && watch is not null && hasSuggestion;
-        AcceptAll.Text = $"Accept all ({next.Length})";
-        AcceptAll.AccessibleDescription = "Apply the listed replacements as one undoable change.";
-        DismissAll.Visible = document?.Source is not null && next.Length > 1;
-        DismissAll.Text = $"Dismiss all ({next.Length})";
-        DismissAll.AccessibleDescription = "Hide the listed suggestions for this draft without editing it.";
-        UndoDismissAll.Visible = !targetChanged && lastDismissedBatch.Length > 0;
-        JumpToText.Visible = document?.Source is not null && hasSuggestion;
-        Preview.Visible = hasSuggestion || (tones.Length == 0 && impact is null);
-        if (launcherLayout)
-        {
-            SetSuggestionListHeight(next.Length);
-            suggestionDetailHeading.Visible = popupOriginalLabel.Visible = popupOriginal.Visible =
-                popupReplacementLabel.Visible = hasSuggestion;
-            if (!hasSuggestion)
-                suggestionContext.Visible = false;
-        }
-        Occurrences.Visible = !UsesSuggestionList && next.Length > 1;
-        DocumentOccurrences.Visible = UsesSuggestionList && hasSuggestion;
+        CategoryLabel.Visibility = ExplainFix.Visibility = Primary.Visibility = Dismiss.Visibility =
+            popupOriginal.Visibility = Display(hasSuggestion);
+        AcceptAll.Visibility = Display(document?.Source is { CanReplaceAsBatch: true } && watch is not null && hasSuggestion);
+        AcceptAll.Content = $"Accept all ({next.Length})";
+        DismissAll.Visibility = Display(document?.Source is not null && next.Length > 1);
+        DismissAll.Content = $"Dismiss all ({next.Length})";
+        UndoDismissAll.Visibility = Display(!targetChanged && lastDismissedBatch.Length > 0);
+        JumpToText.Visibility = Display(document?.Source is not null && hasSuggestion);
+        Preview.Visibility = Display(hasSuggestion || (tones.Length == 0 && impact is null));
+        Occurrences.Visibility = Display(!UsesSuggestionList && next.Length > 1);
+        DocumentOccurrences.Visibility = Display(UsesSuggestionList && hasSuggestion);
+        if (!hasSuggestion) suggestionPosition.Text = suggestionContext.Text = "";
         keyboardHint.Text = (UsesSuggestionList && hasSuggestion) || next.Length > 1
             ? "↑ / ↓ in the list   ·   Tab for actions   ·   Esc to close"
             : "Tab for actions   ·   Esc to close";
@@ -266,35 +248,31 @@ internal sealed partial class ReviewWindow : Form
         };
         ToneDetails.Text = tones.Length == 0 ? "" : "Tone in the active paragraph\n" +
             string.Join("\n", tones.Select(tone => $"{tone.Label} · {tone.Explanation}"));
-        ToneDetails.Visible = tones.Length > 0;
+        ToneDetails.Visibility = Display(tones.Length > 0);
         ImpactDetails.Text = impact is null ? "" : $"Delivery · {impact.Title}\n{impact.Explanation}";
-        ImpactDetails.Visible = impact is not null;
+        ImpactDetails.Visibility = Display(impact is not null);
         if (UsesSuggestionList)
         {
-            DocumentOccurrences.BeginUpdate();
-            try
+            DocumentOccurrences.ItemsSource = next.Select(item =>
             {
-                DocumentOccurrences.Items.Clear();
-                DocumentOccurrences.Items.AddRange(next.Select(item =>
-                {
-                    string location = SuggestionLocation(item, showLine: false);
-                    string category = launcherLayout ? $"{SuggestionCategoryLabel(SuggestionCategory(item))} · " : "";
-                    string prefix = location.Length == 0 ? "" : $"{location} · ";
-                    return $"{prefix}{category}{item.Original} → {item.Replacements[0]}";
-                }).ToArray());
-                if (hasSuggestion)
-                    DocumentOccurrences.SelectedIndex = initialSuggestion;
+                string location = SuggestionLocation(item, showLine: false);
+                string category = SuggestionCategoryLabel(SuggestionCategory(item));
+                return new ReviewRow(location.Length == 0 ? category : $"{location} · {category}",
+                    $"{item.Original} → {item.Replacements[0]}");
+            }).ToArray();
+            if (hasSuggestion)
+            {
+                DocumentOccurrences.SelectedIndex = initialSuggestion;
+                if (initialSuggestion > 0)
+                    DocumentOccurrences.ScrollIntoView(DocumentOccurrences.SelectedItem);
             }
-            finally { DocumentOccurrences.EndUpdate(); }
         }
         else if (next.Length > 1)
         {
-            Occurrences.Items.Clear();
-            Occurrences.Items.AddRange(next.Select((item, index) =>
-                $"{index + 1} of {next.Length} · {item.Original} → {item.Replacements[0]}").ToArray());
+            Occurrences.ItemsSource = next.Select((item, index) =>
+                $"{index + 1} of {next.Length} · {item.Original} → {item.Replacements[0]}").ToArray();
             Occurrences.SelectedIndex = initialSuggestion;
         }
-        ReviewStatus.Visible = ReviewStatus.Text.Length > 0;
         if (hasSuggestion)
             SetReplacementOptions(next[initialSuggestion]);
         else
@@ -310,8 +288,8 @@ internal sealed partial class ReviewWindow : Form
                     not null => "No remaining suggestions",
                     _ => "No suggestions in this paragraph",
                 };
-            Alternatives.Visible = alternativesLabel.Visible = AddWord.Visible = false;
-            DocumentOccurrences.AccessibleDescription = Primary.AccessibleDescription = "";
+            Alternatives.Visibility = AddWord.Visibility = Visibility.Collapsed;
+            SetPreviewHelp("");
         }
     }
 
@@ -326,7 +304,7 @@ internal sealed partial class ReviewWindow : Form
             // document review retains its owner for the document-overlay handoff.
             SetWindowLongPtr(Handle, -8, pointerWindow is null ? 0 : snapshot.Field.Window.Handle); // GWLP_HWNDPARENT
             TracePointerForeground("AfterOwner");
-            // ShowWindow notifies WinForms to create the visible child controls.
+            // Show the island without taking keyboard focus from the editor.
             ShowWindow(Handle, 8); // SW_SHOWNA
             const uint raiseWithoutActivation = 0x0001 | 0x0002 | 0x0010 | 0x0200; // NOSIZE, NOMOVE, NOACTIVATE, NOOWNERZORDER
             if (!Visible || !SetWindowPos(Handle, -1, 0, 0, 0, 0, raiseWithoutActivation))
@@ -358,25 +336,18 @@ internal sealed partial class ReviewWindow : Form
             // Keep the borderless dropdown visible and clickable even in that case.
             SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // NOSIZE, NOMOVE, NOACTIVATE
         }
-        if (popup is not null && DocumentOccurrences.Visible)
+        if (popup is null)
         {
-            // Activation normally paints the list first. In-place refreshes
-            // have no activation event and need to flush the new wording here.
-            if (!activated)
-                DocumentOccurrences.Update();
-        }
-        else
-            RedrawWindow(Handle, 0, 0, 0x0001 | 0x0080 | 0x0100); // INVALIDATE, ALLCHILDREN, UPDATENOW
-        trace?.Invoke("ReviewShown");
-        if (launcherDock is null && !inline && Preview.Visible && !SystemInformation.HighContrast)
-        {
-            long shownSession = session;
-            BeginInvoke(() =>
+            // A newly created island may not be connected when WM_ACTIVATE arrives.
+            long opening = session;
+            surface.Root.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
-                if (open && session == shownSession && systemSettings.AnimationsEnabled && !SystemInformation.HighContrast)
-                    StartCardEntrance();
+                if (!open || opening != session || pointerInline || !NativeEditHost.IsReviewForeground(Handle)) return;
+                surface.Enter();
+                FocusReviewControl();
             });
         }
+        trace?.Invoke("ReviewShown");
     }
 
     private void SelectSuggestion()
@@ -401,11 +372,15 @@ internal sealed partial class ReviewWindow : Form
 
     private void SetReplacementOptions(Suggestion suggestion)
     {
-        AddWord.Visible = IsDictionarySuggestion(suggestion);
-        Alternatives.Visible = alternativesLabel.Visible = suggestion.Replacements.Length > 1;
-        Alternatives.Items.Clear();
-        Alternatives.Items.AddRange(suggestion.Replacements);
-        Alternatives.SelectedIndex = 0;
+        AddWord.Visibility = Display(IsDictionarySuggestion(suggestion));
+        Alternatives.Visibility = Display(suggestion.Replacements.Length > 1);
+        updatingChoices = true;
+        try
+        {
+            Alternatives.ItemsSource = suggestion.Replacements;
+            Alternatives.SelectedIndex = 0;
+        }
+        finally { updatingChoices = false; }
     }
 
     private static bool IsDictionarySuggestion(Suggestion suggestion) =>
@@ -416,11 +391,11 @@ internal sealed partial class ReviewWindow : Form
         if (!open || accepting || targetChanged || selected is not { } suggestion || !IsDictionarySuggestion(suggestion))
             return;
         long activeSession = session;
-        AddWord.Enabled = false;
+        AddWord.IsEnabled = false;
         bool saved = await addWord(suggestion.Original);
         if (!open || activeSession != session)
             return;
-        AddWord.Enabled = !targetChanged;
+        AddWord.IsEnabled = !targetChanged;
         if (!saved)
             ReviewStatus.Text = "TypeOn couldn’t save the word.";
         else
@@ -441,7 +416,7 @@ internal sealed partial class ReviewWindow : Form
         edit = document?.Source?.Edit(suggestion.Start, suggestion.End, suggestion.Original, suggestion.Replacements[index]) ??
             new(snapshot, suggestion.Start, suggestion.End, suggestion.Original, suggestion.Replacements[index]);
         SetPreview(suggestion, edit.Replacement);
-        Primary.Text = watch is null || edit.RequiresCopy ? "Copy suggestion" : snapshot.UsesComposerPaste ? "Copy and replace" : "Accept";
+        Primary.Content = watch is null || edit.RequiresCopy ? "Copy suggestion" : snapshot.UsesComposerPaste ? "Copy and replace" : "Accept";
         if (targetChanged)
             MarkTargetChanged();
         else
@@ -455,22 +430,23 @@ internal sealed partial class ReviewWindow : Form
         CategoryLabel.Text = launcherLayout ? SuggestionCategoryLabel(SuggestionCategory(suggestion)) :
             suggestion.Source == "organization" ? "Organization style" :
             $"{char.ToUpperInvariant(suggestion.Category[0])}{suggestion.Category[1..]}";
-        if (launcherLayout)
-        {
-            popupOriginal.Text = suggestion.Original;
-            Change.Text = replacement;
-            SetSuggestionContext(suggestion, replacement);
-        }
-        else
-            Change.Text = suggestion.Category is "clarity" or "delivery"
-                ? $"Original\n{suggestion.Original}\n\nSuggested\n{replacement}"
-                : $"{suggestion.Original} → {replacement}";
+        popupOriginal.Text = suggestion.Original;
+        Change.Text = replacement;
+        SetSuggestionContext(suggestion, replacement);
         Explanation.Text = suggestion.Explanation;
-        ExplainFix.Visible = !string.IsNullOrWhiteSpace(Explanation.Text);
-        if (explanationExpanded && !ExplainFix.Visible)
+        ExplainFix.Visibility = Display(!string.IsNullOrWhiteSpace(Explanation.Text));
+        if (explanationExpanded && ExplainFix.Visibility != Visibility.Visible)
             SetExplanationExpanded(false);
         string context = $"{CategoryLabel.Text}. Replace {suggestion.Original} with {replacement}.";
-        Occurrences.AccessibleDescription = DocumentOccurrences.AccessibleDescription = Alternatives.AccessibleDescription = Primary.AccessibleDescription = context;
+        SetPreviewHelp(context);
+    }
+
+    private void SetPreviewHelp(string context)
+    {
+        AutomationProperties.SetHelpText(Occurrences, context);
+        AutomationProperties.SetHelpText(DocumentOccurrences, context);
+        AutomationProperties.SetHelpText(Alternatives, context);
+        AutomationProperties.SetHelpText(Primary, context);
     }
 
     private void MarkTargetChanged()
@@ -478,19 +454,19 @@ internal sealed partial class ReviewWindow : Form
         targetChanged = true;
         edit?.Revoke();
         EnableInlineChoices(false);
-        ToneDetails.Visible = ImpactDetails.Visible = false;
-        ExplainFix.Enabled = false;
+        ToneDetails.Visibility = ImpactDetails.Visibility = Visibility.Collapsed;
+        ExplainFix.IsEnabled = false;
         SetReviewFiltersEnabled(false);
-        DismissAll.Enabled = false;
-        UndoDismissAll.Visible = false;
+        DismissAll.IsEnabled = false;
+        UndoDismissAll.Visibility = Visibility.Collapsed;
         SetExplanationExpanded(false);
         if (!accepting)
         {
-            Primary.Enabled = AcceptAll.Enabled = Dismiss.Enabled = false;
-            Alternatives.Enabled = JumpToText.Enabled = ReviewDocument.Enabled = false;
-            AddWord.Enabled = false;
-            Rewrite.Enabled = Improve.Enabled = false;
-            Chat.Enabled = false;
+            Primary.IsEnabled = AcceptAll.IsEnabled = Dismiss.IsEnabled = false;
+            Alternatives.IsEnabled = JumpToText.IsEnabled = ReviewDocument.IsEnabled = false;
+            AddWord.IsEnabled = false;
+            Rewrite.IsEnabled = Improve.IsEnabled = false;
+            Chat.IsEnabled = false;
             ReviewStatus.Text = "The draft changed. Return to the editor and open a fresh suggestion.";
         }
     }
@@ -500,7 +476,6 @@ internal sealed partial class ReviewWindow : Form
         if (launcherDock is { } launcher)
         {
             PlaceLauncherPopup(launcher);
-            FitContents(popupSuggestions.Width, Math.Max(96, GetDpiForWindow(Handle)));
             return;
         }
         var field = target.Bounds;
@@ -509,8 +484,8 @@ internal sealed partial class ReviewWindow : Form
         Rectangle work = display.WorkingArea;
         uint dpi = Math.Max(96, GetDpiForWindow(target.Field.Window.Handle));
         int Scale(int dip) => (int)((dip * dpi + 48) / 96);
-        int width = Math.Min(work.Width, Scale(document is not null ? 460 : 380));
-        int height = Math.Min(work.Height, Scale((document is { Failure: null } ? 521 : document is not null ? 465 : 274) +
+        int width = Math.Min(work.Width, Scale(document is not null ? 485 : 418));
+        int height = Math.Min(work.Height, Scale((document is { Failure: null } ? 650 : document is not null ? 495 : 480) +
             (!UsesSuggestionList && suggestions.Length > 1 ? 36 : 0) +
             (suggestions.Any(item => item.Replacements.Length > 1) ? 58 : 0) +
             (suggestions.Any(item => item.Category is "clarity" or "delivery") ? 125 : 0) +
@@ -518,7 +493,6 @@ internal sealed partial class ReviewWindow : Form
         int gap = Scale(8);
         int workRight = work.X + work.Width;
         int workBottom = work.Y + work.Height;
-        FitContents(width, dpi);
         bool besideField = field.Right + gap + width <= workRight;
         bool insideField = !besideField && field.Width >= width + 2 * gap && field.Height >= height + 2 * gap;
         int left = besideField ? field.Right + gap : field.Right - width - (insideField ? gap : 0);
@@ -544,10 +518,10 @@ internal sealed partial class ReviewWindow : Form
             long guideSession = session;
             accepting = true;
             EnableInlineChoices(false);
-            Primary.Enabled = AcceptAll.Enabled = DismissAll.Enabled = Alternatives.Enabled = Occurrences.Enabled = DocumentOccurrences.Enabled =
-                ExplainFix.Enabled = false;
+            Primary.IsEnabled = AcceptAll.IsEnabled = DismissAll.IsEnabled = Alternatives.IsEnabled = Occurrences.IsEnabled = DocumentOccurrences.IsEnabled =
+                ExplainFix.IsEnabled = false;
             SetReviewFiltersEnabled(false);
-            UndoDismissAll.Enabled = false;
+            UndoDismissAll.IsEnabled = false;
             bool allowed = verifyGuide is { } verify && await verify();
             if (!open || session != guideSession)
                 return;
@@ -558,10 +532,10 @@ internal sealed partial class ReviewWindow : Form
                 ReviewStatus.Text = "The style guide changed or is unavailable. Open a fresh suggestion.";
                 return;
             }
-            Primary.Enabled = AcceptAll.Enabled = DismissAll.Enabled = Alternatives.Enabled = Occurrences.Enabled =
-                DocumentOccurrences.Enabled = true;
+            Primary.IsEnabled = AcceptAll.IsEnabled = DismissAll.IsEnabled = Alternatives.IsEnabled = Occurrences.IsEnabled =
+                DocumentOccurrences.IsEnabled = true;
             SetReviewFiltersEnabled(true);
-            UndoDismissAll.Enabled = true;
+            UndoDismissAll.IsEnabled = true;
             EnableInlineChoices(true);
         }
 
@@ -574,8 +548,7 @@ internal sealed partial class ReviewWindow : Form
                 Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(content);
                 Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
                 trace?.Invoke("ReviewCopied");
-                AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.ActionCompleted,
-                    AutomationNotificationProcessing.ImportantMostRecent, "Suggestion copied.");
+                Announce("Suggestion copied.");
                 if (popup is not null)
                     ReviewStatus.Text = "Suggestion copied.";
                 else
@@ -598,10 +571,10 @@ internal sealed partial class ReviewWindow : Form
         long activeSession = session;
         Func<bool> permitted = currentRequest;
         trace?.Invoke(batchCount > 0 ? "ReviewAcceptAllRequested" : "ReviewAcceptRequested");
-        Primary.Enabled = AcceptAll.Enabled = Dismiss.Enabled = DismissAll.Enabled = ExplainFix.Enabled = Improve.Enabled = false;
-        UndoDismissAll.Enabled = false;
-        Occurrences.Enabled = DocumentOccurrences.Enabled = Alternatives.Enabled = JumpToText.Enabled =
-            ReviewDocument.Enabled = Pause.Enabled = ExcludeApp.Enabled = false;
+        Primary.IsEnabled = AcceptAll.IsEnabled = Dismiss.IsEnabled = DismissAll.IsEnabled = ExplainFix.IsEnabled = Improve.IsEnabled = false;
+        UndoDismissAll.IsEnabled = false;
+        Occurrences.IsEnabled = DocumentOccurrences.IsEnabled = Alternatives.IsEnabled = JumpToText.IsEnabled =
+            ReviewDocument.IsEnabled = Pause.IsEnabled = ExcludeApp.IsEnabled = false;
         SetReviewFiltersEnabled(false);
         // Keep the disabled button in place so the second click cannot land in the editor.
         await Task.Delay((int)GetDoubleClickTime());
@@ -659,17 +632,17 @@ internal sealed partial class ReviewWindow : Form
             _ => "The draft changed or is unavailable. Reopen the suggestion to try again.",
         };
         SetExplanationExpanded(false);
-        Dismiss.Text = "Close";
-        Dismiss.Enabled = true;
+        Dismiss.Content = "Close";
+        Dismiss.IsEnabled = true;
         if (inline)
         {
-            inlineDismiss.Text = "Close";
-            inlineDismiss.Enabled = true;
+            inlineDismiss.Content = "Close";
+            inlineDismiss.IsEnabled = true;
         }
         if (!restored)
         {
             if (!inline)
-                Dismiss.Focus();
+                FloatingSurface.Focus(Dismiss);
         }
         else if (NativeEditHost.IsActive(snapshot))
         {
@@ -706,8 +679,7 @@ internal sealed partial class ReviewWindow : Form
                 return;
             }
             trace?.Invoke("ReviewDismissed");
-            AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.ActionCompleted,
-                AutomationNotificationProcessing.ImportantMostRecent, "Suggestion dismissed.");
+            Announce("Suggestion dismissed.");
             if (launcherDock is not null && !targetChanged && currentRequest())
             {
                 RemoveLauncherSuggestion(suggestion);
@@ -751,7 +723,7 @@ internal sealed partial class ReviewWindow : Form
     {
         if (!open || accepting)
             return;
-        ExcludeApp.Enabled = false;
+        ExcludeApp.IsEnabled = false;
         long activeSession = session;
         bool saved = await exclude();
         if (!open || session != activeSession)
@@ -774,19 +746,17 @@ internal sealed partial class ReviewWindow : Form
         {
             bool closeLauncher = popup is not null && !preserveLauncher;
             if (closeLauncher)
+            {
                 Hide();
-            StopCardEntrance();
-            if (closeLauncher)
                 EndLauncherPopup();
+            }
             return;
         }
-        StopCardEntrance();
         open = false;
         edit?.Revoke();
         watch?.Dispose();
         if (restoreEditor && NativeEditHost.TryRestore(snapshot, Handle))
             trace?.Invoke("ReviewFocusRestored");
-        ReviewSurface.SuspendLayout();
         if (!preserveLauncher)
             Hide();
         trace?.Invoke("ReviewClosed");
@@ -812,9 +782,8 @@ internal sealed partial class ReviewWindow : Form
         suggestions = visibleDocumentSuggestions = [];
         lastDismissedBatch = [];
         activated = accepting = returningFocus = targetChanged = false;
-        Occurrences.DroppedDown = Alternatives.DroppedDown = DocumentFilter.DroppedDown = false;
+        Occurrences.IsDropDownOpen = Alternatives.IsDropDownOpen = DocumentFilter.IsDropDownOpen = false;
         ClearContent();
-        ReviewSurface.ResumeLayout(false);
         Action? finished = closed;
         closed = null;
         finished?.Invoke();
@@ -830,84 +799,24 @@ internal sealed partial class ReviewWindow : Form
 
     private void ClearContent()
     {
-        Occurrences.Items.Clear();
-        DocumentOccurrences.Items.Clear();
-        Alternatives.Items.Clear();
+        Occurrences.ItemsSource = null;
+        DocumentOccurrences.ItemsSource = null;
+        Alternatives.ItemsSource = null;
         occurrencesLabel.Text = "";
         SetExplanationExpanded(false);
         CategoryLabel.Text = Change.Text = Explanation.Text = ToneDetails.Text = ImpactDetails.Text = ReviewStatus.Text = "";
         popupOriginal.Text = suggestionContext.Text = suggestionPosition.Text = "";
-        Occurrences.AccessibleDescription = DocumentOccurrences.AccessibleDescription = Alternatives.AccessibleDescription = Primary.AccessibleDescription = "";
-    }
-
-    private const double CardEntranceDurationMs = 180;
-    private const double LauncherEntranceDurationMs = 260;
-    private Color PreviewSurface => launcherLayout ? InlineCardPalette.For(reviewDark).Surface : InlineCardPalette.For(reviewDark).Inset;
-
-    private void StartCardEntrance()
-    {
-        cardEntranceStart = revealingLauncher ? 0 : Stopwatch.GetTimestamp();
-        cardEntranceTimer = new System.Windows.Forms.Timer { Interval = 15 };
-        cardEntranceTimer.Tick += (_, _) =>
-        {
-            if (cardEntranceStart == 0)
-                cardEntranceStart = Stopwatch.GetTimestamp();
-            double elapsed = Stopwatch.GetElapsedTime(cardEntranceStart).TotalMilliseconds;
-            double duration = revealingLauncher ? LauncherEntranceDurationMs : CardEntranceDurationMs;
-            double progress = Math.Clamp(elapsed / duration, 0, 1);
-            if (progress >= 1)
-            {
-                if (revealingLauncher)
-                    FinishLauncherEntrance();
-                else
-                    StopCardEntrance();
-                return;
-            }
-            double tint = Math.Pow(1 - progress, 3);
-            if (revealingLauncher)
-            {
-                SetLauncherEntrance(1 - tint);
-                return;
-            }
-            Color surface = PreviewSurface;
-            Preview.BackColor = Color.FromArgb(
-                Math.Min(255, surface.R + (int)Math.Round(10 * tint)),
-                Math.Min(255, surface.G + (int)Math.Round(6 * tint)),
-                Math.Min(255, surface.B + (int)Math.Round(2 * tint)));
-        };
-        cardEntranceTimer.Start();
-    }
-
-    private void StopCardEntrance()
-    {
-        cardEntranceTimer?.Stop();
-        cardEntranceTimer?.Dispose();
-        cardEntranceTimer = null;
-        if (revealingLauncher)
-        {
-            revealingLauncher = false;
-            popupSurface.Left = 0;
-            ReplaceLauncherRegion(null);
-        }
-        if (!IsDisposed)
-            Preview.BackColor = SystemInformation.HighContrast ? SystemColors.Window : PreviewSurface;
+        SetPreviewHelp("");
     }
 
     public void Destroy()
     {
         CloseCard(restoreEditor: false);
-        DisposeChrome();
         destroying = true;
-        Close();
-        headingFont?.Dispose();
-        previewFont?.Dispose();
         pointerReviewTimer.Dispose();
-        inlineHeadingFont?.Dispose();
-        inlineOriginalFont?.Dispose();
-        suggestionSmallFont.Dispose();
-        suggestionStrongFont.Dispose();
-        suggestionStrikeFont.Dispose();
-        suggestionTitleFont.Dispose();
+        surface.Dispose();
+        Close();
+        Dispose();
     }
 
     [DllImport("user32.dll")]

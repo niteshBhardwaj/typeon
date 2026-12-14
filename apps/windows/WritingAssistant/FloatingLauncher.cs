@@ -30,12 +30,28 @@ internal sealed partial class FloatingLauncher : IDisposable
             settings = new();
         }
         icon = new(taskbarForQa);
-        icon.MouseEnter += (_, _) => SetIconRevealed(true);
-        icon.MouseLeave += (_, _) => SetIconRevealed(false);
-        icon.MouseDown += StartPress;
-        icon.MouseMove += MovePress;
-        icon.MouseUp += FinishPress;
-        icon.MouseCaptureChanged += (_, _) =>
+        icon.OnInvoke(() => openPopup(icon.Bounds));
+        var tile = icon.Tile;
+        tile.PointerEntered += (_, _) => SetIconRevealed(true);
+        tile.PointerExited += (_, _) => SetIconRevealed(false);
+        tile.PointerPressed += (_, args) =>
+        {
+            if (press is not null || !args.GetCurrentPoint(tile).Properties.IsLeftButtonPressed)
+                return;
+            args.Handled = true;
+            if (tile.CapturePointer(args.Pointer))
+                StartPress(Cursor.Position);
+        };
+        tile.PointerMoved += (_, _) => MoveIcon(Cursor.Position);
+        tile.PointerReleased += (_, args) =>
+        {
+            if (press is null || !tile.PointerCaptures.Any(pointer => pointer.PointerId == args.Pointer.PointerId))
+                return;
+            args.Handled = true;
+            FinishPress();
+            tile.ReleasePointerCapture(args.Pointer);
+        };
+        tile.PointerCaptureLost += (_, _) =>
         {
             if (press is null)
                 return;
@@ -90,7 +106,7 @@ internal sealed partial class FloatingLauncher : IDisposable
         }
     }
 
-    internal void SetTheme(bool dark) => icon.SetPalette(Palette.For(dark));
+    internal void SetTheme(bool dark) => icon.SetTheme(dark);
 
     internal void Update(int? count, bool analyzing, bool textChanged, bool resetActivity, bool draftFocused)
     {
@@ -131,20 +147,14 @@ internal sealed partial class FloatingLauncher : IDisposable
             settings.Position, dragTop);
     }
 
-    private void StartPress(object? sender, MouseEventArgs args)
+    private void StartPress(Point origin)
     {
-        if (args.Button != MouseButtons.Left)
-            return;
-        var origin = icon.PointToScreen(args.Location);
         icon.SetRevealed(true, immediate: true);
         press = origin;
-        dragOffsetY = args.Y;
+        dragOffsetY = icon.PointToClient(origin).Y;
         dragging = false;
         icon.SetPressed(true);
-        icon.Capture = true;
     }
-
-    private void MovePress(object? sender, MouseEventArgs args) => MoveIcon(Cursor.Position);
 
     private void MoveIcon(Point cursor)
     {
@@ -160,14 +170,11 @@ internal sealed partial class FloatingLauncher : IDisposable
         PlaceIcon(Screen.FromPoint(cursor), cursor.Y - dragOffsetY);
     }
 
-    private void FinishPress(object? sender, MouseEventArgs args)
+    private void FinishPress()
     {
-        if (args.Button != MouseButtons.Left || press is null)
-            return;
-        MoveIcon(icon.PointToScreen(args.Location));
+        MoveIcon(Cursor.Position);
         press = null;
         icon.SetPressed(false);
-        icon.Capture = false;
         if (dragging)
         {
             var display = Screen.FromRectangle(icon.Bounds);

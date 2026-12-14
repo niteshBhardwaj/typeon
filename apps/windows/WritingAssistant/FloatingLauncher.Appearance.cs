@@ -1,6 +1,9 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Drawing.Text;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Media;
+using Xaml = Microsoft.UI.Xaml;
+using Controls = Microsoft.UI.Xaml.Controls;
 using System.Diagnostics;
 using System.Windows.Forms;
 using WritingAssistant.Badge;
@@ -9,39 +12,69 @@ namespace WritingAssistant;
 
 internal sealed partial class FloatingLauncher
 {
-    private sealed record Palette(Color Surface, Color Line, Color Ink, Color Muted, Color OnAccent, Color MarkTop, Color MarkBottom)
+    private sealed class LauncherIcon : Form
     {
-        internal static Palette For(bool dark) => SystemInformation.HighContrast
-            ? new(SystemColors.Window, SystemColors.WindowText, SystemColors.WindowText, SystemColors.GrayText, SystemColors.HighlightText,
-                SystemColors.Highlight, SystemColors.Highlight)
-            : dark ? new(Color.FromArgb(25, 39, 41), Color.FromArgb(57, 79, 80), Color.FromArgb(241, 245, 252),
-                Color.FromArgb(170, 183, 204), Color.White, Color.FromArgb(15, 139, 122), Color.FromArgb(0, 86, 78))
-            : new(Color.FromArgb(250, 252, 255), Color.FromArgb(213, 223, 238), Color.FromArgb(24, 34, 53),
-                Color.FromArgb(77, 93, 119), Color.White, Color.FromArgb(10, 135, 117), Color.FromArgb(0, 83, 74));
-    }
-
-    private abstract class LauncherSurface : Form
-    {
-        protected const int NoActivate = 0x08000000;
-        protected const int ToolWindow = 0x00000080;
-        protected Palette Colors = Palette.For(dark: false);
-        private readonly int radius;
+        internal const int WidthDip = 52;
+        internal const int RevealedHeightDip = 132;
         private readonly bool taskbarForQa;
+        private readonly FloatingSurface surface;
+        private readonly Controls.Button button;
+        private readonly Controls.Border rail, face, mark, counter;
+        private readonly Controls.FontIcon edit;
+        private readonly Controls.ProgressRing working;
+        private readonly Controls.TextBlock total;
+        private readonly TranslateTransform offset = new();
+        internal Controls.Grid Tile { get; }
+        private readonly System.Windows.Forms.Timer motion = new() { Interval = 15 };
+        private readonly Windows.UI.ViewManagement.UISettings system = new();
+        private readonly LauncherActivity activity = new();
+        private bool pressed;
+        private bool analyzing;
+        private int? count;
+        private double revealAmount;
+        private (bool Busy, bool Spin, int? Count)? rendered;
 
-        protected LauncherSurface(string title, int radius, bool taskbarForQa)
+        internal LauncherIcon(bool taskbarForQa)
         {
-            this.radius = radius;
             this.taskbarForQa = taskbarForQa;
-            Text = title;
-            AccessibleName = title;
+            Text = "TypeOn Floating Launcher";
+            AccessibleName = Text;
+            AccessibleDescription = "Click for writing tools. Drag to move along the right edge.";
             StartPosition = FormStartPosition.Manual;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = taskbarForQa;
             TopMost = true;
             AutoScaleMode = AutoScaleMode.None;
-            BackColor = Colors.Surface;
-            DoubleBuffered = true;
+            ClientSize = new(WidthDip, RevealedHeightDip);
+            Cursor = Cursors.Hand;
+            surface = new(this);
+            Tile = (Controls.Grid)((Xaml.DataTemplate)Xaml.Application.Current.Resources["LauncherTileTemplate"]).LoadContent();
+            rail = (Controls.Border)Tile.FindName("Rail");
+            face = (Controls.Border)Tile.FindName("Face");
+            face.RenderTransform = offset;
+            mark = (Controls.Border)Tile.FindName("Mark");
+            edit = (Controls.FontIcon)Tile.FindName("Edit");
+            working = (Controls.ProgressRing)Tile.FindName("Working");
+            counter = (Controls.Border)Tile.FindName("Counter");
+            total = (Controls.TextBlock)Tile.FindName("Total");
+            button = FloatingSurface.Identify(new Controls.Button
+            {
+                Content = Tile, AllowFocusOnInteraction = false, IsTabStop = false,
+                BorderThickness = new Xaml.Thickness(0), Padding = new Xaml.Thickness(0),
+                HorizontalAlignment = Xaml.HorizontalAlignment.Stretch,
+                VerticalAlignment = Xaml.VerticalAlignment.Stretch,
+                HorizontalContentAlignment = Xaml.HorizontalAlignment.Stretch,
+                VerticalContentAlignment = Xaml.VerticalAlignment.Stretch
+            }, "OpenTypeOn", Text);
+            AutomationProperties.SetHelpText(button, AccessibleDescription);
+            surface.Root.Children.Add(button);
+            motion.Tick += (_, _) => Animate();
+            VisibleChanged += (_, _) => Animate();
+            Animate(immediate: true);
         }
+
+        internal void SetTheme(bool dark) => surface.SetTheme(dark);
+        internal void OnInvoke(Action action) => button.Click += (_, _) => action();
 
         protected override bool ShowWithoutActivation => true;
 
@@ -50,9 +83,7 @@ internal sealed partial class FloatingLauncher
             get
             {
                 var parameters = base.CreateParams;
-                parameters.ExStyle |= NoActivate | (taskbarForQa ? 0 : ToolWindow);
-                if (radius > 0)
-                    parameters.ClassStyle |= 0x00020000; // CS_DROPSHADOW
+                parameters.ExStyle |= 0x08000000 | (taskbarForQa ? 0 : 0x80); // NOACTIVATE, TOOLWINDOW
                 return parameters;
             }
         }
@@ -67,77 +98,27 @@ internal sealed partial class FloatingLauncher
 
         internal int ScaleDip(int dip) => (dip * DeviceDpi + 48) / 96;
 
-        internal virtual void SetPalette(Palette palette)
-        {
-            Colors = palette;
-            BackColor = Colors.Surface;
-            Invalidate();
-        }
-
         protected override void OnSizeChanged(EventArgs args)
         {
             base.OnSizeChanged(args);
             UpdateSurfaceRegion();
         }
 
-        protected virtual Rectangle SurfaceBounds => ClientRectangle;
-
-        protected void UpdateSurfaceRegion()
+        private void UpdateSurfaceRegion()
         {
             Rectangle bounds = SurfaceBounds;
             if (bounds.Width < 1 || bounds.Height < 1)
                 return;
             using var path = SurfaceOutline(bounds);
-            var previous = Region;
             var region = new Region(path);
             region.Intersect(bounds);
             Region = region;
-            previous?.Dispose();
-        }
-
-        protected virtual GraphicsPath SurfaceOutline(Rectangle bounds) => Rounded(bounds, ScaleDip(radius));
-
-        protected void DrawFrame(Graphics graphics)
-        {
-            graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            Rectangle bounds = SurfaceBounds;
-            bounds.Size -= new Size(1, 1);
-            using var outline = SurfaceOutline(bounds);
-            using var border = new Pen(Colors.Line, Math.Max(1, ScaleDip(1)));
-            graphics.DrawPath(border, outline);
-        }
-    }
-
-    private sealed class LauncherIcon : LauncherSurface
-    {
-        internal const int WidthDip = 52;
-        internal const int IconHeightDip = 48;
-        internal const int RevealedHeightDip = 132;
-        private readonly Font countFont = new("Segoe UI", 8, FontStyle.Bold);
-        private readonly Font nameFont = new("Segoe UI Semibold", 10);
-        private readonly System.Windows.Forms.Timer motion = new() { Interval = 15 };
-        private readonly Windows.UI.ViewManagement.UISettings system = new();
-        private readonly LauncherActivity activity = new();
-        private bool pressed;
-        private bool analyzing;
-        private int? count;
-        private float? analysisPhase;
-        private double revealAmount;
-
-        internal LauncherIcon(bool taskbarForQa) : base("TypeOn Floating Launcher", 0, taskbarForQa)
-        {
-            ClientSize = new(WidthDip, RevealedHeightDip);
-            AccessibleRole = AccessibleRole.PushButton;
-            AccessibleDescription = "Hover to reveal TypeOn. Click for controls. Drag to adjust its position along the right edge.";
-            Cursor = Cursors.Hand;
-            motion.Tick += (_, _) => Animate(timerTick: true);
-            VisibleChanged += (_, _) => Animate();
         }
 
         private static int RestingWidth(int width) => Math.Max(1, (int)Math.Round(width * 0.05));
 
         // Resize the visible region so the hover strip stays put while the card opens inward.
-        protected override Rectangle SurfaceBounds
+        private Rectangle SurfaceBounds
         {
             get
             {
@@ -149,7 +130,7 @@ internal sealed partial class FloatingLauncher
             }
         }
 
-        protected override GraphicsPath SurfaceOutline(Rectangle bounds)
+        private GraphicsPath SurfaceOutline(Rectangle bounds)
         {
             // Only the inward side rounds off. The screen edge remains one continuous hover target.
             int radius = Math.Min(ScaleDip(14), bounds.Width);
@@ -168,7 +149,7 @@ internal sealed partial class FloatingLauncher
             if (pressed == value)
                 return;
             pressed = value;
-            Invalidate();
+            mark.Opacity = pressed ? 0.65 : 1;
         }
 
         internal bool SetActivity(int? suggestions, bool pending, bool textChanged, bool reset, bool draftFocused)
@@ -203,136 +184,55 @@ internal sealed partial class FloatingLauncher
 
         private bool MotionEnabled => system.AnimationsEnabled && !SystemInformation.HighContrast;
 
-        private void Animate(bool immediate = false, bool timerTick = false)
+        private void Animate(bool immediate = false)
         {
-            var frame = activity.Frame(Stopwatch.GetElapsedTime(0), Visible, Revealed || count is not null,
-                analyzing, MotionEnabled, immediate);
-            bool tileOnly = timerTick && revealAmount == 1 && frame.Reveal == 1;
-            analysisPhase = frame.AnalysisPhase;
-            string label = frame.Busy ? $"{Text}, analyzing text" : count is int total ? $"{Text}, {SuggestionCount(total)}" : Text;
+            var now = Stopwatch.GetElapsedTime(0);
+            bool motionEnabled = MotionEnabled;
+            var frame = activity.Frame(now, Visible, Revealed || count is not null, analyzing, motionEnabled, immediate);
+            string label = frame.Busy ? $"{Text}, analyzing text" : count is int n ? $"{Text}, {SuggestionCount(n)}" : Text;
             if (AccessibleName != label)
+            {
                 AccessibleName = label;
+                AutomationProperties.SetName(button, label);
+            }
             if (frame.Reveal != revealAmount)
             {
                 revealAmount = frame.Reveal;
                 UpdateSurfaceRegion();
             }
-            if (frame.NextUpdate > TimeSpan.Zero)
+            offset.X = (WidthDip - RestingWidth(WidthDip)) * (1 - revealAmount);
+            rail.Visibility = FloatingSurface.Display(revealAmount == 0);
+            face.Visibility = FloatingSurface.Display(revealAmount > 0);
+            bool busy = frame.AnalysisPhase.HasValue;
+            bool spin = busy && motionEnabled && !activity.IsTyping(now);
+            if (rendered != (busy, spin, count))
+            {
+                rendered = (busy, spin, count);
+                counter.Visibility = FloatingSurface.Display(count.HasValue);
+                total.Text = count is > 99 ? "99+" : count?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                working.IsActive = spin;
+                edit.Visibility = FloatingSurface.Display(!spin);
+                edit.Glyph = busy ? "\uE712" : "\uE70F";
+            }
+            // WinUI owns the ring animation. Avoid polling while waiting for the checker.
+            bool continuous = spin && frame.Busy && revealAmount == 1;
+            if (!continuous && frame.NextUpdate > TimeSpan.Zero)
                 motion.Interval = Math.Max(15, (int)Math.Ceiling(frame.NextUpdate.TotalMilliseconds));
-            motion.Enabled = frame.NextUpdate > TimeSpan.Zero;
-            if (tileOnly)
-                Invalidate(new Rectangle(0, 0, ClientSize.Width, ScaleDip(IconHeightDip)));
-            else
-                Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs args)
-        {
-            base.OnPaint(args);
-            var g = args.Graphics;
-            Rectangle surface = SurfaceBounds;
-            int iconWidth = surface.Right;
-            if (revealAmount == 0)
-            {
-                using var strip = new SolidBrush(Colors.Muted);
-                g.FillRectangle(strip, surface);
-                return;
-            }
-
-            DrawFrame(g);
-            var slide = g.Save();
-            g.TranslateTransform(surface.Left, 0);
-            int padding = ScaleDip(pressed ? 10 : 8);
-            int iconRowHeight = Math.Min(Height, ScaleDip(IconHeightDip));
-            int tile = Math.Min(iconWidth, iconRowHeight) - padding * 2;
-            if (tile > 0)
-            {
-                var mark = new Rectangle((iconWidth - tile) / 2, (iconRowHeight - tile) / 2, tile, tile);
-                DrawMark(g, mark, ScaleDip(8), Colors, analysisPhase);
-            }
-            if (args.ClipRectangle.Bottom <= iconRowHeight)
-            {
-                g.Restore(slide);
-                return;
-            }
-            int detailsHeight = Math.Min(Height, ScaleDip(RevealedHeightDip)) - iconRowHeight;
-            int labelHeight = Math.Min(detailsHeight, ScaleDip(54));
-            if (labelHeight > 0)
-                DrawVerticalName(g, iconWidth, iconRowHeight, labelHeight);
-
-            int bubbleHeight = ScaleDip(22);
-            if (count is int total && detailsHeight >= labelHeight + bubbleHeight)
-            {
-                string value = total > 99 ? "99+" : total.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                int width = Math.Min(iconWidth, ScaleDip(total > 99 ? 30 : 24));
-                var bubble = new Rectangle((iconWidth - width) / 2, iconRowHeight + labelHeight, width, bubbleHeight);
-                using var shape = Rounded(bubble, bubbleHeight / 2);
-                using var fill = new SolidBrush(SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(176, 31, 55));
-                g.FillPath(fill, shape);
-                TextRenderer.DrawText(g, value, countFont, bubble,
-                    SystemInformation.HighContrast ? SystemColors.HighlightText : Color.White,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.PreserveGraphicsTranslateTransform);
-            }
-            g.Restore(slide);
-        }
-
-        private void DrawVerticalName(Graphics graphics, int width, int top, int height)
-        {
-            var state = graphics.Save();
-            graphics.TranslateTransform(width / 2f, top);
-            graphics.RotateTransform(90);
-            graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            using var ink = new SolidBrush(Colors.Ink);
-            using var format = new StringFormat
-            {
-                Alignment = StringAlignment.Center,
-                LineAlignment = StringAlignment.Center,
-                FormatFlags = StringFormatFlags.NoWrap,
-                Trimming = StringTrimming.EllipsisCharacter,
-            };
-            graphics.DrawString("TypeOn", nameFont, ink, new RectangleF(0, -width / 2f, height, width), format);
-            graphics.Restore(state);
+            motion.Enabled = !continuous && frame.NextUpdate > TimeSpan.Zero;
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && !IsDisposed)
             {
                 motion.Dispose();
-                countFont.Dispose();
-                nameFont.Dispose();
+                surface.Dispose();
             }
             base.Dispose(disposing);
         }
     }
 
     private static string SuggestionCount(int total) => total == 1 ? "1 suggestion" : $"{total} suggestions";
-
-    private static void DrawMark(Graphics g, Rectangle bounds, int radius, Palette colors, float? loading = null)
-    {
-        using var tile = Rounded(bounds, radius);
-        using var blue = new LinearGradientBrush(bounds, colors.MarkTop, colors.MarkBottom, LinearGradientMode.ForwardDiagonal);
-        g.FillPath(blue, tile);
-        Color ink = SystemInformation.HighContrast ? colors.OnAccent : Color.White;
-        if (loading is float phase)
-        {
-            float y = bounds.Top + bounds.Height / 2f;
-            for (int index = 0; index < 3; index++)
-            {
-                float wave = (float)(1 + Math.Cos((phase - index / 4f) * Math.PI * 2)) / 2;
-                float size = bounds.Width * (0.09f + 0.05f * wave);
-                float x = bounds.Left + bounds.Width * (0.27f + index * 0.23f);
-                using var dot = new SolidBrush(Color.FromArgb(140 + (int)(115 * wave), ink));
-                g.FillEllipse(dot, x - size / 2, y - size / 2, size, size);
-            }
-            return;
-        }
-        using var pen = new Pen(ink, Math.Max(2, bounds.Width * 0.088f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        float middle = bounds.Left + bounds.Width / 2f;
-        float height = bounds.Top + bounds.Height * 0.34f;
-        g.DrawLine(pen, middle - bounds.Width * 0.18f, height, middle + bounds.Width * 0.18f, height);
-        g.DrawLine(pen, middle, height, middle, bounds.Top + bounds.Height * 0.72f);
-    }
 
     private static GraphicsPath Rounded(Rectangle bounds, int radius)
     {

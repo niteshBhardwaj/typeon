@@ -51,6 +51,52 @@
                     <SolidColorBrush x:Key="TypeOnEditorStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
+            <DataTemplate x:Key="LauncherTileTemplate">
+                <Grid Background="{ThemeResource TypeOnSurface}">
+                    <Border x:Name="Rail" Background="{ThemeResource TypeOnEditorStroke}" />
+                    <Border x:Name="Face" Background="{ThemeResource TypeOnSurface}" BorderBrush="{ThemeResource TypeOnStroke}" CornerRadius="14,0,0,14"
+                            Width="52" Height="132" BorderThickness="1,1,0,1">
+                        <Grid>
+                            <Border x:Name="Mark" Background="{ThemeResource TypeOnBrand}" CornerRadius="10"
+                                    Width="32" Height="32" VerticalAlignment="Top" Margin="0,8,0,0">
+                                <Grid>
+                                    <FontIcon x:Name="Edit" Glyph="&#xE70F;" FontSize="17" Foreground="{ThemeResource TypeOnOnBrand}" />
+                                    <ProgressRing x:Name="Working" Width="21" Height="21" IsActive="False"
+                                                  Foreground="{ThemeResource TypeOnOnBrand}" />
+                                </Grid>
+                            </Border>
+                            <TextBlock Text="TypeOn" FontWeight="SemiBold" FontSize="13" CharacterSpacing="15"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,12,0,0"
+                                       RenderTransformOrigin="0.5,0.5" IsTextScaleFactorEnabled="False">
+                                <TextBlock.RenderTransform>
+                                    <RotateTransform Angle="90" />
+                                </TextBlock.RenderTransform>
+                            </TextBlock>
+                            <Border x:Name="Counter" Background="{ThemeResource TypeOnInset}" CornerRadius="11"
+                                    MinWidth="24" Padding="5,0" Height="22" HorizontalAlignment="Center"
+                                    VerticalAlignment="Bottom" Margin="0,0,0,7">
+                                <TextBlock x:Name="Total" Foreground="{ThemeResource TypeOnBrand}" FontWeight="SemiBold"
+                                           FontSize="12" IsTextScaleFactorEnabled="False"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </DataTemplate>
+            <DataTemplate x:Key="ReviewRowTemplate">
+                <StackPanel Spacing="2" Padding="2,5">
+                    <TextBlock Text="{Binding Category}" FontSize="12" TextTrimming="CharacterEllipsis"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="{Binding Wording}" FontWeight="SemiBold" FontSize="15"
+                               AutomationProperties.AutomationId="ReviewWording" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </DataTemplate>
+            <Style x:Key="FloatingCard" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource TypeOnSurface}" />
+                <Setter Property="CornerRadius" Value="13" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TypeOnStroke}" />
+            </Style>
             <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
             <CornerRadius x:Key="OverlayCornerRadius">14</CornerRadius>
             <Style x:Key="ShellBackgroundStyle" TargetType="Border">

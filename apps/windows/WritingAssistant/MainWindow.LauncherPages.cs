@@ -12,12 +12,12 @@ public sealed partial class MainWindow
     private bool navigatingLauncher;
     private bool launcherShuttingDown;
 
-    private ReviewWindow GetLauncherReview() => launcherReview ??= new ReviewWindow(reviewTaskbarForQa, DarkAppearance);
+    private ReviewWindow GetLauncherReview() => launcherReview ??= new ReviewWindow(reviewTaskbarForQa, DarkAppearance, launcher: true);
 
     private Task UseReviewWindow(LauncherPopup? popup, Action<ReviewWindow> action)
     {
         if (popup is null)
-            return reviewThread.Run(action);
+            return reviewDispatcher.Run(action);
         if (ReferenceEquals(activeLauncherPopup, popup))
             action(GetLauncherReview());
         return Task.CompletedTask;

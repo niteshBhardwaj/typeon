@@ -1,3 +1,4 @@
+using Visibility = Microsoft.UI.Xaml.Visibility;
 using System.Drawing;
 using System.Windows.Forms;
 using WritingAssistant.Badge;
@@ -7,13 +8,10 @@ namespace WritingAssistant;
 
 internal sealed partial class ReviewWindow
 {
-    // Keep a native host for ownership, DPI and the no-activate editor
-    // contract. Only the primary STA creates the WinUI navigation island.
-    private readonly Panel popupSurface = new() { Visible = false };
-    private readonly Panel popupSuggestions = new();
-    private readonly Panel popupPageHost = new() { Dock = DockStyle.Fill };
+    private Rectangle? launcherDock;
+    private bool launcherLayout => launcherDock is not null;
+    private bool UsesSuggestionList => document is not null || launcherLayout;
     private LauncherChrome? chrome;
-    private Microsoft.UI.Xaml.Hosting.DesktopWindowXamlSource? shellIsland;
     private string popupNotice = "";
     private bool expandedDesk;
     private LauncherPopup? popup;
@@ -22,12 +20,6 @@ internal sealed partial class ReviewWindow
     private bool popupNeedsActivation;
     private Action? launcherAfterEntrance;
 
-    private void InitializePopup()
-    {
-        Controls.Add(popupSurface);
-        popupSurface.Controls.AddRange([popupSuggestions, popupPageHost]);
-    }
-
     private void EnsureChrome(LauncherPopup initial)
     {
         if (chrome is not null) return;
@@ -35,7 +27,7 @@ internal sealed partial class ReviewWindow
             page => { if (!popupNeedsActivation) SelectLauncherPage(page); },
             () =>
             {
-                if (launcherDock is null || popupNeedsActivation || revealingLauncher) return;
+                if (launcherDock is null || popupNeedsActivation) return;
                 expandedDesk = !expandedDesk;
                 RefreshLauncherPlacement();
             },
@@ -47,33 +39,12 @@ internal sealed partial class ReviewWindow
                 SelectLauncherPage(LauncherDestination.Preferences, focus: false);
                 if (popupPage == LauncherDestination.Preferences) popup?.SelectSettings(section);
             });
-        shellIsland = new();
-        // Create parents first. A child created under the WinForms parking
-        // window is not a valid XAML island host on a cold tray launch.
-        _ = popupSurface.Handle;
-        shellIsland.Initialize(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(popupPageHost.Handle));
-        shellIsland.Content = chrome.Root;
-        popupPageHost.SizeChanged += (_, _) => SizeChrome();
-        SizeChrome();
-        shellIsland.SiteBridge.Show();
-    }
-
-    private void SizeChrome()
-    {
-        if (shellIsland is not null && popupPageHost is { Width: > 0, Height: > 0 })
-            shellIsland.SiteBridge.MoveAndResize(new Windows.Graphics.RectInt32(0, 0, popupPageHost.Width, popupPageHost.Height));
+        surface.Root.Children.Remove(ReviewSurface);
+        chrome.Review.Children.Add(ReviewSurface);
+        surface.Root.Children.Add(chrome.Root);
     }
 
     internal void UpdateThemeHint(AppearanceMode mode) => chrome?.Appearance(reviewDark, mode);
-
-    private void DisposeChrome()
-    {
-        if (shellIsland is null) return;
-        shellIsland.Content = null;
-        shellIsland.Dispose();
-        shellIsland = null;
-        chrome = null;
-    }
 
     private void BeginLauncherPopup(LauncherPopup next)
     {
@@ -87,7 +58,6 @@ internal sealed partial class ReviewWindow
         launcherDock = next.Anchor;
         popupNotice = "No suggestions in the current draft.";
         Text = "TypeOn Floating Popup";
-        popupSurface.Visible = true;
         EnsureChrome(next);
         UpdateThemeHint(next.GetAppearance());
     }
@@ -102,26 +72,17 @@ internal sealed partial class ReviewWindow
         BeginLauncherPopup(next);
         popupNeedsActivation = true;
         launcherAfterEntrance = afterEntrance;
-        ReviewSurface.Visible = popupSuggestions.Visible = false;
+        ReviewSurface.Visibility = Visibility.Collapsed;
         PlaceLauncherPopup(next.Anchor);
         StylePopup();
 
-        bool animate = systemSettings.AnimationsEnabled && !SystemInformation.HighContrast;
-        if (animate)
-        {
-            revealingLauncher = true;
-            SetLauncherEntrance(0);
-        }
-        // Keep the editor active until the animation ends and its review can be captured.
+        // Keep the editor active until its review has been captured.
         showWithoutActivating = true;
         try { Show(); }
         finally { showWithoutActivating = false; }
         const uint keepBoundsWithoutActivation = 0x0001 | 0x0002 | 0x0010;
         SetWindowPos(Handle, -1, 0, 0, 0, 0, keepBoundsWithoutActivation);
-        if (animate && revealingLauncher)
-            StartCardEntrance();
-        else
-            FinishLauncherEntrance();
+        FinishLauncherEntrance();
     }
 
     public bool DeferUntilLauncherEntranceEnds(Action action)
@@ -134,12 +95,10 @@ internal sealed partial class ReviewWindow
 
     private void FinishLauncherEntrance()
     {
-        StopCardEntrance();
         if (popup is not { } opening || launcherAfterEntrance is null)
             return;
-        // Paint the completed shell before scheduling page initialization on the UI thread.
-        RedrawWindow(Handle, 0, 0, 0x0001 | 0x0080 | 0x0100);
-        BeginInvoke(() =>
+        // Let WinUI present the shell without blocking on page initialization.
+        surface.Root.DispatcherQueue.TryEnqueue(() =>
         {
             if (!ReferenceEquals(popup, opening))
                 return;
@@ -178,21 +137,6 @@ internal sealed partial class ReviewWindow
     {
         bool wasOpening = popupNeedsActivation;
         popupNeedsActivation = false;
-        // Reuse the prepared native list on a warm open, as for inline cards.
-        // The first show and page transitions still initialize via WinForms.
-        if (open && !Visible && !wasOpening && DocumentOccurrences.IsHandleCreated)
-        {
-            // Showing the form changes effective visibility for each child.
-            // Measure the nested flows once after all children have appeared.
-            ReviewSurface.SuspendLayout();
-            Preview.SuspendLayout();
-            try { ShowWindow(Handle, 5); } // SW_SHOW
-            finally
-            {
-                Preview.ResumeLayout();
-                ReviewSurface.ResumeLayout();
-            }
-        }
         if (!Visible)
             Show();
         if (destination is { } page)
@@ -231,10 +175,7 @@ internal sealed partial class ReviewWindow
         popupRefreshing = false;
         popupNeedsActivation = false;
         launcherAfterEntrance = null;
-        popupSurface.Visible = false;
         launcherDock = null;
-        // Prepare selects the next layout. Avoid reparenting every child
-        // control twice between consecutive launcher reviews.
         current.Closed();
     }
 
@@ -245,7 +186,7 @@ internal sealed partial class ReviewWindow
         if (DeferUntilLauncherEntranceEnds(() => SelectLauncherPage(page, focus, navigate)))
             return;
         popupPage = page;
-        popupSuggestions.Visible = ReviewSurface.Visible = open && page == LauncherDestination.Suggestions;
+        ReviewSurface.Visibility = FloatingSurface.Display(open && page == LauncherDestination.Suggestions);
         StylePopup();
         if (navigate)
             current.Navigate(page, chrome!.Workspace);
@@ -255,11 +196,8 @@ internal sealed partial class ReviewWindow
 
     private void FocusPopupPage()
     {
-        if (popupPage == LauncherDestination.Suggestions && open && DocumentOccurrences.Visible)
-        {
-            if (!DocumentOccurrences.Focused)
-                DocumentOccurrences.Focus();
-        }
+        if (popupPage == LauncherDestination.Suggestions && open)
+            FocusReviewControl();
         else
             chrome?.FocusCurrent();
     }
@@ -278,8 +216,6 @@ internal sealed partial class ReviewWindow
         if (IsDisposed || popup is null || launcherDock is not { } anchor)
             return;
         PlaceLauncherPopup(anchor);
-        if (open)
-            FitContents(Math.Max(1, popupSuggestions.Width), Math.Max(96, GetDpiForWindow(Handle)));
     }
 
     private (Rectangle Work, uint Dpi, bool Expanded, bool Contrast, Size Client) popupPlacement;
@@ -294,40 +230,20 @@ internal sealed partial class ReviewWindow
         int Scale(int dip) => (int)((dip * dpi + 48) / 96);
         var bounds = FloatingPlacement.DockedPanel(work, Scale(expandedDesk ? 1080 : 585));
         if (popupPlacement == (work, dpi, expandedDesk, SystemInformation.HighContrast, ClientSize) &&
-            Bounds == bounds && popupSurface.Bounds == ClientRectangle)
+            Bounds == bounds)
             return;
         bool canExpand = work.Width > Scale(585);
         bool labels = expandedDesk && bounds.Width >= Scale(968);
         Bounds = bounds;
-        popupSurface.Bounds = ClientRectangle;
-        int left = Scale(labels ? LauncherChrome.ExpandedWidth : LauncherChrome.CompactWidth);
-        int top = Scale(LauncherChrome.HeaderHeight);
-        popupSuggestions.SetBounds(left, top, Math.Max(1, ClientSize.Width - left), Math.Max(1, ClientSize.Height - top));
         chrome!.Resize(expandedDesk, canExpand, labels);
-        SizeChrome();
         popupPlacement = (work, dpi, expandedDesk, SystemInformation.HighContrast, ClientSize);
     }
 
     private void StylePopup()
     {
-        var colors = InlineCardPalette.For(reviewDark);
-        popupSurface.BackColor = popupSuggestions.BackColor = colors.Surface;
-        popupPageHost.BackColor = colors.Canvas;
         if (chrome is null || popup is null) return;
         chrome.Appearance(reviewDark, popup.GetAppearance());
         chrome.Show(popupNeedsActivation && !open ? null : popupPage, open, popupNotice);
     }
 
-    private static void SetRoundedAction(Button button)
-    {
-        var previous = button.Region;
-        if (!SystemInformation.HighContrast && button.Width > 16 && button.Height > 16)
-        {
-            using var outline = RoundedRectangle(button.ClientRectangle, Math.Min(button.Height / 2, 8 * button.DeviceDpi / 96));
-            button.Region = new Region(outline);
-        }
-        else
-            button.Region = null;
-        previous?.Dispose();
-    }
 }

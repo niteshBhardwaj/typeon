@@ -102,7 +102,7 @@ public sealed partial class MainWindow
         }
         floatingLauncher.Update(count, analyzing, textChanged, resetActivity, draftFocused);
         if (count > 0)
-            reviewThread.Prepare();
+            reviewDispatcher.Prepare();
     }
 
     private void OpenFloatingReview(Rectangle anchor)

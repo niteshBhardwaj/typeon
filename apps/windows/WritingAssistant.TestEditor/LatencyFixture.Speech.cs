@@ -77,7 +77,7 @@ internal sealed partial class LatencyFixture
         }
         finally
         {
-            if (GetForegroundWindow() == host || GetForegroundWindow() == ReviewWindow(owner))
+            if (GetForegroundWindow() == host || ForegroundRoot() == ReviewWindow(owner))
                 SetCursorPos(cursor.X, cursor.Y);
         }
     }

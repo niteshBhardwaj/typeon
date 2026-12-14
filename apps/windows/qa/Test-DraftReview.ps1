@@ -139,6 +139,7 @@ try {
         Invoke-ReviewControl SnippetTool
         Assert-AccessibleControl SnippetSearch 'Find by name or keyword' -Focused
         Find-ReviewControl SnippetEmpty 'Save a phrase' | Out-Null
+        Find-ReviewItemByName 'Import JSON file' 'Button' | Out-Null
         Invoke-ReviewControl NewSnippet
         Invoke-ReviewControl CancelSnippet
         Assert-AccessibleControl SnippetSearch 'Find by name or keyword' -Focused
@@ -151,6 +152,63 @@ try {
         foreach ($tool in 'VoiceTool','WorkspaceTool') {
             Invoke-ReviewControl $tool
             Assert-AccessibleControl ReturnFromTool 'Back to Writing tools' -Focused
+            if ($tool -eq 'VoiceTool') {
+                Find-ReviewItemByName 'Connect a TypeOn service account in Connections to use Personal Voice.' 'TextBlock' | Out-Null
+            } else {
+                # The test profile is disposable and has no service account.
+                $enable = Find-ReviewItemByName 'Enable workspace' 'ToggleSwitch'
+                $toggle = $enable.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+                if ($toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) { $toggle.Toggle() }
+                $notes = Find-ReviewItemByName 'Task text' 'TextBox'
+                $sample = 'Record the three open items for the launch review.'
+                $notes.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($sample)
+                $start = Find-ReviewItemByName 'Start task' 'Button'
+                $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                $approve = Find-ReviewItemByName 'Approve result' 'Button'
+                $result = Find-ReviewItemByName 'Task result' 'TextBox'
+                if (!$result.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value.Contains($sample)) {
+                    throw 'The local workspace result did not contain the supplied task text.'
+                }
+                $approve.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                Find-ReviewItemByName 'Clear finished tasks' 'Button' | Out-Null
+                foreach ($route in 'Open agent','Mail review','Connected agents') {
+                    $open = Find-ReviewItemByName $route 'Button'
+                    $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                    if ($route -eq 'Connected agents') {
+                        Find-ReviewItemByName 'A signed-in account with workspace access is required for connected agents.' 'TextBlock' | Out-Null
+                    } else {
+                        Find-ReviewControl ReturnFromTool 'Back to Workspace' | Out-Null
+                        if ($route -eq 'Mail review') {
+                            Find-ReviewItemByName 'Open .eml files' 'Button' | Out-Null
+                        } else {
+                            $field = Find-ReviewItemByName 'Draft' 'RichEditBox'
+                            $value = $field.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
+                            $original = 'In the event that Amina approves, ship 12 crates prior to June 15.'
+                            Add-Type -AssemblyName System.Windows.Forms
+                            $field.SetFocus()
+                            Start-Sleep -Milliseconds 150
+                            if (!$field.Current.HasKeyboardFocus -or $field.Current.ProcessId -ne $app.Id -or
+                                ![Windows.Automation.Automation]::Compare($field,[Windows.Automation.AutomationElement]::FocusedElement) -or
+                                $value.DocumentRange.GetText(-1).Trim().Length -ne 0) {
+                                throw 'The isolated writing agent editor must be focused and empty.'
+                            }
+                            [System.Windows.Forms.SendKeys]::SendWait($original)
+                            foreach ($verb in 'Preview','Accept','Undo') {
+                                $action = Find-ReviewItemByName $verb 'Button'
+                                $action.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                                $expected = if ($verb -eq 'Accept') { 'If Amina approves, ship 12 crates before June 15.' } else { $original }
+                                $watch = [Diagnostics.Stopwatch]::StartNew()
+                                while ($value.DocumentRange.GetText(-1).TrimEnd("`r","`n") -cne $expected) {
+                                    if ($watch.Elapsed.TotalSeconds -gt 4) { throw "Unexpected agent draft after $verb." }
+                                    Start-Sleep -Milliseconds 80
+                                }
+                            }
+                        }
+                        Invoke-ReviewControl ReturnFromTool
+                    }
+                }
+                Write-Output 'Passed a local workspace task, writing agent preview, acceptance and Undo, mail navigation and the offline connector prompt.'
+            }
             Invoke-ReviewControl ReturnFromTool
             Assert-AccessibleControl $tool '' -Focused
         }
