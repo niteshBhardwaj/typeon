@@ -91,7 +91,9 @@ internal sealed class RewriteWindow : LauncherToolWindow
             if (!applying)
                 MarkStale();
         }));
-        var copyOnly = WorkspaceLayout.Note("Plain-text copy is available for this field.");
+        var copyOnly = WorkspaceLayout.Note(source.RequiresCopyForFormatting
+            ? "To preserve formatting, copy the suggestion or select editable text with a single style."
+            : "Plain-text copy is available for this field.");
         copyOnly.Visibility = watch is null ? Visibility.Visible : Visibility.Collapsed;
 
         var languages = WritingLanguages.Translation;
@@ -352,7 +354,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
     private void Refresh()
     {
         bool usingChatGpt = UsingChatGpt;
-        sendNotice.Text = IsLocalPreview ? "Check spelling, grammar, punctuation and clarity on this device. Review the changes before applying them." :
+        sendNotice.Text = IsLocalPreview ? "Check spelling, grammar, punctuation, clarity and word choice on this device. Review the changes before applying them." :
             improve ? $"Improve with ChatGPT sends only the {(source.IsSelection ? "selected text" : "paragraph")} shown above using your connected plan." :
             usingChatGpt ? "Generate sends the shown text to ChatGPT and uses your ChatGPT plan." :
             "Generate sends the shown text and its instructions to your account’s writing service.";

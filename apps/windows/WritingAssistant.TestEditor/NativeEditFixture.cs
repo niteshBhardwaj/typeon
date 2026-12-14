@@ -34,6 +34,7 @@ internal static class NativeEditFixture
                 await CheckLongParagraph(form, field);
                 field.Hide();
                 await CheckFormattedParagraph(form);
+                await CheckUniformFormattedParagraph(form);
                 using var rich = new RichTextBox { Dock = DockStyle.Fill, DetectUrls = false };
                 form.Controls.Add(rich);
                 rich.Focus();
@@ -193,7 +194,8 @@ internal static class NativeEditFixture
             Require(blocked.RequiresCopy && await blocked.ApplyFromReviewAsync() == EditOutcome.Unavailable &&
                 field.Rtf == original && !field.CanUndo, "An unsafe rich-text edit was allowed.");
         var preview = await Task.Run(() => RewriteSelection.CaptureReviewedParagraph(snapshot));
-        Require(preview is { CanApply: false, Passage: line }, "Formatted paragraph rewrite must stay copy-only.");
+        Require(preview is { CanApply: false, RequiresCopyForFormatting: true, Passage: line },
+            "A mixed-format paragraph must stay copy-only.");
         var applied = await Correction().ApplyFromReviewAsync();
         Require(applied == EditOutcome.Applied && field.Text == draft.Remove(target, 3).Insert(target, "were"),
             $"Formatted replacement failed ({applied}).");
@@ -245,6 +247,61 @@ internal static class NativeEditFixture
         string? reformatted = field.Rtf;
         Require(await Correction().ApplyFromReviewAsync() == EditOutcome.Unavailable && field.Rtf == reformatted,
             "Changing style without editing text allowed a stale correction.");
+    }
+
+    private static async Task CheckUniformFormattedParagraph(Form form)
+    {
+        const string lead = "😀 Heading\n  ";
+        const string line = "We was ready. Use teh box in order to go.";
+        const string fixedLine = "We were ready. Use the box to go.";
+        const string after = "  \n" + line + "\nFooter";
+        using var field = new RichTextBox { Dock = DockStyle.Fill, DetectUrls = false, Text = lead + line + after };
+        form.Controls.Add(field);
+        field.Focus();
+        using var emphasis = new Font(field.Font, FontStyle.Bold | FontStyle.Italic);
+        field.Select(lead.Length, line.Length);
+        field.SelectionFont = emphasis;
+        field.SelectionColor = Color.DarkBlue;
+        field.Select(lead.Length + 2, 0);
+        field.ClearUndo();
+        string? original = field.Rtf;
+        var window = new HostWindow(form.Handle, Environment.ProcessId);
+        nint edit = field.Handle;
+        var snapshot = await Task.Run(() =>
+        {
+            using var source = new WindowsFocusSource(_ => { });
+            var control = source.FocusedField!;
+            var range = control.PrepareParagraph()!;
+            var current = new FocusedParagraph(control.GetIdentity(window)!.Value, 10, range.Read()!, edit);
+            return NativeEditHost.CaptureParagraph(current, range).Snapshot;
+        });
+        var preview = await Task.Run(() => RewriteSelection.CaptureReviewedParagraph(snapshot));
+        Require(snapshot.Formatting is not null && preview is { CanApply: true, IsSelection: false, Passage: line } &&
+            preview.CanReplace(fixedLine), "A uniformly styled editable paragraph was offered only Copy.");
+        Require(!preview!.CanReplace("line\nbreak") && !preview.CanReplace("https://example.invalid") &&
+            !preview.CanReplace("embedded\ufffcobject"), "Unsafe formatted replacement was allowed.");
+        field.Select(lead.Length + line.Length + 4, 0);
+        Require(await preview.Replacement(fixedLine).ApplyFromReviewAsync() == EditOutcome.Stale &&
+            field.Rtf == original && !field.CanUndo, "Moving to an identical paragraph allowed a stale rewrite.");
+        field.Select(lead.Length + 2, 0);
+        Require(await preview.Replacement(fixedLine).ApplyFromReviewAsync() == EditOutcome.Applied &&
+            field.Text == lead + fixedLine + after, "A paragraph edit changed whitespace or a neighboring paragraph.");
+        field.Select(lead.Length, fixedLine.Length);
+        Require(field.SelectionFont?.Style == emphasis.Style && field.SelectionColor.ToArgb() == Color.DarkBlue.ToArgb(),
+            "The paragraph lost its font style or color.");
+        field.Select(lead.Length + fixedLine.Length, 2);
+        Require(field.SelectionFont?.Style == FontStyle.Regular, "The replacement restyled surrounding whitespace.");
+        field.Undo();
+        Require(field.Rtf == original, "One Undo did not restore the exact formatted paragraph.");
+
+        field.Select(lead.Length + 5, 2);
+        field.SelectionColor = Color.Red;
+        field.Select(lead.Length + 2, 0);
+        string? changed = field.Rtf;
+        var rechecked = await Task.Run(() => RewriteSelection.CaptureReviewedParagraph(snapshot));
+        Require(rechecked is { CanApply: false } &&
+            await preview.Replacement(fixedLine).ApplyFromReviewAsync() == EditOutcome.Unavailable && field.Rtf == changed,
+            "A formatting change after analysis allowed an unsafe paragraph edit.");
     }
 
     private static async Task CheckLongParagraph(Form form, TextBoxBase field)

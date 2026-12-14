@@ -200,7 +200,7 @@ public sealed partial class MainWindow
     }
 
     private async Task OpenDocumentReview(FocusedParagraph origin, FocusedTarget target, NotepadMark? mark = null,
-        Action? improve = null, LauncherPopup? popup = null, bool afterLauncherEdit = false)
+        LauncherPopup? popup = null, bool afterLauncherEdit = false)
     {
         if (!CanInspectTarget(target) || origin.Field != target.Field)
         {
@@ -336,6 +336,10 @@ public sealed partial class MainWindow
                 TryUpdateDismissalHistory(() => dismissedDocument.Undo(source.Snapshot, historyScope, occurrences))));
         Func<Task<bool>>? verify = guide is { } checkedGuide && settings.Account is { } guideAccount
             ? () => IsGuideCurrent(guideAccount, checkedGuide) : null;
+        // The launcher, refresh after Accept and document shortcut all arrive
+        // here. Improve the original paragraph or selection, never the entire
+        // document just because its suggestions are displayed together.
+        var improve = mark is null && captured is not null && failure is null ? ImproveAction(origin, target) : null;
         await UseReviewWindow(popup, card =>
         {
             if (!CurrentRequest() || !NativeEditHost.IsActive(origin) || captured?.IsCurrent() == false)

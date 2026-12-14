@@ -538,3 +538,23 @@ The live T3 Code (Beta) checks on 13 December covered the popup, selection and w
 ### Still open
 
 The timing runs cover warm reopening on one 60 Hz display and preceded the separate fix for closing Writing tools after a confirmed replacement. Cold starts, sustained typing on other hardware, additional T3 versions, other editor providers, spoken screen reader output, prolonged tray outages and actual Explorer restarts need separate verification. Hosted add-ins and connected account actions remain untested in this offline pass.
+
+## Document review in Notepad and formatted paragraph edits on 14 December 2026
+
+### Implementation
+
+- Reproduced a missing Improve writing action in the Notepad launcher. All three suggestions were present, but the launcher opened document review without a handler for Improve. Successful document reviews now provide the action from the original editor context, including when the review refreshes after Accept. Inline popups remain focused on the individual correction.
+- Reproduced a copy-only preview for an editable, uniformly formatted paragraph in the native RichEdit test. Paragraph Improve now trims whitespace and verifies that the remaining passage fits within one editable character format run using the Windows Text Object Model. The adapter verifies it again when selecting and replacing the text. This updates the earlier blanket restriction on formatted paragraphs. The preview explains the copy fallback for unsafe formatting.
+- Added a repeatable Windows PowerShell check for tabbed Notepad and WordPad. It creates a named sample and checks the exact text of all three paragraphs, focus, launcher count and native Undo. It targets only the named tab or WordPad sample for cleanup. Notepad exposes its hover popup under the editor window in UI Automation, so the probe also looks there for controls owned by TypeOn. It waits for confirmation before Undo. An immediate scripted Undo during read-back had correctly caused TypeOn to report an unconfirmed edit.
+
+### Offline verification
+
+- The root Release build completed with zero warnings and errors. All 338 Windows tests passed without skips. The native fixture verified exact RTF after Undo, styled whitespace, a leading emoji, repeated paragraphs, a changed style after analysis and protected text. It refused line breaks, links and embedded objects in the formatted replacement.
+- The live checks passed in Windows 11 Notepad 11.2609.11.0 and WordPad with RichEdit 50W. Each editor confirmed seven edits. Hover corrected “was” to “were”, “teh” to “the” and “in order to” to “to”. Improve changed only the selected sentence, then the middle paragraph in a separate run. After a launcher Accept, Improve writing remained available on the refreshed review and corrected the remaining two issues. The first Undo kept the original correction and the second restored all three issues. All checks preserved the heading and following paragraph. WordPad retained the typeface, size, weight, italics and color and only offered Copy for a word spanning two styles. The tests closed the generated sample tab and RTF. No clipboard changes were needed.
+- The native test editor passed seven inline, selection and paragraph edits with Undo. Both launcher and shortcut keyboard tests passed navigation, alternatives, Escape, replacement, focus and isolation of a second draft. The System theme test passed draft edits, resize, Undo, Redo, repeat launch, profile isolation, saving and cancellation. The tray check passed simulated taskbar recreation, reopening and Quit.
+- All 48 default Rust tests passed offline. The separately enabled parity test matched 1,578 complete responses between the native checker and a local Release WebAssembly build.
+- The root offline launcher reported a current build. The normal profile was relaunched and checked for a responsive process, visible launcher and independence from the command session's Windows job.
+
+### Remaining verification
+
+The live editor checks used disposable TypeOn profiles on this PC. WordPad covers the Windows RichEdit control. Microsoft Word, other rich text providers and other versions of Notepad need their own checks. The most recent live T3 Code results are in the preceding entry. This pass did not repeat the clipboard test there. Spoken feedback, other hardware, a real shell restart, prolonged tray outages and connected services remain unverified.

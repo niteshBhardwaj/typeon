@@ -36,6 +36,17 @@ powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-InlineRevie
 
 This test opens an isolated local profile and restricts field reads to the test editor. It waits for three painted underlines on the same revision and uses their screen locations to open the grammar, spelling and clarity popups. It checks the target window before each pointer action. It exercises both the suggested wording and Accept, then checks **Improve**, **Proofread** and **Shorten** on a selection and the launcher's **Improve writing** action without a selection. It compares each preview and replacement with the expected text, sends one native Undo to the test field after each change and checks that a second draft is unchanged. The test uses no clipboard or connected account.
 
+## Live Notepad and WordPad
+
+Run one offline Release instance with the launcher visible, English grammar, spelling and clarity enabled, and automatic navigation after Accept off. Close any TypeOn panels. Use Windows PowerShell 5.1 on an unlocked desktop with a new directory for each run. Leave the mouse and keyboard untouched. The Notepad check targets Windows 11 tabbed Notepad. The WordPad check requires an installed English WordPad.
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-WindowsEditorReview.ps1 -Editor Notepad -OutputDirectory ./evidence/build/notepad-review
+powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-WindowsEditorReview.ps1 -Editor WordPad -OutputDirectory ./evidence/build/wordpad-review
+```
+
+Each run creates a uniquely named three-paragraph sample and checks three hover replacements, Improve on the selected sentence and Improve writing on the middle paragraph. It also accepts one correction through the launcher, runs Improve writing on the refreshed text and reverses the two edits independently. It checks the complete text, editor focus, launcher count and native Undo. WordPad also checks font, size, emphasis, color and the copy-only fallback for a word containing two styles. The script uses no clipboard. It targets the restored sample tab or WordPad document for cleanup. A failed check can leave the sample open.
+
 ## Live T3 Code composer
 
 This optional interactive Windows PowerShell 5.1 check types a short, unsent sample into a real T3 Code composer. Use a blank test conversation, an empty clipboard, and a single offline TypeOn Release instance from this checkout. Enable English spelling, grammar and clarity checking and leave Improve visible in the selection toolbar. Identify the T3 Code window's process ID in Task Manager and substitute it for `1234`.

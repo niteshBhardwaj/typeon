@@ -618,14 +618,14 @@ public sealed partial class MainWindow : Window
             return false;
 
         trace?.Review("ReviewInput" + trigger, item.Snapshot, input);
-        var improve = ImproveAction(item.Snapshot, target);
         if (clicked is not null && underlineHit is null && item.Suggestions.Length == 0 && item.Tones.Length == 0 && item.Impact is null &&
             markedNotepadDocument is { Count: > 0, Document: { } checkedDocument } && checkedDocument.Field == item.Snapshot.Field &&
             checkedDocument.Revision == item.Snapshot.Revision)
         {
-            _ = OpenDocumentReview(item.Snapshot, target, improve: improve, popup: launcherPopup);
+            _ = OpenDocumentReview(item.Snapshot, target, popup: launcherPopup);
             return true;
         }
+        var improve = ImproveAction(item.Snapshot, target);
         DispatcherQueue queue = DispatcherQueue;
         long request = Interlocked.Increment(ref reviewRequest);
         if (pointer is not null)

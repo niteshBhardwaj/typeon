@@ -1,4 +1,4 @@
-# Shared by the inline and T3 Code tests. The caller supplies the editor ($fixture)
+# Shared by the editor tests. The caller supplies the editor ($fixture)
 # and assistant processes, and sets the DPI context for physical screen coordinates.
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -74,6 +74,14 @@ function Find-OwnedElement($process, [string]$name, [switch]$Edit) {
     $windows = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner)
     foreach ($window in $windows) {
         $element = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+        if ($element -and $element.Current.IsEnabled -and !$element.Current.IsOffscreen) { return $element }
+    }
+    # Notepad owns the non-activating inline popup. UI Automation nests it
+    # under the editor instead of listing it as a child of the desktop.
+    if ($process.Id -eq $assistant.Id -and $fixture.ProcessName -eq 'Notepad') {
+        $editor = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
+        $owned = [Windows.Automation.AndCondition]::new($owner, $match)
+        $element = $editor.FindFirst([Windows.Automation.TreeScope]::Descendants, $owned)
         if ($element -and $element.Current.IsEnabled -and !$element.Current.IsOffscreen) { return $element }
     }
 }

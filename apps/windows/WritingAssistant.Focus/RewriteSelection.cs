@@ -16,6 +16,7 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
         Snapshot.NativeParagraphStart is null && CapturedParagraph is not null;
     public string FocusText => CapturedParagraph ?? Snapshot.Text;
     public string Passage => CopySelectionPreview ?? Snapshot.Text[Start..End];
+    public bool RequiresCopyForFormatting => !CanApply && Snapshot.Formatting is not null;
     public bool CanReplace(string text) => CanApply && !ReviewEdit.NeedsCopy(Snapshot, Start, End, text);
 
     public static RewriteSelection? CaptureWritingSelection(FocusedParagraph snapshot)
@@ -45,14 +46,23 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
                     return editable;
                 return ReadCopySelection(snapshot) is { } text ? CreateCopySelection(snapshot, text, isNotepadEditor: true) : null;
             }
-            if (snapshot.NativeParagraphStart is not null)
+            if (snapshot.NativeParagraphStart is int offset)
             {
                 var host = new NativeEditHost(snapshot, allowMultiline: true);
                 if (((IReviewHost)host).Read() is not { } draft ||
                     !NativeEditHost.ParagraphMatches(snapshot, draft, host.ReadSimpleSelection()))
                     return null;
                 if (snapshot.Excerpt is not { } excerpt)
-                    return Create(snapshot, 0, snapshot.Text.Length, snapshot.Formatting is null, selected: false);
+                {
+                    var passage = Create(snapshot, 0, snapshot.Text.Length, snapshot.Formatting is null, selected: false);
+                    if (passage is null || snapshot.Formatting is null)
+                        return passage;
+                    // Trim first so the paragraph mark and surrounding whitespace
+                    // keep their own styles. Require one live, editable TOM run.
+                    // NativeEditHost rechecks it before selection and replacement.
+                    return RichEditRuns.Verify(snapshot, offset + passage.Start, offset + passage.End)
+                        ? passage with { CanApply = true } : passage;
+                }
                 var full = snapshot with { Text = excerpt.Draft, Excerpt = null };
                 var source = Create(full, 0, full.Text.Length, true, selected: false);
                 return source is null ? null : source with { CapturedParagraph = snapshot.Text };

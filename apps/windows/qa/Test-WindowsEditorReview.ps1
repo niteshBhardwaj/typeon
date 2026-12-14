@@ -1,0 +1,259 @@
+param(
+    [Parameter(Mandatory)][ValidateSet('Notepad', 'WordPad')][string]$Editor,
+    [Parameter(Mandatory)][string]$OutputDirectory
+)
+
+# Windows PowerShell 5.1 with a local TypeOn instance. Only the uniquely
+# named sample is eligible for edits or cleanup, even in tabbed Notepad.
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
+$wordpad = Join-Path $env:ProgramFiles 'Windows NT/Accessories/wordpad.exe'
+$rich = $Editor -eq 'WordPad'
+if ($rich -and !(Test-Path -LiteralPath $wordpad)) { throw 'WordPad is not installed.' }
+$instances = @(Get-Process WritingAssistant)
+if ($instances.Count -ne 1) { throw 'Run one TypeOn Release instance before the test.' }
+$assistant = $instances[0]
+$owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
+$folder = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
+$name = 'TypeOn-' + [guid]::NewGuid().ToString('N')
+$lead = 'Test heading.'
+$line = 'We was ready. Use teh box in order to go.'
+$fixed = 'We were ready. Use the box to go.'
+$tail = if ($rich) { 'This feature do not work.' } else { 'Final paragraph.' }
+$original = $lead + [char]13 + $line + [char]13 + $tail
+if ($rich) {
+    $path = Join-Path $folder ($name + '.rtf')
+    $rtf = '{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}{\colortbl;\red0\green35\blue136;}\f0\fs28 ' +
+        $lead + '\par \b\i\cf1 ' + $line + '\b0\i0\cf0\par This feature d{\ul o} not work.}'
+    [IO.File]::WriteAllText($path, $rtf, [Text.Encoding]::ASCII)
+} else {
+    $path = Join-Path $folder ($name + '.txt')
+    [IO.File]::WriteAllText($path, ($lead, $line, $tail -join [Environment]::NewLine), [Text.Encoding]::ASCII)
+}
+
+function Wait-EditorCount([int]$count) {
+    $label = if ($count) { "^TypeOn Floating Launcher, $count suggestions?$" } else { '^TypeOn Floating Launcher$' }
+    Wait-InlineResult "$count suggestions in $Editor" {
+        [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner) |
+            Where-Object { !$_.Current.IsOffscreen -and $_.Current.Name -match $label } |
+            Select-Object -First 1
+    }
+}
+
+function Assert-WordPadStyle([string]$phrase, [int]$weight, [bool]$italic, [int]$color) {
+    $range = $pattern.DocumentRange.FindText($phrase, $false, $false)
+    if (!$range -or $range.GetAttributeValue([Windows.Automation.TextPattern]::FontWeightAttribute) -ne $weight -or
+        $range.GetAttributeValue([Windows.Automation.TextPattern]::IsItalicAttribute) -ne $italic -or
+        $range.GetAttributeValue([Windows.Automation.TextPattern]::ForegroundColorAttribute) -ne $color -or
+        $range.GetAttributeValue([Windows.Automation.TextPattern]::FontSizeAttribute) -ne 14 -or
+        $range.GetAttributeValue([Windows.Automation.TextPattern]::FontNameAttribute) -ne 'Segoe UI') {
+        throw 'Unexpected font, emphasis, size or color in WordPad.'
+    }
+}
+
+function Test-SampleActive {
+    $fixture.Refresh()
+    if ($rich) { return $fixture.MainWindowTitle -like "$name*WordPad" }
+    return $fixture.MainWindowTitle -like "*$name*" -and $tab.Current.Name -like "*$name*" -and
+        $tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected
+}
+
+function Assert-EditorDraft([string]$expected) {
+    if (!(Test-SampleActive)) { throw 'The test document is no longer active.' }
+    Wait-InlineResult "exact $Editor text" {
+        $pattern.DocumentRange.GetText($original.Length + 32) -ceq $original.Replace($line, $expected)
+    } | Out-Null
+    if (!$rich) { return }
+    Assert-WordPadStyle $lead 400 $false 0
+    Assert-WordPadStyle $expected 700 $true 8921856
+    Assert-WordPadStyle 'This feature' 400 $false 0
+}
+
+function Assert-EditorEdit([string]$expected, [int]$remaining, [string]$before = $line, [int]$count = 3) {
+    Assert-EditorDraft $expected
+    # Wait for the editor read-back. Undo during confirmation looks like a
+    # competing edit and would leave the unconfirmed-change popup open.
+    Wait-EditorCount $remaining | Out-Null
+    Wait-InlineResult 'editor focus' { $field.Current.HasKeyboardFocus } | Out-Null
+    Move-ToWord $lead
+    Assert-EditorDraft $expected
+    [InlineProbe]::Undo($fixture.Id, $handle)
+    Assert-EditorDraft $before
+    [InlineProbe]::Select($fixture.Id, $handle, $start+2, $start+2)
+    Wait-EditorCount $count | Out-Null
+}
+
+function Move-ToWord([string]$word) {
+    $range = $pattern.DocumentRange.FindText($word, $false, $false)
+    $box = $range.GetBoundingRectangles() | Sort-Object Width -Descending | Select-Object -First 1
+    if (!$box) { throw "Missing $Editor text rectangle." }
+    [InlineProbe]::Move($fixture.Id, $fixture.Id, $handle, $box.X+$box.Width/2, $box.Y+$box.Height/2, $false)
+}
+
+function Close-WordPadSample {
+    if (!$fixture -or $fixture.HasExited) { return }
+    # WordPad can ask to save after Undo. Only dismiss the prompt for the exact
+    # temporary path, after confirming the restored document and window identity.
+    $fixture.Refresh()
+    if (!$root -or !$pattern -or $fixture.MainWindowTitle -notlike "$name*WordPad" -or
+        $pattern.DocumentRange.GetText($original.Length+1) -cne $original) {
+        Write-Warning 'WordPad did not match the restored test document. Left it open.'
+        return
+    }
+    [void]$fixture.CloseMainWindow()
+    if ($fixture.WaitForExit(500)) { return }
+    $any = [Windows.Automation.Condition]::TrueCondition
+    $dialog = $root.FindAll([Windows.Automation.TreeScope]::Children, $any) |
+        Where-Object { $_.Current.ClassName -eq '#32770' -and $_.Current.ProcessId -eq $fixture.Id } | Select-Object -First 1
+    if (!$dialog) { throw 'Could not identify the WordPad test prompt.' }
+    $controls = $dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $any)
+    $cancelSave = $controls | Where-Object { $_.Current.AutomationId -eq 'CommandButton_7' -and
+        $_.Current.ProcessId -eq $fixture.Id -and $_.Current.Name -eq "Don't Save" } | Select-Object -First 1
+    $prompt = 'Do you want to save changes to {0}?' -f $path
+    if (!$cancelSave -or $controls[0].Current.Name -cne $prompt -or
+        [InlineProbe]::GetForegroundWindow() -ne [IntPtr]$dialog.Current.NativeWindowHandle) {
+        throw 'Unexpected WordPad prompt. Left it open.'
+    }
+    $rect = $cancelSave.Current.BoundingRectangle
+    $point = New-Object InlineProbe+Point
+    $point.X = $rect.X + $rect.Width/2
+    $point.Y = $rect.Y + $rect.Height/2
+    [InlineProbe]::Move($fixture.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($point), $point.X, $point.Y, $true)
+    if (!$fixture.WaitForExit(3500)) { throw 'The test instance of WordPad did not exit.' }
+}
+
+function Close-NotepadSample {
+    if (!$fixture -or $fixture.HasExited) { return }
+    if (!$tab -or !$pattern -or !(Test-SampleActive) -or
+        $pattern.DocumentRange.GetText($original.Length+1) -cne $original) {
+        Write-Warning 'Notepad did not match the restored test document. Left it open.'
+        return
+    }
+    $close = $tab.FindFirst([Windows.Automation.TreeScope]::Descendants,
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'CloseButton'))
+    if (!$close -or $close.Current.ProcessId -ne $fixture.Id) { throw 'Could not identify the test tab close button.' }
+    $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    for ($i = 0; $i -lt 30; $i++) {
+        Start-Sleep -Milliseconds 100
+        $fixture.Refresh()
+        if ($fixture.HasExited -or $fixture.MainWindowTitle -notlike "*$name*") { return }
+    }
+    throw 'Notepad did not close the test tab.'
+}
+
+$fixture = $root = $pattern = $tab = $null
+$cursor = New-Object InlineProbe+Point
+$dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
+$restore = [InlineProbe]::GetCursorPos([ref]$cursor)
+try {
+    if ($rich) {
+        $fixture = Start-Process -FilePath $wordpad -ArgumentList ('"' + $path + '"') -PassThru
+        $field = Wait-InlineResult 'the new WordPad document' {
+            $candidate = [Windows.Automation.AutomationElement]::FocusedElement
+            if ($candidate -and $candidate.Current.ProcessId -eq $fixture.Id -and $candidate.Current.ClassName -eq 'RichEdit50W' -and
+                !$candidate.Current.IsPassword -and $candidate.Current.HasKeyboardFocus) { $candidate }
+        }
+        $fixture.Refresh()
+        $root = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
+    } else {
+        Start-Process -FilePath notepad.exe -ArgumentList ('"' + $path + '"')
+        # The launch process can hand off to an existing Notepad window.
+        $fixture = Wait-InlineResult 'the new Notepad document' {
+            Get-Process Notepad -ErrorAction SilentlyContinue | Where-Object {
+                $_.MainWindowTitle -like "*$name*" -and $_.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow()
+            } | Select-Object -First 1
+        }
+        $root = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
+        $tabs = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::TabItem)
+        $tab = Wait-InlineResult 'the sample tab' {
+            $root.FindAll([Windows.Automation.TreeScope]::Descendants, $tabs) |
+                Where-Object { $_.Current.Name -like "*$name*" -and $_.Current.ProcessId -eq $fixture.Id } | Select-Object -First 1
+        }
+        if (!(Test-SampleActive)) { throw 'The new tab is not selected.' }
+        $documents = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'RichEditD2DPT')
+        $field = Wait-InlineResult 'the Notepad text field' {
+            $root.FindAll([Windows.Automation.TreeScope]::Descendants, $documents) |
+                Where-Object { !$_.Current.IsOffscreen -and !$_.Current.IsPassword -and $_.Current.ProcessId -eq $fixture.Id } |
+                Select-Object -First 1
+        }
+    }
+    $pattern = $field.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern)
+    $handle = [IntPtr]$field.Current.NativeWindowHandle
+    $start = $lead.Length + 1
+    Assert-EditorDraft $line
+    if (!$field.Current.HasKeyboardFocus) { $field.SetFocus() }
+    Wait-InlineResult 'test field focus' { $field.Current.HasKeyboardFocus } | Out-Null
+    [InlineProbe]::Select($fixture.Id, $handle, $start+2, $start+2)
+    Wait-EditorCount 3 | Out-Null
+    $cases = [ordered]@{ was = 'were'; teh = 'the'; 'in order to' = 'to' }
+    foreach ($word in $cases.Keys) {
+        $replacement = $cases[$word]
+        Move-ToWord $word
+        $choice = Wait-InlineResult "popup for $word" { Find-OwnedElement $assistant "Replace with $replacement" }
+        $button = if ($word -eq 'teh') { $choice } else { Find-OwnedElement $assistant 'Accept replacement' }
+        Assert-EditorDraft $line
+        Invoke-TestButton $button
+        Assert-EditorEdit ($line.Replace($word, $replacement)) 2
+        Write-Output "Passed $Editor replacement of '$word' with '$replacement' and one Undo."
+    }
+    $selection = 'Use teh box in order to go.'
+    [InlineProbe]::Select($fixture.Id, $handle, $original.IndexOf($selection), $start+$line.Length)
+    Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+    Invoke-LocalSelectionAction 'Improve'
+    Wait-InlineResult 'local selection preview' {
+        $preview = Find-OwnedElement $assistant 'Suggested text' -Edit
+        if ($preview) { $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq 'Use the box to go.' }
+    } | Out-Null
+    Assert-EditorDraft $line
+    Invoke-TestButton (Wait-InlineResult 'accept selection' { Find-OwnedElement $assistant 'Accept' })
+    Assert-EditorEdit 'We was ready. Use the box to go.' 1
+    Write-Output "Passed $Editor selection Improve and one Undo."
+
+    function Test-ParagraphImprove([string]$before, [int]$count) {
+        Invoke-PanelButton 'Improve writing'
+        Invoke-PanelButton 'Preview local fixes'
+        Wait-InlineResult 'local paragraph preview' {
+            $preview = Find-OwnedElement $assistant 'Suggested rewrite' -Edit
+            if ($preview) { $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $fixed }
+        } | Out-Null
+        Assert-EditorDraft $before
+        Invoke-PanelButton 'Accept'
+        Assert-EditorEdit $fixed 0 $before $count
+    }
+    Invoke-TestLauncher (Wait-EditorCount 3)
+    Test-ParagraphImprove $line 3
+    Write-Output "Passed $Editor paragraph Improve, launcher recovery and one Undo."
+
+    # A single Accept rebuilds the open review from a fresh snapshot. Improve
+    # must use that new text, and Undo must preserve the first correction.
+    Invoke-TestLauncher (Wait-EditorCount 3)
+    Assert-EditorDraft $line
+    Invoke-PanelButton 'Accept'
+    $firstEdit = $line.Replace('was', 'were')
+    Assert-EditorDraft $firstEdit
+    Test-ParagraphImprove $firstEdit 2
+    Assert-EditorDraft $firstEdit
+    [InlineProbe]::Undo($fixture.Id, $handle)
+    Assert-EditorDraft $line
+    [InlineProbe]::Select($fixture.Id, $handle, $start+2, $start+2)
+    Wait-EditorCount 3 | Out-Null
+    Write-Output "Passed $Editor launcher Accept, refreshed Improve and independent Undo for each edit."
+
+    if (!$rich) { return }
+    $offset = $original.IndexOf($tail) + 1
+    [InlineProbe]::Select($fixture.Id, $handle, $offset, $offset)
+    Wait-EditorCount 1 | Out-Null
+    Move-ToWord 'do'
+    Wait-InlineResult 'Copy for a word spanning two styles' { Find-OwnedElement $assistant 'Copy does' } | Out-Null
+    if (Find-OwnedElement $assistant 'Accept replacement') { throw 'Mixed-format edit was offered.' }
+    Assert-EditorDraft $line
+    Write-Output 'Passed copy-only fallback for a WordPad word spanning two styles.'
+} finally {
+    try {
+        if ($rich) { Close-WordPadSample } else { Close-NotepadSample }
+    }
+    finally {
+        if ($restore) { [void][InlineProbe]::SetCursorPos($cursor.X, $cursor.Y) }
+        if ($dpi -ne [IntPtr]::Zero) { [void][InlineProbe]::SetThreadDpiAwarenessContext($dpi) }
+    }
+}
