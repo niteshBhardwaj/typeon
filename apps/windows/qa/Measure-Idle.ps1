@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [ValidateRange(5,3600)][int]$Seconds = 300,
-    [switch]$Paused
+    [switch]$Paused,
+    [switch]$ExcludeEditor
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,6 +38,11 @@ $options = @(
     '"--exclusions-file={0}/exclusions.json"' -f $folder
     '"--focus-trace={0}"' -f $trace
 )
+if ($ExcludeEditor) {
+    if ($Paused) { throw 'Test exclusions with automatic checking enabled.' }
+    ConvertTo-Json -InputObject @([IO.Path]::GetFileName($editor)) |
+        Set-Content -LiteralPath (Join-Path $folder 'exclusions.json') -Encoding ascii
+}
 if ($Paused) { $options += '--checking-off' }
 $assistant = Start-Process -FilePath $app -WindowStyle Hidden -ArgumentList $options -PassThru
 $fixture = $null
@@ -49,7 +55,7 @@ try {
     if (!$window.ToInt64() -or [TypeOnIdleFocus]::GetForegroundWindow() -ne $window) {
         throw 'The test editor must be in front.'
     }
-    $expected = if ($Paused) { 'Disabled' } else { 'UnderlinePainted' }
+    $expected = if ($Paused) { 'Disabled' } elseif ($ExcludeEditor) { "Excluded\t$($fixture.Id)" } else { 'UnderlinePainted' }
     if (!(Select-String -LiteralPath $trace -Pattern "\t$expected\t" -Quiet)) {
         throw "The trace did not confirm $expected before idle measurement."
     }
@@ -77,12 +83,13 @@ try {
     if ($reads | Where-Object { ($_ -split '\t')[3] -ne $fixture.Id }) {
         throw 'A read targeted a process outside the test editor.'
     }
-    if (($Paused -and $reads.Count) -or (!$Paused -and !$reads.Count)) {
+    if ([bool]$reads.Count -ne (!$Paused -and !$ExcludeEditor)) {
         throw 'The read count did not match the requested checking mode.'
     }
     $measuredReads = @($reads | Where-Object { $_ -match '\tqpc=(\d+)$' -and [long]$Matches[1] -ge $startTick })
     $report = [pscustomobject]@{
         Paused = $Paused.IsPresent
+        Excluded = $ExcludeEditor.IsPresent
         Seconds = [Math]::Round($elapsed, 3)
         CpuSeconds = [Math]::Round($cpuSeconds, 3)
         PercentOfOneCore = [Math]::Round(100 * $cpuSeconds / $elapsed, 3)

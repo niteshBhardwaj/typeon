@@ -68,10 +68,9 @@ public sealed class Workspace : IDisposable
     public event Action<string>? Failed;
     public string? Failure { get; private set; }
 
-    public WorkspaceState Snapshot
-    {
-        get { lock (gate) return state; }
-    }
+    // Writers replace the whole snapshot after saving. Readers, including
+    // the UI thread, can keep using the last durable state during disk I/O.
+    public WorkspaceState Snapshot => Volatile.Read(ref state);
 
     public void SetEnabled(bool enabled) => Change(current =>
     {
@@ -172,7 +171,7 @@ public sealed class Workspace : IDisposable
     private void Save(WorkspaceState next)
     {
         PreferenceFiles.Save(file, next);
-        state = next;
+        Volatile.Write(ref state, next);
     }
 
     private void Signal()

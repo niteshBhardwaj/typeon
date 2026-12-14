@@ -232,6 +232,34 @@ try {
         Wait-InlineResult 'all document categories restored' { Find-OwnedElement $assistant 'All (3)' } | Out-Null
         Assert-EditorDraft $line
         Write-Output 'Passed Notepad document Dismiss all and restoration without a text edit.'
+        Invoke-PanelButton 'Spelling (1)'
+        Invoke-PanelButton 'More actions'
+        Invoke-PanelButton 'Go to text'
+        Wait-InlineResult 'the precise spelling occurrence selected in Notepad' {
+            if ((Test-SampleActive) -and $field.Current.HasKeyboardFocus) {
+                $offset = $original.IndexOf('teh', [StringComparison]::Ordinal)
+                [InlineProbe]::HasSelection($fixture.Id, $handle, $offset, $offset+3)
+            }
+        } | Out-Null
+        Assert-EditorDraft $line
+        Write-Output 'Passed Go to text for the filtered spelling suggestion.'
+        [InlineProbe]::Select($fixture.Id, $handle, $start+2, $start+2)
+        Invoke-TestLauncher (Wait-EditorCount 3)
+        Wait-InlineResult 'unfiltered document review' { Find-OwnedElement $assistant 'All (3)' } | Out-Null
+        $batch = Find-OwnedElement $assistant 'Accept all (3)'
+        if ($batch) {
+            $batch.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Assert-EditorDraft $fixed
+            Wait-InlineResult 'refreshed review after bulk correction' {
+                (Find-OwnedElement $assistant 'Close TypeOn popup') -and !(Find-OwnedElement $assistant 'Accept all (3)')
+            } | Out-Null
+            Invoke-PanelButton 'Close TypeOn popup'
+            Assert-EditorEdit $fixed 0
+            Write-Output 'Passed Notepad document Accept all and single Undo.'
+            Invoke-TestLauncher (Wait-EditorCount 3)
+        } else {
+            Write-Output 'Bulk acceptance unavailable on this Notepad host. No batch edit attempted.'
+        }
     }
     Test-ParagraphImprove $line 3
     Write-Output "Passed $Editor paragraph Improve, launcher recovery and one Undo."

@@ -1,11 +1,14 @@
 param([Parameter(Mandatory)][string]$AppPath,
     [switch]$CheckReopen,
     [switch]$CheckNavigation,
+    [switch]$CheckFilePickers,
+    [switch]$CheckWorkspaceRecovery,
     [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System')
 
 # Run against a disposable profile. Address only windows owned by the test process.
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
+if ($CheckFilePickers -or $CheckWorkspaceRecovery) { $CheckNavigation = $true }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $testDir = Join-Path ([IO.Path]::GetTempPath()) ("TypeOn-review-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDir | Out-Null
@@ -13,6 +16,19 @@ $profilePath = Join-Path $testDir 'profile'
 New-Item -ItemType Directory -Path $profilePath | Out-Null
 @{ finished = $false } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'first-use.json') -Encoding ascii
 @{ mode = $Theme } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'appearance.json') -Encoding ascii
+if ($CheckWorkspaceRecovery) {
+    # Simulate an interrupted session with one running job and one paused job.
+    $local = Join-Path $profilePath 'workspaces/local'
+    New-Item -ItemType Directory -Path $local -Force | Out-Null
+    $workspaceFile = Join-Path $local 'workspace.json'
+    $jobs = foreach ($state in 1,2) {
+        @{ id = [guid]::NewGuid().ToString(); agent = 0; text = "QA checkpoint $state"
+           attachmentIds = @(); state = $state; findings = @(); recoveries = 0
+           createdAt = [DateTimeOffset]::UtcNow.ToString('o') }
+    }
+    @{ enabled = $true; attachments = @(); jobs = $jobs } | ConvertTo-Json -Depth 6 |
+        Set-Content -LiteralPath $workspaceFile -Encoding ascii
+}
 $arguments = @('--write', '--qa-review-window', '--qa-draft-only', ('"--preferences-dir=' + $testDir + '\profile"'),
     ('"--exclusions-file=' + $testDir + '\exclusions.json"'))
 $app = Start-Process -FilePath (Resolve-Path -LiteralPath $AppPath).Path -WindowStyle Hidden -PassThru -ArgumentList $arguments
@@ -91,6 +107,158 @@ try {
         }
         return $control
     }
+    function Open-FixtureFile([string]$command, [string]$file) {
+        if ((Split-Path -Parent (Resolve-Path -LiteralPath $file).Path) -ne $testDir) {
+            throw 'Only test fixture files can be opened.'
+        }
+        if (!('TypeOnFilePicker' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class TypeOnFilePicker {
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")]
+    static extern IntPtr SendText(IntPtr hwnd, uint message, IntPtr length, string text, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")]
+    static extern IntPtr ReadText(IntPtr hwnd, uint message, IntPtr length, System.Text.StringBuilder text, uint flags, uint timeout, out IntPtr result);
+    public static bool SetPath(IntPtr dialog, IntPtr field, string path) {
+        IntPtr result;
+        var readback = new System.Text.StringBuilder(path.Length + 2);
+        return GetAncestor(field, 2) == dialog && GetForegroundWindow() == dialog &&
+            SendText(field, 12, IntPtr.Zero, path, 2, 1000, out result) != IntPtr.Zero && result != IntPtr.Zero &&
+            ReadText(field, 13, (IntPtr)readback.Capacity, readback, 2, 1000, out result) != IntPtr.Zero &&
+            readback.ToString() == path;
+    }
+    [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")]
+    private static extern IntPtr Click(IntPtr button, uint message, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+    public static bool Open(IntPtr dialog, IntPtr button) {
+        IntPtr result;
+        return GetAncestor(button, 2) == dialog && GetForegroundWindow() == dialog &&
+            Click(button, 0xF5, IntPtr.Zero, IntPtr.Zero, 2, 2500, out result) != IntPtr.Zero;
+    }
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint flag);
+    [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr window, uint relation);
+}
+'@
+        }
+        $fileName = $open = $null
+        $import = Find-ReviewItemByName $command 'Button'
+        $import.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $descendants = [System.Windows.Automation.TreeScope]::Descendants
+        $idProperty = [System.Windows.Automation.AutomationElement]::AutomationIdProperty
+        $fieldId = [System.Windows.Automation.PropertyCondition]::new($idProperty, '1148')
+        $openId = [System.Windows.Automation.PropertyCondition]::new($idProperty, '1')
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            Start-Sleep -Milliseconds 120
+            $active = [TypeOnFilePicker]::GetAncestor([TypeOnFilePicker]::GetForegroundWindow(), 2)
+            if (!$active.ToInt64()) { continue }
+            $dialog = [Windows.Automation.AutomationElement]::FromHandle($active)
+            $owned = [TypeOnFilePicker]::GetWindow($active, 4).ToInt64() -eq $desk.Current.NativeWindowHandle
+            if ($owned -and $dialog.Current.ClassName -eq '#32770') {
+                $fileName = $dialog.FindFirst($descendants, $fieldId)
+                $open = $dialog.FindAll($descendants, $openId) | Where-Object { $_.Current.ClassName -eq 'Button' } | Select-Object -First 1
+            }
+        } until (($fileName -and $open) -or $watch.Elapsed.TotalSeconds -gt 8)
+        if (!$owned -or !$fileName -or !$open -or $open.Current.ProcessId -ne $dialog.Current.ProcessId) {
+            throw "Missing TypeOn file dialog. Class=$($dialog.Current.ClassName) owned=$owned field=$([bool]$fileName) button=$([bool]$open)"
+        }
+        if ($fileName.Current.ClassName -ne 'Edit') {
+            $fileName = $fileName.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Edit'))
+        }
+        if (!$fileName -or $fileName.Current.ProcessId -ne $app.Id) { throw 'Missing filename editor in the TypeOn picker.' }
+        # Let the shell finish applying the initial folder before setting the filename.
+        Start-Sleep -Milliseconds 450
+        if (![TypeOnFilePicker]::SetPath($active, [IntPtr]$fileName.Current.NativeWindowHandle, $file)) {
+            throw 'Unexpected import path or picker focus.'
+        }
+        if (![TypeOnFilePicker]::Open($active, [IntPtr]$open.Current.NativeWindowHandle)) {
+            throw 'Unable to submit the TypeOn file picker.'
+        }
+    }
+
+    function Test-LocalSnippetImport {
+        $file = Join-Path $testDir 'sample-snippets.json'
+        @{ schemaVersion = 1; snippets = @(
+            @{ name = 'Import welcome'; keyword = 'qa-welcome'; template = 'Thanks for writing.' }
+            @{ name = 'Duplicate'; keyword = 'QA-WELCOME'; template = 'Do not replace the first row.' }
+        ) } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $file -Encoding ascii
+        Open-FixtureFile 'Import JSON file' $file
+        Find-ReviewItemByName ('1 accepted ' + [char]0xb7 + ' 1 rejected') 'TextBlock' | Out-Null
+        $undo = Find-ReviewItemByName 'Undo import' 'Button'
+        $undo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Find-ReviewItemByName 'Import undone. Existing snippets were kept.' 'TextBlock' | Out-Null
+        Find-ReviewControl SnippetEmpty 'Save a phrase' | Out-Null
+        Write-Output 'Passed JSON file import, duplicate rejection and Undo in an isolated snippet library.'
+    }
+
+    function Test-WorkspaceRecovery {
+        $saved = Get-Content -Raw -LiteralPath $workspaceFile | ConvertFrom-Json
+        if ($saved.jobs[0].recoveries -ne 1 -or $saved.jobs[0].state -ne 3 -or
+            $saved.jobs[0].findings[0].excerpt -ne 'QA checkpoint 1' -or $saved.jobs[1].state -ne 2) {
+            throw 'Startup did not recover the interrupted task and preserve the paused task.'
+        }
+        $resume = Find-ReviewItemByName 'Resume task' 'Button'
+        $resume.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Find-ReviewItemByName 'Approve result' 'Button' | Out-Null
+        $report = Find-ReviewItemByName 'Task result' 'TextBox'
+        if (!$report.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value.Contains('QA checkpoint 2')) {
+            throw 'Resumed task showed the wrong result.'
+        }
+        $cancel = Find-ReviewItemByName 'Cancel task' 'Button'
+        $cancel.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Find-ReviewItemByName 'Clear finished tasks' 'Button' | Out-Null
+        $saved = Get-Content -Raw -LiteralPath $workspaceFile | ConvertFrom-Json
+        if ($saved.jobs[1].state -ne 5 -or $saved.jobs[0].state -ne 3) {
+            throw 'Cancellation did not preserve the other task.'
+        }
+        Write-Output 'Passed recovery from a saved checkpoint, paused task resume and cancellation.'
+    }
+
+    function Test-ExclusionSettings {
+        $field = (Find-ReviewControl ExcludedApps).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $save = (Find-ReviewItemByName 'Save exclusions' 'Button').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+        $field.SetValue('bad/name.exe')
+        $save.Invoke()
+        Find-ReviewControl ExclusionsStatus 'Enter executable names' | Out-Null
+        $field.SetValue('qa-editor.exe, QA-EDITOR, qa-browser.exe')
+        $save.Invoke()
+        Find-ReviewControl ExclusionsStatus 'Exclusions saved.' | Out-Null
+        $stored = Get-Content -Raw -LiteralPath (Join-Path $testDir 'exclusions.json') | ConvertFrom-Json
+        if (($stored -join ', ') -ne 'qa-browser.exe, qa-editor.exe' -or $field.Current.Value -ne ($stored -join ', ')) {
+            throw 'Exclusions were not normalized and saved consistently.'
+        }
+        Write-Output 'Passed invalid name rejection and app exclusion deduplication and persistence.'
+    }
+
+    function Test-CustomSelectionTab {
+        Invoke-ReviewControl AddSelectionTabButton
+        $nameField = (Find-ReviewControl SelectionTabName).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $prompt = (Find-ReviewControl SelectionTabPrompt).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $save = (Find-ReviewItemByName 'Save tab' 'Button').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+        $nameField.SetValue('improve')
+        $prompt.SetValue('Use short sentences.')
+        $save.Invoke()
+        Find-ReviewControl SelectionTabStatus 'Choose a unique tab name.' | Out-Null
+        $nameField.SetValue('Plain language')
+        $save.Invoke()
+        Find-ReviewControl SelectionTabStatus 'Tab saved.' | Out-Null
+        Invoke-ReviewControl MoveSelectionTabUp
+        Find-ReviewControl SelectionTabStatus 'Tab order saved.' | Out-Null
+        $path = Join-Path $profilePath 'selection-tabs.json'
+        $tabs = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+        if ($tabs[-2].name -ne 'Plain language' -or $tabs[-2].prompt -ne 'Use short sentences.') {
+            throw 'Custom selection tab order or prompt did not persist.'
+        }
+        Invoke-ReviewControl RemoveSelectionTabButton
+        Find-ReviewControl SelectionTabStatus 'Tab removed.' | Out-Null
+        if ((Get-Content -Raw -LiteralPath $path | ConvertFrom-Json).name -contains 'Plain language') {
+            throw 'Removed tab persisted.'
+        }
+        Write-Output 'Passed custom tab validation, save, reorder and removal.'
+    }
+
     function Test-DeskNavigation {
         foreach ($destination in 'Suggestions','Chat','WritingTools','Privacy','Connections','GetStarted','Preferences','Proofread') {
             $key = "Open$destination"
@@ -99,6 +267,7 @@ try {
             if (!$current.Current.IsKeyboardFocusable -or $current.Current.ItemStatus -ne 'Current page') {
                 throw "Missing keyboard navigation or current page announcement for $destination."
             }
+            if ($destination -eq 'Privacy') { Test-ExclusionSettings }
             if ($destination -eq 'WritingTools') { Assert-VisibleInDesk SnippetTool | Out-Null }
             if ($destination -eq 'Preferences') { Assert-VisibleInDesk SettingsSection | Out-Null }
         }
@@ -114,6 +283,7 @@ try {
             $picker = Assert-VisibleInDesk SettingsSection
             $selected = $picker.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
             if ($selected.Count -ne 1 -or $selected[0].Current.Name -ne $name) { throw "Failed to find $name via search." }
+            if ($name -eq 'Selection popup') { Test-CustomSelectionTab }
         }
         Invoke-ReviewControl OpenProofread
         Find-ReviewControl DraftSuggestionPreview 'Suggestion 1 of 2. Spelling.' | Out-Null
@@ -141,6 +311,7 @@ try {
         Assert-AccessibleControl SnippetSearch 'Find by name or keyword' -Focused
         Find-ReviewControl SnippetEmpty 'Save a phrase' | Out-Null
         Find-ReviewItemByName 'Import JSON file' 'Button' | Out-Null
+        if ($CheckFilePickers) { Test-LocalSnippetImport }
         Invoke-ReviewControl NewSnippet
         Invoke-ReviewControl CancelSnippet
         Assert-AccessibleControl SnippetSearch 'Find by name or keyword' -Focused
@@ -160,18 +331,36 @@ try {
                 $enable = Find-ReviewItemByName 'Enable workspace' 'ToggleSwitch'
                 $toggle = $enable.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
                 if ($toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) { $toggle.Toggle() }
+                if ($CheckWorkspaceRecovery) { Test-WorkspaceRecovery }
                 $notes = Find-ReviewItemByName 'Task text' 'TextBox'
+                if ($CheckFilePickers) {
+                    $attachment = Join-Path $testDir 'workspace-notes.txt'
+                    $sourceText = 'Check the accessible names.'
+                    Set-Content -LiteralPath $attachment -Value $sourceText -Encoding ascii
+                    Open-FixtureFile 'Add files' $attachment
+                    Find-ReviewItemByName 'Remove selected' 'Button' | Out-Null
+                }
                 $sample = 'Record the three open items for the launch review.'
                 $notes.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($sample)
                 $start = Find-ReviewItemByName 'Start task' 'Button'
                 $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                 $approve = Find-ReviewItemByName 'Approve result' 'Button'
                 $result = Find-ReviewItemByName 'Task result' 'TextBox'
-                if (!$result.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value.Contains($sample)) {
+                $report = $result.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+                if ($CheckFilePickers -and !$report.Contains($sourceText)) {
+                    throw 'The workspace result did not include the attached file text.'
+                }
+                if (!$report.Contains($sample)) {
                     throw 'The local workspace result did not contain the supplied task text.'
                 }
                 $approve.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                 Find-ReviewItemByName 'Clear finished tasks' 'Button' | Out-Null
+                if ($CheckFilePickers) {
+                    $remove = Find-ReviewItemByName 'Remove selected' 'Button'
+                    $remove.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                    Find-ReviewItemByName ('Source removed. This task' + [char]0x2019 + 's content was cleared.') 'TextBlock' | Out-Null
+                    Write-Output 'Passed workspace file attachment, approval and removal of derived content.'
+                }
                 foreach ($route in 'Open agent','Mail review','Connected agents') {
                     $open = Find-ReviewItemByName $route 'Button'
                     $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -181,6 +370,15 @@ try {
                         Find-ReviewControl ReturnFromTool 'Back to Workspace' | Out-Null
                         if ($route -eq 'Mail review') {
                             Find-ReviewItemByName 'Open .eml files' 'Button' | Out-Null
+                            if ($CheckFilePickers) {
+                                $mailFile = Join-Path $testDir 'local-review.eml'
+                                @('From: Alex <alex@example.test>', 'To: River <river@example.test>',
+                                  'Subject: Offline review sample', 'Content-Type: text/plain; charset=utf-8',
+                                  '', 'Please review this document by Friday.') | Set-Content -LiteralPath $mailFile -Encoding ascii
+                                Open-FixtureFile 'Open .eml files' $mailFile
+                                Find-ReviewItemByName 'Offline review sample' 'TextBlock' | Out-Null
+                                Write-Output 'Passed local mail import and subject display.'
+                            }
                         } else {
                             $field = Find-ReviewItemByName 'Draft' 'RichEditBox'
                             $value = $field.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)

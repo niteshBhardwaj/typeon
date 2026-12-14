@@ -71,6 +71,15 @@ public static class InlineProbe {
             SendMessageTimeout(field, 0x304, IntPtr.Zero, IntPtr.Zero, 2, 1000, out result) == IntPtr.Zero ||
             result == IntPtr.Zero) throw new InvalidOperationException("Native Undo failed.");
     }
+    public static bool HasSelection(int editor, IntPtr field, int start, int end) {
+        // EM_GETSEL returns both offsets for this short fixture. Avoid the
+        // managed TextPattern.GetSelection wrapper during a RichEdit focus change.
+        IntPtr result;
+        return start >= 0 && end >= start && end < 65535 && Owned(field, editor) &&
+            Owned(GetForegroundWindow(), editor) &&
+            SendMessageTimeout(field, 0xb0, IntPtr.Zero, IntPtr.Zero, 2, 1000, out result) != IntPtr.Zero &&
+            result.ToInt64() == (start | (end << 16));
+    }
     public static void Select(int editor, IntPtr field, int start, int end) {
         IntPtr result;
         if (!Owned(field,editor) || !Owned(GetForegroundWindow(),editor) ||

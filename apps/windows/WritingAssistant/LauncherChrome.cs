@@ -268,8 +268,12 @@ internal sealed class LauncherChrome
         ToolTipService.SetToolTip(width, hint);
     }
 
+    private (bool Dark, AppearanceMode Mode)? appliedAppearance;
+
     internal void Appearance(bool dark, AppearanceMode mode)
     {
+        if (appliedAppearance == (dark, mode)) return;
+        appliedAppearance = (dark, mode);
         Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         foreach (RadioMenuFlyoutItem item in themeMenu.Items)
             item.IsChecked = Equals(item.Tag, mode);

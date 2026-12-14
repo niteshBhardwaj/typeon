@@ -59,7 +59,6 @@ internal sealed partial class ReviewWindow
         popupNotice = "No suggestions in the current draft.";
         Text = "TypeOn Floating Popup";
         EnsureChrome(next);
-        UpdateThemeHint(next.GetAppearance());
     }
 
     public nint LauncherHandle => Handle;
@@ -138,7 +137,11 @@ internal sealed partial class ReviewWindow
         bool wasOpening = popupNeedsActivation;
         popupNeedsActivation = false;
         if (!Visible)
-            Show();
+        {
+            // The native owner and XAML island already exist. Show both in
+            // one operation, without another managed layout pass.
+            ShowWindow(Handle, 5); // SW_SHOW
+        }
         if (destination is { } page)
             SelectLauncherPage(page, focus: false);
         else if (wasOpening)

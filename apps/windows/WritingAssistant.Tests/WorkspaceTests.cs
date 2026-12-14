@@ -9,6 +9,30 @@ namespace WritingAssistant.Tests;
 public sealed class WorkspaceTests
 {
     [TestMethod]
+    public void FailedWriteKeepsLastSavedSnapshotUntilRetry()
+    {
+        using var directory = new TestDirectory();
+        using var workspace = new Workspace(directory.Path);
+        workspace.SetEnabled(true);
+        var saved = workspace.Snapshot;
+        int changes = 0;
+        workspace.Changed += () => changes++;
+
+        using (File.Open(directory.PathFor("workspace.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var error = Assert.Throws<Exception>(() => workspace.SetEnabled(false));
+            Assert.IsTrue(error is UnauthorizedAccessException or IOException);
+            Assert.AreSame(saved, workspace.Snapshot);
+            Assert.AreEqual(0, changes);
+        }
+
+        workspace.SetEnabled(false);
+        Assert.IsTrue(saved.Enabled);
+        Assert.IsFalse(workspace.Snapshot.Enabled);
+        Assert.AreEqual(1, changes);
+    }
+
+    [TestMethod]
     public async Task AttachmentParserRejectsCorruptAndOversizedFiles()
     {
         using var directory = new TestDirectory();

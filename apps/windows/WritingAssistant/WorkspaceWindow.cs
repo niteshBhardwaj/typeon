@@ -43,6 +43,7 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
     private WorkspaceAttachment[] renderedFiles = [];
     private WorkspaceJob[] renderedJobs = [];
     private bool importing;
+    private bool saving;
     private bool updating;
     private bool closed;
     private readonly Dictionary<WritingAgent, WritingAgentWindow> writingAgentsOpen = new();
@@ -148,7 +149,10 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
         enabled.Toggled += (_, _) =>
         {
             if (!updating)
-                Execute(() => workspace.SetEnabled(enabled.IsOn));
+            {
+                bool requested = enabled.IsOn;
+                Execute(() => workspace.SetEnabled(requested));
+            }
         };
         add.Click += async (_, _) => await Pick();
         paste.Click += async (_, _) =>
@@ -157,12 +161,18 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
             catch (System.Runtime.InteropServices.COMException) { status.Text = "TypeOn couldn’t access the clipboard."; }
         };
         remove.Click += (_, _) => ChangeAttachment();
-        start.Click += (_, _) => Execute(() =>
+        start.Click += (_, _) =>
         {
-            Guid id = workspace.Create((WorkspaceAgent)agent.SelectedIndex, notes.Text, renderedFiles.Select(item => item.Id));
-            notes.Text = "";
-            Refresh(id);
-        });
+            var kind = (WorkspaceAgent)agent.SelectedIndex;
+            string text = notes.Text;
+            var files = renderedFiles.Select(item => item.Id).ToArray();
+            Guid id = default;
+            Execute(() => id = workspace.Create(kind, text, files), () =>
+            {
+                if (notes.Text == text) notes.Text = "";
+                Refresh(id);
+            });
+        };
         pause.Click += (_, _) => JobAction(workspace.Pause);
         resume.Click += (_, _) => JobAction(workspace.Resume);
         cancel.Click += (_, _) => JobAction(workspace.Cancel);
@@ -251,7 +261,7 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
 
     private async Task Import(Func<Task<string[]>> choose)
     {
-        if (closed || importing || !workspace.Snapshot.Enabled)
+        if (closed || importing || saving || !workspace.Snapshot.Enabled)
             return;
         importing = true;
         RefreshButtons();
@@ -275,7 +285,8 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
                     WorkspaceAttachment file = await Task.Run(() => WorkspaceAttachments.Read(path, closing.Token), closing.Token);
                     if (closed)
                         return;
-                    workspace.Add(file);
+                    await Task.Run(() => workspace.Add(file), closing.Token);
+                    if (closed) return;
                     added++;
                     Refresh(fileId: file.Id);
                 }
@@ -299,12 +310,12 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
 
     private void ChangeAttachment()
     {
-        if (attachments.SelectedItem is WorkspaceAttachment file)
-            Execute(() =>
-            {
-                if (workspace.Remove(file.Id))
-                    status.Text = "Attachment removed. Tasks using it no longer retain its results.";
-            });
+        if (attachments.SelectedItem is not WorkspaceAttachment file) return;
+        bool removed = false;
+        Execute(() => removed = workspace.Remove(file.Id), () =>
+        {
+            if (removed) status.Text = "Attachment removed. Tasks using it no longer retain its results.";
+        });
     }
 
     private void JobAction(Func<Guid, bool> action)
@@ -313,11 +324,27 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
             Execute(() => action(job.Id));
     }
 
-    private void Execute(Action action)
+    private async void Execute(Action action, Action? completed = null)
     {
+        if (closed || saving) return;
+        saving = true;
+        RefreshButtons();
         status.Text = "";
-        try { action(); Refresh(); }
-        catch (Exception error) when (IsWorkspaceError(error)) { status.Text = Message(error); }
+        try
+        {
+            await Task.Run(action, closing.Token);
+            if (!closed) completed?.Invoke();
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
+        catch (Exception error) when (IsWorkspaceError(error))
+        {
+            if (!closed) status.Text = Message(error);
+        }
+        finally
+        {
+            saving = false;
+            if (!closed) Refresh();
+        }
     }
 
     private void RefreshFromWorker() => DispatcherQueue.TryEnqueue(() => { if (!closed) Refresh(); });
@@ -376,6 +403,13 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
 
     private void RefreshButtons()
     {
+        enabled.IsEnabled = !saving && !importing;
+        if (saving)
+        {
+            add.IsEnabled = paste.IsEnabled = start.IsEnabled = remove.IsEnabled = pause.IsEnabled =
+                resume.IsEnabled = approve.IsEnabled = cancel.IsEnabled = clear.IsEnabled = false;
+            return;
+        }
         var state = (recent.SelectedItem as WorkspaceJob)?.State;
         add.IsEnabled = paste.IsEnabled = !importing && renderedFiles.Length < WorkspaceAttachments.CountLimit;
         start.IsEnabled = !importing && workspace.Failure is null && (renderedFiles.Length > 0 || !string.IsNullOrWhiteSpace(notes.Text));
