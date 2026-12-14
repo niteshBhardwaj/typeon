@@ -207,6 +207,28 @@ try {
     } | Out-Null
     Write-Output 'Passed launcher recovery after paragraph acceptance and Undo.'
 
+    # A question with a noun subject should offer the base verb and leave
+    # every other character untouched, including the non-BMP prefix.
+    $question = [char]::ConvertFromUtf32(0x1f4c5) + ' Does the meeting starts at noon?'
+    $offset = $question.IndexOf('starts', [StringComparison]::Ordinal)
+    $value.SetValue($question)
+    $paint = Wait-InlineResult 'the event question underline' {
+        $lines = Get-Content -LiteralPath $trace
+        $analysis = $lines -match "\tAnalysisPublished\t.*\t$offset,$($offset + 6)\t" | Select-Object -Last 1
+        if ($analysis) {
+            $revision = ($analysis -split "\t")[1]
+            $lines -match "\t$revision\tUnderlinePainted\t$($fixture.Id)\t" | Select-Object -Last 1
+        }
+    }
+    $x,$y,$w,$h = [int[]](($paint -split "\t")[6] -split ',')
+    [InlineProbe]::Move($fixture.Id, $fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $x+$w/2, $y+$h/2, $false)
+    Invoke-TestButton (Wait-InlineResult 'base verb choice' { Find-OwnedElement $assistant 'Replace with start' })
+    Wait-InlineResult 'exact event question correction' { $value.Current.Value -ceq $question.Replace('starts', 'start') } | Out-Null
+    [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
+    if ($value.Current.Value -cne $question -or $neighbor.Current.Value -cne $before) { throw 'Question Undo or isolation failed.' }
+    $value.SetValue($text)
+    Write-Output 'Passed event question underline, hover, replacement and one Undo.'
+
     # Alternate two drafts faster than the debounce interval. A result for
     # the previous field must never populate the final field's review.
     $otherDraft = 'Check teh document.'
@@ -268,7 +290,7 @@ try {
     Write-Output 'Passed immediate app exclusion with no reads or marks on subsequent editing.'
     $lines = Get-Content -LiteralPath $trace
     $events = @{
-        ReviewKeyboardAccept = 0; ReviewAcceptDispatched = 3; ReviewApplied = 3; ImproveWritingApplied = 1
+        ReviewKeyboardAccept = 0; ReviewAcceptDispatched = 4; ReviewApplied = 4; ImproveWritingApplied = 1
         SelectionImproveApplied = 1; SelectionProofreadApplied = 1; SelectionShortenApplied = 1
     }
     foreach ($eventName in $events.Keys) {

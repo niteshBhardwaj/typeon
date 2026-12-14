@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { applyEdits, span } from "./labels.mjs";
 import { openChecker } from "../../apps/word/checker.mjs";
 
 const wasm = await readFile(new URL("../target/wasm32-unknown-unknown/release/writing_engine.wasm", import.meta.url));
 const checker = await openChecker(wasm);
-const fixtureFiles = ["multilingual-review.jsonl", "multilingual-packs-review.jsonl"];
+const correspondence = process.argv.includes("--correspondence");
+const fixtureFiles = correspondence ? ["correspondence-review.jsonl", "correspondence-followup.jsonl"] :
+  ["multilingual-review.jsonl", "multilingual-packs-review.jsonl"];
 const corpora = await Promise.all(fixtureFiles.map(file =>
   readFile(new URL("../../fixtures/" + file, import.meta.url))));
 const cases = corpora.flatMap(corpus => corpus.toString("utf8").trim().split(/\r?\n/).map(JSON.parse));
@@ -36,6 +39,20 @@ const results = cases.map((sample, index) => {
   for (const [category, original, replacement] of actual) {
     if (category === "clarity" && JSON.stringify(original.match(/\p{Nd}+/gu)) !== JSON.stringify(replacement.match(/\p{Nd}+/gu))) {
       throw new Error(`Clarity suggestion changed a number in ${sample.id}`);
+    }
+  }
+  // The correspondence cases specify unique edit targets and expect the
+  // resulting sentence to need no further suggestions.
+  if (correspondence && sample.edits.length) {
+    const expected = applyEdits(sample.text, sample.edits.map(([, original, replacement]) => ({
+      ...span(sample.text, { original }), original, replacement,
+    })));
+    const edited = applyEdits(sample.text, analysis.suggestions);
+    if (edited === expected) {
+      const next = checker({ ...request, text: edited, revision: request.revision + 1 });
+      if (next.suggestions.length) throw new Error(`Unexpected follow-up edit in ${sample.id}`);
+    } else if (JSON.stringify(actual) === JSON.stringify(sample.edits)) {
+      throw new Error(`Wrong occurrence edited in ${sample.id}`);
     }
   }
   const passed = analysis.language === sample.language && JSON.stringify(actual) === JSON.stringify(sample.edits);

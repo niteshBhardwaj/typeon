@@ -1,0 +1,30 @@
+{"id":"followup-en-1","language":"en","check":"correctness","text":"When does the workshop begins?","edits":[["grammar","begins","begin"]]}
+{"id":"followup-en-2","language":"en","check":"correctness","text":"Does your conference ends on Friday?","edits":[["grammar","ends","end"]]}
+{"id":"followup-en-3","language":"en","check":"correctness","text":"Did our call began before breakfast?","edits":[["grammar","began","begin"]]}
+{"id":"followup-en-4","language":"en","check":"correctness","text":"📅 Does this session starts before lunch?","edits":[["grammar","starts","start"]]}
+{"id":"followup-en-5","language":"en","check":"correctness","text":"Does the class finishes at four?","edits":[["grammar","finishes","finish"]]}
+{"id":"followup-en-6","language":"en","check":"correctness","text":"Will you send the documemt by email?","edits":[["spelling","documemt","document"]]}
+{"id":"followup-en-7","language":"en","check":"correctness","text":"Please write the date,then sign here.","edits":[["punctuation",",",", "]]}
+{"id":"followup-en-8","language":"en","check":"correctness","text":"The event starts on Tuesday. Can you attend?","edits":[]}
+{"id":"followup-en-9","language":"en","check":"correctness","text":"When does the meeting end?","edits":[]}
+{"id":"followup-en-10","language":"en","check":"correctness","text":"Does our class schedule include a break?","edits":[]}
+{"id":"followup-en-11","language":"en","check":"correctness","text":"Our course begins in March.","edits":[]}
+{"id":"followup-en-12","language":"en","check":"correctness","text":"I heard that the session ended early.","edits":[]}
+{"id":"followup-en-13","language":"en","check":"correctness","text":"Is the workshop scheduled for next month?","edits":[]}
+{"id":"followup-en-14","language":"en","check":"correctness","text":"Did the call start on time?","edits":[]}
+{"id":"followup-en-15","language":"en","check":"correctness","text":"Does this meeting require a password?","edits":[]}
+{"id":"followup-en-16","language":"en","check":"correctness","text":"Will the show start after the break?","edits":[]}
+{"id":"followup-es-17","language":"es","check":"correctness","text":"Nosotros tienen dos documentos para enviar.","edits":[["grammar","tienen","tenemos"]]}
+{"id":"followup-es-18","language":"es","check":"correctness","text":"Nosotras tiene una cita con el director.","edits":[["grammar","tiene","tenemos"]]}
+{"id":"followup-es-19","language":"es","check":"correctness","text":"Uno de nosotros tiene que salir hoy.","edits":[]}
+{"id":"followup-es-20","language":"es","check":"correctness","text":"Nosotros tenemos el informe completo.","edits":[]}
+{"id":"followup-es-21","language":"es","check":"correctness","text":"La reunión es mañana,pero podemos hablar hoy.","edits":[["punctuation",",",", "]]}
+{"id":"followup-de-22","language":"de","check":"correctness","text":"Ihre Antwort ist angekommen,aber der Anhang fehlt.","edits":[["punctuation",",",", "]]}
+{"id":"followup-de-23","language":"de","check":"correctness","text":"Wir haben die Rechnung heute erhalten.","edits":[]}
+{"id":"followup-de-24","language":"de","check":"correctness","text":"Vielen Dank für die Unterlagen.","edits":[]}
+{"id":"followup-pt-25","language":"pt","check":"correctness","text":"Recebemos o pagamento,mas ainda não temos o recibo.","edits":[["punctuation",",",", "]]}
+{"id":"followup-pt-26","language":"pt","check":"correctness","text":"Obrigada pelo documento e pela resposta.","edits":[]}
+{"id":"followup-pt-27","language":"pt","check":"correctness","text":"O ficheiro foi enviado hoje.","edits":[]}
+{"id":"followup-fr-28","language":"fr","check":"correctness","text":"Nous avons le dossier,mais pas la facture.","edits":[["punctuation",",",", "]]}
+{"id":"followup-fr-29","language":"fr","check":"correctness","text":"Merci pour votre réponse et votre aide.","edits":[]}
+{"id":"followup-fr-30","language":"fr","check":"correctness","text":"Nous sommes dans le bureau de Paul.","edits":[]}

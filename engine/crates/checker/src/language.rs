@@ -364,11 +364,11 @@ fn detect(text: &str) -> Option<Language> {
             | "dans" | "avec" | "pour" | "sur" | "mais" | "et" | "ce" | "ces" | "cette" | "par"
             | "chez" | "pas" | "être" | "suis" | "sommes" | "êtes" | "merci" | "elle" | "puis"
             | "avons" | "avez" | "avant" => [0, 2, 0],
-            "yo" | "tú" | "usted" | "ustedes" | "nosotros" | "ellos" | "ellas" | "los" | "las"
-            | "una" | "unos" | "para" | "pero" | "por" | "con" | "del" | "son" | "está"
-            | "están" | "han" | "hoy" | "mañana" | "puede" | "puedes" | "qué" | "cómo"
-            | "cuándo" | "dónde" | "cuál" | "quién" | "hubo" | "hubieron" | "cuesta"
-            | "también" | "tambien" => [0, 0, 2],
+            "yo" | "tú" | "usted" | "ustedes" | "nosotros" | "nosotras" | "tiene" | "tienen"
+            | "tenemos" | "ellos" | "ellas" | "los" | "las" | "una" | "unos" | "para" | "pero"
+            | "por" | "con" | "del" | "son" | "está" | "están" | "han" | "hoy" | "mañana"
+            | "puede" | "puedes" | "qué" | "cómo" | "cuándo" | "dónde" | "cuál" | "quién"
+            | "hubo" | "hubieron" | "cuesta" | "también" | "tambien" => [0, 0, 2],
             "in" | "to" | "of" | "do" | "use" | "by" | "it" | "at" | "on" | "has" => [1, 0, 0],
             "le" | "les" | "il" => [0, 1, 0],
             "bonjour" => [0, 3, 0],

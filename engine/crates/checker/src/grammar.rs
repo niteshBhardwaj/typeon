@@ -249,6 +249,36 @@ pub fn check(
             }
         }
 
+        // Only treat a short, unmodified event noun as the subject.
+        // A participle after a noun can instead be a modifier ("the meeting
+        // scheduled for Monday"), so limit this path to event predicates.
+        if has_question
+            && matches!(left, "does" | "did" | "doesn't" | "didn't")
+            && matches!(right, "the" | "our" | "your" | "this")
+            && let [event, verb, rest @ ..] = &words[index + 2..]
+            && matches!(
+                event.text,
+                "meeting"
+                    | "call"
+                    | "class"
+                    | "session"
+                    | "workshop"
+                    | "event"
+                    | "conference"
+                    | "show"
+                    | "course"
+            )
+            && matches!(
+                verb.text,
+                "starts" | "finishes" | "begins" | "began" | "ends"
+            )
+            && horizontal(&text[second.end..event.start])
+            && starts_question(text, words, index)
+            && ends_question(text, verb.end, rest)
+        {
+            check_base_verb(text, first, event.end, &words[index + 3..], edits);
+        }
+
         // A reordered modal may still need a separate base verb correction.
         if (negative_auxiliary(left)
             || matches!(
@@ -477,6 +507,24 @@ pub(super) fn direct_question(text: &str, words: &[Word<'_>], index: usize) -> b
     {
         return false;
     }
+    if !starts_question(text, words, index) {
+        return false;
+    }
+    // "Do it now?" and "Have it ready?" can be requests.
+    if subject.text == "it"
+        && (aux.lower == "have"
+            || matches!(aux.lower.as_str(), "do" | "don't" | "dont")
+                && !rest.first().is_some_and(|n| {
+                    matches!(n.text, "work" | "cost" | "need" | "mean" | "seem" | "take")
+                }))
+    {
+        return false;
+    }
+    ends_question(text, subject.end, rest)
+}
+
+fn starts_question(text: &str, words: &[Word<'_>], index: usize) -> bool {
+    let aux = &words[index];
     let mut start = index;
     if index > 0 && horizontal(&text[words[index - 1].end..aux.start]) {
         let prior = &words[index - 1];
@@ -495,22 +543,8 @@ pub(super) fn direct_question(text: &str, words: &[Word<'_>], index: usize) -> b
     }
     let before = if start == 0 { 0 } else { words[start - 1].end };
     let gap = text[before..words[start].start].trim_end_matches([' ', '\t']);
-    if !(gap.ends_with(['.', '?', '!', '\n', '\r'])
-        || start == 0 && !gap.contains(['"', '“', '‘', '\'', '`', '/', '@']))
-    {
-        return false;
-    }
-    // "Do it now?" and "Have it ready?" can be requests.
-    if subject.text == "it"
-        && (aux.lower == "have"
-            || matches!(aux.lower.as_str(), "do" | "don't" | "dont")
-                && !rest.first().is_some_and(|n| {
-                    matches!(n.text, "work" | "cost" | "need" | "mean" | "seem" | "take")
-                }))
-    {
-        return false;
-    }
-    ends_question(text, subject.end, rest)
+    gap.ends_with(['.', '?', '!', '\n', '\r'])
+        || start == 0 && !gap.contains(['"', '“', '‘', '\'', '`', '/', '@'])
 }
 
 fn ends_question(text: &str, mut end: usize, rest: &[Word<'_>]) -> bool {
@@ -611,6 +645,7 @@ fn embedded_question(text: &str, words: &[Word<'_>], index: usize) -> Option<Edi
 
 const EMBEDDED_VERBS: &[(&str, &str, &str)] = &[
     ("arrive", "arrived", "arrives"),
+    ("begin", "began", "begins"),
     ("bring", "brought", "brings"),
     ("buy", "bought", "buys"),
     ("call", "called", "calls"),

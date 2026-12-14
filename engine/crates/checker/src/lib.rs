@@ -641,6 +641,10 @@ mod tests {
     #[test]
     fn inflects_questions_and_perfect_verbs_in_context() {
         for (text, original, correction) in [
+            ("Does the meeting starts at noon?", "starts", "start"),
+            ("When does our class finishes?", "finishes", "finish"),
+            ("Did your session began on time?", "began", "begin"),
+            ("Does this call ends at five?", "ends", "end"),
             ("Did you went there?", "went", "go"),
             ("Why did she wrote that?", "wrote", "write"),
             ("Did you not took the bus?", "took", "take"),
@@ -665,6 +669,11 @@ mod tests {
             assert_eq!(suggestion.replacements[0], correction, "{text}");
         }
         for text in [
+            "The meeting starts at noon. Are you coming?",
+            "Did the meeting scheduled for today take place?",
+            "Does the course started last week include a test?",
+            "Does the meeting start at noon?",
+            "She wrote “Does the call ends now?” on the board.",
             "What I did went wrong.",
             "Everything she did has consequences.",
             "The offer I had went away.",
@@ -679,6 +688,27 @@ mod tests {
             let result = analyze(request(text)).unwrap();
             assert!(
                 !result.suggestions.iter().any(|s| s.category == "grammar"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn spanish_agreement_preserves_singular_subjects() {
+        for (text, expected) in [
+            ("Nosotras tienen una pregunta.", Some("tenemos")),
+            ("¿Nosotros tiene una reunión hoy?", Some("tenemos")),
+            ("Uno de nosotros tiene una pregunta.", None),
+            ("Nosotras tenemos una pregunta.", None),
+        ] {
+            let mut snapshot = request(text);
+            snapshot.language_mode = Some("auto".into());
+            let result = analyze(snapshot).unwrap();
+            assert_eq!(result.language, "es", "{text}");
+            let agreement = result.suggestions.iter().find(|s| s.category == "grammar");
+            assert_eq!(
+                agreement.map(|s| s.replacements[0].as_str()),
+                expected,
                 "{text}"
             );
         }

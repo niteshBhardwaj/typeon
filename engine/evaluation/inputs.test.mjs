@@ -22,6 +22,32 @@ test("the English lookup table is strictly sorted and has a region byte for each
   }
 });
 
+test("correspondence labels are unique, unambiguous and produce stable targets", () => {
+  const seenIds = new Set();
+  const seenTexts = new Set();
+  for (const name of ["correspondence-review", "correspondence-followup"]) {
+    const rows = lines("../../fixtures/" + name + ".jsonl").map(JSON.parse);
+    assert.ok(rows.length);
+    for (const { id, text, language, check, edits } of rows) {
+      assert.ok(id && !seenIds.has(id), id);
+      assert.ok(text && !seenTexts.has(text), id);
+      seenIds.add(id);
+      seenTexts.add(text);
+      assert.match(language, /^[a-z]{2}$/);
+      assert.ok(["correctness", "clarity"].includes(check), id);
+      const target = applyEdits(text, edits.map(([category, original, replacement]) => {
+        assert.ok(check === "clarity" ? category === "clarity" :
+          ["spelling", "grammar", "punctuation"].includes(category), id);
+        assert.equal(text.indexOf(original), text.lastIndexOf(original), id);
+        assert.notEqual(original, replacement, id);
+        return { ...span(text, { original }), original, replacement };
+      }));
+      assert.ok(target.isWellFormed(), id);
+      assert.equal(text !== target, edits.length > 0, id);
+    }
+  }
+});
+
 test("everyday examples have unique input, complete output and no contradictory second pass", () => {
   const [header, ...rows] = lines("../../fixtures/everyday-english.tsv");
   assert.equal(header, "input\texpected");

@@ -59,19 +59,36 @@ try {
     if (!(Select-String -LiteralPath $trace -Pattern "\t$expected\t" -Quiet)) {
         throw "The trace did not confirm $expected before idle measurement."
     }
+    function Get-IdleSample([double]$elapsed) {
+        $assistant.Refresh()
+        [pscustomobject]@{
+            Seconds = [Math]::Round($elapsed, 3)
+            CpuSeconds = [Math]::Round(($assistant.TotalProcessorTime - $startCpu).TotalSeconds, 3)
+            WorkingSetMiB = [Math]::Round($assistant.WorkingSet64 / 1MB, 2)
+            PrivateMiB = [Math]::Round($assistant.PrivateMemorySize64 / 1MB, 2)
+            Handles = $assistant.HandleCount
+        }
+    }
     $assistant.Refresh()
     $startMemory = $assistant.WorkingSet64
     $startCpu = $assistant.TotalProcessorTime
     $uninterrupted = [TypeOnIdleFocus]::Uninterrupted($true)
     $startTick = [Diagnostics.Stopwatch]::GetTimestamp()
     $timer = [Diagnostics.Stopwatch]::StartNew()
+    $samples = [Collections.Generic.List[object]]::new()
+    $samples.Add((Get-IdleSample 0))
+    $nextSample = 15
     while ($timer.Elapsed.TotalSeconds -lt $Seconds) {
         Start-Sleep -Milliseconds 1000
         if ($assistant.HasExited -or $fixture.HasExited -or [TypeOnIdleFocus]::GetForegroundWindow() -ne $window) {
             throw 'The session ended or changed foreground windows during measurement.'
         }
+        if ($timer.Elapsed.TotalSeconds -ge $nextSample -and $timer.Elapsed.TotalSeconds -lt $Seconds) {
+            $samples.Add((Get-IdleSample $timer.Elapsed.TotalSeconds))
+            $nextSample += 15
+        }
     }
-    $assistant.Refresh()
+    $samples.Add((Get-IdleSample $timer.Elapsed.TotalSeconds))
     $uninterrupted = $uninterrupted -and [TypeOnIdleFocus]::Uninterrupted($false)
     $cpuSeconds = ($assistant.TotalProcessorTime - $startCpu).TotalSeconds
     $elapsed = $timer.Elapsed.TotalSeconds
@@ -101,6 +118,7 @@ try {
         ReadsDuringMeasurement = $measuredReads.Count
         IdleReads = if ($uninterrupted) { $measuredReads.Count } else { $null }
     }
+    $samples | Export-Csv -NoTypeInformation -LiteralPath (Join-Path $folder 'resources.csv')
     $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $folder 'summary.json')
     $report
 } finally {

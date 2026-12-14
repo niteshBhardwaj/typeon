@@ -28,7 +28,7 @@ macro_rules! pack {
 pub(crate) const PACKS: [LanguagePack; 20] = [
     pack!(
         "de",
-        "wir ihr ist sind zum jetzigen zeitpunkt und nicht für haben heute möchten gründlich geprüft entwurf bitte nächste noch nach der das dem den",
+        "wir ihr ist sind zum jetzigen zeitpunkt und nicht für haben heute möchten gründlich geprüft entwurf bitte nächste noch nach der das dem den rechnung fertig aber unterschrift fehlt vielen dank ihre schnelle antwort",
         [
             ("warscheinlich", "wahrscheinlich"),
             ("vieleicht", "vielleicht"),
@@ -65,7 +65,7 @@ pub(crate) const PACKS: [LanguagePack; 20] = [
     ),
     pack!(
         "pt",
-        "nós eles elas são estamos vocês também amanhã então não hoje muito precisamos finalidade ainda já envio reunião reuniões cópias cópia podem documento uma das antes pelo pela durante relatório",
+        "nós eles elas são estamos vocês também amanhã então não hoje muito precisamos finalidade ainda já envio reunião reuniões cópias cópia podem documento uma das antes pelo pela durante relatório pagamento foi enviado obrigado obrigada prazo recebemos ficheiro",
         [
             ("concerteza", "com certeza"),
             ("excessão", "exceção"),

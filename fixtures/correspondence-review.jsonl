@@ -1,0 +1,40 @@
+{"id":"correspondence-en-1","language":"en","check":"correctness","text":"Please send the attachement before lunch.","edits":[["spelling","attachement","attachment"]]}
+{"id":"correspondence-en-2","language":"en","check":"correctness","text":"Will you recieve a copy by Friday?","edits":[["spelling","recieve","receive"]]}
+{"id":"correspondence-en-3","language":"en","check":"correctness","text":"We can accomodate two more guests.","edits":[["spelling","accomodate","accommodate"]]}
+{"id":"correspondence-en-4","language":"en","check":"correctness","text":"The final version is definately ready.","edits":[["spelling","definately","definitely"]]}
+{"id":"correspondence-en-5","language":"en","check":"correctness","text":"I will seperate the two accounts.","edits":[["spelling","seperate","separate"]]}
+{"id":"correspondence-en-6","language":"en","check":"correctness","text":"Please check the adress on the envelope.","edits":[["spelling","adress","address"]]}
+{"id":"correspondence-en-7","language":"en","check":"correctness","text":"The team has made alot of progress.","edits":[["spelling","alot","a lot"]]}
+{"id":"correspondence-en-8","language":"en","check":"correctness","text":"We should of called the supplier yesterday.","edits":[["grammar","of","have"]]}
+{"id":"correspondence-en-9","language":"en","check":"correctness","text":"Does the meeting starts at noon?","edits":[["grammar","starts","start"]]}
+{"id":"correspondence-en-10","language":"en","check":"correctness","text":"She did not sent the invoice.","edits":[["grammar","sent","send"]]}
+{"id":"correspondence-en-11","language":"en","check":"correctness","text":"He doesn't knows the new address.","edits":[["grammar","knows","know"]]}
+{"id":"correspondence-en-12","language":"en","check":"correctness","text":"They has already paid the deposit.","edits":[["grammar","has","have"]]}
+{"id":"correspondence-en-13","language":"en","check":"correctness","text":"We was discussing the new budget.","edits":[["grammar","was","were"]]}
+{"id":"correspondence-en-14","language":"en","check":"correctness","text":"I have an useful suggestion.","edits":[["grammar","an","a"]]}
+{"id":"correspondence-en-15","language":"en","check":"correctness","text":"We need a hour to review the request.","edits":[["grammar","a","an"]]}
+{"id":"correspondence-en-16","language":"en","check":"correctness","text":"Please return the the signed form.","edits":[["grammar","the the","the"]]}
+{"id":"correspondence-en-17","language":"en","check":"correctness","text":"We can meet today,or we can talk tomorrow.","edits":[["punctuation",",",", "]]}
+{"id":"correspondence-en-18","language":"en","check":"clarity","text":"We left early in order to avoid traffic.","edits":[["clarity","We left early in order to avoid traffic.","We left early to avoid traffic."]]}
+{"id":"correspondence-en-19","language":"en","check":"correctness","text":"The budget is smaller than it was last year.","edits":[]}
+{"id":"correspondence-en-20","language":"en","check":"correctness","text":"The data is ready for review.","edits":[]}
+{"id":"correspondence-en-21","language":"en","check":"correctness","text":"The results were better than expected.","edits":[]}
+{"id":"correspondence-en-22","language":"en","check":"correctness","text":"The address you sent was correct.","edits":[]}
+{"id":"correspondence-en-23","language":"en","check":"correctness","text":"If I were you, I would ask again.","edits":[]}
+{"id":"correspondence-en-24","language":"en","check":"correctness","text":"Did she send the receipt?","edits":[]}
+{"id":"correspondence-en-25","language":"en","check":"correctness","text":"The meeting starts at noon.","edits":[]}
+{"id":"correspondence-en-26","language":"en","check":"correctness","text":"Please confirm that that was the final price.","edits":[]}
+{"id":"correspondence-en-27","language":"en","check":"correctness","text":"We had had enough time to plan.","edits":[]}
+{"id":"correspondence-en-28","language":"en","check":"correctness","text":"Please visit https://example.org/teh or email qa@example.org.","edits":[]}
+{"id":"correspondence-en-29","language":"en","check":"correctness","text":"The latest release is v2.3.1.","edits":[]}
+{"id":"correspondence-en-30","language":"en","check":"correctness","text":"Our new colleague is called Priya.","edits":[]}
+{"id":"correspondence-es-31","language":"es","check":"correctness","text":"Nosotros tiene una reunión esta tarde.","edits":[["grammar","tiene","tenemos"]]}
+{"id":"correspondence-es-32","language":"es","check":"correctness","text":"El informe está listo,pero falta una firma.","edits":[["punctuation",",",", "]]}
+{"id":"correspondence-es-33","language":"es","check":"correctness","text":"Gracias por enviar el documento esta mañana.","edits":[]}
+{"id":"correspondence-fr-34","language":"fr","check":"correctness","text":"Nous avons reçu le message,mais il manque le fichier.","edits":[["punctuation",",",", "]]}
+{"id":"correspondence-fr-35","language":"fr","check":"correctness","text":"Nous sommes disponibles demain pour la réunion.","edits":[]}
+{"id":"correspondence-de-36","language":"de","check":"correctness","text":"Wir ist heute im Büro und prüfen die Zahlen.","edits":[["grammar","Wir ist","Wir sind"]]}
+{"id":"correspondence-de-37","language":"de","check":"correctness","text":"Die Rechnung ist fertig,aber die Unterschrift fehlt.","edits":[["punctuation",",",", "]]}
+{"id":"correspondence-de-38","language":"de","check":"correctness","text":"Vielen Dank für Ihre schnelle Antwort.","edits":[]}
+{"id":"correspondence-pt-39","language":"pt","check":"correctness","text":"O pagamento foi enviado,mas falta o recibo.","edits":[["punctuation",",",", "]]}
+{"id":"correspondence-pt-40","language":"pt","check":"correctness","text":"Obrigado por enviar o documento dentro do prazo.","edits":[]}

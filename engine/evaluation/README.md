@@ -87,3 +87,11 @@ Run `node engine/evaluation/style.mjs` against the release Wasm. The strict `mat
 ## Review complete sentences
 
 Use [the JFLEG evaluator](jfleg/README.md) to compare first choices with independent human revisions. Whole-sentence comparison gives equivalent corrections the same credit even if the checker edits a narrower span. The original English test remains strict about UTF-16 offsets. Pass `--transfer --auto` to `english.mjs` for the additional 80 synthetic passages in automatic mode. Run without `--auto` to compare the en-US default. Both synthetic sets have informed development.
+
+## Correspondence checks
+
+After the offline Wasm build, run `node engine/evaluation/multilingual.mjs --correspondence` from the repository root. The default multilingual suite remains separate. Both correspondence files also participate in the native and Wasm comparison above.
+
+The 40 examples in `fixtures/correspondence-review.jsonl` cover English, Spanish, French, German and Portuguese. They informed changes to question grammar, agreement and automatic language detection. The first baseline matched 33 cases. We corrected two labels to use the existing edit conventions for whole-sentence clarity and verb-only Spanish agreement. With those labels the baseline matched 34 cases. The final engine matched 40. The 30 examples in `fixtures/correspondence-followup.jsonl` were written after those changes and matched on their first run.
+
+The checks require the detected language and the ordered category, original text and first replacement of every suggestion to match. The correspondence cases also check the edited text and rerun it to catch repeated or conflicting suggestions. Keep each original label unambiguous within its sentence. These are synthetic regression examples and cannot establish accuracy on independent writing.

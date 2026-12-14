@@ -265,6 +265,15 @@ fn latin(
                         "muchos" | "muchas" | "varios" | "varias" | "demasiados" | "demasiadas",
                     ),
                 ) => (first, "hubo"),
+                // In "uno de nosotros tiene", the subject is singular.
+                (Language::Spanish, ("nosotros" | "nosotras", "tiene" | "tienen"))
+                    if sentence[..first.start]
+                        .trim()
+                        .trim_start_matches(['¿', '¡'])
+                        .is_empty() =>
+                {
+                    (second, "tenemos")
+                }
                 (Language::Spanish, ("nosotros" | "nosotras", "están")) => (second, "estamos"),
                 (Language::Spanish, ("ellos" | "ellas", "somos")) => (second, "son"),
                 _ => continue,

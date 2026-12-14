@@ -47,7 +47,7 @@ for (const languageMode of [undefined, "auto"]) {
     for (const row of rows(name))
       compare(name + "/" + mode + "/" + row.id, row.text, { languageMode });
 }
-for (const name of ["multilingual-review", "multilingual-packs-review"])
+for (const name of ["multilingual-review", "multilingual-packs-review", "correspondence-review", "correspondence-followup"])
   for (const row of rows(name))
     compare(name + "/" + row.id, row.text, {
       locale: row.locale ?? "en-US", languageMode: row.mode ?? "auto", preferences: row.preferences,
