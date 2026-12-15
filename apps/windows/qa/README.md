@@ -30,6 +30,17 @@ This test copy doubles selected explicit font sizes in the launcher and Chat, in
 
 ### Optional clipboard failure and retry checks
 
+The correction fixture supplies two synthetic versions to the draft preview. It also simulates a masked response. Build it in a fresh directory after the standard Release build.
+
+```powershell
+./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario Correction -OutputDirectory ./evidence/build/winui-correction
+powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath ./evidence/build/winui-correction/bin/WritingAssistant.exe -CheckCorrection -Theme Dark
+```
+
+Use `-CheckCopy` with `-CheckCorrection` to verify the exact text of each version. The test also selects the second version, accepts it, undoes it, checks that masked output cannot be applied and edits the draft to retire the preview. This fixture exercises local UI behavior only. Keep it out of release packages.
+
+The same optional switch on `Test-InlineReview.ps1` checks Improve, Proofread, Shorten and the paragraph rewrite. On `Test-WindowsEditorReview.ps1 -Editor WordPad` it checks Copy across a formatting boundary. The default runs of both scripts avoid the clipboard.
+
 Add `-CheckCopy` to a `Test-DraftReview.ps1` run with `-CheckChat` or `-CheckGuided` on the corresponding disposable build. On a regular Release build, `-CheckCopy` enables navigation and checks the saved test snippet. Without this switch, these tests leave the clipboard alone.
 
 This option temporarily replaces the Windows clipboard with synthetic text. Prefer an empty clipboard and avoid copying anything during the run. The snippet may appear in clipboard history. The probe holds a lock during the first Copy, checks the error message, releases the lock and verifies the exact text after retry. It snapshots supported text formats and Chromium source metadata in memory only, refuses unsupported formats and verifies restored bytes. If the clipboard no longer contains the expected test phrase, the probe leaves it alone and fails. An interrupted run may leave the test phrase on the clipboard.

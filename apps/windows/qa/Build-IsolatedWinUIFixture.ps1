@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided')][string]$Scenario)
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','Correction')][string]$Scenario)
 
 # Build a disposable WinUI test fixture. Do not install or ship its output.
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,24 @@ foreach ($file in 'TypeOn.Preferences.dll','WritingAssistant.Badge.dll','Writing
     Copy-Item -LiteralPath "$src/$file" -Destination "$folder/obj/ref"
 }
 
-if ($Scenario -eq 'Guided') {
+if ($Scenario -eq 'Correction') {
+    $replace = 'MainWindow.Inference.cs'
+    $source = [IO.File]::ReadAllText("$code/$replace")
+    $start = $source.IndexOf('var preview = chatGptId is not null')
+    $end = $source.IndexOf('if (!Current())', $start)
+    if ($start -lt 0 -or $end -le $start) { throw 'Missing preview fixture boundaries.' }
+    $local = @'
+            await Task.Delay(100, run.Token);
+            var preview = new SamplePreview(new InferenceAttempt(
+                new(1, Guid.NewGuid(), Guid.NewGuid(), request.Revision, ["We were ready.", "We are ready."]),
+                null, PassageRedacted: request.Text.StartsWith("Masked")), null);
+'@
+    $source = $source.Substring(0, $start) + $local + [Environment]::NewLine + $source.Substring($end)
+    $source = $source.Replace('profiles?.Active is null || !hasDraft', '!hasDraft').Replace(
+        'sampleReady && profiles?.Active is not null;', 'sampleReady; PreviewInference.Content = "Local correction fixture"; OnlineOptions.IsExpanded = true;').Replace(
+        '!PreviewInference.IsEnabled || account is null', '!PreviewInference.IsEnabled')
+    [IO.File]::WriteAllText("$folder/$replace", $source)
+} elseif ($Scenario -eq 'Guided') {
     $replace = 'MainWindow.GuidedWriting.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")
     $start = $source.IndexOf('string? planId = ChatGptForChat;')

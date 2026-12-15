@@ -4,6 +4,7 @@ param([Parameter(Mandatory)][string]$AppPath,
     [switch]$CheckContrast,
     [switch]$CheckChat,
     [switch]$CheckGuided,
+    [switch]$CheckCorrection,
     [switch]$CheckCopy,
     [switch]$CheckFilePickers,
     [switch]$CheckWorkspaceRecovery,
@@ -13,7 +14,7 @@ param([Parameter(Mandatory)][string]$AppPath,
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 if ($CheckFilePickers -or $CheckWorkspaceRecovery -or $CheckContrast) { $CheckNavigation = $true }
-if ($CheckCopy -and !$CheckChat -and !$CheckGuided) { $CheckNavigation = $true }
+if ($CheckCopy -and !$CheckChat -and !$CheckGuided -and !$CheckCorrection) { $CheckNavigation = $true }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $testDir = Join-Path ([IO.Path]::GetTempPath()) ("TypeOn-review-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDir | Out-Null
@@ -41,6 +42,51 @@ try {
     $root = [System.Windows.Automation.AutomationElement]::RootElement
     . (Join-Path $PSScriptRoot 'DraftProbe.ps1')
     $desk = Wait-DraftDesk $app
+
+    if ($CheckCorrection) {
+        Invoke-ReviewControl FirstUseSampleButton
+        Find-ReviewControl Result '2 suggestions' | Out-Null
+        function Assert-HiddenCorrectionControl([string]$id) {
+            $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+            if ($desk.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)) { throw "Unexpected $id." }
+        }
+        $editor = (Find-ReviewControl Sample).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $editor.SetValue('We was ready.')
+        Find-ReviewControl PreviewInference 'Local correction fixture' | Out-Null
+        Invoke-ReviewControl PreviewInference
+        Find-ReviewControl InferenceStatus 'Correction preview' | Out-Null
+        if ($CheckCopy) {
+            & "$PSScriptRoot/Test-ResponseCopy.ps1" CopyInference InferenceStatus 'We were ready.' 'TypeOn couldn' 'Correction preview copied.'
+        }
+        $versions = Find-ReviewControl InferenceChoices
+        $versions.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+        $other = Find-ReviewItemByName 'Version 2' 'ComboBoxItem'
+        $other.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $versions.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
+        Find-ReviewControl InferenceStatus 'Correction preview 2 of 2' | Out-Null
+        if ($CheckCopy) {
+            & "$PSScriptRoot/Test-ResponseCopy.ps1" CopyInference InferenceStatus 'We are ready.' 'TypeOn couldn' 'Correction preview copied.'
+        }
+        if ($editor.Current.Value -cne 'We was ready.') { throw 'Preview changed the draft.' }
+        Invoke-ReviewControl ApplyInferenceButton
+        if ($editor.Current.Value -cne 'We are ready.') { throw 'Applied wrong version.' }
+        Invoke-ReviewControl UndoDraft
+        if ($editor.Current.Value -cne 'We was ready.') { throw 'Expected a single Undo.' }
+        $editor.SetValue('Masked example.')
+        Invoke-ReviewControl PreviewInference
+        Find-ReviewControl CopyInference | Out-Null
+        Assert-HiddenCorrectionControl ApplyInferenceButton
+        $editor.SetValue('Fresh draft.')
+        Start-Sleep -Milliseconds 350
+        Assert-HiddenCorrectionControl CopyInference
+        Assert-HiddenCorrectionControl ApplyInferenceButton
+        Request-SettingsQuit
+        Find-ReviewControl SecondaryButton 'Discard changes' | Out-Null
+        Invoke-ReviewControl SecondaryButton
+        if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Correction fixture failed to quit.' }
+        Write-Output "Passed $Theme version selection, exact acceptance, one Undo, masked output and invalidation."
+        return
+    }
 
     if ($CheckGuided) {
         function Assert-NoGuidedResponse {

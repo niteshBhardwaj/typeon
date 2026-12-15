@@ -99,7 +99,13 @@ public sealed partial class MainWindow
         RenderCorrection();
     }
 
-    private void ChangeInferenceChoice(object sender, SelectionChangedEventArgs args) => RenderCorrection();
+    private void ChangeInferenceChoice(object sender, SelectionChangedEventArgs args)
+    {
+        RenderCorrection();
+        // A Copy result describes only the version that was selected at the time.
+        if (SelectedCorrection is not null && inferenceRun is null)
+            InferenceStatus.Text = $"Correction preview {InferenceChoices.SelectedIndex + 1} of {corrections.Length}";
+    }
 
     private void RenderCorrection()
     {
@@ -122,6 +128,14 @@ public sealed partial class MainWindow
 
     private async void RunInference(object sender, RoutedEventArgs args)
     {
+        // WinUI can dispatch Invoke before the last TextChanged. Pair the
+        // requested text with its own revision before starting the provider.
+        if (Sample.Text != observedDraft)
+        {
+            string requested = Sample.Text;
+            await ObserveDraftChange();
+            if (Sample.Text != requested || Sample.Text != observedDraft) return;
+        }
         bool usingChatGpt = ReferenceEquals(sender, PreviewChatGpt);
         string? chatGptId = usingChatGpt ? ChatGptForCorrection : null;
         var account = profiles?.Active;

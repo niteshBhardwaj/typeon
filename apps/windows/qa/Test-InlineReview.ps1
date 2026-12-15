@@ -1,5 +1,6 @@
 param([Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$CheckCorner,
+    [switch]$CheckCopy,
     [ValidateSet('System','Dark','Light')][string]$Theme = 'System')
 
 # Windows PowerShell 5.1. Drive only a disposable TypeOn instance and its native test editor.
@@ -130,6 +131,10 @@ try {
             $preview = Find-OwnedElement $assistant 'Suggested text' -Edit
             if ($preview) { $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $expected }
         } | Out-Null
+        if ($CheckCopy) {
+            & "$PSScriptRoot/Test-ResponseCopy.ps1" -Floating -ButtonId Copy -Expected $expected -Failure 'The clipboard is unavailable. Try again.' -Success 'Copied.'
+            if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw "$action Copy changed a draft." }
+        }
         Invoke-TestButton (Wait-InlineResult 'Accept selection' { Find-OwnedElement $assistant 'Accept' })
         Wait-InlineResult 'updated selection only' { $value.Current.Value -ceq ($text.Substring(0, $start) + $expected) } | Out-Null
         [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
@@ -229,6 +234,10 @@ try {
         $preview = Find-OwnedElement $assistant 'Suggested rewrite' -Edit
         if ($preview) { $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $full }
     } | Out-Null
+    if ($CheckCopy) {
+        & "$PSScriptRoot/Test-ResponseCopy.ps1" -Panel -ButtonId 'Copy rewrite' -Expected $full -Failure 'The clipboard is unavailable. Try again.' -Success 'Rewrite copied.'
+        if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Copy rewrite changed a draft.' }
+    }
     Invoke-PanelButton 'Accept'
     Wait-InlineResult 'updated paragraph' { $value.Current.Value -ceq $full } | Out-Null
     [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)

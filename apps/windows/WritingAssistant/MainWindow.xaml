@@ -185,7 +185,7 @@
                                         <Button x:Name="ApplyInferenceButton" Content="Accept correction" Click="ApplyInferencePreview" Style="{StaticResource PagePrimaryButtonStyle}" />
                                         <local:ActionRow>
                                             <Button Content="Dismiss" Click="DismissInferencePreview" />
-                                            <Button Content="Copy preview" Click="CopyInferencePreview" />
+                                            <Button AutomationProperties.AutomationId="CopyInference" Content="Copy preview" Click="CopyInferencePreview" />
                                         </local:ActionRow>
                                     </StackPanel>
                                 </Border>

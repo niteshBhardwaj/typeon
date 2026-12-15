@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Notepad', 'WordPad')][string]$Editor,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [switch]$CheckDocumentActions
+    [switch]$CheckDocumentActions,
+    [switch]$CheckCopy
 )
 
 # Windows PowerShell 5.1 with a local TypeOn instance. Only the uniquely
@@ -335,6 +336,9 @@ try {
     Move-ToWord 'do'
     Wait-InlineResult 'Copy for a word spanning two styles' { Find-OwnedElement $assistant 'Copy does' } | Out-Null
     if (Find-OwnedElement $assistant 'Accept replacement') { throw 'Mixed-format edit was offered.' }
+    if ($CheckCopy) {
+        & "$PSScriptRoot/Test-ResponseCopy.ps1" -Floating -ButtonId 'Copy does' -Expected 'does' -Failure 'The clipboard is unavailable. Try again.' -Success ''
+    }
     Assert-EditorDraft $line
     Write-Output 'Passed copy-only fallback for a WordPad word spanning two styles.'
 } catch {
