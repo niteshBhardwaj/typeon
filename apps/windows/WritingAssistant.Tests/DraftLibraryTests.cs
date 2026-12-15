@@ -62,6 +62,37 @@ public sealed class DraftLibraryTests
     }
 
     [TestMethod]
+    public void ProtectsAReplacedDraftWithTheSameRevisionNumber()
+    {
+        var library = new DraftLibrary(directory);
+        var draft = library.Save("Original title", "Original text");
+        string path = Path.Combine(directory, $"{draft.Id:N}.json");
+        string original = File.ReadAllText(path);
+        foreach (string field in new[] { "title", "text" })
+        {
+            string replacement = original.Replace($"Original {field}", $"Restored {field}");
+            Assert.AreNotEqual(original, replacement);
+            File.WriteAllText(path, replacement);
+            Assert.ThrowsExactly<InvalidDataException>(() => library.Save(draft.Title, "Unsaved edit", draft));
+            Assert.AreEqual(replacement, File.ReadAllText(path));
+        }
+    }
+
+    [TestMethod]
+    public void KeepsLastReadableVersionWhenRevisionNumbersAreExhausted()
+    {
+        var library = new DraftLibrary(directory);
+        var draft = library.Save("Archive", "Saved text");
+        string path = Path.Combine(directory, $"{draft.Id:N}.json");
+        File.WriteAllText(path, File.ReadAllText(path).Replace("\"number\":1", "\"number\":9223372036854775807"));
+        var last = library.Read(draft.Id)!;
+        Assert.AreEqual(long.MaxValue, last.Current.Number);
+        Assert.AreEqual(last.Current, library.Save(last.Title, last.Current.Text, last).Current);
+        Assert.ThrowsExactly<InvalidDataException>(() => library.Save(last.Title, "Revision", last));
+        Assert.AreEqual(last.Current, library.Read(draft.Id)!.Current);
+    }
+
+    [TestMethod]
     public void IsolatesACorruptOrLockedEntryAndPreservesExistingTextOnWriteFailure()
     {
         var library = new DraftLibrary(directory);

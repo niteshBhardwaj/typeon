@@ -57,6 +57,14 @@ For an interactive local check of the published application, use a fresh, truste
 
 The test signs manifests for two copies of the same build with a temporary certificate. A file present only in the first copy distinguishes the versions. It verifies install, upgrade, removal of stale files, deliberate recovery by reinstalling the earlier package and final uninstall. It launches the installed tray app after upgrade and recovery with a disposable profile. The source directory and certificate stores are unchanged. Test output contains diagnostic packages only. A successful run does not qualify a public signing identity, migration between different app builds, a clean PC or an administrator deployment.
 
+To exercise two distinct builds, supply two trusted, unsigned, self-contained WinUI publish directories. Both builds must support the isolated draft QA switches and the review controls used by the probe. Run on an interactive desktop.
+
+```powershell
+./apps/windows/deployment/Test-TypeOnDeployment.ps1 -PreviousPublishedPayload ./previous -PublishedPayload ./payload -OutputDirectory ./evidence/build/deployment-continuity
+```
+
+The driver rejects matching application DLL hashes. It opens the installed older app, switches to dark mode and saves a Unicode draft. The upgraded app reopens and revises it. After uninstall and recovery the older app must read the revision. All sessions check the theme, draft identity and complete version text. Between sessions the installer must preserve the disposable profile byte for byte. Check `verification.json` for eight successful deployment steps and three draft sessions with build identities and hashes. Manifest versions 1.0.0 and 1.1.0 are test labels. Compatibility applies only to the builds and data formats exercised.
+
 ## Set a Windows policy
 
 Use computer policy to deploy these string values in the 64-bit `HKLM\Software\Policies\TypeOn` key. Set `WorkOrigin` before setting `Deployment` to `Managed`. Keep the machine install in the standard Program Files path with its default administrative permissions. Windows Administrative Templates can provision the same registry values. [ADMX-backed policy](https://learn.microsoft.com/windows/client-management/understanding-admx-backed-policies)

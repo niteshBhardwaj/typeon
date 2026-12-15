@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string] $OutputDirectory,
     [string] $PublishedPayload,
+    [string] $PreviousPublishedPayload,
     [string[]] $DeploymentShell = @((Join-Path $PSHOME 'pwsh.exe'), (Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe'))
 )
 
@@ -9,9 +10,11 @@ $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -ne 'Core') { throw 'Run the test driver in PowerShell 7.' }
 $outputPath = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $outputPath) { throw 'Use a new deployment test output directory.' }
-if ($PublishedPayload) {
-    $PublishedPayload = (Resolve-Path -LiteralPath $PublishedPayload).Path
-    if ($outputPath.StartsWith($PublishedPayload.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+if ($PreviousPublishedPayload -and !$PublishedPayload) { throw 'Supply both published payloads for continuity testing.' }
+if ($PublishedPayload) { $PublishedPayload = (Resolve-Path -LiteralPath $PublishedPayload).Path }
+if ($PreviousPublishedPayload) { $PreviousPublishedPayload = (Resolve-Path -LiteralPath $PreviousPublishedPayload).Path }
+foreach ($source in @($PublishedPayload, $PreviousPublishedPayload)) {
+    if ($source -and $outputPath.StartsWith($source.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
         throw 'Keep deployment test output outside the publish directory.'
     }
 }
@@ -59,6 +62,21 @@ function Get-TreeSnapshot([string] $Path) {
     }) -join "`n"
 }
 
+$continuity = Join-Path $outputPath 'continuity'
+$sessions = [Collections.Generic.List[object]]::new()
+function Invoke-DraftContinuity([string] $Stage) {
+    if (!$PreviousPublishedPayload) { return }
+    $probe = Join-Path $PSScriptRoot '../qa/Test-DraftContinuity.ps1'
+    $assembly = Join-Path $install 'WritingAssistant.dll'
+    $hash = (Get-FileHash -LiteralPath $assembly).Hash
+    $expectedHash = if ($Stage -eq 'Upgrade') { $currentHash } else { $previousHash }
+    if ($hash -ne $expectedHash) { throw "Unexpected installed build for $Stage." }
+    & powershell.exe -NoProfile -NonInteractive -File $probe -AppPath $exe -TestDirectory $continuity -Stage $Stage
+    if ($LASTEXITCODE) { throw "Draft continuity failed during $Stage." }
+    $script:continuityBaseline = Get-TreeSnapshot $continuity
+    $sessions.Add([ordered]@{ Stage=$Stage; Build=(Get-Item -LiteralPath $assembly).VersionInfo.ProductVersion; SHA256=$hash })
+}
+
 function Invoke-Check([string] $Name, [string] $Action, [string] $Version, [string] $Payload,
     [string] $ExpectedError, [switch] $WithoutPin) {
     $arguments = @('-NoProfile', '-NonInteractive', '-File', $deploy, '-Action', $Action, '-Scope', 'User',
@@ -71,6 +89,9 @@ function Invoke-Check([string] $Name, [string] $Action, [string] $Version, [stri
     $code = $LASTEXITCODE
     $installPreserved = if ($ExpectedError) { (Get-TreeSnapshot $install) -ceq $baseline } else { $null }
     $settingsPreserved = (Get-TreeSnapshot $settings) -ceq $settingsBaseline
+    if ($sessions.Count) {
+        $settingsPreserved = $settingsPreserved -and ((Get-TreeSnapshot $continuity) -ceq $continuityBaseline)
+    }
     $stageClean = -not (Get-ChildItem -LiteralPath $programs -Directory | Where-Object Name -Match '^TypeOn\.' | Select-Object -First 1)
     $steps.Add([ordered]@{ Name=$Name; Exit=$code; ExpectedError=$ExpectedError; InstallPreserved=$installPreserved;
             SettingsPreserved=$settingsPreserved; StageClean=$stageClean; Output=$result })
@@ -93,7 +114,16 @@ try {
         # signer. Never sign or install directly from the supplied directory.
         Assert-NoLinks $PublishedPayload
         Assert-TypeOnPayload $PublishedPayload
-        $prior = Copy-Fixture $PublishedPayload 'prior'
+        $priorSource = $PublishedPayload
+        if ($PreviousPublishedPayload) {
+            Assert-NoLinks $PreviousPublishedPayload
+            Assert-TypeOnPayload $PreviousPublishedPayload
+            $previousHash = (Get-FileHash -LiteralPath (Join-Path $PreviousPublishedPayload 'WritingAssistant.dll')).Hash
+            $currentHash = (Get-FileHash -LiteralPath (Join-Path $PublishedPayload 'WritingAssistant.dll')).Hash
+            if ($previousHash -eq $currentHash) { throw 'Continuity testing requires distinct TypeOn builds.' }
+            $priorSource = $PreviousPublishedPayload
+        }
+        $prior = Copy-Fixture $priorSource 'prior'
         $update = Copy-Fixture $PublishedPayload 'update'
         $fixtureFile = 'TypeOn.deployment-test.txt'
         [IO.File]::WriteAllText((Join-Path $prior $fixtureFile), 'Only the previous package contains this file.')
@@ -112,21 +142,24 @@ try {
         try {
             Invoke-Check 'Install published application' Install '1.0.0' $prior
             Invoke-Check 'Verify signed initial installation' Detect '1.0.0'
+            Invoke-DraftContinuity Create
             Invoke-Check 'Upgrade published application' Install '1.1.0' $update
             if (Test-Path -LiteralPath (Join-Path $install $fixtureFile)) { throw 'Upgrade left a stale file.' }
             Invoke-Check 'Verify signed upgrade' Detect '1.1.0'
+            Invoke-DraftContinuity Upgrade
             & powershell.exe -NoProfile -NonInteractive -File $tray -AppPath $exe
             if ($LASTEXITCODE) { throw 'Upgraded application failed the tray check.' }
             Invoke-Check 'Uninstall before recovery' Uninstall
             Invoke-Check 'Install previous approved package' Install '1.0.0' $prior
             if (!(Test-Path -LiteralPath (Join-Path $install $fixtureFile))) { throw 'Previous package not restored.' }
             Invoke-Check 'Verify recovered installation' Detect '1.0.0'
+            Invoke-DraftContinuity Recover
             & powershell.exe -NoProfile -NonInteractive -File $tray -AppPath $exe
             if ($LASTEXITCODE) { throw 'Recovered application failed the tray check.' }
             Invoke-Check 'Remove recovered application' Uninstall
             if (Test-Path -LiteralPath $install) { throw 'The application directory remained after uninstall.' }
         } finally {
-            [ordered]@{ Shell=$shell; PublishedFiles=$secondManifest.Files; Steps=$steps } |
+            [ordered]@{ Shell=$shell; PublishedFiles=$secondManifest.Files; DraftSessions=$sessions; Steps=$steps } |
                 ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $outputPath 'verification.json') -Encoding UTF8
         }
         Write-Output "Passed $($steps.Count) deployment checks on $($secondManifest.Files) published files."

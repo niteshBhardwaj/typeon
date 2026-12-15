@@ -84,10 +84,13 @@ public sealed class DraftLibrary(string directory)
         using var lease = new FileStream(Path.Combine(directory, "write.lock"), FileMode.OpenOrCreate,
             FileAccess.Write, FileShare.None);
         var latest = Read(id);
-        if (latest?.Current.Number != basis?.Current.Number)
+        // A restored copy may have the same revision number but different contents.
+        if (latest?.Current != basis?.Current || latest?.Title != basis?.Title)
             throw new InvalidDataException("This draft was changed elsewhere. Save a copy or reopen the latest version.");
         if (latest is not null && latest.Current.Text == text && latest.Title == title)
             return latest;
+        if (latest?.Current.Number == long.MaxValue)
+            throw new InvalidDataException("This draft cannot hold another revision. Save a copy to continue editing.");
 
         var version = new DraftVersion((latest?.Current.Number ?? 0) + 1, DateTimeOffset.UtcNow, text);
         var saved = new SavedDraft(id, title, latest is null ? [version] : [.. latest.Versions.TakeLast(VersionLimit - 1), version]);
