@@ -28,6 +28,20 @@ powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath "$
 
 This test copy doubles selected explicit font sizes in the launcher and Chat, including the search field. The build redirects the compiler to temporary copies of three source files. It leaves the Release output and machine settings alone. Keep this diagnostic separate from Windows text scaling and screen-reader tests.
 
+### Offline Chat keyboard and history checks
+
+Build the normal Release app first. Use a fresh output directory for this disposable fixture.
+
+```powershell
+./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario Chat -OutputDirectory ./evidence/build/winui-chat
+foreach ($theme in 'Light','Dark') {
+    powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath ./evidence/build/winui-chat/bin/WritingAssistant.exe -CheckChat -Theme $theme
+    if ($LASTEXITCODE) { throw "Chat test failed in $theme" }
+}
+```
+
+The test checks for a fixture marker before entering any text. The first local request waits for cancellation, the second returns a timeout and subsequent requests return a fixed reply. Windows UI Automation checks focus, prompt retention, retry, status text, numbered Copy buttons, removal of the oldest exchange and New chat. The test leaves the clipboard untouched. The fixture replaces the provider in a temporary source copy and must stay out of release packages. Connected provider behavior and screen-reader speech require separate testing.
+
 ### High contrast, reduced motion and tray recovery
 
 Build each disposable fixture in a new directory after the normal Release build. Keep the resulting binaries out of release packages.

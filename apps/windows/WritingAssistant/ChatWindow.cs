@@ -35,6 +35,7 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
     private readonly Grid panel = new() { Padding = new(24, 20, 24, 16), MaxWidth = 1000, RowSpacing = 14,
         HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel transcript = new() { Spacing = 12 };
+    private int responseNumber;
     private readonly ScrollViewer history = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private Border? contextCard;
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
@@ -210,9 +211,11 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         CloseCommands();
         using var turn = new CancellationTokenSource();
         pending = turn;
+        bool focusCancel = prompt.FocusState != FocusState.Unfocused || send.FocusState != FocusState.Unfocused;
         string message = prompt.Text.Trim();
         status.Text = plan is null ? "Waiting for the writing service…" : "Waiting for ChatGPT…";
         ShowState();
+        if (focusCancel) cancel.Focus(FocusState.Programmatic);
         try
         {
             Func<InferenceRequest, CancellationToken, Task<InferenceAttempt>> sender;
@@ -243,10 +246,10 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
                 return;
             if (reply.Preview is { } response)
             {
-                AddTurn("You", message + (attachment is null ? "" : $"\nAttached: {attachment.Name}"));
-                AddTurn(plan is null ? "TypeOn" : "ChatGPT", string.Join("\n\n", response.Alternatives));
+                AddExchange(message + (attachment is null ? "" : $"\nAttached: {attachment.Name}"),
+                    string.Join("\n\n", response.Alternatives));
                 prompt.Text = "";
-                status.Text = "";
+                status.Text = $"Response {responseNumber} ready.";
                 trace("ChatResponseShown");
             }
             else
@@ -273,8 +276,10 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         {
             if (ReferenceEquals(pending, turn))
             {
+                bool returnFocus = cancel.FocusState != FocusState.Unfocused;
                 pending = null;
                 ShowState();
+                if (returnFocus && prompt.IsEnabled) prompt.Focus(FocusState.Programmatic);
             }
         }
     }
@@ -294,10 +299,24 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         _ => "TypeOn couldn’t get a chat response. You can send the message again.",
     };
 
-    private void AddTurn(string speaker, string text)
+    private void AddExchange(string message, string response)
     {
-        if (transcript.Children.Count == 40)
+        // Retire the prompt, response and Copy action together.
+        if (transcript.Children.Count >= 13)
             transcript.Children.RemoveAt(0);
+        var exchange = new StackPanel { Spacing = 12 };
+        responseNumber++;
+        AddTurn(exchange, "You", message);
+        AddTurn(exchange, plan is null ? "TypeOn" : "ChatGPT", response);
+        transcript.Children.Add(exchange);
+        history.Visibility = Visibility.Visible;
+        emptyState.Visibility = Visibility.Collapsed;
+        panel.UpdateLayout();
+        history.ChangeView(null, history.ScrollableHeight, null);
+    }
+
+    private void AddTurn(StackPanel exchange, string speaker, string text)
+    {
         var turn = new StackPanel { Spacing = 5 };
         turn.Children.Add(new TextBlock
         {
@@ -313,7 +332,7 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         var bubble = Card(turn, speaker == "You" ? ownMessage : surface, stroke);
         bubble.MaxWidth = 900;
         bubble.HorizontalAlignment = speaker == "You" ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        transcript.Children.Add(bubble);
+        exchange.Children.Add(bubble);
         if (speaker != "You")
         {
             var copy = new Button
@@ -324,6 +343,8 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
                 Background = new SolidColorBrush(Color.FromArgb(0, 255, 255, 255)),
                 BorderThickness = new Thickness(0),
             };
+            AutomationProperties.SetName(copy, $"Copy response {responseNumber}");
+            AutomationProperties.SetAutomationId(copy, $"ChatCopy{responseNumber}");
             copy.Click += (_, _) =>
             {
                 try
@@ -338,11 +359,8 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
                     status.Text = "The clipboard is unavailable.";
                 }
             };
-            transcript.Children.Add(copy);
+            exchange.Children.Add(copy);
         }
-        ShowState();
-        panel.UpdateLayout();
-        history.ChangeView(null, history.ScrollableHeight, null);
     }
 
     private void Remove(string message)
@@ -359,11 +377,13 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
     {
         Remove("");
         transcript.Children.Clear();
+        responseNumber = 0;
         draftAction = null;
         prompt.Text = "";
         CloseCommands();
         ShowState();
         trace("ChatCleared");
+        if (prompt.IsEnabled) prompt.Focus(FocusState.Programmatic);
     }
 
     private void Stop()

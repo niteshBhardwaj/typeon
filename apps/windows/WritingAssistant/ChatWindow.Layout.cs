@@ -118,6 +118,9 @@ internal sealed partial class ChatWindow
         AutomationProperties.SetAutomationId(back, "ChatBack");
         AutomationProperties.SetAutomationId(connections, "ChatConnections");
         AutomationProperties.SetAutomationId(status, "ChatStatus");
+        AutomationProperties.SetAutomationId(send, "ChatSend");
+        AutomationProperties.SetAutomationId(cancel, "ChatCancel");
+        AutomationProperties.SetAutomationId(reset, "ChatReset");
         back.Click += (_, _) => returnToTools();
         header.Children.Add(back);
 

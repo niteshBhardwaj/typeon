@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast')][string]$Scenario)
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat')][string]$Scenario)
 
 # Build a disposable WinUI test fixture. Do not install or ship its output.
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,26 @@ foreach ($file in 'TypeOn.Preferences.dll','WritingAssistant.Badge.dll','Writing
     Copy-Item -LiteralPath "$src/$file" -Destination "$folder/obj/ref"
 }
 
-if ($Scenario -eq 'HighContrast') {
+if ($Scenario -eq 'Chat') {
+    $replace = 'ChatWindow.cs'
+    $source = [IO.File]::ReadAllText("$code/$replace")
+    $marker = 'this.passageShortcut = passageShortcut;'
+    if ($source.Split([string[]]@($marker), [StringSplitOptions]::None).Length -ne 2) { throw 'Expected one Chat constructor.' }
+    $local = @'
+        int attempts = 0;
+        this.account = null;
+        this.plan = new Plan("offline-fixture", async (request, token) =>
+        {
+            int attempt = ++attempts;
+            await Task.Delay(attempt == 1 ? 30000 : 100, token);
+            if (attempt == 2) return new InferenceAttempt(null, "timeout");
+            return new InferenceAttempt(new(request.SchemaVersion, request.ContextId, request.RequestId,
+                request.Revision, ["Offline reply"]), null);
+        });
+        AutomationProperties.SetItemStatus(prompt, "Local fixture");
+'@
+    [IO.File]::WriteAllText("$folder/$replace", $source.Replace($marker, $marker + [Environment]::NewLine + $local))
+} elseif ($Scenario -eq 'HighContrast') {
     # Exercise TypeOn's contrast branches without changing the desktop theme.
     # Keep the disconnected prompt read-only and leave sending disabled.
     $replace = 'WorkspaceLayout.cs;ChatWindow.cs;ChatWindow.Layout.cs'

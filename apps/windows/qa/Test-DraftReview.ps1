@@ -2,6 +2,7 @@ param([Parameter(Mandatory)][string]$AppPath,
     [switch]$CheckReopen,
     [switch]$CheckNavigation,
     [switch]$CheckContrast,
+    [switch]$CheckChat,
     [switch]$CheckFilePickers,
     [switch]$CheckWorkspaceRecovery,
     [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System')
@@ -37,6 +38,42 @@ try {
     $root = [System.Windows.Automation.AutomationElement]::RootElement
     . (Join-Path $PSScriptRoot 'DraftProbe.ps1')
     $desk = Wait-DraftDesk $app
+
+    if ($CheckChat) {
+        Invoke-ReviewControl OpenChat
+        $box = Find-ReviewControl ChatPrompt 'Chat message'
+        if ($box.Current.ItemStatus -ne 'Local fixture') { throw 'Use the isolated Chat fixture.' }
+        $value = $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $box.SetFocus()
+        $value.SetValue('Local test')
+        Invoke-ReviewControl ChatSend
+        Assert-AccessibleControl ChatCancel 'Cancel response' -Focused
+        Invoke-ReviewControl ChatCancel
+        Find-ReviewControl ChatStatus 'Response cancelled.' | Out-Null
+        Assert-AccessibleControl ChatPrompt 'Chat message' -Focused
+        Invoke-ReviewControl ChatSend
+        Find-ReviewControl ChatStatus 'The writing service timed out.' | Out-Null
+        Assert-AccessibleControl ChatPrompt 'Chat message' -Focused
+        if ($value.Current.Value -cne 'Local test') { throw 'Lost message after cancellation or timeout.' }
+        foreach ($number in 1..14) {
+            if ($number -gt 1) { $value.SetValue("Local test $number") }
+            Invoke-ReviewControl ChatSend
+            Find-ReviewControl ChatStatus "Response $number ready." | Out-Null
+            Assert-AccessibleControl ChatPrompt 'Chat message' -Focused
+            Assert-AccessibleControl "ChatCopy$number" "Copy response $number"
+            if ($value.Current.Value) { throw 'Prompt not cleared after response.' }
+        }
+        $first = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'ChatCopy1')
+        if ($desk.FindFirst([Windows.Automation.TreeScope]::Descendants, $first)) { throw 'First response still present.' }
+        Assert-AccessibleControl ChatCopy2 'Copy response 2'
+        Invoke-ReviewControl ChatReset
+        Assert-AccessibleControl ChatPrompt 'Chat message' -Focused
+        Find-ReviewControl ChatAction_feedback | Out-Null
+        Request-SettingsQuit
+        if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Chat fixture failed to quit.' }
+        Write-Output "Passed $Theme offline Chat cancellation, timeout, retry, focus, copy labels, history limit and reset."
+        return
+    }
 
     function Select-ReviewFilter([string]$key) {
         $filter = Find-ReviewControl $key
