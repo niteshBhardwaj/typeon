@@ -6,7 +6,13 @@
   const { capture, getOrigin, readSettings, redactText, safeSuggestions, settingKeys, managedKeys,
     reviewScope, sameScope, sameSnapshot, suggestionRange, nativeEditRange, withDeadline } = globalThis.TypeOnBrowserPolicy;
   const origin = getOrigin(location.href);
-  const markName = "typeon-writing-issue";
+  const categories = new Map([
+    ["spelling", "Spelling"], ["grammar", "Grammar"], ["punctuation", "Punctuation"],
+    ["clarity", "Clarity"], ["delivery", "Delivery"], ["fluency", "Fluency"],
+    ["vocabulary", "Vocabulary"], ["consistency", "Consistency"],
+  ]);
+  const writingCategories = new Set(["clarity", "delivery", "fluency", "vocabulary", "consistency"]);
+  const marks = ["typeon-spelling", "typeon-grammar", "typeon-clarity"];
   const visibilityAttributes = ["style", "class", "hidden", "inert", "aria-hidden", "aria-readonly", "aria-disabled",
     "contenteditable", "autocomplete", "disabled", "readonly", "type", "data-typeon-ignore", "role", "g_editable",
     "aria-label", "aria-labelledby", "aria-controls", "aria-multiline", "aria-pressed", "data-tooltip",
@@ -37,7 +43,7 @@
       window.cancelAnimationFrame(placementFrame);
       placementFrame = undefined;
     }
-    CSS.highlights?.delete(markName);
+    for (const name of marks) CSS.highlights?.delete(name);
     root?.remove();
     root = null;
     shortcut = null;
@@ -187,9 +193,18 @@
 
   function updateHighlights() {
     if (!active?.runs || !CSS.highlights || typeof Highlight !== "function") return;
-    const ranges = issues.map(item => suggestionRange(document, active, item)).filter(Boolean);
-    if (ranges.length) CSS.highlights.set(markName, new Highlight(...ranges));
-    else CSS.highlights.delete(markName);
+    const groups = new Map(marks.map(name => [name, []]));
+    for (const item of issues) {
+      const range = suggestionRange(document, active, item);
+      if (!range) continue;
+      const name = item.category === "spelling" ? "typeon-spelling" :
+        writingCategories.has(item.category) ? "typeon-clarity" : "typeon-grammar";
+      groups.get(name).push(range);
+    }
+    for (const [name, ranges] of groups) {
+      if (ranges.length) CSS.highlights.set(name, new Highlight(...ranges));
+      else CSS.highlights.delete(name);
+    }
   }
 
   function offerDraftCheck(scope, message = "", checking = false) {
@@ -465,7 +480,8 @@
       const count = choices().length;
       choose.hidden = count <= 1;
       choose.textContent = `Option ${selectedOption() + 1} of ${count} · Next`;
-      position.textContent = `Suggestion ${selected + 1} of ${issues.length}`;
+      const label = categories.get(issue.category);
+      position.textContent = `Suggestion ${selected + 1} of ${issues.length}` + (label ? " · " + label : "");
       explanation.textContent = issue.explanation ?? "";
       correction.textContent = issue.replacements[0] ? `${issue.original} → ${issue.replacements[0]}` :
         `Remove “${issue.original}”`;

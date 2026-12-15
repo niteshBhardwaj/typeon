@@ -1,3 +1,19 @@
-::highlight(typeon-writing-issue) {
+::highlight(typeon-spelling) {
   text-decoration: underline wavy #c52645;
+}
+::highlight(typeon-grammar) {
+  text-decoration: underline wavy #2464cf;
+}
+::highlight(typeon-clarity) {
+  text-decoration: underline wavy #8542bf;
+}
+@media (prefers-color-scheme: dark) {
+  ::highlight(typeon-spelling) { text-decoration-color: #ff8296; }
+  ::highlight(typeon-grammar) { text-decoration-color: #7eb5ff; }
+  ::highlight(typeon-clarity) { text-decoration-color: #c99aff; }
+}
+@media (forced-colors: active) {
+  ::highlight(typeon-spelling) { text-decoration: underline wavy CanvasText; }
+  ::highlight(typeon-grammar) { text-decoration: underline double CanvasText; }
+  ::highlight(typeon-clarity) { text-decoration: underline dotted CanvasText; }
 }

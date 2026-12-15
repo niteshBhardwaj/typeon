@@ -63,6 +63,13 @@ review card with **Previous** and **Next** when the current line has several
 suggestions. The companion checks only the focused line when an explicit line
 break separates it from surrounding text. [Browser text highlights](https://developer.mozilla.org/en-US/docs/Web/API/CSS_Custom_Highlight_API)
 
+In supported rich-text fields, spelling uses red underlines, grammar and
+punctuation use blue, and clarity and related writing suggestions use purple.
+In forced-colors mode the groups use wavy, double and dotted underlines,
+respectively. The review card names the issue category and includes it in
+screen-reader announcements. Dismissing a suggestion removes its underline.
+Undo dismiss restores it.
+
 **Accept** is available for eligible replacements within one text node through
 the browser's native text edit command. Suggestions that cross formatting
 boundaries, edit links, or lack an available native edit route use **Copy

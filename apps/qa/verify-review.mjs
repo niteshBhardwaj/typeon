@@ -51,6 +51,28 @@ async function checkReview(browser, origin, settings) {
     assert.equal(await editor.textContent(), "We was ready. Today.");
     console.log("PASS Keyboard review, dismiss, restore, accept and Undo retained emphasis and focus");
 
+    await editor.fill("We was ready. Use teh box in order to go.");
+    const marks = ["typeon-grammar", "typeon-spelling", "typeon-clarity"];
+    await page.waitForFunction(names => names.every(name => CSS.highlights.has(name)), marks);
+    const painted = await editor.evaluate((element, names) => names.map(name => {
+      const style = getComputedStyle(element, "::highlight(" + name + ")");
+      return { text: [...CSS.highlights.get(name)].map(range => range.toString()),
+        color: style.textDecorationColor, decoration: style.textDecorationStyle };
+    }), marks);
+    assert.deepEqual(painted.map(mark => mark.text), [["was"], ["teh"], ["in order to"]]);
+    const property = settings.forcedColors === "active" ? "decoration" : "color";
+    assert.equal(new Set(painted.map(mark => mark[property])).size, 3, JSON.stringify(painted));
+    await page.keyboard.press("Alt+Shift+KeyR");
+    for (const label of ["Grammar", "Spelling", "Clarity"]) {
+      if (label !== "Grammar") await page.keyboard.press("Alt+Shift+ArrowRight");
+      await page.waitForFunction(value => window.reviewFixture.querySelector(".position").textContent.endsWith(value), label);
+    }
+    await page.keyboard.press("Alt+Shift+KeyD");
+    await page.waitForFunction(() => !CSS.highlights.has("typeon-clarity"));
+    await page.keyboard.press("Alt+Shift+KeyU");
+    await page.waitForFunction(() => CSS.highlights.has("typeon-clarity"));
+    console.log("PASS Category ranges, visual distinctions, navigation, dismissal and restore");
+
     await page.setViewportSize({ width: 240, height: 400 });
     const textarea = page.locator("#lines");
     // Plain text fields offer Copy only. Do not use the computer's clipboard.
@@ -59,6 +81,7 @@ async function checkReview(browser, origin, settings) {
     }));
     const original = await textarea.inputValue();
     await textarea.click();
+    assert.ok(await page.evaluate(names => names.every(name => !CSS.highlights.has(name)), marks));
     await page.keyboard.press("Control+End");
     await page.waitForFunction(() => window.reviewFixture?.host.isConnected &&
       window.reviewFixture.querySelector("button[aria-expanded=false]"));

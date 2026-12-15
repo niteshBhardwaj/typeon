@@ -434,7 +434,7 @@ function openGmailReview(commandSucceeds = true, replacements = ["were"], deleti
 
 async function openReview({ commandSucceeds = true, replacements = ["were", "had been"], deletion = false,
     firstCheck = null, gmailDraftMode = false, afterEdit = text => text, repeat = 2,
-    clipboardWrite, ignoreCommand = false, window = { addEventListener() {} },
+    clipboardWrite, ignoreCommand = false, highlights, categories = [], window = { addEventListener() {} },
     updatedChoices = replacements, textarea = false, access = () => true, readLocal = async () => gmailDraftMode ? enabled(gmail) : on } = {}) {
   let draftText = "😀 " + Array(repeat).fill("We was ready.").join(" ");
   const body = writing(draftText);
@@ -467,7 +467,9 @@ async function openReview({ commandSucceeds = true, replacements = ["were", "had
   const commands = [];
   const copied = [];
   runInNewContext(policyScript + "\n" + contentScript, {
-    URL, location: { href: page.URL }, CSS: {}, innerWidth: 800, innerHeight: 600,
+    URL, location: { href: page.URL }, CSS: { highlights }, Highlight: class extends Set {
+      constructor(...ranges) { super(ranges); }
+    }, innerWidth: 800, innerHeight: 600,
     document: {
       ...page, getSelection: () => selection, createElement: reviewElement,
       documentElement: { append(element) { root = element; } },
@@ -493,7 +495,8 @@ async function openReview({ commandSucceeds = true, replacements = ["were", "had
         if (message.type === "typeon-access") return access(message);
         checks.push(message.text);
         if (firstCheck && checks.length === 1) return firstCheck(message);
-        return { revision: message.revision, suggestions: [...message.text.matchAll(/was/gu)].map(match => ({
+        return { revision: message.revision, suggestions: [...message.text.matchAll(/was/gu)].map((match, index) => ({
+          category: categories[index],
           start: match.index, end: match.index + 3, original: match[0], ruleId: "agreement",
           replacements: checks.length === 1 ? replacements : updatedChoices,
         })) };
@@ -935,6 +938,27 @@ test("Companion applies a chosen alternative and resets it for the next issue", 
   await review.control("typeon-accept-suggestion").listeners.click();
   assert.equal(review.commands[0].text, "had been");
   assert.equal(review.commands[0].anchorOffset, 20);
+});
+
+test("category marks and announcements follow dismissal, restore and draft invalidation", async () => {
+  const highlights = new Map([["page-owned", true]]);
+  const categories = ["grammar", "spelling", "clarity", "fluency", "punctuation"];
+  const review = await openReview({ highlights, categories, repeat: categories.length });
+  const starts = name => [...highlights.get("typeon-" + name)].map(range => range.startOffset);
+  assert.deepEqual(starts("grammar"), [6, 62]);
+  assert.deepEqual(starts("spelling"), [20]);
+  assert.deepEqual(starts("clarity"), [34, 48]);
+  review.control("Suggestion 1 of 5 · Grammar");
+  review.control("Next").click();
+  review.control("Suggestion 2 of 5 · Spelling");
+  review.control("Dismiss").click();
+  assert.equal(highlights.has("typeon-spelling"), false);
+  const announcement = review.root.shadow.children.find(node => node.attributes["aria-atomic"] === "true");
+  assert.match(announcement.textContent, /Suggestion 2 of 4 · Clarity/);
+  review.control("Undo dismiss").click();
+  assert.deepEqual(starts("spelling"), [20]);
+  review.input();
+  assert.deepEqual([...highlights.keys()], ["page-owned"]);
 });
 
 test("Review announces the selected wording and only offers available shortcuts", async () => {
