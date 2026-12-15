@@ -339,9 +339,18 @@ export class WordAdapter {
         if (wouldWrite && this.web && !this.web.canWrite()) return "readonly";
         if (protectedRanges.some(range => !range.isNullObject)) return "structured";
         if (action === "select") {
-          targets[0].target.select("Select");
+          const { target, item } = targets[0];
+          target.select("Select");
           await context.sync();
-          return "selected";
+          if (!isCurrent()) return "stale";
+          // Identical words can occur more than once in the same paragraph.
+          const selection = context.document.getSelection();
+          const position = target.compareLocationWith(selection);
+          const text = target.getReviewedText("Current");
+          const latest = currentText();
+          await context.sync();
+          return isCurrent() && position.value === "Equal" && text.value === item.original &&
+            unchanged(latest) ? "selected" : "stale";
         }
 
         // Only resolved, non-overlapping ranges are replaced. Work right to left in each paragraph.

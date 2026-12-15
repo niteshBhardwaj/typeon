@@ -434,7 +434,7 @@ function openGmailReview(commandSucceeds = true, replacements = ["were"], deleti
 
 async function openReview({ commandSucceeds = true, replacements = ["were", "had been"], deletion = false,
     firstCheck = null, gmailDraftMode = false, afterEdit = text => text, repeat = 2,
-    clipboardWrite, window = { addEventListener() {} },
+    clipboardWrite, ignoreCommand = false, window = { addEventListener() {} },
     updatedChoices = replacements, textarea = false, access = () => true, readLocal = async () => gmailDraftMode ? enabled(gmail) : on } = {}) {
   let draftText = "😀 " + Array(repeat).fill("We was ready.").join(" ");
   const body = writing(draftText);
@@ -475,10 +475,10 @@ async function openReview({ commandSucceeds = true, replacements = ["were", "had
       execCommand(name, showUI, text) {
         const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
         commands.push({ name, showUI, text, anchorNode, anchorOffset, focusNode, focusOffset });
-        if (!gmailDraftMode && commandSucceeds) {
+        if (commandSucceeds && !ignoreCommand) {
           draftText = afterEdit(draftText.slice(0, anchorOffset) + (text ?? "") + draftText.slice(focusOffset));
           body.length = draftText.length;
-          listeners.input({ isComposing: false });
+          listeners.input({ isComposing: false, target: page.activeElement });
         }
         return commandSucceeds;
       },
@@ -1031,6 +1031,31 @@ test("Gmail Accept revalidates an unchanged draft before and after setting the n
   await replacedDraft.control("typeon-accept-suggestion").listeners.click();
   assert.deepEqual(replacedDraft.commands, []);
   assert.equal(replacedDraft.selection.anchorOffset, 6);
+});
+
+test("a rejected edit only disables Accept for the current review", async () => {
+  const review = await openReview({ commandSucceeds: false });
+  await review.control("typeon-accept-suggestion").click();
+  assert.equal(review.control("typeon-accept-suggestion").hidden, true);
+  review.input();
+  await review.runScheduled();
+  review.control("TypeOn · 2").click();
+  assert.equal(review.control("typeon-accept-suggestion").hidden, false);
+});
+
+test("a successful command with unchanged text restores selection and offers Copy", async () => {
+  for (const options of [{ ignoreCommand: true }, { gmailDraftMode: true, ignoreCommand: true },
+    { afterEdit: text => text.replace("were", "was") }]) {
+    const review = await openReview(options);
+    review.selection.anchorOffset = 5;
+    await review.control("typeon-accept-suggestion").click();
+    assert.deepEqual([review.selection.anchorOffset, review.selection.focusOffset], [5, 3]);
+    assert.equal(review.control("typeon-accept-suggestion").hidden, true);
+    await review.control("Copy suggestion").click();
+    assert.deepEqual(review.copied, ["were"]);
+    assert.equal(review.commands.length, 1);
+    assert.equal(review.checks.length, 1);
+  }
 });
 
 test("a rejected Gmail native edit restores the caret and leaves Copy usable", async () => {

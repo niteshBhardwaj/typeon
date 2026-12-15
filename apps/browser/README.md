@@ -71,6 +71,10 @@ companion rechecks focus, site permission, and the text range before either
 action. Copy keeps the current review open. In ordinary fields, moving the
 caret within the same unchanged line keeps your choices and dismissals.
 
+If the editor declines the change or leaves the checked text unchanged,
+TypeOn restores your selection and offers Copy or manual removal for that
+review. A fresh check can offer Accept again in the same editor.
+
 After you accept an edit in an ordinary rich text field, TypeOn checks the
 line again. If the text, formatting runs and site settings still match the
 expected change, the card remembers your choices for the remaining

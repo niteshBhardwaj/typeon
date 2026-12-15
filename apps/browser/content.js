@@ -28,7 +28,8 @@
   let actionPending = false;
   let restoredDraftSelection;
   let pendingReview;
-  const nativeUnavailable = new WeakSet();
+  let nativeUnavailable = false;
+  let editingField;
   const observer = typeof MutationObserver === "function" ? new MutationObserver(schedule) : null;
 
   function clear() {
@@ -46,6 +47,7 @@
     activePolicy = null;
     showCard = false;
     actionPending = false;
+    nativeUnavailable = false;
     restoredDraftSelection = null;
     pendingReview = null;
     observer?.disconnect();
@@ -471,7 +473,7 @@
         ? `Replace "${issue.original}" with "${issue.replacements[0]}"`
         : correction.textContent;
       if (count > 1) spokenChange += `. Option ${selectedOption() + 1} of ${count}`;
-      accept.hidden = nativeUnavailable.has(active.field) || !nativeEditRange(document, active, issue);
+      accept.hidden = nativeUnavailable || !nativeEditRange(document, active, issue);
       copy.hidden = !issue.replacements[0];
       accept.className = "primary";
       copy.className = accept.hidden ? "primary" : "";
@@ -534,7 +536,7 @@
   }
 
   function applyNative(snapshot, issue, policy, current, followUp) {
-    if (nativeUnavailable.has(snapshot.field)) return;
+    if (nativeUnavailable) return;
     const target = nativeEditRange(document, snapshot, issue);
     const selection = document.getSelection();
     if (!target || !selection?.anchorNode || !selection.focusNode ||
@@ -542,6 +544,7 @@
       return;
     const prior = [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset];
     const [expectedNode, expectedStart, expectedEnd] = [target.startContainer, target.startOffset, target.endOffset];
+    let attempted = false;
     try {
       selection.removeAllRanges();
       selection.addRange(target);
@@ -552,23 +555,25 @@
         return;
       const value = issue.replacements[0];
       if (expectedStart >= expectedEnd || selection.isCollapsed) return;
-      const applied = value === "" ? document.execCommand("delete", false) :
-        document.execCommand("insertText", false, value);
-      if (applied) {
-        schedule();
-        // execCommand may synchronously issue input and retire the old card.
-        if (!composing && !document.hidden && document.hasFocus() && document.activeElement === snapshot.field)
-          pendingReview = followUp;
-        return;
+      // Editors can report success or emit input while vetoing the edit.
+      // Check the actual result once before retiring this review.
+      attempted = true;
+      editingField = snapshot.field;
+      try {
+        if (value === "") document.execCommand("delete", false);
+        else document.execCommand("insertText", false, value);
+      } finally {
+        editingField = undefined;
       }
-      nativeUnavailable.add(snapshot.field);
-    } catch (error) {
-      nativeUnavailable.add(snapshot.field);
-      throw error;
     } finally {
       if (current === revision && sameSnapshot(snapshot, capture(document, origin, policy, snapshot))) {
+        if (attempted) nativeUnavailable = true;
         selection.setBaseAndExtent(...prior);
         if (snapshot.manual) restoredDraftSelection = { snapshot, policy, prior };
+      } else if (current === revision) {
+        schedule();
+        if (attempted && !composing && !document.hidden && document.hasFocus() && document.activeElement === snapshot.field)
+          pendingReview = followUp;
       }
     }
   }
@@ -619,7 +624,9 @@
   }, true);
   document.addEventListener("compositionstart", () => { composing = true; invalidate(); }, true);
   document.addEventListener("compositionend", () => { composing = false; schedule(); }, true);
-  document.addEventListener("input", event => { if (!event.isComposing) schedule(); }, true);
+  document.addEventListener("input", event => {
+    if (!event.isComposing && !(editingField && event.target === editingField)) schedule();
+  }, true);
   document.addEventListener("selectionchange", () => {
     // Moving within the same ordinary rich-text line doesn't alter its text.
     // Input and DOM mutations still invalidate it. Host composers keep their

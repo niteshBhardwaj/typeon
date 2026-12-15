@@ -31,6 +31,7 @@ const refreshSection = document.querySelector("#refresh-section");
 const nextSection = document.querySelector("#next-section");
 const webAccess = document.querySelector("#web-review-access");
 const actionStatus = {
+  selected: "Word selected the matching text.",
   applied: "Change applied. Use Word’s Undo to restore the original.",
   dismissed: "Suggestion dismissed.",
   restored: "Suggestion restored.",

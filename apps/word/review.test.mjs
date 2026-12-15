@@ -17,6 +17,26 @@ function localSession(host, analyze = checker) {
   return new ReviewSession(new WordAdapter(host, true), analyze, "word-local");
 }
 
+test("Go to text confirms the exact occurrence and rejects a changed paragraph or retired review", async () => {
+  for (const mode of ["ignored", "wrong occurrence", "changed", "retired", "correct"]) {
+    const host = new FakeWord(["We was ready. We was ready."]);
+    const session = localSession(host);
+    const scope = await session.refresh("document");
+    const item = scope.items.filter(entry => entry.original === "was")[1];
+    let current = true;
+    host.onSync = () => {
+      if (!host.pending.length) return;
+      if (mode === "ignored") host.pending.length = 0;
+      if (mode === "wrong occurrence") host.pending.push(() => { host.selection = { index: 0, start: 3, end: 6 }; });
+      if (mode === "changed") host.lines[0] += " More.";
+      if (mode === "retired") current = false;
+    };
+    assert.equal(await session.act(item, "select", () => current), mode === "correct" ? "selected" : "stale", mode);
+    assert.deepEqual(host.history, []);
+    await session.clear();
+  }
+});
+
 test("Improve previews the middle paragraph locally and writes only the three verified corrections", async () => {
   const host = new FakeWord(["Heading.", sample, "After."], 1, true);
   const session = localSession(host);
