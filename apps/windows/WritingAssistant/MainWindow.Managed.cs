@@ -36,8 +36,13 @@ public sealed partial class MainWindow
     }
 
     private bool CanInspectTarget(FocusedTarget target) => CanInspectApps && ManagedTargetAllowed(target) &&
-        !AllowedExclusions().Any(name =>
-            AppExclusions.ExecutableName(name).Equals(target.Executable, StringComparison.OrdinalIgnoreCase));
+        !LocallyExcluded(target.Executable);
+
+    // ManagedTargetAllowed already checks the live device and account policy.
+    // The selection timer only needs the two local lists after that check.
+    private bool LocallyExcluded(string executable) =>
+        AppExclusions.ContainsExecutable(exclusions, executable) ||
+        AppExclusions.ContainsExecutable(sessionExclusions, executable);
 
     private IEnumerable<string> AllowedExclusions() => exclusions.Concat(sessionExclusions)
         .Concat(Volatile.Read(ref workAccess).ExcludedApps);

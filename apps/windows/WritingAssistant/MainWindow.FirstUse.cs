@@ -61,8 +61,7 @@ public sealed partial class MainWindow
 
     private void OpenFirstUseNotepad(object sender, RoutedEventArgs args)
     {
-        if (!CanInspectApps || !ManagedAppAllowed("notepad") || AllowedExclusions().Any(name =>
-            AppExclusions.ExecutableName(name).Equals("notepad", StringComparison.OrdinalIgnoreCase)))
+        if (!CanInspectApps || !ManagedAppAllowed("notepad") || LocallyExcluded("notepad"))
         {
             ShowNotepadStatus("Review checking and app exclusions under Privacy and apps to use TypeOn in Notepad.");
             return;

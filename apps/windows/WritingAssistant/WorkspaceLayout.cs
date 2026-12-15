@@ -34,12 +34,12 @@ internal static class WorkspaceSizing
 internal static class WorkspaceLayout
 {
     private static readonly Windows.UI.ViewManagement.UISettings Settings = new();
-    private static bool Motion => Settings.AnimationsEnabled && !System.Windows.Forms.SystemInformation.HighContrast;
+    internal static bool MotionEnabled => Settings.AnimationsEnabled && !System.Windows.Forms.SystemInformation.HighContrast;
 
     // Only compositor properties change. Never animate layout, the caret or hit targets.
     internal static void Reveal(FrameworkElement element)
     {
-        if (!element.IsLoaded || !Motion) return;
+        if (!element.IsLoaded || !MotionEnabled) return;
         var visual = ElementCompositionPreview.GetElementVisual(element);
         var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
         fade.InsertKeyFrame(0, 0.76f);
@@ -65,7 +65,7 @@ internal static class WorkspaceLayout
         {
             if (!button.IsLoaded || button.Content is not FrameworkElement child) return;
             var visual = ElementCompositionPreview.GetElementVisual(child);
-            if (!Motion)
+            if (!MotionEnabled)
             {
                 visual.StopAnimation("Scale");
                 visual.Scale = Vector3.One;

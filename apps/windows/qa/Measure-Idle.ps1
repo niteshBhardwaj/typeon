@@ -4,6 +4,7 @@ param(
     [switch]$Paused,
     [switch]$ExcludeEditor,
     [switch]$ManagedMemory,
+    [switch]$PassiveMemory,
     [switch]$CollectAtEnd
 )
 
@@ -47,10 +48,12 @@ if ($ExcludeEditor) {
 }
 if ($Paused) { $options += '--checking-off' }
 $launch = @{}
+if ($PassiveMemory -and ($ManagedMemory -or $CollectAtEnd)) {
+    throw 'Choose passive sampling or forced collections, not both.'
+}
 if ($CollectAtEnd) { $ManagedMemory = $true }
-if ($ManagedMemory) {
-    # A separate retention run deliberately triggers collections in the disposable
-    # app. Never use its CPU or timing results as the normal idle measurement.
+if ($ManagedMemory -or $PassiveMemory) {
+    # Only retention runs deliberately trigger collections in the disposable app.
     if ([Environment]::Version.Major -ne 10 -or $Seconds -lt 40) {
         throw 'Use PowerShell on .NET 10 and at least 40 seconds for the managed memory probe.'
     }
@@ -67,17 +70,19 @@ internal static class StartupHook
     {
         if (Array.IndexOf(Environment.GetCommandLineArgs(), "--qa-test-editor-only") < 0) return;
         var path = Path.Combine(Path.GetDirectoryName(typeof(StartupHook).Assembly.Location), "managed.csv");
-        File.WriteAllText(path, "TickMs,AllocatedBytes,LiveBytes,HeapBytes,FragmentedBytes,FullCollections,PrivateBefore,PrivateAfter,CommittedHeapBytes,Threads\n");
+        bool collect = Environment.GetEnvironmentVariable("TYPEON_QA_FORCE_GC") == "1";
+        string metric = collect ? "LiveBytes" : "EstimatedManagedBytes";
+        File.WriteAllText(path, $"TickMs,AllocatedBytes,{metric},HeapBytes,FragmentedBytes,FullCollections,PrivateBefore,PrivateAfter,CommittedHeapBytes,Threads,Gen0Collections,Gen1Collections\n");
         int interval = int.Parse(Environment.GetEnvironmentVariable("TYPEON_QA_GC_INTERVAL_MS"));
         timer = new Timer(_ =>
         {
             using var process = System.Diagnostics.Process.GetCurrentProcess();
             long before = process.PrivateMemorySize64;
-            long live = GC.GetTotalMemory(true);
+            long live = GC.GetTotalMemory(collect);
             process.Refresh();
             long after = process.PrivateMemorySize64;
             var info = GC.GetGCMemoryInfo();
-            File.AppendAllText(path, $"{Environment.TickCount64},{GC.GetTotalAllocatedBytes(true)},{live},{info.HeapSizeBytes},{info.FragmentedBytes},{GC.CollectionCount(2)},{before},{after},{info.TotalCommittedBytes},{process.Threads.Count}\n");
+            File.AppendAllText(path, $"{Environment.TickCount64},{GC.GetTotalAllocatedBytes(true)},{live},{info.HeapSizeBytes},{info.FragmentedBytes},{GC.CollectionCount(2)},{before},{after},{info.TotalCommittedBytes},{process.Threads.Count},{GC.CollectionCount(0)},{GC.CollectionCount(1)}\n");
         }, null, 10000, interval);
     }
 }
@@ -85,7 +90,8 @@ internal static class StartupHook
     # Start ten seconds after launch. Leave room for the last collection
     # before the fixture ends even if the measured loop starts early.
     $interval = if ($CollectAtEnd) { ($Seconds - 15) * 1000 } else { 30000 }
-    $launch.Environment = @{ DOTNET_STARTUP_HOOKS = $probe; TYPEON_QA_GC_INTERVAL_MS = [string]$interval }
+    $launch.Environment = @{ DOTNET_STARTUP_HOOKS = $probe; TYPEON_QA_GC_INTERVAL_MS = [string]$interval
+        TYPEON_QA_FORCE_GC = [string][int]$ManagedMemory.IsPresent }
 }
 $assistant = Start-Process -FilePath $app -WindowStyle Hidden -ArgumentList $options -PassThru @launch
 $fixture = $null
@@ -161,11 +167,18 @@ try {
         ReadsDuringMeasurement = $measuredReads.Count
         IdleReads = if ($uninterrupted) { $measuredReads.Count } else { $null }
     }
-    if ($ManagedMemory) {
+    if ($ManagedMemory -or $PassiveMemory) {
         $measurements = @(Import-Csv -LiteralPath (Join-Path $folder 'managed.csv'))
         if ($measurements.Count -lt 2) { throw 'Missing managed memory samples.' }
-        $report | Add-Member -NotePropertyName ForcedCollections -NotePropertyValue $true
-        $report | Add-Member -NotePropertyName CollectionIntervalMs -NotePropertyValue $interval
+        $report | Add-Member -NotePropertyName ForcedCollections -NotePropertyValue $ManagedMemory.IsPresent
+        $first = $measurements[0]
+        $last = $measurements[-1]
+        $rate = ([long]$last.AllocatedBytes - [long]$first.AllocatedBytes) * 1000 / ([long]$last.TickMs - [long]$first.TickMs)
+        $report | Add-Member -NotePropertyName AllocatedBytesPerSecond -NotePropertyValue ([Math]::Round($rate))
+        $report | Add-Member -NotePropertyName SamplingIntervalMs -NotePropertyValue $interval
+        if ($ManagedMemory) {
+            $report | Add-Member -NotePropertyName CollectionIntervalMs -NotePropertyValue $interval
+        }
         $measurements | Format-Table
     }
     $samples | Export-Csv -NoTypeInformation -LiteralPath (Join-Path $folder 'resources.csv')

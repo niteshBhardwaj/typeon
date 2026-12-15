@@ -7,6 +7,24 @@ namespace WritingAssistant.Tests;
 public sealed class SettingsTests
 {
     [TestMethod]
+    public void LiveExclusionChecksMatchStoredNamesWithoutAllocating()
+    {
+        string[] entries = ["  Editor.EXE ", "App.With.Dots", " second.exe.exe "];
+        Assert.IsTrue(AppExclusions.ContainsExecutable(entries, "EDITOR"));
+        Assert.IsTrue(AppExclusions.ContainsExecutable(entries, "app.with.dots"));
+        Assert.IsTrue(AppExclusions.ContainsExecutable(entries, "second.exe"));
+        Assert.IsFalse(AppExclusions.ContainsExecutable(entries, "second"));
+        Assert.IsFalse(AppExclusions.ContainsExecutable([], "editor"));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int matches = 0;
+        for (int i = 0; i < 1000; i++)
+            if (AppExclusions.ContainsExecutable(entries, "other")) matches++;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.AreEqual(0, matches);
+        Assert.AreEqual(0L, allocated);
+    }
+
+    [TestMethod]
     public void PauseEndsAtOneHourAndCanBeResumedEarly()
     {
         var clock = new ManualClock(new(2026, 11, 27, 4, 0, 0, TimeSpan.Zero));

@@ -28,6 +28,19 @@ powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath "$
 
 This test copy doubles selected explicit font sizes in the launcher and Chat, including the search field. The build redirects the compiler to temporary copies of three source files. It leaves the Release output and machine settings alone. Keep this diagnostic separate from Windows text scaling and screen-reader tests.
 
+### Reduced motion and tray recovery
+
+Build each disposable fixture in a new directory after the normal Release build. Keep the resulting binaries out of release packages.
+
+```powershell
+./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario ReducedMotion -OutputDirectory ./evidence/build/no-motion
+powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath ./evidence/build/no-motion/bin/WritingAssistant.exe -CheckNavigation -CheckReopen -Theme Dark
+./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario TrayOutage -OutputDirectory ./evidence/build/tray-outage
+powershell.exe -NoProfile -File apps/windows/qa/Test-TrayLifecycle.ps1 -AppPath ./evidence/build/tray-outage/bin/WritingAssistant.exe -CheckOutage
+```
+
+The motion fixture disables the shared TypeOn motion setting for the launcher, workspace, draft progress and review scrolling. Windows settings and built-in control animations remain unchanged. The tray fixture rejects seven registration attempts only for a disposable draft session. Allow about 130 seconds for the launcher check, real retry timers and eventual Windows registration. The test validates the retry intervals before it sends any taskbar messages. Explorer stays running.
+
 Add `-CheckWorkspaceRecovery -CheckFilePickers` to verify restart recovery and the live Pause and Resume controls. The disposable draft session gives the worker three seconds after processing the first of two sources. The test pauses during that interval, verifies the saved task remains paused beyond the delay, then resumes and checks both results before approval. Normal app sessions have no checkpoint delay.
 
 The test editor runs the local checker and applies a correction to the second repeated word after an emoji. It checks the Windows Undo buffer, stale snapshots, duplicate dispatch and protected fields in its own controls. Starting the fixture with a hidden window can prevent focus and invalidate the check.
@@ -104,10 +117,13 @@ Close other TypeOn instances and leave the synthetic editor focused and untouche
 pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -OutputDirectory ./evidence/build/idle-on
 pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -Paused -OutputDirectory ./evidence/build/idle-paused
 pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -ExcludeEditor -OutputDirectory ./evidence/build/idle-excluded
+pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -PassiveMemory -Seconds 420 -OutputDirectory ./evidence/build/idle-passive
 pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -ManagedMemory -Seconds 72 -OutputDirectory ./evidence/build/idle-managed
 ```
 
 Each run writes `resources.csv` with CPU time, working set, private memory and handle count every 15 seconds. The excluded-editor case keeps checking enabled and verifies that the saved exclusion blocked reads of the foreground fixture.
+
+Use `-PassiveMemory` to sample cumulative managed allocations, memory estimates and collection counts every 30 seconds without requesting garbage collection. Use `-ManagedMemory` for a separate retention test with forced collections. Both require PowerShell on .NET 10. The passive estimate includes uncollected objects. The allocation rate includes the diagnostic itself. Measure normal timing without either switch.
 
 The managed probe also reports committed managed heap bytes and the thread count at each checkpoint. Committed space includes memory available for reuse. Live managed bytes alone cannot explain changes in process private memory.
 

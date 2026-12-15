@@ -12,6 +12,25 @@ public sealed class ManagedPolicyTests
         ManagedFeature.Rewrite | ManagedFeature.Authorship | ManagedFeature.WorkspaceAgents, 30);
 
     [TestMethod]
+    public void RepeatedDeviceAndAccountChecksDoNotAllocate()
+    {
+        var access = new ManagedAccess(Device, Work, new LeaseClock());
+        access.SetPolicy(Standard, 0);
+        Assert.IsTrue(access.CanReadApp("fixture"));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int allowed = 0;
+        for (int i = 0; i < 1000; i++)
+        {
+            if (access.CanReadApp("fixture")) allowed++;
+            if (access.CanReadApp("EXCEL")) allowed++;
+            if (access.CanReadApp("Notepad")) allowed++;
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.AreEqual(1000, allowed);
+        Assert.AreEqual(0L, allocated);
+    }
+
+    [TestMethod]
     public void EnrolledDeviceRequiresTheAuthorizedWorkAccountAndCentralInstall()
     {
         var clock = new LeaseClock();

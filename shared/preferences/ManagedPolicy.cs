@@ -68,8 +68,14 @@ public sealed class ManagedAccess(ManagedDevice device, PreferenceAccount? accou
             !HasExcludedApp(policy?.ExcludedApps, executable);
     }
 
-    private static bool HasExcludedApp(string[]? names, string executable) => names is not null &&
-        Array.Exists(names, name => name.AsSpan(0, name.Length - 4).Equals(executable, StringComparison.OrdinalIgnoreCase));
+    private static bool HasExcludedApp(string[]? names, string executable)
+    {
+        if (names is null) return false;
+        foreach (string name in names)
+            if (name.AsSpan(0, name.Length - 4).Equals(executable, StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
 
     public bool Allows(ManagedFeature feature)
     {

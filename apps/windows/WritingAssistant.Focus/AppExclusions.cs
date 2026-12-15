@@ -6,6 +6,19 @@ public sealed class AppExclusions(string path)
 {
     private readonly string file = Path.GetFullPath(path);
 
+    public static bool ContainsExecutable(ReadOnlySpan<string> entries, string executable)
+    {
+        foreach (string entry in entries)
+        {
+            var name = entry.AsSpan().Trim();
+            if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                name = name[..^4];
+            if (name.Equals(executable, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     public static string ExecutableName(string entry)
     {
         string name = entry.Trim();

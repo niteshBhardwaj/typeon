@@ -26,7 +26,6 @@ internal sealed partial class FloatingLauncher
         private readonly TranslateTransform offset = new();
         internal Controls.Grid Tile { get; }
         private readonly System.Windows.Forms.Timer motion = new() { Interval = 15 };
-        private readonly Windows.UI.ViewManagement.UISettings system = new();
         private readonly LauncherActivity activity = new();
         private bool pressed;
         private bool analyzing;
@@ -180,12 +179,10 @@ internal sealed partial class FloatingLauncher
             Animate(immediate);
         }
 
-        private bool MotionEnabled => system.AnimationsEnabled && !SystemInformation.HighContrast;
-
         private void Animate(bool immediate = false)
         {
             var now = Stopwatch.GetElapsedTime(0);
-            bool motionEnabled = MotionEnabled;
+            bool motionEnabled = WorkspaceLayout.MotionEnabled;
             var frame = activity.Frame(now, Visible, Revealed || count is not null, analyzing, motionEnabled, immediate);
             if (!Visible)
             {

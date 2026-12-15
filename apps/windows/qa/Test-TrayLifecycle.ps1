@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$AppPath)
+param([Parameter(Mandatory)][string]$AppPath, [switch]$CheckOutage)
 
 # Address only the disposable profile. Never broadcast or send global input.
 $ErrorActionPreference = 'Stop'
@@ -65,13 +65,13 @@ $options = @('--qa-draft-only', '--qa-review-window', ('"--preferences-dir=' + $
 $exe = (Resolve-Path -LiteralPath $AppPath).Path
 $repeat = $app = $null
 
-function Wait-TrayCondition([string]$description, [scriptblock]$condition) {
+function Wait-TrayCondition([string]$description, [scriptblock]$condition, [int]$timeout = 12) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     do {
         if ($app.HasExited) { throw "TypeOn exited with $($app.ExitCode) while waiting for $description." }
         if (& $condition) { return }
         Start-Sleep -Milliseconds 100
-    } while ($watch.Elapsed.TotalSeconds -lt 12)
+    } while ($watch.Elapsed.TotalSeconds -lt $timeout)
     throw "Timed out waiting for $description."
 }
 
@@ -81,7 +81,29 @@ function Get-EventCount([string]$eventName) {
 }
 
 try {
+    if ($CheckOutage) {
+        $attemptPath = Join-Path (Split-Path -Parent $exe) 'tray-attempts.txt'
+        $previous = if (Test-Path -LiteralPath $attemptPath) { @(Get-Content -LiteralPath $attemptPath).Count } else { 0 }
+    }
     $app = Start-Process -FilePath $exe -ArgumentList $options -WindowStyle Hidden -PassThru
+    if ($CheckOutage) {
+        Wait-TrayCondition 'launcher during registration failure' {
+            (Get-EventCount TrayUnavailable) -ge 1 -and
+                [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Floating Launcher', $true) -ne [IntPtr]::Zero
+        }
+        Wait-TrayCondition 'automatic tray recovery' { (Get-EventCount TrayRegistered) -ge 1 } 155
+        $ticks = @(Get-Content -LiteralPath $attemptPath | Select-Object -Skip $previous)
+        if ($ticks.Count -ne 8) { throw "Expected eight tray attempts, found $($ticks.Count)." }
+        $expected = 1,2,4,8,16,32,60
+        $delays = for ($i = 0; $i -lt $expected.Count; $i++) {
+            $seconds = ([long]$ticks[$i+1] - [long]$ticks[$i]) / 1000
+            if ($seconds -lt $expected[$i] - 0.1 -or $seconds -gt $expected[$i] + 5) {
+                throw "Unexpected tray retry delay of $seconds seconds after attempt $($i+1)."
+            }
+            $seconds
+        }
+        Write-Output "Passed automatic tray recovery with retry intervals in seconds of $($delays -join ', ')."
+    }
     Wait-TrayCondition 'initial tray registration and floating icon' {
         (Get-EventCount TrayRegistered) -ge 1 -and
             [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Floating Launcher', $true) -ne [IntPtr]::Zero

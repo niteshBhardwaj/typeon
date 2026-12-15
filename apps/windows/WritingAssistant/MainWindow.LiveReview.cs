@@ -107,7 +107,7 @@ public sealed partial class MainWindow
         SuggestionsPane.StartBringIntoView(new BringIntoViewOptions
         {
             VerticalAlignmentRatio = 0,
-            AnimationDesired = ReviewMotionEnabled,
+            AnimationDesired = WorkspaceLayout.MotionEnabled,
         });
         if (displayedSuggestions.Length == 0 && draftReview.HasDismissals)
             UndoDismissed.Focus(FocusState.Programmatic);
@@ -123,7 +123,7 @@ public sealed partial class MainWindow
     private void FocusDraftEditor()
     {
         Sample.Focus(FocusState.Programmatic);
-        Sample.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = ReviewMotionEnabled });
+        Sample.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = WorkspaceLayout.MotionEnabled });
     }
 
     private void UndoDraftEdit(object sender, RoutedEventArgs args)

@@ -104,9 +104,6 @@ public sealed partial class MainWindow
         Grid.SetRow(second, wide ? 0 : 1);
     }
 
-    private bool ReviewMotionEnabled => systemAppearance.AnimationsEnabled &&
-        !System.Windows.Forms.SystemInformation.HighContrast;
-
     private void LayoutShortcutFields(object sender, SizeChangedEventArgs args) =>
         ArrangeShortcutFields(args.NewSize.Width);
 
@@ -251,7 +248,7 @@ public sealed partial class MainWindow
         liveTimer?.Stop();
         checking = true;
         ResetSampleAnalysis(keepDecisions: true);
-        DraftProgress.IsIndeterminate = ReviewMotionEnabled;
+        DraftProgress.IsIndeterminate = WorkspaceLayout.MotionEnabled;
         DraftProgress.Visibility = DraftProgress.IsIndeterminate ? Visibility.Visible : Visibility.Collapsed;
         Result.Text = "Checking your draft…";
         var request = CaptureSample();
