@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using WritingAssistant.Badge;
 using WritingAssistant.Engine;
 using static WritingAssistant.FloatingSurface;
 using Screen = System.Windows.Forms.Screen;
@@ -77,20 +78,10 @@ internal sealed partial class SelectionToolsWindow
     {
         if (anchor is not { } selection || IsDisposed)
             return;
-        scaleDpi = (int)Math.Max(96, GetDpiForWindow(selection.Field.Window.Handle));
-        Rectangle work = Screen.FromRectangle(selection.FirstLine).WorkingArea;
-        int gap = Px(8), arrowGap = Px(6), arrowSize = Px(28);
-        var arrow = new Rectangle(selection.FirstLine.Left - arrowSize - arrowGap,
-            selection.FirstLine.Top + (selection.FirstLine.Height - arrowSize) / 2, arrowSize, arrowSize);
-        if (arrow.Left < work.Left)
-        {
-            arrow.X = selection.FirstLine.Left;
-            arrow.Y = selection.FirstLine.Top - arrowSize - arrowGap;
-            if (arrow.Top < work.Top)
-                arrow.Y = selection.FirstLine.Bottom + arrowGap;
-        }
-        arrow.X = Math.Clamp(arrow.X, work.Left, Math.Max(work.Left, work.Right - arrow.Width));
-        arrow.Y = Math.Clamp(arrow.Y, work.Top, Math.Max(work.Top, work.Bottom - arrow.Height));
+        var display = Screen.FromRectangle(selection.FirstLine);
+        scaleDpi = DisplayDpi(display, selection.Field.Window.Handle);
+        Rectangle work = display.WorkingArea;
+        var arrow = FloatingPlacement.SelectionArrow(work, selection.FirstLine, Px(28), Px(6));
         double scale = scaleDpi / 96d;
         Rectangle frame = arrow;
         card = Rectangle.Empty;
@@ -101,13 +92,8 @@ internal sealed partial class SelectionToolsWindow
             int width = Math.Min(work.Width, Px(536));
             body.Measure(new Windows.Foundation.Size(Math.Max(1, width / scale - 12), double.PositiveInfinity));
             int height = Math.Min(work.Height, Math.Min(Px(550), (int)Math.Ceiling((body.DesiredSize.Height + 6) * scale)));
-            int left = Math.Clamp(selection.FirstLine.Left, work.Left, work.Right - width);
-            int down = selection.Bounds.Bottom + gap;
-            int up = selection.Bounds.Top - gap - height;
-            bool below = down + height <= work.Bottom || up < work.Top &&
-                work.Bottom - selection.Bounds.Bottom >= selection.Bounds.Top - work.Top;
-            int top = Math.Clamp(below ? down : up, work.Top, work.Bottom - height);
-            var bounds = new Rectangle(left, top, width, height);
+            var bounds = FloatingPlacement.SelectionPanel(work, selection.Bounds, arrow,
+                selection.FirstLine.Left, new Size(width, height), Px(8));
             frame = Rectangle.Union(arrow, bounds);
             card = Relative(bounds, frame.Location);
             Position(surface, card);

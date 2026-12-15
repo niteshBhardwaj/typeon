@@ -194,6 +194,32 @@ public sealed class FocusMonitorTests
     }
 
     [TestMethod]
+    public async Task MissedSelectionEventsRecoverAndClearWithoutReadingTheParagraphAgain()
+    {
+        var draft = new Field(200, "draft", "Selected draft.") { Bounds = new(0, 0, 100, 100) };
+        var source = new Source(draft, "editor", 201) { Idle = () => true };
+        var observations = Channel.CreateUnbounded<FocusObservation>();
+        var anchors = Channel.CreateUnbounded<WritingSelectionAnchor?>();
+        using var monitor = new FocusMonitor((Action<FocusChange> signal) =>
+        {
+            source.Connect(() => signal(FocusChange.Selection));
+            return source;
+        }, 100, observation => observations.Writer.TryWrite(observation), showSelection: anchor => anchors.Writer.TryWrite(anchor));
+        monitor.Configure(true, []);
+        var capture = await Expect(observations, FocusState.Captured);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        await draft.InitialSelection.Task.WaitAsync(timeout.Token);
+        var line = new Rectangle(1, 2, 65, 15);
+        draft.SelectedBounds = [line];
+        Assert.AreEqual(new WritingSelectionAnchor(capture.Paragraph!.Field, capture.Revision, line, line),
+            await anchors.Reader.ReadAsync(timeout.Token));
+        draft.SelectedBounds = [];
+        Assert.IsNull(await anchors.Reader.ReadAsync(timeout.Token));
+        Assert.AreEqual(1, draft.ReadCalls);
+        Assert.IsFalse(observations.Reader.TryRead(out _));
+    }
+
+    [TestMethod]
     public async Task WritingSelectionAnchorsStayWithinTheVerifiedFieldAndClearOnProtectedFocus()
     {
         var firstLine = new Rectangle(10, 15, 70, 12);
@@ -1189,11 +1215,14 @@ public sealed class FocusMonitorTests
         public int PrepareCalls { get; private set; }
         public int ReadCalls { get; private set; }
         public int SelectionGeometryCalls { get; private set; }
-        public Rectangle[] SelectedBounds { get; init; } = [];
+        public TaskCompletionSource InitialSelection { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public volatile Rectangle[] SelectedBounds = [];
         public Rectangle[] WritingSelectionBounds(Rectangle viewport)
         {
             SelectionGeometryCalls++;
-            return SelectedBounds;
+            var result = SelectedBounds;
+            InitialSelection.TrySetResult();
+            return result;
         }
         public Action? OnPrepare { get; set; }
         public Action? OnRead { get; set; }

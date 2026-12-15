@@ -72,6 +72,7 @@ public sealed class FocusMonitor : IDisposable
     private TrackedField? tracked;
     private FocusedTarget? reportedTarget;
     private WritingSelectionAnchor? reportedSelection;
+    private long selectionCheckedAt;
     private (FocusedParagraph Snapshot, PreparedParagraph Source)? captured;
     private UnderlineRequest? underlineRequest;
     private (FieldIdentity Field, long Started, nint Card)? notepadPointerOpening;
@@ -535,7 +536,7 @@ public sealed class FocusMonitor : IDisposable
 
             void TrackTarget()
             {
-                if (showTarget is null && showUnderlines is null)
+                if (showTarget is null && showUnderlines is null && showSelection is null)
                     return;
                 tracked = new(identity, name, documentHosts);
                 ReadBounds(field, tracked, currentRevision);
@@ -607,7 +608,13 @@ public sealed class FocusMonitor : IDisposable
                 // UI Automation bounds cross the process boundary. Share one viewport
                 // within this refresh only, keeping the post-measure identity checks.
                 var viewport = ReadBounds(field, active, currentRevision);
-                if (HasReportedSelection(currentRevision))
+                // Native controls can change selection without a UIA event. Probe
+                // only geometry on the already verified, captured field. Keep
+                // tracking visible arrows at the normal bounds refresh rate.
+                if (showSelection is not null && captured is { } current &&
+                    current.Snapshot.Revision == currentRevision && current.Snapshot.Field == active.Field &&
+                    (HasReportedSelection(currentRevision) ||
+                     Stopwatch.GetElapsedTime(selectionCheckedAt) >= TimeSpan.FromMilliseconds(500)))
                     RefreshWritingSelection(field, active.Field, currentRevision, viewport);
                 MeasureUnderlines(field, source, active, currentRevision, viewport);
                 return;
@@ -625,6 +632,7 @@ public sealed class FocusMonitor : IDisposable
         if (showSelection is null || !IsCurrent(value))
             return;
 
+        selectionCheckedAt = Stopwatch.GetTimestamp();
         WritingSelectionAnchor? anchor = null;
         try
         {

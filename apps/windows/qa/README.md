@@ -67,6 +67,8 @@ powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-InlineRevie
 
 This test opens an isolated local profile and restricts field reads to the test editor. It waits for three painted underlines on the same revision and uses their screen locations to open the grammar, spelling and clarity popups. It checks the target window before each pointer action. It exercises both the suggested wording and Accept, then checks **Improve**, **Proofread** and **Shorten** on a selection and the launcher's **Improve writing** action without a selection. It compares each preview and replacement with the expected text, sends one native Undo to the test field after each change and checks that a second draft is unchanged. The test uses no clipboard or connected account.
 
+For the top-left edge case, run the same command with a fresh output directory and `-CheckCorner`. After the three hover edits it moves only the test editor, waits 650 ms for text events to settle and selects the first line. It checks that the selection arrow appears below the line and clears the action buttons for Improve, Proofread and Shorten. The corner run ends after verifying those replacements and Undo. Run the standard command separately for the remaining checks.
+
 ## Live Notepad and WordPad
 
 Run one offline Release instance with the launcher visible, English grammar, spelling and clarity enabled, and automatic navigation after Accept off. Close any TypeOn panels. Use Windows PowerShell 5.1 on an unlocked desktop with a new directory for each run. Leave the mouse and keyboard untouched. The Notepad check targets Windows 11 tabbed Notepad. The WordPad check requires an installed English WordPad.

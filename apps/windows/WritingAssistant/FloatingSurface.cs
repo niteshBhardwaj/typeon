@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -31,6 +32,27 @@ internal sealed class FloatingSurface : IDisposable
         if (size.Width > 0 && size.Height > 0)
             island.SiteBridge.MoveAndResize(new RectInt32(0, 0, size.Width, size.Height));
     }
+
+    // A per-monitor-aware editor can straddle two displays. Use the display
+    // selected for the popup, even if most of the editor is on the other one.
+    internal static int DisplayDpi(System.Windows.Forms.Screen display, nint fallbackWindow)
+    {
+        var bounds = display.Bounds;
+        var center = new System.Drawing.Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+        nint monitor = MonitorFromPoint(center, 0);
+        if (monitor != 0 && GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi > 0)
+            return (int)dpi;
+        return (int)Math.Max(96, GetDpiForWindow(fallbackWindow));
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromPoint(System.Drawing.Point point, uint flags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint window);
 
     internal void SetTheme(bool dark)
     {

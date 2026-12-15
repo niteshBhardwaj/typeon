@@ -59,6 +59,52 @@ public static class FloatingPlacement
         return Clamp(wanted, work);
     }
 
+    public static Rectangle SelectionArrow(Rectangle work, Rectangle line, int size, int gap)
+    {
+        var arrow = new Rectangle(line.Left - size - gap, line.Top + (line.Height - size) / 2, size, size);
+        if (arrow.Left < work.Left)
+        {
+            arrow.X = line.Left;
+            arrow.Y = line.Top - size - gap;
+            if (arrow.Top < work.Top)
+                arrow.Y = line.Bottom + gap;
+        }
+        return Clamp(arrow, work);
+    }
+
+    public static Rectangle SelectionPanel(Rectangle work, Rectangle selection, Rectangle arrow,
+        int left, Size preferred, int gap)
+    {
+        var size = Fit(work, preferred);
+        int down = selection.Bottom + gap;
+        int up = selection.Top - gap - size.Height;
+        bool below = down + size.Height <= work.Bottom || up < work.Top &&
+            work.Bottom - selection.Bottom >= selection.Top - work.Top;
+        var panel = Clamp(new(left, below ? down : up, size.Width, size.Height), work);
+        if (!panel.IntersectsWith(arrow))
+            return panel;
+
+        // The arrow is drawn above the scrollable card. Reserve its space even
+        // when the first line is flush with an edge or spans the entire screen.
+        int above = arrow.Top - work.Top;
+        int beneath = work.Bottom - arrow.Bottom;
+        bool useBottom = beneath >= above;
+        int available = Math.Max(above, beneath);
+        if (available < size.Height)
+        {
+            if (arrow.Right + gap + size.Width <= work.Right)
+                return panel with { X = arrow.Right + gap };
+            if (arrow.Left - gap - size.Width >= work.Left)
+                return panel with { X = arrow.Left - gap - size.Width };
+        }
+        if (available == 0)
+            return panel;
+        int spacing = Math.Min(gap, Math.Max(0, available - 1));
+        panel.Height = Math.Min(size.Height, available - spacing);
+        panel.Y = useBottom ? arrow.Bottom + spacing : arrow.Top - spacing - panel.Height;
+        return panel;
+    }
+
     public static Rectangle DockedPanel(Rectangle work, int preferredWidth)
     {
         int width = Math.Clamp(preferredWidth, 1, work.Width);

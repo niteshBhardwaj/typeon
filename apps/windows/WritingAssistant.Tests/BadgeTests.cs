@@ -8,6 +8,57 @@ namespace WritingAssistant.Tests;
 public sealed class BadgeTests
 {
     [TestMethod]
+    public void SelectionPanelClearsArrowWhenFirstLineStartsAtTopLeft()
+    {
+        var work = new Rectangle(-1440, 40, 1440, 860);
+        var line = new Rectangle(work.Left, work.Top, 200, 20);
+        var arrow = FloatingPlacement.SelectionArrow(work, line, 28, 6);
+        var panel = FloatingPlacement.SelectionPanel(work, line, arrow, line.Left, new(536, 250), 8);
+        Assert.AreEqual(line.Bottom + 6, arrow.Top);
+        Assert.AreEqual(arrow.Bottom + 8, panel.Top);
+        Assert.AreEqual(250, panel.Height);
+    }
+
+    [TestMethod]
+    public void SelectionPanelPreservesNormalPlacementAndAvoidsCoveringTheLauncher()
+    {
+        var work = new Rectangle(0, 0, 1920, 1080);
+        var line = new Rectangle(100, 60, 300, 20);
+        var arrow = FloatingPlacement.SelectionArrow(work, line, 28, 6);
+        Assert.AreEqual(new Rectangle(66, 56, 28, 28), arrow);
+        Assert.AreEqual(new Rectangle(100, 88, 536, 300),
+            FloatingPlacement.SelectionPanel(work, line, arrow, line.Left, new(536, 300), 8));
+
+        var tall = new Rectangle(0, 0, 100, 1080);
+        var atEdge = FloatingPlacement.SelectionArrow(work, line with { X = 0 }, 28, 6);
+        var panel = FloatingPlacement.SelectionPanel(work, tall, atEdge, 0, new(536, 1080), 8);
+        Assert.AreEqual(atEdge.Right + 8, panel.Left);
+        Assert.AreEqual(work.Height, panel.Height);
+    }
+
+    [TestMethod]
+    public void SelectionControlsStaySeparateAcrossWorkAreasAndScaling()
+    {
+        foreach (var work in new Rectangle[] { new(-360, 44, 360, 420), new(1600, -800, 1920, 1040), new(-1280, -720, 1280, 680) })
+        foreach (int dpi in new[] { 96, 120, 144, 168, 192, 240, 288 })
+        {
+            int Px(int dip) => (dip * dpi + 48) / 96;
+            foreach (int x in new[] { work.Left - 10, work.Left, work.Left + Px(34), work.Right - 10 })
+            foreach (int y in new[] { work.Top, work.Top + work.Height / 2, work.Bottom - Px(20) })
+            foreach (int height in new[] { Px(20), work.Height * 2 })
+            {
+                var line = new Rectangle(x, y, Px(160), Px(20));
+                var arrow = FloatingPlacement.SelectionArrow(work, line, Px(28), Px(6));
+                var card = FloatingPlacement.SelectionPanel(work, line with { Height = height }, arrow,
+                    x, new(Px(536), Px(550)), Px(8));
+                Assert.IsTrue(work.Contains(arrow) && work.Contains(card));
+                Assert.IsTrue(card.Width > 0 && card.Height > 0);
+                Assert.IsFalse(arrow.IntersectsWith(card), $"Overlap at {dpi} DPI in {work}, arrow {arrow}, card {card}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void LauncherFitsWhenMovingFromHighDpiToASmallerWorkArea()
     {
         var work = new Rectangle(-360, 44, 360, 420);

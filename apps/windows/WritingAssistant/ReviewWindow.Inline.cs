@@ -84,12 +84,11 @@ internal sealed partial class ReviewWindow
         pointerReviewTimer.Tick += (_, _) => CheckPointerReview();
     }
 
-    private void PrepareInline(Suggestion issue, Rectangle anchor, FocusedTarget target, bool mouse)
+    private void PrepareInline(Suggestion issue, Rectangle anchor, bool mouse)
     {
         bool alreadyInline = inline;
         inline = true;
         pointerInline = mouse;
-        inlineDpi = (int)Math.Max(96, GetDpiForWindow(target.Field.Window.Handle));
         if (!alreadyInline)
         {
             Text = "TypeOn";
@@ -161,7 +160,9 @@ internal sealed partial class ReviewWindow
     {
         inlineIssue = issue;
         inlineAnchor = anchor;
-        inlineWorkArea = Screen.FromPoint(new Point(anchor.X + anchor.Width / 2, anchor.Top)).WorkingArea;
+        var display = Screen.FromRectangle(anchor);
+        inlineWorkArea = display.WorkingArea;
+        inlineDpi = DisplayDpi(display, snapshot.Field.Window.Handle);
         ClearInlineAlternatives();
         inlineSurface.Visibility = Visibility.Visible;
         ((ScrollViewer)inlineSurface.Child).ChangeView(null, 0, null, true);

@@ -203,7 +203,7 @@ internal sealed partial class ReviewWindow : Form
             ReviewStatus.Text = failure;
         AutomationProperties.SetName(ExcludeApp, $"Exclude {target.Executable}");
         if (anchor is { } location && selected is { } issue)
-            PrepareInline(issue, location, target, pointerInline);
+            PrepareInline(issue, location, pointerInline);
         else
             Place(target, tones.Length, impact is not null);
         if (popup is not null)
@@ -477,10 +477,9 @@ internal sealed partial class ReviewWindow : Form
             return;
         }
         var field = target.Bounds;
-        var point = new Point(field.Left + field.Width / 2, field.Top + field.Height / 2);
-        Screen display = Screen.FromPoint(point);
+        Screen display = Screen.FromRectangle(field);
         Rectangle work = display.WorkingArea;
-        uint dpi = Math.Max(96, GetDpiForWindow(target.Field.Window.Handle));
+        int dpi = FloatingSurface.DisplayDpi(display, target.Field.Window.Handle);
         int Scale(int dip) => (int)((dip * dpi + 48) / 96);
         int width = Math.Min(work.Width, Scale(document is not null ? 485 : 418));
         int height = Math.Min(work.Height, Scale((document is { Failure: null } ? 650 : document is not null ? 495 : 480) +
@@ -825,9 +824,6 @@ internal sealed partial class ReviewWindow : Form
         Close();
         Dispose();
     }
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(nint window);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetWindowThreadProcessId(nint window, out uint processId);

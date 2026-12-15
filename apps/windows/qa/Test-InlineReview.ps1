@@ -1,4 +1,5 @@
 param([Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$CheckCorner,
     [ValidateSet('System','Dark','Light')][string]$Theme = 'System')
 
 # Windows PowerShell 5.1. Drive only a disposable TypeOn instance and its native test editor.
@@ -75,6 +76,23 @@ try {
         Write-Output "Passed hover, popup, replacement and one Undo for '$original'."
         $index++
     }
+    if ($CheckCorner) {
+        # Move only our disposable editor. Put the first character near both
+        # edges so the arrow must move below the selected line.
+        Add-Type -AssemblyName System.Windows.Forms
+        $fixture.Refresh()
+        $window = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
+        $work = [Windows.Forms.Screen]::FromHandle($fixture.MainWindowHandle).WorkingArea
+        $move = $window.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern)
+        $origin = $window.Current.BoundingRectangle
+        $box = $field.Current.BoundingRectangle
+        $move.Move($origin.Left + $work.Left + 3 - $box.Left, $origin.Top + $work.Top + 3 - $box.Top)
+        $text = $text.Substring($text.IndexOf('I am', [StringComparison]::Ordinal))
+        $value.SetValue($text)
+        $field.SetFocus()
+        # EM_SETSEL can omit a selection event after the text change settles.
+        Start-Sleep -Milliseconds 650
+    }
     $start = $text.IndexOf('I am', [StringComparison]::Ordinal)
     $improved = 'I am trying to fix the app to go.'
     $actions = [ordered]@{
@@ -85,7 +103,19 @@ try {
     foreach ($action in $actions.Keys) {
         $expected = $actions[$action]
         [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $start, $text.Length)
-        Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+        $arrow = Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' }
+        $arrowBounds = $arrow.Current.BoundingRectangle
+        Invoke-TestButton $arrow
+        if ($CheckCorner) {
+            $first = Wait-InlineResult 'first action' { Find-OwnedElement $assistant 'Improve' }
+            $actionBounds = $first.Current.BoundingRectangle
+            if ($arrowBounds.Left -gt $work.Left + $arrowBounds.Width -or
+                $arrowBounds.Top -lt $field.Current.BoundingRectangle.Top -or
+                $actionBounds.Top -lt $arrowBounds.Bottom) {
+                throw "Expected the arrow below the first line and above the actions. Arrow $arrowBounds, first action $actionBounds."
+            }
+            Write-Output "Corner arrow $arrowBounds cleared first action $actionBounds."
+        }
         if ($action -eq 'Improve') {
             Wait-InlineResult 'available tone presets' { Find-OwnedElement $assistant 'Diplomatic' } | Out-Null
             Invoke-TestButton (Wait-InlineResult 'translation tab' { Find-OwnedElement $assistant 'Translate' })
@@ -105,6 +135,13 @@ try {
         [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
         if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Selection Undo or draft isolation failed.' }
         Write-Output "Passed selection arrow, $action, exact preview, replacement, preserved prefix and one Undo."
+    }
+
+    if ($CheckCorner) {
+        if (Get-Content -LiteralPath $trace | Where-Object { $_ -match '\tReadAttempt\t' -and ($_ -split "\t")[3] -ne $fixture.Id }) {
+            throw 'A read targeted a process outside the fixture.'
+        }
+        return
     }
 
     # Ctrl+Shift+F9 should move keyboard focus into the selection island.

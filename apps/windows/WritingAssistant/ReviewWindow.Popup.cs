@@ -229,7 +229,7 @@ internal sealed partial class ReviewWindow
         var work = display.WorkingArea;
         if (!display.Bounds.Contains(Location))
             Location = work.Location;
-        uint dpi = Math.Max(96, GetDpiForWindow(Handle));
+        uint dpi = (uint)FloatingSurface.DisplayDpi(display, Handle);
         int Scale(int dip) => (int)((dip * dpi + 48) / 96);
         var bounds = FloatingPlacement.DockedPanel(work, Scale(expandedDesk ? 1080 : 585));
         if (popupPlacement == (work, dpi, expandedDesk, WorkspaceLayout.HighContrast, ClientSize) &&

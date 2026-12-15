@@ -677,7 +677,6 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     [DllImport("user32.dll", ExactSpelling = true)] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll", ExactSpelling = true)] private static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern short GetAsyncKeyState(int key);
-    [DllImport("user32.dll", ExactSpelling = true)] private static extern uint GetDpiForWindow(nint window);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern nint WindowFromPoint(Point point);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern nint GetAncestor(nint window, uint relation);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern bool ShowWindow(nint window, int command);
