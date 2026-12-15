@@ -176,6 +176,7 @@ public sealed partial class MainWindow : Window
             systemAppearance.TextScaleFactorChanged -= TextScaleChanged;
             pauseTimer.Stop();
             liveTimer?.Stop();
+            draftMetricsTimer?.Stop();
             syncTimer?.Stop();
             workPolicyTimer?.Stop();
             workRefresh?.Cancel();

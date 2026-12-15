@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [ValidateRange(5,3600)][int]$Seconds = 300,
     [switch]$Paused,
-    [switch]$ExcludeEditor
+    [switch]$ExcludeEditor,
+    [switch]$ManagedMemory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,7 +45,39 @@ if ($ExcludeEditor) {
         Set-Content -LiteralPath (Join-Path $folder 'exclusions.json') -Encoding ascii
 }
 if ($Paused) { $options += '--checking-off' }
-$assistant = Start-Process -FilePath $app -WindowStyle Hidden -ArgumentList $options -PassThru
+$launch = @{}
+if ($ManagedMemory) {
+    # A separate retention run deliberately triggers collections in the disposable
+    # app. Never use its CPU or timing results as the normal idle measurement.
+    if ([Environment]::Version.Major -ne 10 -or $Seconds -lt 40) {
+        throw 'Use PowerShell on .NET 10 and at least 40 seconds for the managed memory probe.'
+    }
+    $probe = Join-Path $folder 'IdleSample.dll'
+    Add-Type -OutputAssembly $probe -TypeDefinition @'
+using System;
+using System.IO;
+using System.Threading;
+
+internal static class StartupHook
+{
+    private static Timer timer;
+    public static void Initialize()
+    {
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--qa-test-editor-only") < 0) return;
+        var path = Path.Combine(Path.GetDirectoryName(typeof(StartupHook).Assembly.Location), "managed.csv");
+        File.WriteAllText(path, "TickMs,AllocatedBytes,LiveBytes,HeapBytes,FragmentedBytes,FullCollections\n");
+        timer = new Timer(_ =>
+        {
+            long live = GC.GetTotalMemory(true);
+            var info = GC.GetGCMemoryInfo();
+            File.AppendAllText(path, $"{Environment.TickCount64},{GC.GetTotalAllocatedBytes(true)},{live},{info.HeapSizeBytes},{info.FragmentedBytes},{GC.CollectionCount(2)}\n");
+        }, null, 10000, 30000);
+    }
+}
+'@
+    $launch.Environment = @{ DOTNET_STARTUP_HOOKS = $probe }
+}
+$assistant = Start-Process -FilePath $app -WindowStyle Hidden -ArgumentList $options -PassThru @launch
 $fixture = $null
 try {
     Start-Sleep -Seconds 2
@@ -117,6 +150,12 @@ try {
         Uninterrupted = $uninterrupted
         ReadsDuringMeasurement = $measuredReads.Count
         IdleReads = if ($uninterrupted) { $measuredReads.Count } else { $null }
+    }
+    if ($ManagedMemory) {
+        $measurements = @(Import-Csv -LiteralPath (Join-Path $folder 'managed.csv'))
+        if ($measurements.Count -lt 2) { throw 'Missing managed memory samples.' }
+        $report | Add-Member -NotePropertyName ForcedCollections -NotePropertyValue $true
+        $measurements | Format-Table
     }
     $samples | Export-Csv -NoTypeInformation -LiteralPath (Join-Path $folder 'resources.csv')
     $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $folder 'summary.json')

@@ -10,6 +10,20 @@ namespace WritingAssistant.Tests;
 public sealed class UnderlineTests
 {
     [TestMethod]
+    public void ReusedClipBufferDropsPreviousMarksAndRechecksMonitorEdges()
+    {
+        Rectangle viewport = new(0, 0, 120, 60);
+        UnderlineRectangle[] glyphs = [new(new(0, 3, "teh"), new(30, 8, 30, 16))];
+        List<UnderlineRectangle> buffer = [];
+        UnderlineLayout.ClipInto(glyphs, viewport, viewport, [viewport], buffer);
+        Assert.AreEqual(30, buffer.Single().Bounds.Width);
+        UnderlineLayout.ClipInto(glyphs, viewport, viewport, [new(0, 0, 40, 60)], buffer);
+        Assert.AreEqual(10, buffer.Single().Bounds.Width);
+        UnderlineLayout.ClipInto([], viewport, viewport, [viewport], buffer);
+        Assert.IsEmpty(buffer);
+    }
+
+    [TestMethod]
     public void Utf16EndpointsMatchTheFullPrefixWhenProviderUsesUnicodeScalars()
     {
         const string paragraph = "😀 We was ready. We was ready.";

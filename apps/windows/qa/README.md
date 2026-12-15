@@ -91,7 +91,13 @@ Close other TypeOn instances and leave the synthetic editor focused and untouche
 ```powershell
 pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -OutputDirectory ./evidence/build/idle-on
 pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -Paused -OutputDirectory ./evidence/build/idle-paused
+pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -ExcludeEditor -OutputDirectory ./evidence/build/idle-excluded
+pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -ManagedMemory -Seconds 72 -OutputDirectory ./evidence/build/idle-managed
 ```
+
+Each run writes `resources.csv` with CPU time, working set, private memory and handle count every 15 seconds. The excluded-editor case keeps checking enabled and verifies that the saved exclusion blocked reads of the foreground fixture.
+
+Use `-ManagedMemory` in PowerShell running on .NET 10 for a separate retention check. The script compiles a local startup hook into the test output folder and passes it only to the disposable TypeOn process. It forces collections beginning ten seconds after startup and records `managed.csv` at 30-second intervals. Compare changes in cumulative allocated bytes over the same time interval, and inspect live bytes after collection separately. These samples exclude native WinUI resources. Forced collections affect CPU and working set, so use the regular run for performance measurements.
 
 The script checks the foreground window once per second and records the assistant process's CPU time as a percentage of one core. It reports working set before and after the interval and the lifetime peak, including startup. An active run must paint the first underline before measurement. A paused run must show disabled checking with zero field read attempts. The trace counts paragraph read attempts separately from geometry updates. It does not measure power or system wakeups.
 

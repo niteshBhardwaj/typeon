@@ -502,8 +502,14 @@ public static class TypeOnFilePicker {
     Invoke-ReviewControl UndoDraft
     Find-ReviewControl Result '2 suggestions' | Out-Null
     if ($editor.Current.Value.Trim() -cne 'It is late. do she needs help?') { throw 'Question edits did not undo together.' }
+    $editor.SetValue(('Plan ahead. ' * 220).TrimEnd())
+    Find-ReviewControl DocumentMetrics '440 words' | Out-Null
+    $editor.SetValue(('Review this draft. ' * 900).TrimEnd())
     $editor.SetValue('We was ready.')
     Find-ReviewControl Result '1 suggestion' | Out-Null
+    Find-ReviewControl DocumentMetrics '3 words' | Out-Null
+    if ($editor.Current.Value.Trim() -cne 'We was ready.') { throw 'Metrics changed the draft.' }
+    Write-Output 'Passed long draft metrics and immediate replacement with a short draft.'
     Invoke-ReviewControl OpenPreferences
     Assert-AccessibleControl SettingsSection 'Preferences section'
     Invoke-ReviewControl OpenConnections

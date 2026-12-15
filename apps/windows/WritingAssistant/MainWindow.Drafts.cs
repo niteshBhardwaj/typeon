@@ -16,6 +16,7 @@ public sealed partial class MainWindow
     private (string Text, string EditorText)? restoredDraft;
     private bool draftCommandRunning;
     private string? measuredText;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? draftMetricsTimer;
 
     private static readonly (string Title, string Text)[] DraftTemplates =
     [
@@ -27,7 +28,7 @@ public sealed partial class MainWindow
     private void InitializeDraftLibrary(string preferencesPath)
     {
         draftLibrary = new(Path.Combine(preferencesPath, "drafts"));
-        RefreshDraftLibraryControls();
+        RefreshDraftLibraryControls(Sample.Text);
     }
 
     private void QuitTypeOnClick(object sender, RoutedEventArgs args) => RequestQuit();
@@ -55,31 +56,59 @@ public sealed partial class MainWindow
         Close();
     }
 
-    private bool HasUnsavedDraft => savedDraft is null && sharedDraft is null
-        ? importedDraftName is not null || Sample.Text.Length > 0
-        : Sample.Text != editorBaseline || restoredDraft is { } restore && restore.Text != originalDraftText;
+    private bool HasUnsavedDraft => HasChanges(Sample.Text);
 
-    private void RefreshDraftLibraryControls()
+    private bool HasChanges(string text) => savedDraft is null && sharedDraft is null
+        ? importedDraftName is not null || text.Length > 0
+        : text != editorBaseline || restoredDraft is { } restore && restore.Text != originalDraftText;
+
+    private void RefreshDraftLibraryControls(string text)
     {
         if (draftLibrary is null)
             return;
         string title = DraftTitle;
-        DraftName.Text = HasUnsavedDraft ? $"{title} (unsaved)" : title;
+        DraftName.Text = HasChanges(text) ? $"{title} (unsaved)" : title;
         DraftVersions.IsEnabled = savedDraft?.Versions.Length > 1;
         SaveDraftButton.Content = sharedDraft is null ? "Save draft" : "Save shared changes";
         SaveDraftButton.IsEnabled = !draftCommandRunning && CanEditDraft;
         DraftOptions.IsEnabled = !draftCommandRunning;
         RefreshSharingControls();
-        if (measuredText == Sample.Text)
+        if (measuredText == text)
             return;
-        measuredText = Sample.Text;
+        draftMetricsTimer?.Stop();
+        measuredText = text;
         DraftInsights.Visibility = measuredText.Length is > 0 and <= DraftLibrary.MaxLength ? Visibility.Visible : Visibility.Collapsed;
         if (measuredText.Length > DraftLibrary.MaxLength)
         {
             DocumentMetrics.Text = "This draft is too long to save or share. To keep it, split it into smaller drafts.";
             return;
         }
-        var metrics = DraftMetrics.Measure(measuredText);
+        if (text.Length <= 1024)
+        {
+            ShowDraftMetrics(DraftMetrics.Measure(text));
+            return;
+        }
+
+        // Coalesce bursts of edits without queuing a new task per keystroke.
+        if (draftMetricsTimer is null)
+        {
+            draftMetricsTimer = DispatcherQueue.CreateTimer();
+            draftMetricsTimer.IsRepeating = false;
+            draftMetricsTimer.Interval = TimeSpan.FromMilliseconds(120);
+            draftMetricsTimer.Tick += async (_, _) =>
+            {
+                if (quitting || measuredText is not { Length: > 1024 and <= DraftLibrary.MaxLength } current)
+                    return;
+                var metrics = await Task.Run(() => DraftMetrics.Measure(current));
+                if (!quitting && !preferenceLifetime.IsCancellationRequested && ReferenceEquals(measuredText, current))
+                    ShowDraftMetrics(metrics);
+            };
+        }
+        draftMetricsTimer.Start();
+    }
+
+    private void ShowDraftMetrics(DraftMetrics metrics)
+    {
         int minutes = Math.Max(1, (metrics.Words + 199) / 200);
         ReadingEstimate.Text = metrics.Words == 0 ? "Start writing to estimate reading time." :
             $"About {minutes:N0} {(minutes == 1 ? "minute" : "minutes")} to read at 200 words per minute.";

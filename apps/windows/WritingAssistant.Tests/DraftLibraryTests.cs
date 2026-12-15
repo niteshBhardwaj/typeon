@@ -129,6 +129,9 @@ public sealed class DraftLibraryTests
     public void CountsGraphemesAndTreatsBlankLinesAsParagraphSeparators()
     {
         Assert.AreEqual(new DraftMetrics(0, 0, 0), DraftMetrics.Measure(""));
+        Assert.AreEqual(new DraftMetrics(3, 7, 2), DraftMetrics.Measure("A\u2028B\u2028 \u2028C"));
+        Assert.AreEqual(new DraftMetrics(1, DraftLibrary.MaxLength, 1),
+            DraftMetrics.Measure(new string('a', DraftLibrary.MaxLength)));
         const string draft = "It’s Cafe\u0301 👩🏽‍💻\r\nMore\r\n\r\nDone!";
         Assert.AreEqual(new DraftMetrics(4, 23, 2), DraftMetrics.Measure(draft));
     }

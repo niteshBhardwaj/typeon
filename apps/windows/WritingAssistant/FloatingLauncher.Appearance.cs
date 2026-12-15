@@ -189,6 +189,15 @@ internal sealed partial class FloatingLauncher
             var now = Stopwatch.GetElapsedTime(0);
             bool motionEnabled = MotionEnabled;
             var frame = activity.Frame(now, Visible, Revealed || count is not null, analyzing, motionEnabled, immediate);
+            if (!Visible)
+            {
+                // Keep the activity clock current without rebuilding a hidden
+                // window region or invalidating XAML while review is opening.
+                motion.Stop();
+                working.IsActive = false;
+                rendered = null;
+                return;
+            }
             string label = frame.Busy ? $"{Text}, analyzing text" : count is int n ? $"{Text}, {SuggestionCount(n)}" : Text;
             if (AccessibleName != label)
             {

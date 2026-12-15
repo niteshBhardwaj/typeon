@@ -768,6 +768,35 @@ public sealed class FocusMonitorTests
     }
 
     [TestMethod]
+    public async Task MovingFieldUsesOneViewportForTheTargetAndUnderlinesPerRefresh()
+    {
+        int left = 0;
+        var draft = new Field(200, "draft", "We was ready.")
+        {
+            MovingBounds = () => new(++left, 0, 200, 100),
+            Measure = (_, spans) => [new(spans[0], new(30, 12, 20, 6))],
+        };
+        var source = new Source(draft, "editor", 201);
+        var events = Channel.CreateUnbounded<FocusObservation>();
+        var frames = Channel.CreateUnbounded<(Rectangle? Target, Rectangle Marks)>();
+        Rectangle? target = null;
+        using var monitor = Open(source, events, showTarget: value => target = value?.Bounds,
+            showUnderlines: geometry =>
+            {
+                if (geometry is not null) frames.Writer.TryWrite((target, geometry.FieldBounds));
+            });
+        monitor.Configure(true, []);
+        var captured = await Expect(events, FocusState.Captured);
+        monitor.TrackUnderlines(captured.Revision, "draft", [new(3, 6, "was")]);
+        using var timeout = new CancellationTokenSource(WaitLimit);
+        var first = await frames.Reader.ReadAsync(timeout.Token);
+        var second = await frames.Reader.ReadAsync(timeout.Token);
+        Assert.AreEqual(first.Target, first.Marks);
+        Assert.AreEqual(second.Target, second.Marks);
+        Assert.AreNotEqual(first.Marks, second.Marks);
+    }
+
+    [TestMethod]
     public async Task ANewUnderlineRequestDoesNotRecaptureTheParagraph()
     {
         var expected = new Rectangle(12, 8, 20, 4);
@@ -1142,9 +1171,10 @@ public sealed class FocusMonitorTests
         public bool Writable { get; init; } = true;
         public bool BrowserDraft { get; set; } = true;
         public bool AllowsBrowserCapture(HostWindow host, string executable) => BrowserDraft;
+        public Func<Rectangle>? MovingBounds { get; init; }
         public Rectangle? Bounds
         {
-            get { lock (geometry) return bounds; }
+            get { lock (geometry) return MovingBounds?.Invoke() ?? bounds; }
             set { lock (geometry) bounds = value; }
         }
         public bool SupportsBoundsOnly { get; init; }

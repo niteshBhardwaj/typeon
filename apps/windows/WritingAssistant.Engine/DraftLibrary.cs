@@ -171,15 +171,23 @@ public readonly partial record struct DraftMetrics(int Words, int Characters, in
     {
         int paragraphs = 0;
         bool inParagraph = false;
-        using var lines = new StringReader(text);
-        while (lines.ReadLine() is { } line)
+        foreach (var line in text.AsSpan().EnumerateLines())
         {
-            bool hasText = !string.IsNullOrWhiteSpace(line);
+            bool hasText = !line.IsWhiteSpace();
             if (hasText && !inParagraph)
                 paragraphs++;
             inParagraph = hasText;
         }
-        return new(Word().Count(text), new StringInfo(text.ReplaceLineEndings("\n")).LengthInTextElements, paragraphs);
+        // CRLF is already one grapheme. Walk the span without allocating a
+        // normalized copy or an array of every character boundary.
+        int characters = 0;
+        var remaining = text.AsSpan();
+        while (!remaining.IsEmpty)
+        {
+            remaining = remaining[StringInfo.GetNextTextElementLength(remaining)..];
+            characters++;
+        }
+        return new(Word().Count(text), characters, paragraphs);
     }
 
     [GeneratedRegex(@"[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['’\-][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*", RegexOptions.CultureInvariant)]

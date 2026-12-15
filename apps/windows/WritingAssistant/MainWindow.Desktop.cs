@@ -152,24 +152,27 @@ public sealed partial class MainWindow
         SuggestionPosition.Visibility = stacked ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private bool DraftReady => CanCheck && !checking && !draftCommandRunning && !string.IsNullOrWhiteSpace(Sample.Text);
-    private bool CanLoadPracticeDraft => savedDraft is null && sharedDraft is null && importedDraftName is null &&
-        string.IsNullOrWhiteSpace(Sample.Text);
+    private bool CanStartDraftCheck => CanCheck && !checking && !draftCommandRunning;
+    private bool CanUseSample => savedDraft is null && sharedDraft is null && importedDraftName is null;
 
     private void RefreshDraftControls()
     {
-        bool empty = string.IsNullOrWhiteSpace(Sample.Text);
+        // Read the WinUI editor once for this refresh, even on a large draft.
+        string text = Sample.Text;
+        bool empty = string.IsNullOrWhiteSpace(text);
+        bool offerSample = CanUseSample && empty;
+        bool ready = CanStartDraftCheck;
         UndoDraft.IsEnabled = CanEditDraft && !draftCommandRunning && Sample.CanUndo;
         RedoDraft.IsEnabled = CanEditDraft && !draftCommandRunning && Sample.CanRedo;
         OnlineOptions.Visibility = !empty && sharedDraft is null ? Visibility.Visible : Visibility.Collapsed;
         LiveChecking.IsEnabled = CanCheck;
-        CheckButton.IsEnabled = DraftReady;
+        CheckButton.IsEnabled = ready && !empty;
         CheckButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        LoadSampleButton.Visibility = CanLoadPracticeDraft ? Visibility.Visible : Visibility.Collapsed;
-        LoadSampleButton.IsEnabled = !checking && !draftCommandRunning && CanCheck;
-        FirstUseSampleButton.Content = CanLoadPracticeDraft ? "Try a sample" : "Open your draft";
-        FirstUseSampleButton.IsEnabled = !CanLoadPracticeDraft || LoadSampleButton.IsEnabled;
-        RefreshDraftLibraryControls();
+        LoadSampleButton.Visibility = offerSample ? Visibility.Visible : Visibility.Collapsed;
+        LoadSampleButton.IsEnabled = ready;
+        FirstUseSampleButton.Content = offerSample ? "Try a sample" : "Open your draft";
+        FirstUseSampleButton.IsEnabled = !offerSample || LoadSampleButton.IsEnabled;
+        RefreshDraftLibraryControls(text);
     }
 
     private void ResetSampleAnalysis(bool keepDecisions = false)
@@ -229,7 +232,7 @@ public sealed partial class MainWindow
 
     private async Task<bool> LoadPracticeDraft()
     {
-        if (checking || draftCommandRunning || !CanCheck || !CanLoadPracticeDraft)
+        if (!CanStartDraftCheck || !CanUseSample || !string.IsNullOrWhiteSpace(Sample.Text))
             return false;
         recheckAfterEdit = true;
         Sample.Text = PracticeDraft;
@@ -243,7 +246,7 @@ public sealed partial class MainWindow
 
     private async Task CheckDraft(bool includeGuide)
     {
-        if (!DraftReady)
+        if (!CanStartDraftCheck || string.IsNullOrWhiteSpace(Sample.Text))
             return;
         liveTimer?.Stop();
         checking = true;

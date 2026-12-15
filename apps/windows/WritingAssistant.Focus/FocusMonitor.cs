@@ -507,7 +507,8 @@ public sealed class FocusMonitor : IDisposable
                 (snapshot, paragraph) = NativeEditHost.CaptureParagraph(snapshot, paragraph);
                 captured = (snapshot, paragraph);
                 Publish(new(currentRevision, FocusState.Captured, host, snapshot));
-                RefreshWritingSelection(field, identity, currentRevision);
+                if (showSelection is not null && IsCurrent(currentRevision))
+                    RefreshWritingSelection(field, identity, currentRevision, TryBounds(field));
                 RefreshNotepadUnderlines(field, source, snapshot);
             }
             else if (!RetryNotepadParagraph())
@@ -603,10 +604,12 @@ public sealed class FocusMonitor : IDisposable
                 BrowserFieldAllowsRead(field, window, active.Executable) &&
                 (captured?.Snapshot.Outlook is not { } outlook || outlook.IsCurrent()))
             {
-                ReadBounds(field, active, currentRevision);
+                // UI Automation bounds cross the process boundary. Share one viewport
+                // within this refresh only, keeping the post-measure identity checks.
+                var viewport = ReadBounds(field, active, currentRevision);
                 if (HasReportedSelection(currentRevision))
-                    RefreshWritingSelection(field, active.Field, currentRevision);
-                MeasureUnderlines(field, source, active, currentRevision);
+                    RefreshWritingSelection(field, active.Field, currentRevision, viewport);
+                MeasureUnderlines(field, source, active, currentRevision, viewport);
                 return;
             }
         }
@@ -617,7 +620,7 @@ public sealed class FocusMonitor : IDisposable
         Invalidate(FocusChange.Focus);
     }
 
-    private void RefreshWritingSelection(IFocusField field, FieldIdentity identity, long value)
+    private void RefreshWritingSelection(IFocusField field, FieldIdentity identity, long value, Rectangle? bounds)
     {
         if (showSelection is null || !IsCurrent(value))
             return;
@@ -625,7 +628,7 @@ public sealed class FocusMonitor : IDisposable
         WritingSelectionAnchor? anchor = null;
         try
         {
-            if (field.Bounds is { } viewport && field.WritingSelectionBounds(viewport) is { Length: > 0 } lines)
+            if (bounds is { } viewport && field.WritingSelectionBounds(viewport) is { Length: > 0 } lines)
                 anchor = new(identity, value, lines.Aggregate(Rectangle.Union), lines[0]);
         }
         catch (Exception error) when (IsProviderFailure(error)) { }
@@ -689,11 +692,11 @@ public sealed class FocusMonitor : IDisposable
             return;
         if (editor != (snapshot.Field, snapshot.NativeWindow))
             UseCurrentRevision(snapshot.Revision, ClearUnderlines);
-        else if (tracked is { } active)
-            MeasureUnderlines(field, source, active, snapshot.Revision);
+        else if (tracked is { } active && IsCurrent(snapshot.Revision))
+            MeasureUnderlines(field, source, active, snapshot.Revision, TryBounds(field));
     }
 
-    private void MeasureUnderlines(IFocusField field, IFocusSource source, TrackedField active, long value)
+    private void MeasureUnderlines(IFocusField field, IFocusSource source, TrackedField active, long value, Rectangle? viewport)
     {
         var identity = active.Field;
         UnderlineRequest? request;
@@ -711,7 +714,7 @@ public sealed class FocusMonitor : IDisposable
         UnderlineGeometry? geometry = null;
         try
         {
-            if (IsCurrent(value) && field.Bounds is { Width: > 0, Height: > 0 } bounds)
+            if (IsCurrent(value) && viewport is { Width: > 0, Height: > 0 } bounds)
             {
                 var prepared = wanted.DocumentText is null ? current.Source : field.PrepareDocument(NotepadDocument.MaximumLength);
                 if (verifyDocument && wanted.DocumentText is { } expected)
@@ -781,14 +784,18 @@ public sealed class FocusMonitor : IDisposable
         showUnderlines?.Invoke(null);
     }
 
-    private void ReadBounds(IFocusField field, TrackedField active, long currentRevision)
+    private static Rectangle? TryBounds(IFocusField field)
     {
-        Rectangle? bounds;
-        try { bounds = field.Bounds; }
-        catch (Exception error) when (IsProviderFailure(error)) { bounds = null; }
+        try { return field.Bounds; }
+        catch (Exception error) when (IsProviderFailure(error)) { return null; }
+    }
 
+    private Rectangle? ReadBounds(IFocusField field, TrackedField active, long currentRevision)
+    {
+        var bounds = TryBounds(field);
         ReportTarget(bounds is { Width: > 0, Height: > 0 } rect ? new(active.Field, active.Executable, rect, active.DocumentHosts) : null,
             currentRevision);
+        return bounds;
     }
 
     public static bool IsBrowser(string name) => name.Equals("chrome", StringComparison.OrdinalIgnoreCase) ||

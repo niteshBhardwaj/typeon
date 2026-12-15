@@ -48,8 +48,11 @@ internal sealed partial class FloatingLauncher : IDisposable
             if (press is null || !tile.PointerCaptures.Any(pointer => pointer.PointerId == args.Pointer.PointerId))
                 return;
             args.Handled = true;
-            FinishPress();
+            bool invoke = FinishPress();
+            // Release the tile before the popup can take focus or hide the launcher.
             tile.ReleasePointerCapture(args.Pointer);
+            if (invoke && icon.Visible)
+                openPopup(icon.Bounds);
         };
         tile.PointerCaptureLost += (_, _) =>
         {
@@ -170,7 +173,7 @@ internal sealed partial class FloatingLauncher : IDisposable
         PlaceIcon(Screen.FromPoint(cursor), cursor.Y - dragOffsetY);
     }
 
-    private void FinishPress()
+    private bool FinishPress()
     {
         MoveIcon(Cursor.Position);
         press = null;
@@ -183,9 +186,9 @@ internal sealed partial class FloatingLauncher : IDisposable
             Save();
             trace?.Invoke("FloatingLauncherMoved", Describe(icon.Bounds));
         }
-        else if (icon.ContainsScreenPoint(Cursor.Position))
-            openPopup(icon.Bounds);
-        SetIconRevealed(icon.ContainsScreenPoint(Cursor.Position));
+        bool inside = icon.ContainsScreenPoint(Cursor.Position);
+        SetIconRevealed(inside);
+        return !dragging && inside;
     }
 
     internal static bool IsForeground(nint window) => GetForegroundWindow() == window;

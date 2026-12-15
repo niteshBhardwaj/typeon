@@ -28,6 +28,9 @@ public sealed partial class InlineUnderline : IDisposable
     private UnderlineGeometry? frame;
     private UnderlineGeometry? visible;
     private UnderlineRectangle[] segments = [];
+    private readonly List<Rectangle> displayBounds = [];
+    private readonly List<UnderlineRectangle> clipped = [];
+    private readonly MonitorProcedure collectMonitor;
     private Rectangle extent;
     private long measuredAt;
     private bool reportPaint;
@@ -42,6 +45,7 @@ public sealed partial class InlineUnderline : IDisposable
         onHover = hovered;
         this.beginNotepadHover = beginNotepadHover;
         procedure = ProcessMessage;
+        collectMonitor = CollectMonitor;
         var windowClass = new WindowClass
         {
             Instance = instance, Name = ClassName, Procedure = Marshal.GetFunctionPointerForDelegate(procedure),
@@ -115,6 +119,14 @@ public sealed partial class InlineUnderline : IDisposable
         return new(geometry.Field, geometry.Revision, match.Span, match.Bounds, geometry.IsDocument);
     }
 
+    private bool CollectMonitor(nint monitor, nint dc, ref NativeRect bounds, nint state)
+    {
+        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        if (GetMonitorInfo(monitor, ref info))
+            displayBounds.Add(info.Work.ToRectangle());
+        return true;
+    }
+
     private void Render(UnderlineGeometry geometry)
     {
         nint host = geometry.Field.Window.Handle;
@@ -132,30 +144,41 @@ public sealed partial class InlineUnderline : IDisposable
         }
         hostOrigin = origin;
 
-        var displayBounds = new List<Rectangle>();
-        EnumDisplayMonitors(0, 0, (nint monitor, nint dc, ref NativeRect bounds, nint state) =>
-        {
-            var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
-            if (GetMonitorInfo(monitor, ref info))
-                displayBounds.Add(info.Work.ToRectangle());
-            return true;
-        }, 0);
-
+        // Recheck monitor bounds and occlusion on every refresh, but only
+        // materialize a new paint array when the displayed marks change.
+        displayBounds.Clear();
+        EnumDisplayMonitors(0, 0, collectMonitor, 0);
         var hostBounds = new Rectangle(origin.X, origin.Y, client.Right - client.Left, client.Bottom - client.Top);
-        UnderlineRectangle[] next = UnderlineLayout.Clip(geometry.TextRects, geometry.FieldBounds, hostBounds, displayBounds)
-            .Where(segment => IsOwnedByHost(segment.Bounds, host)).ToArray();
-        if (next.Length == 0)
+        UnderlineRectangle[] next;
+        try
         {
-            if (!CanKeepFrame()) Hide();
-            return;
+            UnderlineLayout.ClipInto(geometry.TextRects, geometry.FieldBounds, hostBounds, displayBounds, clipped);
+            int count = 0;
+            for (int i = 0; i < clipped.Count; i++)
+            {
+                var segment = clipped[i];
+                if (IsOwnedByHost(segment.Bounds, host))
+                    clipped[count++] = segment;
+            }
+            if (count == 0)
+            {
+                if (!CanKeepFrame()) Hide();
+                return;
+            }
+            var marks = CollectionsMarshal.AsSpan(clipped)[..count];
+            if (visible?.Field == geometry.Field && visible.IsDocument == geometry.IsDocument &&
+                visible.FieldBounds == geometry.FieldBounds && marks.SequenceEqual(segments) &&
+                visible.TextRects.AsSpan().SequenceEqual(geometry.TextRects))
+            {
+                visible = geometry;
+                return;
+            }
+            next = marks.ToArray();
         }
-
-        if (visible?.Field == geometry.Field && visible.IsDocument == geometry.IsDocument &&
-            visible.FieldBounds == geometry.FieldBounds && segments.AsSpan().SequenceEqual(next) &&
-            visible.TextRects.SequenceEqual(geometry.TextRects))
+        finally
         {
-            visible = geometry;
-            return;
+            // Underline spans contain editor strings. Keep only empty capacity.
+            clipped.Clear();
         }
 
         extent = next.Select(segment => segment.Bounds).Aggregate(Rectangle.Union);

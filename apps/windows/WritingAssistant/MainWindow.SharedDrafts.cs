@@ -9,6 +9,7 @@ namespace WritingAssistant;
 public sealed partial class MainWindow
 {
     private SharedDraft? sharedDraft;
+    private (bool Local, bool Allowed, bool Owner)? sharingControls;
     private bool SharedDraftsAllowed => profiles?.Active is not null && workAccess.AllowsPersonalInference;
     private bool CanEditDraft => sharedDraft is null || sharedDraft.Info.Access >= DraftAccess.Edit;
 
@@ -16,14 +17,21 @@ public sealed partial class MainWindow
     {
         if (draftLibrary is null)
             return;
+        // Both typing and the policy timer reach this path. Only touch XAML
+        // when the available actions change. Commands recheck access on use.
         bool local = sharedDraft is null;
+        bool allowed = SharedDraftsAllowed;
+        bool owner = sharedDraft?.Info.Access == DraftAccess.Owner;
+        if (sharingControls == (local, allowed, owner))
+            return;
         CopyDraftMenu.IsEnabled = local;
         ExportDraftMenu.IsEnabled = local;
-        ShareDraftMenu.IsEnabled = local && SharedDraftsAllowed;
-        OpenSharedMenu.IsEnabled = SharedDraftsAllowed;
-        RefreshSharedMenu.IsEnabled = !local && SharedDraftsAllowed;
-        CommentMenu.IsEnabled = !local && SharedDraftsAllowed;
-        ManageSharesMenu.IsEnabled = sharedDraft?.Info.Access == DraftAccess.Owner && SharedDraftsAllowed;
+        ShareDraftMenu.IsEnabled = local && allowed;
+        OpenSharedMenu.IsEnabled = allowed;
+        RefreshSharedMenu.IsEnabled = !local && allowed;
+        CommentMenu.IsEnabled = !local && allowed;
+        ManageSharesMenu.IsEnabled = owner && allowed;
+        sharingControls = (local, allowed, owner);
     }
 
     private void DropSharedDraft(string message)
