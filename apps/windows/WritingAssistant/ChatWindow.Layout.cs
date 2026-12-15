@@ -22,6 +22,11 @@ internal sealed partial class ChatWindow
     private readonly SolidColorBrush connectionInk = new();
     private readonly SolidColorBrush shadowInk = new();
     private readonly SolidColorBrush transparent = new(Color.FromArgb(0, 0, 0, 0));
+    private readonly TextBlock emptyPrompt = new()
+    {
+        TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
+        FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, MaxWidth = 300,
+    };
     private readonly TextBlock connectionLabel = new() { FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     private readonly Ellipse connectionDot = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
     private Border connectionBadge = null!;
@@ -121,6 +126,8 @@ internal sealed partial class ChatWindow
         AutomationProperties.SetAutomationId(send, "ChatSend");
         AutomationProperties.SetAutomationId(cancel, "ChatCancel");
         AutomationProperties.SetAutomationId(reset, "ChatReset");
+        AutomationProperties.SetAutomationId(attach, "ChatAttach");
+        AutomationProperties.SetAutomationId(checkAccess, "ChatCheckAccess");
         back.Click += (_, _) => returnToTools();
         header.Children.Add(back);
 
@@ -174,13 +181,8 @@ internal sealed partial class ChatWindow
             Margin = new Thickness(4, 14, 4, 14),
         };
         content.Children.Add(emptyMark);
-        content.Children.Add(new TextBlock
-        {
-            Text = "Ask about a passage or choose a writing action above.",
-            TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
-            FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = primary, MaxWidth = 300,
-        });
+        emptyPrompt.Foreground = primary;
+        content.Children.Add(emptyPrompt);
         var suggestions = new StackPanel { Spacing = 7, HorizontalAlignment = HorizontalAlignment.Center };
         foreach (var action in WritingActions.Skip(4))
         {

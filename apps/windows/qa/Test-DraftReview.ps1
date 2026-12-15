@@ -3,8 +3,10 @@ param([Parameter(Mandatory)][string]$AppPath,
     [switch]$CheckNavigation,
     [switch]$CheckContrast,
     [switch]$CheckChat,
+    [switch]$CheckRestrictedChat,
     [switch]$CheckGuided,
     [switch]$CheckCorrection,
+    [switch]$CheckSharedSnippets,
     [switch]$CheckCopy,
     [switch]$CheckFilePickers,
     [switch]$CheckWorkspaceRecovery,
@@ -42,6 +44,104 @@ try {
     $root = [System.Windows.Automation.AutomationElement]::RootElement
     . (Join-Path $PSScriptRoot 'DraftProbe.ps1')
     $desk = Wait-DraftDesk $app
+
+    if ($CheckRestrictedChat) {
+        function Assert-PassageToolsHidden {
+            foreach ($id in 'ChatAttach','ChatAction_feedback','ChatCopy2') {
+                $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+                if ($desk.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)) { throw "Unexpected $id." }
+            }
+        }
+        Invoke-ReviewControl OpenChat
+        $box = Find-ReviewControl ChatPrompt 'Chat message'
+        if ($box.Current.ItemStatus -ne 'Local policy fixture') { throw 'Use the isolated RestrictedChat fixture.' }
+        $value = $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        Find-ReviewControl ChatAttach | Out-Null
+        $value.SetValue('Plain message')
+        Invoke-ReviewControl ChatSend
+        Find-ReviewControl ChatStatus 'Response 1 ready.' | Out-Null
+        Assert-PassageToolsHidden
+        $value.SetValue('/summarize')
+        Find-ReviewControl ChatStatus 'This account can send messages without attachments.' | Out-Null
+        $value.SetValue('Keep this message')
+        Invoke-ReviewControl ChatSend
+        Find-ReviewControl ChatStatus 'Chat is unavailable for this account.' | Out-Null
+        Assert-PassageToolsHidden
+        if ($box.Current.IsEnabled) { throw 'Prompt remained enabled after access denial.' }
+        Invoke-ReviewControl ChatCheckAccess
+        Find-ReviewControl ChatPrompt | Out-Null
+        if ($value.Current.Value -cne 'Keep this message') { throw 'Lost prompt during access check.' }
+        Invoke-ReviewControl ChatAttach
+        Find-ReviewControl ChatStatus 'Passage attached.' | Out-Null
+        Invoke-ReviewControl ChatSend
+        Find-ReviewControl ChatStatus 'This account can send messages without attachments.' | Out-Null
+        Assert-PassageToolsHidden
+        if ($value.Current.Value -cne 'Keep this message') { throw 'Rejected attachment lost the prompt.' }
+        Invoke-ReviewControl ChatCheckAccess
+        Find-ReviewControl ChatAttach | Out-Null
+        Invoke-ReviewControl ChatAttach
+        $hint = (Find-ReviewControl ChatStatus).Current.Name
+        if ($hint -notmatch '^(To choose a passage|Set Open chat with selection)') { throw "Unexpected recovery hint: $hint" }
+        Request-SettingsQuit
+        if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Restricted Chat fixture failed to quit.' }
+        Write-Output "Passed $Theme prompt-only access, denial, recheck, attachment revocation and recovery."
+        return
+    }
+
+    if ($CheckSharedSnippets) {
+        Invoke-ReviewControl OpenWritingTools
+        Invoke-ReviewControl SnippetTool
+        $picker = (Find-ReviewControl SnippetCollection).GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+        $picker.Expand()
+        $group = Find-ReviewItemByName 'Local team' 'ComboBoxItem'
+        $group.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $picker.Collapse()
+        function Get-SnippetDraft {
+            (Find-ReviewControl SnippetTemplate).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        }
+        function Assert-SnippetBlocked([string]$id) {
+            $byId = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+            $control = $desk.FindFirst([Windows.Automation.TreeScope]::Descendants, $byId)
+            if (!$control -or $control.Current.IsEnabled) { throw "Expected a disabled $id." }
+        }
+        Invoke-ReviewControl EditSnippet
+        $draft = Get-SnippetDraft
+        if ($draft.Current.Value -cne 'Initial text') { throw 'Expected the local shared fixture.' }
+        $draft.SetValue('Conflicting text')
+        Invoke-ReviewControl SaveSnippet
+        Find-ReviewControl SnippetStatus 'This snippet changed' | Out-Null
+        Assert-SnippetBlocked SaveSnippet
+        if ($draft.Current.Value -cne 'Conflicting text') { throw 'Conflict discarded unsaved work.' }
+        Invoke-ReviewControl CancelSnippet
+        Invoke-ReviewControl EditSnippet
+        $draft = Get-SnippetDraft
+        if ($draft.Current.Value -cne 'New team text') { throw 'The new team version did not load.' }
+        $draft.SetValue('Disconnected')
+        Invoke-ReviewControl SaveSnippet
+        Find-ReviewControl SnippetStatus 'Cannot reach' | Out-Null
+        Assert-SnippetBlocked SaveSnippet
+        if ($draft.Current.Value -cne 'Disconnected') { throw 'Outage discarded unsaved work.' }
+        (Find-ReviewControl RetrySnippetCollection).SetFocus()
+        Invoke-ReviewControl RetrySnippetCollection
+        Find-ReviewControl SnippetStatus 'Reconnected.' | Out-Null
+        Assert-AccessibleControl SnippetTemplate '' -Focused
+        if ($draft.Current.Value -cne 'Disconnected') { throw 'Reconnect replaced the draft.' }
+        $draft.SetValue('Published after retry')
+        Invoke-ReviewControl SaveSnippet
+        Find-ReviewControl SnippetStatus 'Snippet saved.' | Out-Null
+        Invoke-ReviewControl EditSnippet
+        $draft = Get-SnippetDraft
+        if ($draft.Current.Value -cne 'Published after retry') { throw 'Retry did not save to the original group.' }
+        $draft.SetValue('Revoke')
+        Invoke-ReviewControl SaveSnippet
+        Find-ReviewControl SnippetStatus 'You no longer have permission' | Out-Null
+        Assert-SnippetBlocked EditSnippet
+        Assert-SnippetBlocked NewSnippet
+        Request-SettingsQuit
+        if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Shared snippet fixture failed to quit.' }
+        Write-Output "Passed $Theme snippet conflict, outage, retry, focus, versioned save and permission downgrade."
+        return
+    }
 
     if ($CheckCorrection) {
         Invoke-ReviewControl FirstUseSampleButton

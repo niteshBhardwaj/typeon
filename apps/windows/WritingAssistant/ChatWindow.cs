@@ -181,6 +181,7 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         {
             chat.RemoveAttachment();
             offered = null;
+            CloseCommands();
         }
         status.Text = settings switch
         {
@@ -228,11 +229,16 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
                 var checkedAccess = await client.ChatAccess(account, key, turn.Token);
                 if (!ReferenceEquals(pending, turn))
                     return;
-                if (checkedAccess?.Chat != true || chat.Attachment is not null && !checkedAccess.ChatAttachments)
+                bool hadAttachment = chat.Attachment is not null;
+                if (checkedAccess != access)
                 {
                     ApplyAccess(checkedAccess);
-                    return;
+                    ShowState();
                 }
+                // Never silently turn a passage request into a prompt-only message.
+                if (checkedAccess?.Chat != true || hadAttachment && !checkedAccess.ChatAttachments)
+                    return;
+                status.Text = "Waiting for the writing service…";
                 sender = (input, token) => client.Preview(account, key, input, token);
             }
             else return;
@@ -394,8 +400,16 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         if (contextCard is not null)
             contextCard.Visibility = (attached ?? candidate) is not null ? Visibility.Visible : Visibility.Collapsed;
         attach.IsEnabled = pending is null;
+        bool restricted = access is { ChatAttachments: false };
+        var passageVisibility = restricted ? Visibility.Collapsed : Visibility.Visible;
+        attach.Visibility = commandsButton.Visibility = passageVisibility;
+        emptyPrompt.Text = restricted ? "Ask a question about writing." : "Ask about a passage or choose a writing action above.";
+        prompt.PlaceholderText = restricted ? "Ask about your writing…" : "Ask about your writing… (or type / for commands)";
         foreach (var action in writingActionButtons)
+        {
+            action.Visibility = passageVisibility;
             action.IsEnabled = pending is null && !checkingAccess;
+        }
         remove.Visibility = (attached ?? candidate) is not null ? Visibility.Visible : Visibility.Collapsed;
         prompt.IsEnabled = send.IsEnabled = access?.Chat == true && pending is null && !checkingAccess;
         send.IsEnabled &= !string.IsNullOrWhiteSpace(prompt.Text) && !IsCommandInput;

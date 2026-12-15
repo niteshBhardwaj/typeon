@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','Correction')][string]$Scenario)
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','Correction','SharedSnippets','RestrictedChat')][string]$Scenario)
 
 # Build a disposable WinUI test fixture. Do not install or ship its output.
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,88 @@ foreach ($file in 'TypeOn.Preferences.dll','WritingAssistant.Badge.dll','Writing
     Copy-Item -LiteralPath "$src/$file" -Destination "$folder/obj/ref"
 }
 
-if ($Scenario -eq 'Correction') {
+if ($Scenario -eq 'RestrictedChat') {
+    $replace = 'ChatWindow.cs'
+    $source = [IO.File]::ReadAllText("$code/$replace")
+    $local = @'
+    private int checks;
+    private int sends;
+    private async Task<InferenceCapabilities?> LocalAccess()
+    {
+        await Task.Delay(60);
+        int step = ++checks;
+        if (step == 4) offered = new("Local sample", "Private fixture passage", 1);
+        return new("fixture", step != 3, step is not (2 or 3 or 5));
+    }
+
+    private Task<InferenceAttempt> LocalReply(InferenceRequest request)
+    {
+        if (++sends > 1 || request.Passage.Length != 0 || request.Instruction != "Plain message")
+            throw new InvalidOperationException("Unexpected local send.");
+        return Task.FromResult(new InferenceAttempt(new(request.SchemaVersion, request.ContextId,
+            request.RequestId, request.Revision, ["Local answer"]), null));
+    }
+
+'@
+    $source = $source.Replace('private async Task CheckAccess()', $local + '    private async Task CheckAccess()').Replace(
+        'this.passageShortcut = passageShortcut;', 'this.passageShortcut = passageShortcut; this.account = new("https://localhost/", "fixture"); this.plan = null; this.contextAllowed = () => true; this.readKey = _ => ""; AutomationProperties.SetItemStatus(prompt, "Local policy fixture");').Replace(
+        'client.ChatAccess(account, readKey(account), lifetime.Token)', 'LocalAccess()').Replace(
+        'client.ChatAccess(account, key, turn.Token)', 'LocalAccess()').Replace('client.Preview(account, key, input, token)', 'LocalReply(input)')
+    if ($source.Contains('client.ChatAccess(') -or $source.Contains('client.Preview(') -or !$source.Contains('Local policy fixture')) {
+        throw 'Unexpected Chat policy fixture boundaries.'
+    }
+    [IO.File]::WriteAllText("$folder/$replace", $source)
+} elseif ($Scenario -eq 'SharedSnippets') {
+    $replace = 'SnippetWindow.cs'
+    $source = [IO.File]::ReadAllText("$code/$replace")
+    $local = @'
+    private Snippet shared = new(Guid.NewGuid(), "Greeting", "hello", "Initial text", 1);
+    private bool offline;
+    private bool revoked;
+
+    private async Task<SnippetCatalog> LocalRead()
+    {
+        await Task.Delay(60);
+        if (offline)
+        {
+            offline = false;
+            throw new HttpRequestException("Simulated temporary outage");
+        }
+        return new("fixture", [new("Local team", !revoked, [shared])]);
+    }
+
+    private async Task LocalSave(Snippet draft)
+    {
+        await Task.Delay(60);
+        if (draft.Template == "Conflicting text")
+        {
+            shared = shared with { Template = "New team text", Version = 2 };
+            throw new HttpRequestException("Simulated conflict", null, System.Net.HttpStatusCode.Conflict);
+        }
+        if (draft.Template == "Disconnected")
+        {
+            offline = true;
+            throw new HttpRequestException("Simulated outage");
+        }
+        if (draft.Template == "Revoke")
+        {
+            revoked = true;
+            throw new HttpRequestException("Simulated permission change", null, System.Net.HttpStatusCode.Forbidden);
+        }
+        if (draft.Id != shared.Id || draft.Version != shared.Version) throw new InvalidDataException("Incorrect version");
+        shared = draft with { Version = draft.Version + 1 };
+    }
+
+'@
+    $source = $source.Replace('this.account = account;', 'this.account = account = new PreferenceAccount("https://localhost/", "fixture");')
+    $source = $source.Replace('library.ReadShared(account, readKey(account), lifetime.Token)', 'LocalRead()').Replace(
+        'library.Publish(account, readKey(account), group, draft, lifetime.Token)', 'LocalSave(draft)').Replace(
+        'private async Task Save()', $local + '    private async Task Save()').Replace('refreshTimer.Start();', '')
+    if ($source.Contains('library.Publish(') -or $source.Contains('library.ReadShared(') -or !$source.Contains('private async Task LocalSave')) {
+        throw 'Unexpected shared snippet fixture boundaries.'
+    }
+    [IO.File]::WriteAllText("$folder/$replace", $source)
+} elseif ($Scenario -eq 'Correction') {
     $replace = 'MainWindow.Inference.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")
     $start = $source.IndexOf('var preview = chatGptId is not null')

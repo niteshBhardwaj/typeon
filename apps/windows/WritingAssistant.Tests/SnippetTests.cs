@@ -13,6 +13,35 @@ public sealed class SnippetTests
     private static readonly DateOnly Date = new(2026, 11, 27);
 
     [TestMethod]
+    public void SharedCatalogRejectsAmbiguousOrMissingEntriesWithinEachGroup()
+    {
+        var item = new Snippet(Guid.NewGuid(), "Greeting", "hello", "Hi", 1);
+        var group = new SnippetGroup("team", true, [item]);
+        var valid = new SnippetCatalog("writer", [group, group with { Id = "other" }]);
+        Assert.AreSame(valid, SnippetLibrary.ValidateCatalog("writer", valid));
+        foreach (var groups in new SnippetGroup[][]
+        {
+            [null!], [group, group with { CanEdit = false }],
+            [group with { Snippets = [null!] }],
+            [group with { Snippets = [item, item with { Keyword = "another" }] }],
+            [group with { Snippets = [item, item with { Id = Guid.NewGuid(), Keyword = "HELLO" }] }],
+        })
+            Assert.ThrowsExactly<InvalidDataException>(() =>
+                SnippetLibrary.ValidateCatalog("writer", valid with { Groups = groups }));
+    }
+
+    [TestMethod]
+    public void SharedSaveConfirmsOnlyTheSubmittedContentAndNextVersion()
+    {
+        var draft = new Snippet(Guid.NewGuid(), "Greeting", "hello", "Hi", 4);
+        var saved = draft with { Version = 5 };
+        Assert.AreSame(saved, SnippetLibrary.ConfirmPublication(draft, saved));
+        foreach (var invalid in new[] { draft, saved with { Version = 6 }, saved with { Id = Guid.NewGuid() },
+            saved with { Template = "Other text" }, saved with { Keyword = "other" } })
+            Assert.ThrowsExactly<InvalidDataException>(() => SnippetLibrary.ConfirmPublication(draft, invalid));
+    }
+
+    [TestMethod]
     public void TemplateKeepsEscapesAndFormatsDateForTheSelectedLocale()
     {
         var template = SnippetTemplate.Parse(@"Hi {{name}} ({{name}}), use \{{literal}} or C:\notes on {{date}}. {{response|Yes\|maybe|No}} \\");

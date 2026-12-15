@@ -28,6 +28,25 @@ powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath "$
 
 This test copy doubles selected explicit font sizes in the launcher and Chat, including the search field. The build redirects the compiler to temporary copies of three source files. It leaves the Release output and machine settings alone. Keep this diagnostic separate from Windows text scaling and screen-reader tests.
 
+### Offline shared snippet and Chat permission checks
+
+Build the regular Release app first. Use new output directories for the disposable test builds. Keep them out of release packages.
+
+```powershell
+./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario SharedSnippets -OutputDirectory ./evidence/build/winui-snips
+./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario RestrictedChat -OutputDirectory ./evidence/build/winui-rchat
+foreach ($theme in 'Light','Dark') {
+    powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath ./evidence/build/winui-snips/bin/WritingAssistant.exe -CheckSharedSnippets -Theme $theme
+    if ($LASTEXITCODE) { throw "Shared snippets failed in $theme" }
+    powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath ./evidence/build/winui-rchat/bin/WritingAssistant.exe -CheckRestrictedChat -Theme $theme
+    if ($LASTEXITCODE) { throw "Restricted Chat failed in $theme" }
+}
+```
+
+SharedSnippets replaces the catalog and publish calls with an in-memory group and disables the periodic timer. Save triggers a refresh. The probe checks conflict handling, retention of unsaved text during a simulated outage, keyboard focus after retry, a successful save against the latest version and a downgrade to read-only access.
+
+RestrictedChat changes permissions during preflight and rejects any unexpected send in the local test provider. It checks prompt-only access, blocked passage commands, account denial, prompt retention, attachment removal and restoration of the attachment control. Real account policies and hosted sync require separate verification.
+
 ### Optional clipboard failure and retry checks
 
 The correction fixture supplies two synthetic versions to the draft preview. It also simulates a masked response. Build it in a fresh directory after the standard Release build.

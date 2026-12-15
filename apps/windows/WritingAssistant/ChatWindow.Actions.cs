@@ -100,6 +100,12 @@ internal sealed partial class ChatWindow
 
     private void ShowCommands(string query)
     {
+        if (access is { ChatAttachments: false })
+        {
+            CloseCommands();
+            ShowAttachmentHint();
+            return;
+        }
         commandChoices.Clear();
         commandList.Children.Clear();
         foreach (var action in WritingActions.Where(action => action.Command.StartsWith(query, StringComparison.OrdinalIgnoreCase) ||

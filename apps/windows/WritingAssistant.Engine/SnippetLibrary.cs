@@ -58,24 +58,42 @@ public sealed class SnippetLibrary(string directory)
     public async Task<SnippetCatalog> ReadShared(PreferenceAccount account, string key, CancellationToken cancellationToken)
     {
         var catalog = await ReadResponse<SnippetCatalog>(account, key, HttpMethod.Get, "", null, cancellationToken).ConfigureAwait(false);
-        if (catalog.Account != account.Id || catalog.Groups is null)
+        return ValidateCatalog(account.Id, catalog);
+    }
+
+    internal static SnippetCatalog ValidateCatalog(string accountId, SnippetCatalog catalog)
+    {
+        if (catalog.Account != accountId || catalog.Groups is null)
             throw new InvalidDataException("The service returned a different account.");
+        var groups = new HashSet<string>(StringComparer.Ordinal);
         foreach (var group in catalog.Groups)
         {
-            if (!PreferenceAccount.ValidId(group.Id) || group.Snippets is null)
+            if (group is null || !PreferenceAccount.ValidId(group.Id) || !groups.Add(group.Id) ||
+                group.Snippets is null or { Length: > SnippetCollection.Capacity })
                 throw new InvalidDataException("The service returned an invalid group.");
+            var ids = new HashSet<Guid>();
+            var keywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var snippet in group.Snippets)
+            {
+                if (snippet is null || !ids.Add(snippet.Id) || !keywords.Add(snippet.Keyword))
+                    throw new InvalidDataException("The service returned an invalid snippet collection.");
                 snippet.Validate();
+            }
         }
         return catalog;
     }
 
-    public Task<Snippet> Publish(PreferenceAccount account, string key, string group, Snippet snippet, CancellationToken cancellationToken)
+    public async Task<Snippet> Publish(PreferenceAccount account, string key, string group, Snippet snippet, CancellationToken cancellationToken)
     {
         snippet.Validate();
-        return ReadResponse<Snippet>(account, key, HttpMethod.Put, GroupPath(group) + $"/{snippet.Id}",
-            JsonContent.Create(snippet, options: PreferenceFiles.Json), cancellationToken);
+        var published = await ReadResponse<Snippet>(account, key, HttpMethod.Put, GroupPath(group) + $"/{snippet.Id}",
+            JsonContent.Create(snippet, options: PreferenceFiles.Json), cancellationToken).ConfigureAwait(false);
+        return ConfirmPublication(snippet, published);
     }
+
+    internal static Snippet ConfirmPublication(Snippet draft, Snippet published) =>
+        draft.Version < int.MaxValue && published == (draft with { Version = draft.Version + 1 })
+            ? published : throw new InvalidDataException("The service did not confirm your exact changes. Check the shared collection.");
 
     public Task<SnippetImportResult> ImportShared(PreferenceAccount account, string key, string group, SnippetImport import,
         CancellationToken cancellationToken)

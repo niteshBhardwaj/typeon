@@ -42,6 +42,8 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
     private readonly Button commit = new() { IsEnabled = false };
     private readonly Button create = new() { Content = "New snippet" };
     private readonly Button edit = new() { Content = "Edit selected" };
+    private readonly Button save;
+    private readonly Button retryCollection = new() { Content = "Retry connection", Visibility = Visibility.Collapsed };
     private readonly TextBox name = new() { Header = "Name", MaxLength = 80 };
     private readonly TextBox keyword = new() { Header = "Keyword", MaxLength = 32 };
     private readonly TextBox template = new() { Header = "Template", MaxLength = 2048, AcceptsReturn = true, MinHeight = 76,
@@ -92,6 +94,8 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         var close = new Button { Content = "Close" };
         close.Click += (_, _) => Dismiss();
         AutomationProperties.SetAutomationId(search, "SnippetSearch");
+        AutomationProperties.SetAutomationId(collection, "SnippetCollection");
+        AutomationProperties.SetAutomationId(retryCollection, "RetrySnippetCollection");
         AutomationProperties.SetAutomationId(emptyResults, "SnippetEmpty");
         AutomationProperties.SetLiveSetting(emptyResults, AutomationLiveSetting.Polite);
         AutomationProperties.SetAutomationId(create, "NewSnippet");
@@ -106,7 +110,7 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         commit.Content = insertion is null ? "Copy snippet" : "Insert snippet";
         AutomationProperties.SetAutomationId(commit, insertion is null ? "CopySnippet" : "InsertSnippet");
         browse.Children.Add(WorkspaceLayout.Actions(commit, close));
-        var save = new Button { Content = "Save snippet", Style = WorkspaceLayout.Style("PagePrimaryButtonStyle") };
+        save = new Button { Content = "Save snippet", Style = WorkspaceLayout.Style("PagePrimaryButtonStyle") };
         var cancel = new Button { Content = "Cancel editing" };
         AutomationProperties.SetAutomationId(cancel, "CancelSnippet");
         AutomationProperties.SetAutomationId(name, "SnippetName");
@@ -120,7 +124,7 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         editor.Children.Add(template);
         editor.Children.Add(new TextBlock { Text = "Fields: {{name}}, {{choice|First|Second}}, {{date}}. Use a backslash to escape a brace, pipe or backslash.",
             TextWrapping = TextWrapping.Wrap });
-        editor.Children.Add(WorkspaceLayout.Actions(save, cancel));
+        editor.Children.Add(WorkspaceLayout.Actions(save, retryCollection, cancel));
         editor.Visibility = Visibility.Collapsed;
 
         collection.SelectionChanged += (_, _) =>
@@ -141,7 +145,14 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         create.Click += (_, _) => StartEdit(null);
         edit.Click += (_, _) => StartEdit(selected);
         save.Click += async (_, _) => await Save();
-        cancel.Click += (_, _) => EndEdit();
+        retryCollection.Click += async (_, _) => await RefreshGroups();
+        cancel.Click += (_, _) =>
+        {
+            bool disconnected = retryCollection.Visibility == Visibility.Visible;
+            EndEdit();
+            if (disconnected) SetGroups([]);
+            status.Text = "";
+        };
         commit.Click += async (_, _) => await Commit();
         root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(HandleKey), true);
         refreshTimer = DispatcherQueue.CreateTimer();
@@ -216,8 +227,11 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         collection.ItemsSource = new[] { "Personal · on this device" }.Concat(groups.Select(item => item.Id)).ToArray();
         collection.SelectedIndex = current is not null && stillMember ? Array.FindIndex(groups, item => item.Id == current) + 1 : 0;
         changingCollection = false;
-        if (!stillMember || !CanEdit && editor.Visibility == Visibility.Visible)
+        if (editor.Visibility == Visibility.Visible && (!stillMember || !CanEdit))
+        {
             EndEdit();
+            status.Text = "You no longer have permission to edit this collection.";
+        }
         if (!stillMember || !CanEdit)
             ClearImportReport();
         UpdateResults();
@@ -254,12 +268,36 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         {
             var catalog = await library.ReadShared(account, readKey(account), lifetime.Token);
             if (!closed && version == sharedRefreshVersion)
+            {
                 SetGroups(catalog.Groups);
+                if (editor.Visibility == Visibility.Visible && GroupId is { } id)
+                {
+                    bool recovered = retryCollection.Visibility == Visibility.Visible;
+                    bool restoreFocus = retryCollection.FocusState != FocusState.Unfocused;
+                    retryCollection.Visibility = Visibility.Collapsed;
+                    save.IsEnabled = editing is null || groups.Any(group => group.Id == id && group.Snippets.Contains(editing));
+                    if (!save.IsEnabled)
+                        status.Text = "This snippet changed or was removed. Copy your edits, then cancel and reopen the collection.";
+                    else if (recovered)
+                        status.Text = "Reconnected. Review your edits before saving.";
+                    if (restoreFocus)
+                        template.Focus(FocusState.Programmatic);
+                }
+            }
         }
         catch (Exception error) when (IsLibraryError(error))
         {
             if (!closed && version == sharedRefreshVersion)
             {
+                if (GroupId is not null && editor.Visibility == Visibility.Visible &&
+                    error is OperationCanceledException or HttpRequestException
+                    { StatusCode: null or System.Net.HttpStatusCode.RequestTimeout or System.Net.HttpStatusCode.TooManyRequests or >= System.Net.HttpStatusCode.InternalServerError })
+                {
+                    save.IsEnabled = false;
+                    retryCollection.Visibility = Visibility.Visible;
+                    status.Text = "Cannot reach the shared collection. Your edits are still here. Reconnect before saving.";
+                    return;
+                }
                 SetGroups([]);
                 status.Text = "Shared snippets are unavailable. Personal snippets are available on this device.";
             }
@@ -357,6 +395,8 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
     private void EndEdit()
     {
         bool wasEditing = editor.Visibility == Visibility.Visible;
+        retryCollection.Visibility = Visibility.Collapsed;
+        save.IsEnabled = true;
         editing = null;
         name.Text = keyword.Text = template.Text = "";
         editor.Visibility = Visibility.Collapsed;
@@ -368,7 +408,7 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
 
     private async Task Save()
     {
-        if (working || !CanEdit)
+        if (working || !CanEdit || !save.IsEnabled || editor.Visibility != Visibility.Visible)
             return;
         var draft = new Snippet(editing?.Id ?? Guid.NewGuid(), name.Text.Trim(), keyword.Text.Trim(), template.Text, editing?.Version ?? 0);
         SetWorking(true);
