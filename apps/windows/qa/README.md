@@ -47,6 +47,21 @@ SharedSnippets replaces the catalog and publish calls with an in-memory group an
 
 RestrictedChat changes permissions during preflight and rejects any unexpected send in the local test provider. It checks prompt-only access, blocked passage commands, account denial, prompt retention, attachment removal and restoration of the attachment control. Real account policies and hosted sync require separate verification.
 
+### Custom selection prompts
+
+Build the Release app and test editor first. Close other TypeOn instances and leave the mouse and keyboard idle during these tests. Use fresh output directories.
+
+```powershell
+powershell.exe -NoProfile -File apps/windows/qa/Test-InlineReview.ps1 -OutputDirectory ./evidence/build/custom-offline -CheckOfflineCustom
+./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario CustomSelection -OutputDirectory ./evidence/build/winui-custom
+foreach ($theme in 'Light','Dark') {
+    powershell.exe -NoProfile -File apps/windows/qa/Test-InlineReview.ps1 -CustomFixture ./evidence/build/winui-custom/bin/WritingAssistant.exe -OutputDirectory "./evidence/build/custom-$theme" -Theme $theme
+    if ($LASTEXITCODE) { throw "Custom selection failed in $theme" }
+}
+```
+
+The standard disconnected run opens a custom tab under More and checks the connection prompt. The disposable build replaces the selection provider with a local substitute. It verifies the selected passage and saved instruction, streams partial text and deliberately returns after cancellation. The probe switches prompts, waits for late results and checks that only the newest result can be accepted. It checks one Undo and isolation of a second draft. Keep this fixture out of release packages. Live account and model behavior require separate verification.
+
 ### Optional clipboard failure and retry checks
 
 The correction fixture supplies two synthetic versions to the draft preview. It also simulates a masked response. Build it in a fresh directory after the standard Release build.

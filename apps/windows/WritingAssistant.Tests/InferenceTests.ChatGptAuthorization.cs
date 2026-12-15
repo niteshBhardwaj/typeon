@@ -238,7 +238,9 @@ public sealed partial class InferenceTests
                 selectionOptions with { TargetLocale = "fr" }, policy, stop.Token);
             Assert.AreEqual($"\t- {french}\r\n\r\n  2. {secondFrench}\n", selectedTranslation.WholeSelection);
             var customOptions = selectionOptions with { Style = RewriteStyle.Custom, Instruction = customPrompt };
-            var selectedCustom = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"], customOptions, policy, stop.Token);
+            drafts.Clear();
+            var selectedCustom = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"], customOptions, policy, stop.Token, drafts.Add);
+            CollectionAssert.AreEqual(new[] { "\t- Mira liv" }, drafts);
             Assert.AreEqual(selectedImprove.WholeSelection, selectedCustom.WholeSelection);
             Assert.AreEqual(1, customSelectionRequests);
             Assert.AreEqual(4, selectionRequests);

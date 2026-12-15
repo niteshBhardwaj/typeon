@@ -1,6 +1,8 @@
 param([Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$CheckCorner,
     [switch]$CheckCopy,
+    [string]$CustomFixture,
+    [switch]$CheckOfflineCustom,
     [ValidateSet('System','Dark','Light')][string]$Theme = 'System')
 
 # Windows PowerShell 5.1. Drive only a disposable TypeOn instance and its native test editor.
@@ -16,6 +18,23 @@ if (Get-Process WritingAssistant,WritingAssistant.TestEditor -ErrorAction Silent
 $folder = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
 $trace = Join-Path $folder 'focus.tsv'
 $profilePath = (New-Item -ItemType Directory -Path (Join-Path $folder 'profile')).FullName
+$appPath = "$root/WritingAssistant/$runtime/WritingAssistant.exe"
+if ($CustomFixture -and $CheckOfflineCustom) { throw 'Run the offline and simulated provider scenarios separately.' }
+if ($CustomFixture) {
+    $appPath = (Resolve-Path -LiteralPath $CustomFixture).Path
+    $patched = Join-Path (Split-Path (Split-Path $appPath)) 'MainWindow.SelectionTools.cs'
+    if (!(Test-Path -LiteralPath $patched) -or !(Select-String -LiteralPath $patched -SimpleMatch 'Local custom fixture' -Quiet)) {
+        throw 'Use the disposable CustomSelection build.'
+    }
+    @(
+        @{ action=6; name='Slow edit'; prompt='Delayed request.' }
+        @{ action=6; name='Plain language'; prompt='Use short sentences.' }
+    ) | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
+} elseif ($CheckOfflineCustom) {
+    $tabs = @(5,0,1,2,3,4 | ForEach-Object { @{ action=$_; name='Built-in' } })
+    $tabs += @{ action=6; name='Plain language'; prompt='Use short sentences.' }
+    $tabs | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
+}
 @{ mode = $Theme } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'appearance.json') -Encoding ascii
 $options = @('--qa-test-editor-only', ('"--preferences-dir=' + $folder + '\profile"'),
     ('"--exclusions-file=' + $folder + '\exclusions.json"'), ('"--focus-trace=' + $trace + '"'))
@@ -24,7 +43,7 @@ $dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $cursor = New-Object InlineProbe+Point
 $restore = [InlineProbe]::GetCursorPos([ref]$cursor)
 try {
-    $assistant = Start-Process -FilePath "$root/WritingAssistant/$runtime/WritingAssistant.exe" -WindowStyle Hidden -ArgumentList $options -PassThru
+    $assistant = Start-Process -FilePath $appPath -WindowStyle Hidden -ArgumentList $options -PassThru
     Start-Sleep -Seconds 2
     $fixture = Start-Process -FilePath "$root/WritingAssistant.TestEditor/$runtime/WritingAssistant.TestEditor.exe" -ArgumentList '--review-fixture' -PassThru
     $field = Wait-InlineResult 'Draft A' { Find-OwnedElement $fixture 'Draft A' }
@@ -45,6 +64,7 @@ try {
     foreach ($original in $cases.Keys) {
         $replacement = $cases[$original]
         $paint = Wait-InlineResult 'three underlines on the current draft' {
+            if (!(Test-Path -LiteralPath $trace)) { return $false }
             $lines = Get-Content -LiteralPath $trace
             $analysis = $lines -match "\tAnalysisPublished\t.*\t$offsets\t" | Select-Object -Last 1
             if ($analysis) {
@@ -96,6 +116,42 @@ try {
     }
     $start = $text.IndexOf('I am', [StringComparison]::Ordinal)
     $improved = 'I am trying to fix the app to go.'
+    if ($CustomFixture) {
+        [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $start, $text.Length)
+        Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+        function Invoke-CustomTab([string]$label) {
+            $tab = Wait-InlineResult $label { Find-OwnedElement $assistant $label }
+            if ($tab.Current.HelpText -cne "Send this selection and the $label instructions to ChatGPT for a preview.") {
+                throw "Missing custom tab destination for $label."
+            }
+            Invoke-TestButton $tab
+        }
+        foreach ($attempt in 1..2) {
+            Invoke-CustomTab 'Slow edit'
+            Wait-InlineResult 'streamed custom preview' {
+                @(Get-Content -LiteralPath $trace | Where-Object { $_ -match '\tSelectionCustomFirstText\t' }).Count -ge $attempt
+            } | Out-Null
+            if ((Find-OwnedElement $assistant 'Accept') -or (Find-OwnedElement $assistant 'Copy')) {
+                throw 'Partial reply exposed an edit action.'
+            }
+            if ($attempt -eq 1) {
+                Invoke-TestButton (Wait-InlineResult 'Cancel' { Find-OwnedElement $assistant 'Cancel' })
+                Wait-InlineResult 'cancelled status' { Find-OwnedElement $assistant 'Request cancelled.' -TextBlock } | Out-Null
+            }
+        }
+        Invoke-CustomTab 'Plain language'
+        Wait-InlineResult 'new custom result' { Find-OwnedElement $assistant 'Accept' } | Out-Null
+        Start-Sleep -Milliseconds 2450
+        $preview = Wait-InlineResult 'completed preview' { Find-OwnedElement $assistant 'Suggested text' -Edit }
+        if ($preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $improved -or
+            $value.Current.Value -cne $text) { throw 'Stale custom reply or unsolicited edit.' }
+        Invoke-TestButton (Wait-InlineResult 'accept custom result' { Find-OwnedElement $assistant 'Accept' })
+        Wait-InlineResult 'custom selection only' { $value.Current.Value -ceq ($text.Substring(0, $start) + $improved) } | Out-Null
+        [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
+        if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Custom Undo or isolation failed.' }
+        Write-Output "Passed $Theme custom instructions, streaming, cancellation, late replies, acceptance and one Undo."
+        return
+    }
     $actions = [ordered]@{
         Improve = $improved
         Proofread = 'I am trying to fix the app in order to go.'
@@ -119,6 +175,17 @@ try {
         }
         if ($action -eq 'Improve') {
             Wait-InlineResult 'available tone presets' { Find-OwnedElement $assistant 'Diplomatic' } | Out-Null
+            if ($CheckOfflineCustom) {
+                Invoke-TestButton (Wait-InlineResult 'More actions' { Find-OwnedElement $assistant 'More' })
+                $custom = Wait-InlineResult 'custom action' { Find-OwnedElement $assistant 'Plain language' }
+                if ($custom.Current.HelpText -cne 'Connect ChatGPT to use this custom tab.') { throw 'Missing connection guidance.' }
+                Invoke-TestButton $custom
+                Wait-InlineResult 'custom connection prompt' { Find-OwnedElement $assistant 'Connect ChatGPT' } | Out-Null
+                if ((Find-OwnedElement $assistant 'Accept') -or (Find-OwnedElement $assistant 'Copy') -or $value.Current.Value -cne $text) {
+                    throw 'Disconnected custom action exposed an edit or changed text.'
+                }
+                Write-Output 'Passed disconnected custom action under More.'
+            }
             Invoke-TestButton (Wait-InlineResult 'translation tab' { Find-OwnedElement $assistant 'Translate' })
             Wait-InlineResult 'offline translation prompt' { Find-OwnedElement $assistant 'Connect ChatGPT' } | Out-Null
             if ((Find-OwnedElement $assistant 'Accept') -or $value.Current.Value -cne $text) {

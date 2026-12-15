@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','Correction','SharedSnippets','RestrictedChat')][string]$Scenario)
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','Correction','SharedSnippets','RestrictedChat','CustomSelection')][string]$Scenario)
 
 # Build a disposable WinUI test fixture. Do not install or ship its output.
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,34 @@ foreach ($file in 'TypeOn.Preferences.dll','WritingAssistant.Badge.dll','Writing
     Copy-Item -LiteralPath "$src/$file" -Destination "$folder/obj/ref"
 }
 
-if ($Scenario -eq 'RestrictedChat') {
+if ($Scenario -eq 'CustomSelection') {
+    $replace = 'MainWindow.SelectionTools.cs'
+    $source = [IO.File]::ReadAllText("$code/$replace")
+    $start = $source.IndexOf('if (clientId is not null)', $source.IndexOf('async Task<WritingPreview> Generate'))
+    $end = $source.IndexOf('return WritingPreview.Failed("chatgpt_sign_in");', $start)
+    if ($start -lt 0 -or $end -le $start) { throw 'Missing custom preview fixture boundaries.' }
+    $local = @'
+            if (action == SelectionAction.Custom && options.Style == RewriteStyle.Custom &&
+                source.Passage == "I am try to fix teh app in order to go.")
+            {
+                bool slow = options.Instruction == "Delayed request.";
+                if (!slow && options.Instruction != "Use short sentences.")
+                    return WritingPreview.Failed("invalid_request");
+                reportDraft?.Invoke("I am trying");
+                // Simulate a provider that does not stop delivery after cancellation.
+                await Task.Delay(slow ? 2200 : 200);
+                reportDraft?.Invoke(slow ? "Late text" : "I am trying to fix");
+                string result = slow ? "Late reply." : "I am trying to fix the app to go.";
+                return new([new(1, source.Passage, prefs.Locale, [result])], result) { Model = "Local custom fixture" };
+            }
+'@
+    $source = $source.Substring(0,$start) + $local + [Environment]::NewLine + $source.Substring($end)
+    $source = $source.Replace('new(source, clientId is not null, Permitted, Generate,', 'new(source, true, Permitted, Generate,')
+    if ($source.Contains('chatGpt.PreviewSelection(') -or !$source.Contains('new(source, true, Permitted, Generate,')) {
+        throw 'Unexpected selection provider in custom fixture.'
+    }
+    [IO.File]::WriteAllText("$folder/$replace", $source)
+} elseif ($Scenario -eq 'RestrictedChat') {
     $replace = 'ChatWindow.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")
     $local = @'

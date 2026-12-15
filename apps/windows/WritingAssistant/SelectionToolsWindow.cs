@@ -181,8 +181,6 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             var tab = tabs[i];
             var button = tab.Action == SelectionAction.Custom ?
                 MakeButton(tab.Name, async () => await SelectTab(tab)) : actionButtons[tab.Action];
-            if (tab.Action == SelectionAction.Custom)
-                ToolTipService.SetToolTip(button, tab.Name);
             (i < SelectionTabs.VisibleCount ? actions : extras).Children.Add(button);
             tabButtons.Add(tab, button);
         }
@@ -271,7 +269,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 "Select a tab to preview a rewrite with ChatGPT.");
     }
     private bool StreamingAction => context?.UsesChatGpt == true &&
-        selectedAction is SelectionAction.Improve or SelectionAction.Rephrase or SelectionAction.Translate;
+        selectedAction is SelectionAction.Improve or SelectionAction.Rephrase or SelectionAction.Translate or SelectionAction.Custom;
 
     internal void UpdateAnchor(WritingSelectionAnchor? next, bool toneEnabled = false)
     {
@@ -366,13 +364,17 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         expanded = true;
         // A tab can start a request on the first click. Describe its actual
         // destination before the user chooses it, including on keyboard focus.
-        foreach (var (action, button) in actionButtons)
+        foreach (var (tab, button) in tabButtons)
         {
-            if (!LocalWriting.Supports(action))
+            var action = tab.Action;
+            if (!LocalWriting.Supports(action) && action != SelectionAction.Custom)
                 continue;
             string hint = context switch
             {
                 null => "Select editable text to use writing tools.",
+                { UsesChatGpt: true } when action == SelectionAction.Custom =>
+                    $"Send this selection and the {tab.Name} instructions to ChatGPT for a preview.",
+                _ when action == SelectionAction.Custom => "Connect ChatGPT to use this custom tab.",
                 { UsesChatGpt: true } => "Send this selection to ChatGPT for a preview.",
                 _ when action == SelectionAction.Shorten => "Preview shorter wording on this device.",
                 _ when action == SelectionAction.Proofread => "Check spelling, grammar and punctuation on this device.",
@@ -411,7 +413,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         StopRequest();
         using var run = new CancellationTokenSource();
         request = run;
-        var action = selectedAction;
+        var tab = selectedTab;
+        var action = tab.Action;
         var style = action switch
         {
             SelectionAction.Rephrase => RewriteStyle.Rephrase,
@@ -438,7 +441,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             }
 
             active.Trace($"Selection{action}Requested");
-            var result = await active.Generate(action, new(style, selectedTab.Prompt, null, target, "") { Tone = tone },
+            var result = await active.Generate(action, new(style, tab.Prompt, null, target, "") { Tone = tone },
                 progress is null ? null : progress.Report, run.Token);
             if (!IsCurrent())
                 return;
@@ -470,16 +473,22 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             if (ReferenceEquals(request, run))
             {
                 request = null;
-                LayoutCard();
-                if (completed is not null)
+                if (!active.Permitted())
+                    Dismiss();
+                else
                 {
-                    preview.UpdateLayout();
-                    active.Trace(completed);
+                    LayoutCard();
+                    if (completed is not null)
+                    {
+                        preview.UpdateLayout();
+                        active.Trace(completed);
+                    }
                 }
             }
         }
 
-        bool IsCurrent() => ReferenceEquals(request, run) && ReferenceEquals(context, active) && active.Permitted();
+        bool IsCurrent() => ReferenceEquals(request, run) && ReferenceEquals(context, active) &&
+            selectedTab == tab && active.Permitted();
 
         void ShowDraft(string text)
         {

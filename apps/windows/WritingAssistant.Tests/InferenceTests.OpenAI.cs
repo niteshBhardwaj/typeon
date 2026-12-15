@@ -264,11 +264,13 @@ public sealed partial class InferenceTests
     }
 
     [TestMethod]
-    public async Task SelectionDraftCannotBecomeTheReplacementWhenFinalValidationFails()
+    [DataRow(RewriteStyle.Improve, null)]
+    [DataRow(RewriteStyle.Custom, "Use short sentences.")]
+    public async Task SelectionDraftCannotBecomeTheReplacementWhenFinalValidationFails(RewriteStyle style, string? instruction)
     {
         var drafts = new List<string>();
         var result = await SelectionWriting.Preview("Please send 12 kits to Mira.", 4, "en-US", [],
-            new(RewriteStyle.Improve, null, null, null, ""), (_, _, delta, _) =>
+            new(style, instruction, null, null, ""), (_, _, delta, _) =>
             {
                 delta!("""{"paragraphs":[{"number":1,"text":"Send 1""");
                 return Task.FromResult<(string?, string?)>((
