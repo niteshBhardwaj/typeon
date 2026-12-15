@@ -44,6 +44,7 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
     private WorkspaceJob[] renderedJobs = [];
     private bool importing;
     private bool saving;
+    private int refreshPending;
     private bool updating;
     private bool closed;
     private readonly Dictionary<WritingAgent, WritingAgentWindow> writingAgentsOpen = new();
@@ -62,6 +63,7 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
         page.Children.Add(body);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(taskStatus, AutomationLiveSetting.Polite);
+        AutomationProperties.SetAutomationId(taskStatus, "WorkspaceTaskStatus");
         AutomationProperties.SetName(attachments, "Attachments");
         var chat = new Button { Content = "Open chat" };
         chat.Click += (_, _) => openChat();
@@ -347,8 +349,25 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
         }
     }
 
-    private void RefreshFromWorker() => DispatcherQueue.TryEnqueue(() => { if (!closed) Refresh(); });
-    private void ShowWorkerFailure(string error) => DispatcherQueue.TryEnqueue(() => { if (!closed) status.Text = error; });
+    private void RefreshFromWorker()
+    {
+        // Multiple checkpoints can finish before the dispatcher paints. Read
+        // the latest durable snapshot once, including changes during a save.
+        if (Interlocked.Exchange(ref refreshPending, 1) != 0) return;
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            Interlocked.Exchange(ref refreshPending, 0);
+            if (!closed && !saving) Refresh();
+        }))
+            Interlocked.Exchange(ref refreshPending, 0);
+    }
+
+    private void ShowWorkerFailure(string error) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (closed) return;
+        status.Text = error;
+        RefreshButtons();
+    });
 
     private void Refresh(Guid? jobId = null, Guid? fileId = null)
     {
@@ -411,11 +430,12 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
             return;
         }
         var state = (recent.SelectedItem as WorkspaceJob)?.State;
-        add.IsEnabled = paste.IsEnabled = !importing && renderedFiles.Length < WorkspaceAttachments.CountLimit;
-        start.IsEnabled = !importing && workspace.Failure is null && (renderedFiles.Length > 0 || !string.IsNullOrWhiteSpace(notes.Text));
+        bool available = workspace.Failure is null;
+        add.IsEnabled = paste.IsEnabled = available && !importing && renderedFiles.Length < WorkspaceAttachments.CountLimit;
+        start.IsEnabled = !importing && available && (renderedFiles.Length > 0 || !string.IsNullOrWhiteSpace(notes.Text));
         remove.IsEnabled = !importing && attachments.SelectedItem is not null;
         pause.IsEnabled = state is WorkspaceJobState.Running or WorkspaceJobState.Queued;
-        resume.IsEnabled = state == WorkspaceJobState.Paused;
+        resume.IsEnabled = available && state == WorkspaceJobState.Paused;
         approve.IsEnabled = state == WorkspaceJobState.AwaitingApproval;
         cancel.IsEnabled = state is not (null or WorkspaceJobState.Completed or WorkspaceJobState.Cancelled);
         clear.IsEnabled = renderedJobs.Any(job => job.State is WorkspaceJobState.Completed or WorkspaceJobState.Cancelled);

@@ -34,7 +34,7 @@ public sealed class Workspace : IDisposable
 
     public Workspace(string directory) : this(directory, null) { }
 
-    internal Workspace(string directory, Func<WorkspaceJob, CancellationToken, Task>? checkpoint)
+    public Workspace(string directory, Func<WorkspaceJob, CancellationToken, Task>? checkpoint)
     {
         this.checkpoint = checkpoint;
         Directory.CreateDirectory(directory);
@@ -66,7 +66,8 @@ public sealed class Workspace : IDisposable
     public event Action? Changed;
     public event Action<WorkspaceJob>? ReadyForApproval;
     public event Action<string>? Failed;
-    public string? Failure { get; private set; }
+    private volatile string? failure;
+    public string? Failure => failure;
 
     // Writers replace the whole snapshot after saving. Readers, including
     // the UI thread, can keep using the last durable state during disk I/O.
@@ -221,7 +222,7 @@ public sealed class Workspace : IDisposable
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             lock (gate)
-                Failure = StorageError;
+                failure = StorageError;
             Failed?.Invoke(StorageError);
         }
     }
@@ -266,8 +267,12 @@ public sealed class Workspace : IDisposable
     private static WorkspaceState Replace(WorkspaceState current, WorkspaceJob job) =>
         current with { Jobs = current.Jobs.Select(item => item.Id == job.Id ? job : item).ToArray() };
 
-    private static void RequireEnabled(WorkspaceState current)
+    private void RequireEnabled(WorkspaceState current)
     {
+        // The worker exits on a checkpoint failure. Do not queue work that
+        // cannot run. Keep cancellation and source removal available.
+        if (failure is { } error)
+            throw new InvalidOperationException(error);
         if (!current.Enabled)
             throw new InvalidOperationException("Enable the workspace first.");
     }

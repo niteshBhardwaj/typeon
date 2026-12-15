@@ -136,6 +136,36 @@ public sealed class WorkspaceTests
     }
 
     [TestMethod]
+    public async Task FailedWorkerRejectsNewWorkUntilReopenAndPreservesThePausedCheckpoint()
+    {
+        using var directory = new TestDirectory();
+        var failed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Guid id;
+        using (var workspace = new Workspace(directory.Path, (_, _) => throw new IOException("Checkpoint unavailable")))
+        {
+            workspace.Failed += error => failed.TrySetResult(error);
+            workspace.SetEnabled(true);
+            var file = Attachment("source.md", "Second source.");
+            workspace.Add(file);
+            id = workspace.Create(WorkspaceAgent.DocumentOutline, "First source.", [file.Id]);
+            var failure = await failed.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.AreEqual(failure, workspace.Failure);
+            Assert.IsTrue(workspace.Pause(id));
+            var paused = workspace.Snapshot;
+            Assert.AreEqual(failure, Assert.ThrowsExactly<InvalidOperationException>(() => workspace.Resume(id)).Message);
+            Assert.ThrowsExactly<InvalidOperationException>(() => workspace.Create(WorkspaceAgent.DocumentOutline, "New task", []));
+            Assert.ThrowsExactly<InvalidOperationException>(() => workspace.Add(Attachment("new.md", "New attachment.")));
+            Assert.AreSame(paused, workspace.Snapshot);
+        }
+        using var reopened = new Workspace(directory.Path);
+        Assert.IsNull(reopened.Failure);
+        Assert.AreEqual(WorkspaceJobState.Paused, reopened.Snapshot.Jobs.Single().State);
+        Assert.IsTrue(reopened.Resume(id));
+        var finished = await WaitFor(reopened, WorkspaceJobState.AwaitingApproval);
+        CollectionAssert.AreEqual(new[] { "Task text", "source.md" }, finished.Findings.Select(item => item.Source).ToArray());
+    }
+
+    [TestMethod]
     public async Task PauseResumeAndAttachmentRemovalPreventWritesToInvalidatedJobs()
     {
         using var directory = new TestDirectory();

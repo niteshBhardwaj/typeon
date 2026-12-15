@@ -389,7 +389,34 @@ public static class TypeOnFilePicker {
                 $notes.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($sample)
                 $start = Find-ReviewItemByName 'Start task' 'Button'
                 $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                if ($CheckFilePickers) {
+                    Find-ReviewControl WorkspaceTaskStatus 'Running' | Out-Null
+                    $pause = Find-ReviewItemByName 'Pause task' 'Button'
+                    $pause.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                    Find-ReviewControl WorkspaceTaskStatus 'Paused' | Out-Null
+                    $record = Join-Path $profilePath 'workspaces/local/workspace.json'
+                    $paused = (Get-Content -Raw -LiteralPath $record | ConvertFrom-Json).jobs[-1]
+                    if ($paused.text -cne $sample -or $paused.state -ne 2 -or $paused.findings.Count -ne 1) {
+                        throw 'Pause did not preserve the first source of the active task.'
+                    }
+                    # Stay paused beyond the isolated worker's 3-second checkpoint delay.
+                    Start-Sleep -Milliseconds 3200
+                    $saved = (Get-Content -Raw -LiteralPath $record | ConvertFrom-Json).jobs[-1]
+                    if ($saved.id -ne $paused.id -or $saved.state -ne 2 -or $saved.findings.Count -ne 1) {
+                        throw 'The paused task continued processing.'
+                    }
+                    $resume = Find-ReviewItemByName 'Resume task' 'Button'
+                    $resume.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                }
                 $approve = Find-ReviewItemByName 'Approve result' 'Button'
+                if ($CheckFilePickers) {
+                    $finished = (Get-Content -Raw -LiteralPath $record | ConvertFrom-Json).jobs[-1]
+                    if ($finished.id -ne $paused.id -or $finished.state -ne 3 -or $finished.findings.Count -ne 2 -or
+                        $finished.findings[0].excerpt -cne $paused.findings[0].excerpt) {
+                        throw 'Resume failed to finish exactly the remaining source.'
+                    }
+                    Write-Output 'Passed Pause during processing, durable progress and Resume to approval.'
+                }
                 $result = Find-ReviewItemByName 'Task result' 'TextBox'
                 $report = $result.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
                 if ($CheckFilePickers -and !$report.Contains($sourceText)) {

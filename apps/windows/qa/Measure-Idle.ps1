@@ -3,7 +3,8 @@ param(
     [ValidateRange(5,3600)][int]$Seconds = 300,
     [switch]$Paused,
     [switch]$ExcludeEditor,
-    [switch]$ManagedMemory
+    [switch]$ManagedMemory,
+    [switch]$CollectAtEnd
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,6 +47,7 @@ if ($ExcludeEditor) {
 }
 if ($Paused) { $options += '--checking-off' }
 $launch = @{}
+if ($CollectAtEnd) { $ManagedMemory = $true }
 if ($ManagedMemory) {
     # A separate retention run deliberately triggers collections in the disposable
     # app. Never use its CPU or timing results as the normal idle measurement.
@@ -65,17 +67,25 @@ internal static class StartupHook
     {
         if (Array.IndexOf(Environment.GetCommandLineArgs(), "--qa-test-editor-only") < 0) return;
         var path = Path.Combine(Path.GetDirectoryName(typeof(StartupHook).Assembly.Location), "managed.csv");
-        File.WriteAllText(path, "TickMs,AllocatedBytes,LiveBytes,HeapBytes,FragmentedBytes,FullCollections\n");
+        File.WriteAllText(path, "TickMs,AllocatedBytes,LiveBytes,HeapBytes,FragmentedBytes,FullCollections,PrivateBefore,PrivateAfter\n");
+        int interval = int.Parse(Environment.GetEnvironmentVariable("TYPEON_QA_GC_INTERVAL_MS"));
         timer = new Timer(_ =>
         {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            long before = process.PrivateMemorySize64;
             long live = GC.GetTotalMemory(true);
+            process.Refresh();
+            long after = process.PrivateMemorySize64;
             var info = GC.GetGCMemoryInfo();
-            File.AppendAllText(path, $"{Environment.TickCount64},{GC.GetTotalAllocatedBytes(true)},{live},{info.HeapSizeBytes},{info.FragmentedBytes},{GC.CollectionCount(2)}\n");
-        }, null, 10000, 30000);
+            File.AppendAllText(path, $"{Environment.TickCount64},{GC.GetTotalAllocatedBytes(true)},{live},{info.HeapSizeBytes},{info.FragmentedBytes},{GC.CollectionCount(2)},{before},{after}\n");
+        }, null, 10000, interval);
     }
 }
 '@
-    $launch.Environment = @{ DOTNET_STARTUP_HOOKS = $probe }
+    # Start ten seconds after launch. Leave room for the last collection
+    # before the fixture ends even if the measured loop starts early.
+    $interval = if ($CollectAtEnd) { ($Seconds - 15) * 1000 } else { 30000 }
+    $launch.Environment = @{ DOTNET_STARTUP_HOOKS = $probe; TYPEON_QA_GC_INTERVAL_MS = [string]$interval }
 }
 $assistant = Start-Process -FilePath $app -WindowStyle Hidden -ArgumentList $options -PassThru @launch
 $fixture = $null
@@ -155,6 +165,7 @@ try {
         $measurements = @(Import-Csv -LiteralPath (Join-Path $folder 'managed.csv'))
         if ($measurements.Count -lt 2) { throw 'Missing managed memory samples.' }
         $report | Add-Member -NotePropertyName ForcedCollections -NotePropertyValue $true
+        $report | Add-Member -NotePropertyName CollectionIntervalMs -NotePropertyValue $interval
         $measurements | Format-Table
     }
     $samples | Export-Csv -NoTypeInformation -LiteralPath (Join-Path $folder 'resources.csv')

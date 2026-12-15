@@ -25,12 +25,19 @@ public sealed partial class MainWindow
                 WorkspaceStatus.Text = "Your work policy disables workspace agents.";
             return false;
         }
+        if (workspace is { Failure: not null } && workspaceWindow is null)
+            StopWorkspace();
         if (workspace is not null)
             return true;
         try
         {
             var queue = DispatcherQueue;
-            var opened = new Workspace(WorkspaceDirectory());
+            // Only the isolated draft fixture needs time to exercise Pause
+            // between the two local sources. Normal jobs have no delay.
+            var opened = new Workspace(WorkspaceDirectory(), draftOnlyForQa
+                ? static (job, token) => job is { State: WorkspaceJobState.Running, Findings.Length: 1 }
+                    ? Task.Delay(TimeSpan.FromSeconds(3), token) : Task.CompletedTask
+                : null);
             workspace = opened;
             opened.ReadyForApproval += job => queue.TryEnqueue(() =>
             {
