@@ -8,7 +8,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TypeOn.Preferences;
 using TypeOn.Snippets;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
@@ -105,6 +104,7 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         browse.Children.Add(fields);
         browse.Children.Add(preview);
         commit.Content = insertion is null ? "Copy snippet" : "Insert snippet";
+        AutomationProperties.SetAutomationId(commit, insertion is null ? "CopySnippet" : "InsertSnippet");
         browse.Children.Add(WorkspaceLayout.Actions(commit, close));
         var save = new Button { Content = "Save snippet", Style = WorkspaceLayout.Style("PagePrimaryButtonStyle") };
         var cancel = new Button { Content = "Cancel editing" };
@@ -432,11 +432,8 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
             }
             if (insertion is null)
             {
-                var copy = new DataPackage();
-                copy.SetText(text);
-                Clipboard.SetContent(copy);
-                Clipboard.Flush();
-                status.Text = "Snippet copied.";
+                status.Text = WritingClipboard.TryCopy(text)
+                    ? "Snippet copied." : "The clipboard is unavailable. Try again.";
                 return;
             }
             if (!canInsert() || !NativeEditHost.TryRestore(insertion.Snapshot, SurfaceHandle))

@@ -28,6 +28,12 @@ powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath "$
 
 This test copy doubles selected explicit font sizes in the launcher and Chat, including the search field. The build redirects the compiler to temporary copies of three source files. It leaves the Release output and machine settings alone. Keep this diagnostic separate from Windows text scaling and screen-reader tests.
 
+### Optional clipboard failure and retry checks
+
+Add `-CheckCopy` to a `Test-DraftReview.ps1` run with `-CheckChat` or `-CheckGuided` on the corresponding disposable build. On a regular Release build, `-CheckCopy` enables navigation and checks the saved test snippet. Without this switch, these tests leave the clipboard alone.
+
+This option temporarily replaces the Windows clipboard with synthetic text. Prefer an empty clipboard and avoid copying anything during the run. The snippet may appear in clipboard history. The probe holds a lock during the first Copy, checks the error message, releases the lock and verifies the exact text after retry. It snapshots supported text formats and Chromium source metadata in memory only, refuses unsupported formats and verifies restored bytes. If the clipboard no longer contains the expected test phrase, the probe leaves it alone and fails. An interrupted run may leave the test phrase on the clipboard.
+
 ### Offline Guided Writing checks
 
 After the normal Release build, create a disposable copy in a new directory. This copy replaces the provider in the tool launch code. It uses synthetic text and does not need a signed-in account.

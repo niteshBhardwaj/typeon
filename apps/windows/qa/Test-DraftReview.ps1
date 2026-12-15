@@ -4,6 +4,7 @@ param([Parameter(Mandatory)][string]$AppPath,
     [switch]$CheckContrast,
     [switch]$CheckChat,
     [switch]$CheckGuided,
+    [switch]$CheckCopy,
     [switch]$CheckFilePickers,
     [switch]$CheckWorkspaceRecovery,
     [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System')
@@ -12,6 +13,7 @@ param([Parameter(Mandatory)][string]$AppPath,
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 if ($CheckFilePickers -or $CheckWorkspaceRecovery -or $CheckContrast) { $CheckNavigation = $true }
+if ($CheckCopy -and !$CheckChat -and !$CheckGuided) { $CheckNavigation = $true }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $testDir = Join-Path ([IO.Path]::GetTempPath()) ("TypeOn-review-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDir | Out-Null
@@ -72,6 +74,9 @@ try {
             $result = (Find-ReviewControl GuidedResult).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
             if (!$result.Current.IsReadOnly -or $result.Current.Value -cne 'Fresh / Second') { throw 'Unexpected guided response.' }
             Assert-AccessibleControl GuidedCopy 'Copy response'
+            if ($CheckCopy) {
+                & "$PSScriptRoot/Test-ResponseCopy.ps1" GuidedCopy GuidedStatus 'Fresh / Second' 'TypeOn couldn'
+            }
             $criteria.SetValue('Third')
             Assert-NoGuidedResponse
             foreach ($case in 'Timeout','Empty','Revoke') {
@@ -118,6 +123,9 @@ try {
         $first = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'ChatCopy1')
         if ($desk.FindFirst([Windows.Automation.TreeScope]::Descendants, $first)) { throw 'First response still present.' }
         Assert-AccessibleControl ChatCopy2 'Copy response 2'
+        if ($CheckCopy) {
+            & "$PSScriptRoot/Test-ResponseCopy.ps1" ChatCopy14 ChatStatus 'Offline reply' 'The clipboard is unavailable.'
+        }
         Invoke-ReviewControl ChatReset
         Assert-AccessibleControl ChatPrompt 'Chat message' -Focused
         Find-ReviewControl ChatAction_feedback | Out-Null
@@ -447,6 +455,9 @@ public static class TypeOnFilePicker {
             if ($keyword -ceq 'qa-note') {
                 Find-ReviewControl SnippetStatus 'Snippet saved.' | Out-Null
                 Assert-AccessibleControl SnippetSearch 'Find by name or keyword' -Focused
+                if ($CheckCopy) {
+                    & "$PSScriptRoot/Test-ResponseCopy.ps1" CopySnippet SnippetStatus 'Follow up qa-note.' 'The clipboard is unavailable.' 'Snippet copied.'
+                }
             } else {
                 Find-ReviewControl SnippetStatus 'Use a unique keyword' | Out-Null
                 $draftValue = (Find-ReviewControl SnippetTemplate).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)

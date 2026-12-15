@@ -553,15 +553,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     {
         if (context is not { } active || !active.Permitted() || request is not null || applying || replacement is not { } text)
             return;
-        try
-        {
-            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            data.SetText(text);
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-            Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
-            SetResult(text, "Copied.", model: previewModel.Text);
-        }
-        catch (COMException) { SetResult(text, "The clipboard is unavailable.", model: previewModel.Text); }
+        SetResult(text, WritingClipboard.TryCopy(text) ? "Copied." : "The clipboard is unavailable. Try again.",
+            model: previewModel.Text);
     }
 
     private void SetResult(string? text, string message, bool success = false, string? model = null, bool connectRequired = false)

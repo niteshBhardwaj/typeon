@@ -2,7 +2,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Windows.ApplicationModel.DataTransfer;
 using WritingAssistant.Engine;
 
 namespace WritingAssistant;
@@ -179,18 +178,8 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
     {
         if (!CheckAccess() || result.Visibility != Visibility.Visible)
             return;
-        try
-        {
-            var data = new DataPackage();
-            data.SetText(result.Text);
-            bool copied = Clipboard.SetContentWithOptions(data,
-                new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
-            status.Text = copied ? "Response copied." : "TypeOn couldn’t copy the response. Try again.";
-        }
-        catch (System.Runtime.InteropServices.COMException)
-        {
-            status.Text = "TypeOn couldn’t copy the response. Try again.";
-        }
+        status.Text = WritingClipboard.TryCopy(result.Text, privateContent: true)
+            ? "Response copied." : "TypeOn couldn’t copy the response. Try again.";
     }
 
     private void Refresh()

@@ -2,7 +2,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using TypeOn.Preferences;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.UI.Text;
 using WritingAssistant.Engine;
 
@@ -63,18 +62,9 @@ public sealed partial class MainWindow
     {
         if (!CanReviewInference || draftCommandRunning || SelectedCorrection is not { } correction || !correction.Matches(revision, Sample.Text))
             return;
-        try
-        {
-            var data = new DataPackage();
-            data.SetText(correction.Replacement);
-            Clipboard.SetContent(data);
-            Clipboard.Flush();
-            InferenceStatus.Text = "Correction preview copied.";
-        }
-        catch (System.Runtime.InteropServices.COMException)
-        {
-            InferenceStatus.Text = "TypeOn couldn’t copy the preview. Try again.";
-        }
+        InferenceStatus.Text = correction.Replacement.Length == 0 ? "Remove the highlighted text manually." :
+            WritingClipboard.TryCopy(correction.Replacement) ? "Correction preview copied." :
+            "TypeOn couldn’t copy the preview. Try again.";
     }
 
     private async void ApplyInferencePreview(object sender, RoutedEventArgs args)

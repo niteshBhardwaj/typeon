@@ -4,7 +4,6 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TypeOn.Inference;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
@@ -459,10 +458,11 @@ internal sealed class RewriteWindow : LauncherToolWindow
         try
         {
             if (!await VoicePreviewIsCurrent() || closed || !permitted()) return;
-            var data = new DataPackage();
-            data.SetText(text);
-            Clipboard.SetContent(data);
-            Clipboard.Flush();
+            if (!WritingClipboard.TryCopy(text))
+            {
+                status.Text = "The clipboard is unavailable. Try again.";
+                return;
+            }
             status.Text = Translating ? "Translation copied." : Proofreading ? "Correction copied." : "Rewrite copied.";
             Trace("Copied");
         }

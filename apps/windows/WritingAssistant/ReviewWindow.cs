@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Automation;
 using Visibility = Microsoft.UI.Xaml.Visibility;
 using static WritingAssistant.FloatingSurface;
 using TypeOn.Preferences;
-using Windows.ApplicationModel.DataTransfer;
 using WritingAssistant.Badge;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
@@ -538,12 +537,10 @@ internal sealed partial class ReviewWindow : Form
 
         if (watch is null || action.RequiresCopy)
         {
-            var content = new DataPackage();
-            content.SetText(action.Replacement);
-            try
+            if (action.Replacement.Length == 0)
+                ReviewStatus.Text = "Remove the highlighted text manually.";
+            else if (WritingClipboard.TryCopy(action.Replacement))
             {
-                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(content);
-                Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
                 trace?.Invoke("ReviewCopied");
                 Announce("Suggestion copied.");
                 if (popup is not null)
@@ -551,7 +548,7 @@ internal sealed partial class ReviewWindow : Form
                 else
                     CloseCard(restoreEditor: true);
             }
-            catch (COMException)
+            else
             {
                 ReviewStatus.Text = "The clipboard is unavailable. Try again.";
             }

@@ -4,7 +4,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using TypeOn.Inference;
 using TypeOn.Preferences;
-using Windows.ApplicationModel.DataTransfer;
 using WritingAssistant.Engine;
 using Windows.UI;
 
@@ -347,17 +346,8 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
             AutomationProperties.SetAutomationId(copy, $"ChatCopy{responseNumber}");
             copy.Click += (_, _) =>
             {
-                try
-                {
-                    var package = new DataPackage();
-                    package.SetText(text);
-                    Clipboard.SetContent(package);
-                    status.Text = "Response copied.";
-                }
-                catch (Exception error) when (IsAccountError(error))
-                {
-                    status.Text = "The clipboard is unavailable.";
-                }
+                status.Text = WritingClipboard.TryCopy(text, privateContent: true)
+                    ? "Response copied." : "The clipboard is unavailable. Try again.";
             };
             exchange.Children.Add(copy);
         }
