@@ -18,6 +18,16 @@ foreach ($theme in 'Light','Dark','System') {
 
 With `-CheckNavigation`, the desk test opens all eight pages and uses the search box to select each of the six settings sections. It checks the compact and expanded layouts where available, then exercises local Snippets, personal voice, Workspace, guided writing while disconnected and keyboard focus on return. Use `-CheckReopen` to also test two independent desks, unsaved text, repeat activation and saving before exit.
 
+Chat navigation checks all four quick actions for overlap, keyboard access to the feedback, connection and return buttons, and guidance when no service is connected. To stress the layout without changing Windows settings, build the normal Release app first. Then run the following with a new output directory.
+
+```powershell
+$probe = 'evidence/build/chat-labels'
+./apps/windows/qa/Build-LargeLabelProbe.ps1 -OutputDirectory $probe
+powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath "$probe/bin/WritingAssistant.exe" -CheckNavigation -Theme Dark
+```
+
+This test copy doubles selected explicit font sizes in the launcher and Chat, including the search field. The build redirects the compiler to temporary copies of three source files. It leaves the Release output and machine settings alone. Keep this diagnostic separate from Windows text scaling and screen-reader tests.
+
 Add `-CheckWorkspaceRecovery -CheckFilePickers` to verify restart recovery and the live Pause and Resume controls. The disposable draft session gives the worker three seconds after processing the first of two sources. The test pauses during that interval, verifies the saved task remains paused beyond the delay, then resumes and checks both results before approval. Normal app sessions have no checkpoint delay.
 
 The test editor runs the local checker and applies a correction to the second repeated word after an emoji. It checks the Windows Undo buffer, stale snapshots, duplicate dispatch and protected fields in its own controls. Starting the fixture with a hidden window can prevent focus and invalidate the check.
@@ -98,6 +108,8 @@ pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -ManagedMemory -Seconds 72 -Output
 ```
 
 Each run writes `resources.csv` with CPU time, working set, private memory and handle count every 15 seconds. The excluded-editor case keeps checking enabled and verifies that the saved exclusion blocked reads of the foreground fixture.
+
+The managed probe also reports committed managed heap bytes and the thread count at each checkpoint. Committed space includes memory available for reuse. Live managed bytes alone cannot explain changes in process private memory.
 
 For a longer interval between collections, use `-CollectAtEnd -Seconds 165` instead of `-ManagedMemory`. It requests one baseline collection ten seconds after launch and another 150 seconds later. Compare `PrivateBefore` and `PrivateAfter` in bytes with the process samples in `resources.csv`. These values include native memory. A decrease after collection alone does not identify the owner of the allocations.
 

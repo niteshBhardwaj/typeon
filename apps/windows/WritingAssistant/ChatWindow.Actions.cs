@@ -107,10 +107,11 @@ internal sealed partial class ChatWindow
         {
             var choice = new Button
             {
-                Content = action.ToString(), Tag = action, Foreground = primary,
+                Content = new TextBlock { Text = action.ToString(), TextWrapping = TextWrapping.Wrap }, Tag = action, Foreground = primary,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
                 Padding = new Thickness(8, 4, 8, 4), FontSize = 13, BorderThickness = new Thickness(0),
             };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(choice, action.ToString());
             choice.Click += (_, _) => ApplyWritingAction(action);
             commandChoices.Add(choice);
             commandList.Children.Add(choice);

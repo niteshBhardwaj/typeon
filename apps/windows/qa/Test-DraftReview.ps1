@@ -259,6 +259,42 @@ public static class TypeOnFilePicker {
         Write-Output 'Passed custom tab validation, save, reorder and removal.'
     }
 
+    function Test-ChatLayout {
+        $buttons = @()
+        foreach ($command in 'summarize','explain','brainstorm','feedback') {
+            $key = "ChatAction_$command"
+            $control = Assert-VisibleInDesk $key
+            $bounds = $control.Current.BoundingRectangle
+            if (!$control.Current.IsKeyboardFocusable -or !$control.Current.Name -or $bounds.Height -le 0) {
+                throw "Chat command $command needs a keyboard target and an accessible name."
+            }
+            foreach ($prior in $buttons) {
+                if ($bounds.IntersectsWith($prior) -and
+                    [Math]::Min($bounds.Right,$prior.Right) - [Math]::Max($bounds.Left,$prior.Left) -gt 1 -and
+                    [Math]::Min($bounds.Bottom,$prior.Bottom) - [Math]::Max($bounds.Top,$prior.Top) -gt 1) {
+                    throw "Chat command $command overlaps another command."
+                }
+            }
+            $buttons += $bounds
+        }
+        $last = Find-ReviewControl ChatAction_feedback
+        $last.SetFocus()
+        Assert-AccessibleControl ChatAction_feedback 'Give feedback' -Focused
+        Invoke-ReviewControl ChatAction_feedback
+        Find-ReviewControl ChatStatus 'Connect ChatGPT or a writing service' | Out-Null
+        $connect = Find-ReviewControl ChatConnections
+        $connect.SetFocus()
+        Start-Sleep -Milliseconds 300
+        Assert-AccessibleControl ChatConnections 'Open Connections' -Focused
+        Assert-VisibleInDesk ChatConnections | Out-Null
+        $back = Find-ReviewControl ChatBack
+        $back.SetFocus()
+        Start-Sleep -Milliseconds 300
+        Assert-AccessibleControl ChatBack 'Return to Writing tools' -Focused
+        Assert-VisibleInDesk ChatBack | Out-Null
+        Write-Output "Passed Chat keyboard focus, disconnected guidance and command bounds. First button height $($buttons[0].Height) pixels."
+    }
+
     function Test-DeskNavigation {
         foreach ($destination in 'Suggestions','Chat','WritingTools','Privacy','Connections','GetStarted','Preferences','Proofread') {
             $key = "Open$destination"
@@ -267,6 +303,7 @@ public static class TypeOnFilePicker {
             if (!$current.Current.IsKeyboardFocusable -or $current.Current.ItemStatus -ne 'Current page') {
                 throw "Missing keyboard navigation or current page announcement for $destination."
             }
+            if ($destination -eq 'Chat') { Test-ChatLayout }
             if ($destination -eq 'Privacy') { Test-ExclusionSettings }
             if ($destination -eq 'WritingTools') { Assert-VisibleInDesk SnippetTool | Out-Null }
             if ($destination -eq 'Preferences') { Assert-VisibleInDesk SettingsSection | Out-Null }

@@ -131,7 +131,7 @@ internal sealed class LauncherChrome
         Root.Children.Add(frame);
         var grid = new Grid();
         frame.Child = grid;
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(HeaderHeight) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = HeaderHeight });
         grid.RowDefinitions.Add(new RowDefinition());
         grid.ColumnDefinitions.Add(rail);
         grid.ColumnDefinitions.Add(new ColumnDefinition());

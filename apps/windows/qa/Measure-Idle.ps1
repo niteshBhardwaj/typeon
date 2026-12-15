@@ -67,7 +67,7 @@ internal static class StartupHook
     {
         if (Array.IndexOf(Environment.GetCommandLineArgs(), "--qa-test-editor-only") < 0) return;
         var path = Path.Combine(Path.GetDirectoryName(typeof(StartupHook).Assembly.Location), "managed.csv");
-        File.WriteAllText(path, "TickMs,AllocatedBytes,LiveBytes,HeapBytes,FragmentedBytes,FullCollections,PrivateBefore,PrivateAfter\n");
+        File.WriteAllText(path, "TickMs,AllocatedBytes,LiveBytes,HeapBytes,FragmentedBytes,FullCollections,PrivateBefore,PrivateAfter,CommittedHeapBytes,Threads\n");
         int interval = int.Parse(Environment.GetEnvironmentVariable("TYPEON_QA_GC_INTERVAL_MS"));
         timer = new Timer(_ =>
         {
@@ -77,7 +77,7 @@ internal static class StartupHook
             process.Refresh();
             long after = process.PrivateMemorySize64;
             var info = GC.GetGCMemoryInfo();
-            File.AppendAllText(path, $"{Environment.TickCount64},{GC.GetTotalAllocatedBytes(true)},{live},{info.HeapSizeBytes},{info.FragmentedBytes},{GC.CollectionCount(2)},{before},{after}\n");
+            File.AppendAllText(path, $"{Environment.TickCount64},{GC.GetTotalAllocatedBytes(true)},{live},{info.HeapSizeBytes},{info.FragmentedBytes},{GC.CollectionCount(2)},{before},{after},{info.TotalCommittedBytes},{process.Threads.Count}\n");
         }, null, 10000, interval);
     }
 }

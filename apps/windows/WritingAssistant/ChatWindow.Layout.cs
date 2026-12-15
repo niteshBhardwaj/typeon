@@ -35,7 +35,8 @@ internal sealed partial class ChatWindow
         panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        panel.Children.Add(BuildHeader(returnToTools));
+        var header = BuildHeader(returnToTools);
+        panel.Children.Add(header);
 
         var conversation = new Grid();
         history.Content = transcript;
@@ -61,11 +62,26 @@ internal sealed partial class ChatWindow
         passageHint.Foreground = secondary;
         var footer = new StackPanel { Spacing = 6 };
         footer.Children.Add(status);
-        footer.Children.Add(Buttons(checkAccess, connections));
+        footer.Children.Add(WorkspaceLayout.Actions(checkAccess, connections));
         footer.Children.Add(passageHint);
         Grid.SetRow(footer, 3);
         panel.Children.Add(footer);
-        Content = panel;
+        // Keep the composer in place at normal sizes. On short displays or
+        // with large text, allow the whole page to scroll instead of clipping
+        // the footer or reducing the conversation to zero height.
+        var viewport = WorkspaceLayout.Scroll(panel);
+        void FitPage(object sender, SizeChangedEventArgs args)
+        {
+            double fixedHeight = panel.Padding.Top + panel.Padding.Bottom + 3 * panel.RowSpacing
+                + header.ActualHeight + composer.ActualHeight + footer.ActualHeight;
+            double height = Math.Max(viewport.ActualHeight, Math.Ceiling(fixedHeight) + 120);
+            if (panel.Height != height) panel.Height = height;
+        }
+        viewport.SizeChanged += FitPage;
+        header.SizeChanged += FitPage;
+        composer.SizeChanged += FitPage;
+        footer.SizeChanged += FitPage;
+        Content = viewport;
 
         attach.Click += (_, _) =>
         {
@@ -99,63 +115,29 @@ internal sealed partial class ChatWindow
             HorizontalAlignment = HorizontalAlignment.Left,
         };
         AutomationProperties.SetName(back, "Return to Writing tools");
+        AutomationProperties.SetAutomationId(back, "ChatBack");
+        AutomationProperties.SetAutomationId(connections, "ChatConnections");
+        AutomationProperties.SetAutomationId(status, "ChatStatus");
         back.Click += (_, _) => returnToTools();
         header.Children.Add(back);
 
-        var heading = new Grid { ColumnSpacing = 12 };
-        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        heading.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        heading.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var title = WorkspaceLayout.Heading("Chat");
         title.Foreground = primary;
         title.VerticalAlignment = VerticalAlignment.Center;
-        heading.Children.Add(title);
         ConfigureActionButton(reset, "\uE710", "New chat", 8);
         connectionBadge = new Border
         {
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16),
             Padding = new Thickness(11, 6, 11, 6), VerticalAlignment = VerticalAlignment.Center,
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal, Spacing = 7,
-                Children = { connectionDot, connectionLabel },
-            },
+            Child = IconLabel(connectionDot, connectionLabel),
         };
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        actions.Children.Add(reset);
-        actions.Children.Add(connectionBadge);
-        Grid.SetColumn(actions, 1);
-        heading.Children.Add(actions);
-        heading.SizeChanged += (_, args) =>
-        {
-            bool compact = args.NewSize.Width < 335;
-            Grid.SetColumn(actions, compact ? 0 : 1);
-            Grid.SetRow(actions, compact ? 1 : 0);
-            Grid.SetColumnSpan(actions, compact ? 2 : 1);
-            actions.Margin = compact ? new Thickness(0, 6, 0, 0) : new Thickness(0);
-        };
+        // Measure each caption with the user's actual font and text scale.
+        // Fixed column counts can push the last action past the visible edge.
+        connectionLabel.TextWrapping = TextWrapping.Wrap;
+        var heading = WorkspaceLayout.Actions(title, reset, connectionBadge);
         header.Children.Add(heading);
-
-        var quick = new Grid { ColumnSpacing = 7, RowSpacing = 6 };
-        var quickActions = WritingActions.Take(4).Select(action => CreateActionButton(action, pill: true)).ToArray();
-        foreach (var button in quickActions)
-        {
-            quick.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            quick.Children.Add(button);
-        }
-        quick.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        quick.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        void PlaceQuickActions(int columns)
-        {
-            for (int index = 0; index < quickActions.Length; index++)
-            {
-                Grid.SetColumn(quickActions[index], index % columns);
-                Grid.SetRow(quickActions[index], index / columns);
-            }
-        }
-        PlaceQuickActions(4);
-        quick.SizeChanged += (_, args) => PlaceQuickActions(args.NewSize.Width < 444 ? 2 : 4);
+        var quick = WorkspaceLayout.Actions(WritingActions.Take(4)
+            .Select(action => CreateActionButton(action, pill: true)).ToArray());
         header.Children.Add(quick);
         return header;
     }
@@ -194,7 +176,7 @@ internal sealed partial class ChatWindow
             Text = "Ask about a passage or choose a writing action above.",
             TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
             FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = primary, MaxWidth = 300, LineHeight = 24,
+            Foreground = primary, MaxWidth = 300,
         });
         var suggestions = new StackPanel { Spacing = 7, HorizontalAlignment = HorizontalAlignment.Center };
         foreach (var action in WritingActions.Skip(4))
@@ -281,6 +263,7 @@ internal sealed partial class ChatWindow
     {
         var button = new Button();
         ConfigureActionButton(button, action.Icon, action.Label, pill ? 18 : 8);
+        AutomationProperties.SetAutomationId(button, "ChatAction_" + action.Command);
         button.Click += (_, _) => ApplyWritingAction(action);
         writingActionButtons.Add(button);
         return button;
@@ -300,7 +283,7 @@ internal sealed partial class ChatWindow
 
     private void ConfigureIconButton(Button button, string glyph, string label, bool primaryAction = false)
     {
-        button.Content = primaryAction ? new TextBlock { Text = glyph, FontSize = 21, LineHeight = 22 } :
+        button.Content = primaryAction ? new TextBlock { Text = glyph, FontSize = 21, IsTextScaleFactorEnabled = false } :
             new FontIcon { Glyph = glyph, FontSize = 16 };
         button.Width = button.Height = 31;
         button.Padding = new Thickness(0);
@@ -320,15 +303,24 @@ internal sealed partial class ChatWindow
         ToolTipService.SetToolTip(button, label);
     }
 
-    private static StackPanel IconLabel(string glyph, string label, Brush iconInk) => new()
+    private static Grid IconLabel(string glyph, string label, Brush iconInk)
     {
-        Orientation = Orientation.Horizontal, Spacing = 6,
-        Children =
-        {
-            new FontIcon { Glyph = glyph, FontSize = 14, Foreground = iconInk, VerticalAlignment = VerticalAlignment.Center },
-            new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center },
-        },
-    };
+        var icon = new FontIcon { Glyph = glyph, FontSize = 14, Foreground = iconInk, VerticalAlignment = VerticalAlignment.Center };
+        var caption = new TextBlock { Text = label, FontSize = 13, TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center };
+        return IconLabel(icon, caption);
+    }
+
+    private static Grid IconLabel(UIElement icon, TextBlock caption)
+    {
+        var line = new Grid { ColumnSpacing = 6 };
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        line.ColumnDefinitions.Add(new ColumnDefinition());
+        line.Children.Add(icon);
+        Grid.SetColumn(caption, 1);
+        line.Children.Add(caption);
+        return line;
+    }
 
     private void ApplyLayoutTheme(bool dark)
     {
