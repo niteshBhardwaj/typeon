@@ -5,11 +5,13 @@ namespace WritingAssistant.Focus;
 
 // A Chromium edit has no child EDIT handle. Select only the verified range
 // and use one native paste, so the editor owns history and its change events.
-internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permitted = null) : IReviewHost
+internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permitted = null,
+    (int Start, int End)? originalSelection = null) : IReviewHost
 {
     private readonly IUIAutomation2 automation = WindowsFocusSource.CreateAutomation();
     private (int Start, int End)? selected;
     internal bool Dispatched { get; private set; }
+    internal string FailureHint { get; private set; } = "Check that the original editor is active.";
 
     internal static bool IsHost(string name) =>
         name.Equals("T3 Code (Beta)", StringComparison.OrdinalIgnoreCase) ||
@@ -30,27 +32,55 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
 
     public bool Select(int start, int end)
     {
+        FailureHint = "The editor did not confirm the selected passage.";
         string draft = snapshot.ComposerText;
-        if (Current()?.PrepareSelection?.Invoke(draft, new(start, end, draft[start..end])) is not { } exact ||
-            !NativeEditHost.IsActive(snapshot))
+        var span = new UnderlineSpan(start, end, draft[start..end]);
+        bool Active() => permitted?.Invoke() != false && NativeEditHost.IsActive(snapshot);
+        if (!ConfirmRange(originalSelection, (start, end), Active, Selection,
+            () => Current()?.PrepareSelection?.Invoke(draft, span), () => Thread.Sleep(15)))
             return false;
-        exact.Select();
-        for (int attempt = 0; attempt < 8 && NativeEditHost.IsActive(snapshot); attempt++)
+        selected = (start, end);
+        return true;
+    }
+
+    internal static bool ConfirmRange((int Start, int End)? original, (int Start, int End) target,
+        Func<bool> active, Func<(int Start, int End)?> read, Func<PreparedSelection?> prepare, Action wait)
+    {
+        // Chromium can restore the caret asynchronously after the popup yields
+        // focus. Only repeat a range request from the verified original caret.
+        // Both prepare and read validate the full document against the snapshot.
+        for (int request = 0; request < 2; request++)
         {
-            if (exact.IsSelected() && HasSelection(start, end))
+            if (!active() || prepare() is not { } range || !active())
+                return false;
+            if (request != 0 && (read() != original || !active()))
+                return false;
+            range.Select();
+            bool moved = false;
+            for (int attempt = 0; attempt < 8; attempt++)
             {
-                selected = (start, end);
-                return true;
+                if (!active()) return false;
+                var current = read();
+                if (current == target && range.IsSelected() && active())
+                    return true;
+                // An inline correction has no saved caret. Chromium can still
+                // report the previous selection while the request is pending.
+                if (current is not null && current != original && current != target)
+                    moved = true;
+                wait();
             }
-            Thread.Sleep(15);
+            if (moved || original is not { } caret || caret.Start != caret.End)
+                return false;
         }
         return false;
     }
 
     public void Replace(string replacement)
     {
+        FailureHint = "Check the selection and release any shortcut keys.";
         if (Dispatched || selected is not { } range || !HasSelection(range.Start, range.End) || !ModifiersReleased())
             return;
+        FailureHint = "Check that the clipboard is available.";
         var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
         data.SetText(replacement);
         var options = new Windows.ApplicationModel.DataTransfer.ClipboardContentOptions
@@ -60,7 +90,10 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
             return;
         Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
         uint copiedSequence = GetClipboardSequenceNumber();
-        if (copiedSequence == 0 || !ClipboardMatches(replacement) || !HasSelection(range.Start, range.End) ||
+        if (copiedSequence == 0 || !ClipboardMatches(replacement, copiedSequence))
+            return;
+        FailureHint = "Check that the selection and clipboard have not changed.";
+        if (!HasSelection(range.Start, range.End) ||
             !ModifiersReleased() || permitted?.Invoke() == false || GetClipboardSequenceNumber() != copiedSequence ||
             !NativeEditHost.IsActive(snapshot))
             return;
@@ -79,10 +112,16 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
 
     // Another application can replace the data before Flush returns. A
     // sequence number alone cannot tell whether we still own that text.
-    private static bool ClipboardMatches(string expected)
+    private static bool ClipboardMatches(string expected, uint copiedSequence)
     {
-        if (!OpenClipboard(0))
-            return false;
+        // Clipboard listeners can briefly hold the lock immediately after Flush.
+        // Only retry acquiring the read lock on the paste worker, never the paste.
+        for (int attempt = 0; !OpenClipboard(0); attempt++)
+        {
+            if (attempt >= 5 || GetClipboardSequenceNumber() != copiedSequence)
+                return false;
+            Thread.Sleep(10);
+        }
         try
         {
             nint handle = GetClipboardData(13); // CF_UNICODETEXT

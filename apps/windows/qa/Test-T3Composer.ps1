@@ -125,9 +125,16 @@ function Wait-ComposerLauncher {
     }
 }
 function Assert-ComposerEdit([string]$expected, [string]$clipboard) {
-    Wait-InlineResult 'the exact edited draft and restored focus' {
-        (Test-ComposerText $expected) -and (Test-ComposerFocus)
-    } | Out-Null
+    try {
+        Wait-InlineResult 'the exact edited draft and restored focus' {
+            (Test-ComposerText $expected) -and (Test-ComposerFocus)
+        } | Out-Null
+    } catch {
+        $unchanged = Test-ComposerText $sample
+        $focused = Test-ComposerFocus
+        $copied = [ComposerProbe]::ClearExpected($clipboard)
+        throw "Composer edit not confirmed. Original intact=$unchanged, editor focused=$focused, expected clipboard=$copied. No retry."
+    }
     Wait-InlineResult 'the expected clipboard phrase' { [ComposerProbe]::ClearExpected($clipboard) } | Out-Null
     Assert-Composer $expected
     [ComposerProbe]::Undo($window)
@@ -207,9 +214,11 @@ try {
     }
 
     # Chromium can publish the restored text before it finishes undoing the
-    # last inline edit. Wait for reanalysis before starting selection tests.
-    Wait-ComposerLauncher | Out-Null
+    # last inline edit. Allow reanalysis to settle before each selection so
+    # the toolbar cannot depend on a pending text change for its next update.
     foreach ($action in $actions.Keys) {
+        Wait-ComposerLauncher | Out-Null
+        Start-Sleep -Milliseconds 650
         $expected = $actions[$action]
         Assert-Composer $sample
         (Get-SampleRange $passage).Select()
@@ -230,6 +239,7 @@ try {
         Write-Output "Passed T3 Code selection $action, preserved prefix and one Undo."
     }
 
+    Wait-ComposerLauncher | Out-Null
     Assert-Composer $sample
     $caret = Get-SampleRange $passage
     $caret.MoveEndpointByRange([Windows.Automation.Text.TextPatternRangeEndpoint]::End, $caret,

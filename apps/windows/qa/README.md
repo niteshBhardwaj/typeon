@@ -78,7 +78,7 @@ powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-WindowsEdit
 powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-WindowsEditorReview.ps1 -Editor WordPad -OutputDirectory ./evidence/build/wordpad-review
 ```
 
-Each run creates a uniquely named three-paragraph sample and checks three hover replacements, Improve on the selected sentence and Improve writing on the middle paragraph. It also accepts one correction through the launcher, runs Improve writing on the refreshed text and reverses the two edits independently. It checks the complete text, editor focus, launcher count and native Undo. WordPad also checks font, size, emphasis, color and the copy-only fallback for a word containing two styles. The script uses no clipboard. It targets the restored sample tab or WordPad document for cleanup. A failed check can leave the sample open.
+Each run creates a uniquely named three-paragraph sample and checks three hover replacements, Improve, Proofread and Shorten on a selected sentence, and Improve writing on the middle paragraph. The test waits 650 ms before each selection and verifies the selected range before opening the toolbar. It also accepts one correction through the launcher, runs Improve writing on the refreshed text and reverses the two edits independently. It checks the complete text, editor focus, launcher count and native Undo. WordPad also checks font, size, emphasis, color and the copy-only fallback for a word containing two styles. The script uses no clipboard. It targets the restored sample tab or WordPad document for cleanup. A failed check can leave the sample open.
 
 ## Desktop Word handoff
 
@@ -98,7 +98,7 @@ This optional interactive Windows PowerShell 5.1 check types a short, unsent sam
 powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-T3Composer.ps1 -ComposerProcessId 1234 -WaitForFocus
 ```
 
-Focus the empty composer during the eight-second countdown. Leave the mouse and keyboard untouched until the test finishes. The script checks the process, focused Chromium editor and empty field before typing. It hovers over four marked spans and applies each change separately. It checks Improve, Proofread and Shorten on the last two sentences and Improve on the whole paragraph. It verifies a single Ctrl+Z after each change. It checks the help text for local processing before clicking a selection action and uses **Preview local fixes** for the paragraph. It sends no Enter key.
+Focus the empty composer during the eight-second countdown. Leave the mouse and keyboard untouched until the test finishes. The script checks the process, focused Chromium editor and empty field before typing. It hovers over four marked spans and applies each change separately. It waits for the four suggestions to return after Undo and allows 650 ms before each selection. It checks Improve, Proofread and Shorten on the last two sentences and Improve on the whole paragraph. It verifies a single Ctrl+Z after each change. It checks the help text for local processing before clicking a selection action and uses **Preview local fixes** for the paragraph. It sends no Enter key.
 
 Both inline tests check that the floating launcher returns with the original suggestion count after the paragraph edit and Undo. Start with the launcher visible and the Writing tools panel closed.
 

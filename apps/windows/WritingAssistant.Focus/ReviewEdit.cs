@@ -28,6 +28,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
     public static bool NeedsCopy(FocusedParagraph paragraph, int from, int to, string text) =>
         paragraph.CopyOnly || paragraph.Formatting is { } runs &&
         (!runs.Includes(from, to) || !RichEditRuns.SimpleText(text));
+    public string? ComposerFailureHint { get; private set; }
     public NotepadAcceptedEdit? NotepadAcceptance { get; private set; }
     internal bool AllowMultiline { get; init; }
     internal bool WholeNotepadDocument { get; init; }
@@ -90,12 +91,17 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
             ComposerEdit? composer = null;
             try
             {
-                composer = new(snapshot, () => Volatile.Read(ref revoked) == 0 && permitted?.Invoke() != false);
+                composer = new(snapshot, () => Volatile.Read(ref revoked) == 0 && permitted?.Invoke() != false, intendedSelection);
                 return Apply(composer);
             }
             catch (Exception error) when (FocusMonitor.IsProviderFailure(error))
             {
                 return composer?.Dispatched == true ? EditOutcome.Unconfirmed : EditOutcome.Unavailable;
+            }
+            finally
+            {
+                if (composer is { Dispatched: false })
+                    ComposerFailureHint = composer.FailureHint;
             }
         }
 

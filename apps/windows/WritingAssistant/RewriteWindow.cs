@@ -446,7 +446,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
             if (outcome == EditOutcome.Unconfirmed)
                 status.Text = "TypeOn couldn’t confirm the change. Check the draft before trying again.";
             else if (outcome == EditOutcome.Unavailable && source.Snapshot.UsesComposerPaste)
-                status.Text = "No paste was sent. Check the draft or use Copy rewrite.";
+                status.Text = $"No paste was sent. {action.ComposerFailureHint ?? "Check the draft."} You can also use Copy rewrite.";
         }
     }
 

@@ -15,6 +15,45 @@ public sealed class ExternalWritingTests
         { UsesComposerPaste = true };
 
     [TestMethod]
+    public void InlineCorrectionWaitsForPendingSelectionWithoutReselecting()
+    {
+        int requests = 0, ticks = 0;
+        bool success = ComposerEdit.ConfirmRange(null, (8, 11), () => true,
+            () => ticks < 2 ? (15, 15) : (8, 11),
+            () => new(() => requests++, () => ticks >= 2), () => ticks++);
+        Assert.IsTrue(success);
+        Assert.AreEqual(1, requests);
+    }
+
+    [TestMethod]
+    public void ComposerRestoredCaretAllowsOneFreshRangeRequest()
+    {
+        int requests = 0;
+        bool success = ComposerEdit.ConfirmRange((5, 5), (0, 12), () => true,
+            () => requests == 2 ? (0, 12) : (5, 5),
+            () => new(() => requests++, () => requests == 2), () => { });
+        Assert.IsTrue(success);
+        Assert.AreEqual(2, requests);
+    }
+
+    [TestMethod]
+    public void ComposerNeverReselectsAfterFocusTextOrCaretChanges()
+    {
+        foreach (string change in new[] { "focus", "text", "caret", "selection", "unknown", "revoked", "timeout" })
+        {
+            int requests = 0;
+            (int, int)? original = change switch { "selection" => (2, 7), "unknown" => null, _ => (5, 5) };
+            bool success = ComposerEdit.ConfirmRange(original, (0, 12),
+                () => requests == 0 || change != "focus",
+                () => change switch { "caret" => (4, 4), "revoked" => null, _ => original },
+                () => requests > 0 && change == "text" ? null : new(() => requests++, () => false),
+                () => { });
+            Assert.IsFalse(success, change);
+            Assert.AreEqual(change == "timeout" ? 2 : 1, requests, change);
+        }
+    }
+
+    [TestMethod]
     [DataRow(SelectionAction.Improve, "We were ready. Use the box to go.")]
     [DataRow(SelectionAction.Proofread, "We were ready. Use the box in order to go.")]
     [DataRow(SelectionAction.Shorten, "We was ready. Use teh box to go.")]

@@ -101,12 +101,25 @@ function Close-WordPadSample {
         Write-Warning 'WordPad did not match the restored test document. Left it open.'
         return
     }
+    $main = $fixture.MainWindowHandle
     [void]$fixture.CloseMainWindow()
-    if ($fixture.WaitForExit(500)) { return }
+    $dialog = $null
+    for ($i = 0; $i -lt 40; $i++) {
+        if ($fixture.WaitForExit(100)) { return }
+        $foreground = [InlineProbe]::GetForegroundWindow()
+        if ($foreground -eq [IntPtr]::Zero -or $foreground -eq $main) { continue }
+        $candidate = [Windows.Automation.AutomationElement]::FromHandle($foreground)
+        if ($candidate.Current.ProcessId -eq $fixture.Id -and $candidate.Current.ClassName -eq '#32770') {
+            $dialog = $candidate
+            break
+        }
+    }
     $any = [Windows.Automation.Condition]::TrueCondition
-    $dialog = $root.FindAll([Windows.Automation.TreeScope]::Children, $any) |
-        Where-Object { $_.Current.ClassName -eq '#32770' -and $_.Current.ProcessId -eq $fixture.Id } | Select-Object -First 1
-    if (!$dialog) { throw 'Could not identify the WordPad test prompt.' }
+    if (!$dialog) {
+        $fixture.Refresh()
+        if ($fixture.HasExited -or $fixture.MainWindowHandle -eq [IntPtr]::Zero) { return }
+        throw 'Could not identify the WordPad test prompt.'
+    }
     $controls = $dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $any)
     $cancelSave = $controls | Where-Object { $_.Current.AutomationId -eq 'CommandButton_7' -and
         $_.Current.ProcessId -eq $fixture.Id -and $_.Current.Name -eq "Don't Save" } | Select-Object -First 1
@@ -149,13 +162,19 @@ $restore = [InlineProbe]::GetCursorPos([ref]$cursor)
 try {
     if ($rich) {
         $fixture = Start-Process -FilePath $wordpad -ArgumentList ('"' + $path + '"') -PassThru
-        $field = Wait-InlineResult 'the new WordPad document' {
-            $candidate = [Windows.Automation.AutomationElement]::FocusedElement
-            if ($candidate -and $candidate.Current.ProcessId -eq $fixture.Id -and $candidate.Current.ClassName -eq 'RichEdit50W' -and
-                !$candidate.Current.IsPassword -and $candidate.Current.HasKeyboardFocus) { $candidate }
+        # WordPad can start behind the previous editor. Identify the owned sample
+        # before asking its verified text field for focus, just as for Notepad.
+        $root = Wait-InlineResult 'the new WordPad window' {
+            if ((Test-SampleActive) -and $fixture.MainWindowHandle -ne [IntPtr]::Zero) {
+                [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
+            }
         }
-        $fixture.Refresh()
-        $root = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
+        $documents = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'RichEdit50W', [Windows.Automation.PropertyConditionFlags]::IgnoreCase)
+        $field = Wait-InlineResult 'the new WordPad document' {
+            $root.FindAll([Windows.Automation.TreeScope]::Descendants, $documents) |
+                Where-Object { !$_.Current.IsOffscreen -and !$_.Current.IsPassword -and $_.Current.ProcessId -eq $fixture.Id } |
+                Select-Object -First 1
+        }
     } else {
         Start-Process -FilePath notepad.exe -ArgumentList ('"' + $path + '"')
         # The launch process can hand off to an existing Notepad window.
@@ -182,8 +201,20 @@ try {
     $handle = [IntPtr]$field.Current.NativeWindowHandle
     $start = $lead.Length + 1
     Assert-EditorDraft $line
+    if ($rich) { [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle) }
     if (!$field.Current.HasKeyboardFocus) { $field.SetFocus() }
-    Wait-InlineResult 'test field focus' { $field.Current.HasKeyboardFocus } | Out-Null
+    Wait-InlineResult 'test field focus' {
+        $fixture.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow() -and $field.Current.HasKeyboardFocus
+    } | Out-Null
+    if ($rich) {
+        # Wait until the rich editor has published focus before moving off
+        # the heading. WordPad can reset the caret during initial layout.
+        Wait-InlineResult 'WordPad accessibility focus' {
+            $focused = [Windows.Automation.AutomationElement]::FocusedElement
+            $focused -and $focused.Current.ProcessId -eq $fixture.Id -and
+                $focused.Current.NativeWindowHandle -eq $field.Current.NativeWindowHandle
+        } | Out-Null
+    }
     [InlineProbe]::Select($fixture.Id, $handle, $start+2, $start+2)
     Wait-EditorCount 3 | Out-Null
     $cases = [ordered]@{ was = 'were'; teh = 'the'; 'in order to' = 'to' }
@@ -198,17 +229,35 @@ try {
         Write-Output "Passed $Editor replacement of '$word' with '$replacement' and one Undo."
     }
     $selection = 'Use teh box in order to go.'
-    [InlineProbe]::Select($fixture.Id, $handle, $original.IndexOf($selection), $start+$line.Length)
-    Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
-    Invoke-LocalSelectionAction 'Improve'
-    Wait-InlineResult 'local selection preview' {
-        $preview = Find-OwnedElement $assistant 'Suggested text' -Edit
-        if ($preview) { $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq 'Use the box to go.' }
-    } | Out-Null
-    Assert-EditorDraft $line
-    Invoke-TestButton (Wait-InlineResult 'accept selection' { Find-OwnedElement $assistant 'Accept' })
-    Assert-EditorEdit 'We was ready. Use the box to go.' 1
-    Write-Output "Passed $Editor selection Improve and one Undo."
+    $actions = [ordered]@{
+        Improve = @('Use the box to go.', 1)
+        Proofread = @('Use the box in order to go.', 2)
+        Shorten = @('Use teh box to go.', 2)
+    }
+    $selectionStart = $original.IndexOf($selection, [StringComparison]::Ordinal)
+    $selectionEnd = $selectionStart + $selection.Length
+    foreach ($action in $actions.Keys) {
+        $expected, $remaining = $actions[$action]
+        # Let the previous edit settle. The next selection may arrive without
+        # a corresponding text change or accessibility notification.
+        Start-Sleep -Milliseconds 650
+        Assert-EditorDraft $line
+        [InlineProbe]::Select($fixture.Id, $handle, $selectionStart, $selectionEnd)
+        $arrow = Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' }
+        if (!(Test-SampleActive) -or ![InlineProbe]::HasSelection($fixture.Id, $handle, $selectionStart, $selectionEnd)) {
+            throw "The $Editor selection changed before opening $action."
+        }
+        Invoke-TestButton $arrow
+        Invoke-LocalSelectionAction $action
+        Wait-InlineResult "local $action preview" {
+            $preview = Find-OwnedElement $assistant 'Suggested text' -Edit
+            if ($preview) { $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $expected }
+        } | Out-Null
+        Assert-EditorDraft $line
+        Invoke-TestButton (Wait-InlineResult 'accept selection' { Find-OwnedElement $assistant 'Accept' })
+        Assert-EditorEdit ($line.Replace($selection, $expected)) $remaining
+        Write-Output "Passed $Editor delayed selection $action, exact replacement and one Undo."
+    }
 
     function Test-ParagraphImprove([string]$before, [int]$count) {
         Invoke-PanelButton 'Improve writing'
@@ -288,6 +337,9 @@ try {
     if (Find-OwnedElement $assistant 'Accept replacement') { throw 'Mixed-format edit was offered.' }
     Assert-EditorDraft $line
     Write-Output 'Passed copy-only fallback for a WordPad word spanning two styles.'
+} catch {
+    Write-Warning "Editor check failed before cleanup at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
+    throw
 } finally {
     try {
         if ($rich) { Close-WordPadSample } else { Close-NotepadSample }

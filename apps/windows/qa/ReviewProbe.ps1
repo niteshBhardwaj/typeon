@@ -26,6 +26,11 @@ public static class InlineProbe {
         int owner;
         return window != IntPtr.Zero && GetWindowThreadProcessId(window, out owner) != 0 && owner == pid;
     }
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    public static void ActivateEditor(int editor, IntPtr window) {
+        if (!Owned(window, editor)) throw new InvalidOperationException("The editor window changed.");
+        if (GetForegroundWindow() != window) SetForegroundWindow(window);
+    }
     public static void Move(int editor, int target, IntPtr control, int x, int y, bool click) {
         var p = new Point { X=x, Y=y };
         if (!Owned(GetForegroundWindow(), editor) || !Owned(control, target) || WindowFromPoint(p) != control ||
