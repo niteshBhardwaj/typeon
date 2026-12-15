@@ -3,7 +3,20 @@
 Publish the self-contained x64 app. Sign the Windows release binaries before creating the manifest so that their final bytes are covered. Ship `Deploy-TypeOn.ps1` with `ReleaseManifest.ps1`, and authenticate both scripts through the distribution channel.
 
 ```powershell
-dotnet publish apps/windows/WritingAssistant/WritingAssistant.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -o ./payload
+dotnet publish apps/windows/WritingAssistant/WritingAssistant.csproj -c Release -r win-x64 --self-contained true --artifacts-path ./evidence/build/release-artifacts -o ./payload
+```
+
+The separate artifacts directory keeps the self-contained restore apart from the developer build. With the x64 .NET runtime packs and application dependencies already cached, the following commands use only local sources. Use a new output directory for each release. Run from the repository root with the same SDK and Rust toolchain used for the developer build.
+
+```powershell
+$env:CARGO_NET_OFFLINE = 'true'
+$env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = 'true'
+$project = 'apps/windows/WritingAssistant/WritingAssistant.csproj'
+$artifacts = './evidence/build/release-artifacts'
+$local = New-Item -ItemType Directory -Force './evidence/build/offline-source'
+dotnet restore $project --artifacts-path $artifacts -r win-x64 -p:SelfContained=true -p:NuGetAudit=false --source $local.FullName
+if ($LASTEXITCODE) { throw 'Missing local dependencies or failed restore.' }
+dotnet publish $project --no-restore --artifacts-path $artifacts -c Release -r win-x64 --self-contained true -o ./payload
 ```
 
 Signing, installation and detection all check the self-contained .NET desktop runtime, application assemblies, compiled XAML, both WinUI theme dictionaries, accessibility client and bundled notices. A missing or empty required file fails the check. Detection also checks the XBF headers and runtime configuration. To repair an incomplete installation, install the same approved version again. The installer verifies the publisher and the signed inventory before replacing any files.
@@ -26,13 +39,23 @@ powershell.exe -NoProfile -NonInteractive -File .\Deploy-TypeOn.ps1 -Scope Machi
 
 Launch `WritingAssistant.exe` in `%ProgramFiles%\TypeOn` for the machine install or `%LOCALAPPDATA%\Programs\TypeOn` for the user install. An optional absolute `-UserProgramsDirectory` lets you exercise the user deployment in an isolated directory. Detection requires the installer marker, the requested version or a later version, and the runtime files.
 
-Schedule upgrades after users exit TypeOn. Installation verifies the staged copy before moving the previous installation. It rejects unsigned packages, unexpected publishers, invalid signatures, missing or changed files, version mismatches, and downgrades. The installer restores the previous directory if moving the verified copy into place fails. Uninstall removes the application tree and preserves user preferences and the centrally provisioned policy. To intentionally recover an older release, uninstall, then install the approved signed package for that version.
+Pass `-PublisherCertificateSha256` to `Detect` for a full signature and inventory check of the installed version, even when the requested minimum version is older. This reads every file. Without a pin, detection performs the faster structural checks described above.
+
+Schedule upgrades and removal after users exit TypeOn. Uninstall first renames the installation directory. If a Windows file lock prevents that rename, the original installation remains in place. Installation verifies the staged copy before moving the previous installation. It rejects unsigned packages, unexpected publishers, invalid signatures, missing or changed files, version mismatches, and downgrades. The installer restores the previous directory if moving the verified copy into place fails. Uninstall removes the application tree and preserves user preferences and the centrally provisioned policy. To intentionally recover an older release, uninstall, then install the approved signed package for that version.
 
 Run the isolated update test from this directory in PowerShell 7. It uses ephemeral certificates and exercises Windows PowerShell 5.1 and PowerShell 7 on disposable directories.
 
 ```powershell
 .\Test-TypeOnDeployment.ps1 -OutputDirectory .\deployment-test-output
 ```
+
+For an interactive local check of the published application, use a fresh, trusted, unsigned publish directory. The following command runs from the repository root in PowerShell 7.
+
+```powershell
+./apps/windows/deployment/Test-TypeOnDeployment.ps1 -PublishedPayload ./payload -OutputDirectory ./evidence/build/deployment-smoke
+```
+
+The test signs manifests for two copies of the same build with a temporary certificate. A file present only in the first copy distinguishes the versions. It verifies install, upgrade, removal of stale files, deliberate recovery by reinstalling the earlier package and final uninstall. It launches the installed tray app after upgrade and recovery with a disposable profile. The source directory and certificate stores are unchanged. Test output contains diagnostic packages only. A successful run does not qualify a public signing identity, migration between different app builds, a clean PC or an administrator deployment.
 
 ## Set a Windows policy
 

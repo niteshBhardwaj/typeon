@@ -86,6 +86,20 @@ try {
         (Get-EventCount TrayRegistered) -ge 1 -and
             [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Floating Launcher', $true) -ne [IntPtr]::Zero
     }
+    $appDirectory = Split-Path -Parent $exe
+    $config = Get-Content -LiteralPath (Join-Path $appDirectory 'WritingAssistant.runtimeconfig.json') -Raw | ConvertFrom-Json
+    if ($config.runtimeOptions.includedFrameworks) {
+        # An SDK on a developer PC can conceal an accidental runtime dependency.
+        # Check the resolved modules of this disposable process after startup.
+        $app.Refresh()
+        $loaded = @($app.Modules | ForEach-Object { $_.FileName })
+        foreach ($module in 'coreclr.dll','hostpolicy.dll','Microsoft.UI.Xaml.dll') {
+            if ((Join-Path $appDirectory $module) -notin $loaded) {
+                throw "The self-contained app did not load its own $module."
+            }
+        }
+        Write-Output 'Verified app-local .NET runtime, host policy and WinUI modules.'
+    }
     $main = [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Writing Assistant', $false)
     if ($main -eq [IntPtr]::Zero) { throw 'The tray owner window is missing.' }
     $created = [TypeOnTrayProbe]::RegisterWindowMessage('TaskbarCreated')

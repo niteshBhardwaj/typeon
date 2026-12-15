@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string] $OutputDirectory,
+    [string] $PublishedPayload,
     [string[]] $DeploymentShell = @((Join-Path $PSHOME 'pwsh.exe'), (Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe'))
 )
 
@@ -8,6 +9,12 @@ $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -ne 'Core') { throw 'Run the test driver in PowerShell 7.' }
 $outputPath = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $outputPath) { throw 'Use a new deployment test output directory.' }
+if ($PublishedPayload) {
+    $PublishedPayload = (Resolve-Path -LiteralPath $PublishedPayload).Path
+    if ($outputPath.StartsWith($PublishedPayload.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Keep deployment test output outside the publish directory.'
+    }
+}
 $null = New-Item -ItemType Directory -Path $outputPath
 $deploy = Join-Path $PSScriptRoot 'Deploy-TypeOn.ps1'
 $sign = Join-Path $PSScriptRoot 'New-TypeOnReleaseManifest.ps1'
@@ -58,7 +65,7 @@ function Invoke-Check([string] $Name, [string] $Action, [string] $Version, [stri
         '-UserProgramsDirectory', $programs)
     if ($Version) { $arguments += @('-Version', $Version) }
     if ($Payload) { $arguments += @('-Payload', $Payload) }
-    if ($Action -eq 'Install' -and -not $WithoutPin) { $arguments += @('-PublisherCertificateSha256', $publisher) }
+    if ($Action -in 'Install','Detect' -and -not $WithoutPin) { $arguments += @('-PublisherCertificateSha256', $publisher) }
     $PSNativeCommandUseErrorActionPreference = $false
     $result = (& $shell @arguments 2>&1 | Out-String).Trim()
     $code = $LASTEXITCODE
@@ -68,7 +75,9 @@ function Invoke-Check([string] $Name, [string] $Action, [string] $Version, [stri
     $steps.Add([ordered]@{ Name=$Name; Exit=$code; ExpectedError=$ExpectedError; InstallPreserved=$installPreserved;
             SettingsPreserved=$settingsPreserved; StageClean=$stageClean; Output=$result })
     if ($ExpectedError) {
-        if ($code -eq 0 -or $result -notmatch $ExpectedError -or -not $installPreserved) { throw "Failed rejection: $Name. $result" }
+        # PowerShell 7 inserts a gutter when a long error wraps inside a phrase.
+        $message = $result -replace '\r?\n\s*\|\s*', ' '
+        if ($code -eq 0 -or $message -notmatch $ExpectedError -or -not $installPreserved) { throw "Failed rejection: $Name. $result" }
     } elseif ($code -ne 0) {
         throw "Failed positive control: $Name. $result"
     }
@@ -79,6 +88,50 @@ $approvedKey = [Security.Cryptography.RSA]::Create(2048)
 $foreignKey = [Security.Cryptography.RSA]::Create(2048)
 try {
     $approvedSigner = New-TestCertificate $approvedKey
+    if ($PublishedPayload) {
+        # Use the production verification and promotion paths with a throwaway
+        # signer. Never sign or install directly from the supplied directory.
+        Assert-NoLinks $PublishedPayload
+        Assert-TypeOnPayload $PublishedPayload
+        $prior = Copy-Fixture $PublishedPayload 'prior'
+        $update = Copy-Fixture $PublishedPayload 'update'
+        $fixtureFile = 'TypeOn.deployment-test.txt'
+        [IO.File]::WriteAllText((Join-Path $prior $fixtureFile), 'Only the previous package contains this file.')
+        $firstManifest = & $sign -Payload $prior -Version 1.0.0 -SigningCertificate $approvedSigner
+        $publisher = $firstManifest.PublisherCertificateSha256
+        $secondManifest = & $sign -Payload $update -Version 1.1.0 -SigningCertificate $approvedSigner
+        $shell = $DeploymentShell[0]
+        $programs = (New-Item -ItemType Directory -Path (Join-Path $outputPath 'Programs')).FullName
+        $install = Join-Path $programs 'TypeOn'
+        $settings = (New-Item -ItemType Directory -Path (Join-Path $outputPath 'profile')).FullName
+        [IO.File]::WriteAllText((Join-Path $settings 'preferences.json'), '{"dialect":"en-GB"}')
+        $settingsBaseline = Get-TreeSnapshot $settings
+        $steps = [Collections.Generic.List[object]]::new()
+        $tray = Join-Path $PSScriptRoot '../qa/Test-TrayLifecycle.ps1'
+        $exe = Join-Path $install 'WritingAssistant.exe'
+        try {
+            Invoke-Check 'Install published application' Install '1.0.0' $prior
+            Invoke-Check 'Verify signed initial installation' Detect '1.0.0'
+            Invoke-Check 'Upgrade published application' Install '1.1.0' $update
+            if (Test-Path -LiteralPath (Join-Path $install $fixtureFile)) { throw 'Upgrade left a stale file.' }
+            Invoke-Check 'Verify signed upgrade' Detect '1.1.0'
+            & powershell.exe -NoProfile -NonInteractive -File $tray -AppPath $exe
+            if ($LASTEXITCODE) { throw 'Upgraded application failed the tray check.' }
+            Invoke-Check 'Uninstall before recovery' Uninstall
+            Invoke-Check 'Install previous approved package' Install '1.0.0' $prior
+            if (!(Test-Path -LiteralPath (Join-Path $install $fixtureFile))) { throw 'Previous package not restored.' }
+            Invoke-Check 'Verify recovered installation' Detect '1.0.0'
+            & powershell.exe -NoProfile -NonInteractive -File $tray -AppPath $exe
+            if ($LASTEXITCODE) { throw 'Recovered application failed the tray check.' }
+            Invoke-Check 'Remove recovered application' Uninstall
+            if (Test-Path -LiteralPath $install) { throw 'The application directory remained after uninstall.' }
+        } finally {
+            [ordered]@{ Shell=$shell; PublishedFiles=$secondManifest.Files; Steps=$steps } |
+                ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $outputPath 'verification.json') -Encoding UTF8
+        }
+        Write-Output "Passed $($steps.Count) deployment checks on $($secondManifest.Files) published files."
+        return
+    }
     $foreignSigner = New-TestCertificate $foreignKey
     $prior = New-Fixture 'prior' '1.0.0'
     $update = New-Fixture 'update' '1.1.0'
@@ -102,6 +155,8 @@ try {
     Remove-Item -LiteralPath (Join-Path $missing 'resources/labels.txt')
     $incomplete = Copy-Fixture $next 'missing-runtime'
     Remove-Item -LiteralPath (Join-Path $incomplete 'hostfxr.dll')
+    $missingToolkit = Copy-Fixture $next 'missing-toolkit'
+    Remove-Item -LiteralPath (Join-Path $missingToolkit 'CommunityToolkit.WinUI.Controls.SettingsControls.dll')
     $missingTheme = Copy-Fixture $next 'missing-theme'
     Remove-Item -LiteralPath (Join-Path $missingTheme 'Microsoft.UI.Xaml/Themes/generic.xbf')
     $brokenTheme = Copy-Fixture $next 'broken-theme'
@@ -157,6 +212,7 @@ try {
             Invoke-Check 'Reject file omitted from signed inventory' Install '1.2.0' $added 'Unsigned file in the TypeOn release: resources/extra.txt'
             Invoke-Check 'Reject missing signed file' Install '1.2.0' $missing 'Files are missing from the TypeOn release: resources/labels.txt'
             Invoke-Check 'Reject incomplete runtime' Install '1.2.0' $incomplete 'Missing hostfxr.dll'
+            Invoke-Check 'Reject missing settings controls' Install '1.2.0' $missingToolkit 'Missing\s+CommunityToolkit.WinUI.Controls.SettingsControls.dll'
             Invoke-Check 'Reject missing WinUI theme' Install '1.2.0' $missingTheme 'Missing Microsoft.UI.Xaml/Themes/generic.xbf'
             Invoke-Check 'Reject damaged WinUI theme' Install '1.2.0' $brokenTheme 'Invalid compiled TypeOn resource'
             Invoke-Check 'Reject empty accessibility client' Install '1.2.0' $emptyClient 'Empty TypeOn release file'
@@ -172,12 +228,21 @@ try {
             }
             $heldFile = [IO.File]::Open((Join-Path $install 'WritingAssistant.dll'), 'Open', 'Read', 'Read')
             try {
+                Invoke-Check 'Reject uninstall while files are locked' Uninstall $null $null 'Access\s+to\s+the\s+path|sharing\s+violation'
                 Invoke-Check 'Preserve installation when Windows blocks moving it' Install '1.2.0' $next 'Access\s+to\s+the\s+path|sharing\s+violation'
             } finally {
                 $heldFile.Dispose()
             }
             Invoke-Check 'Retry same approved package after failure' Install '1.2.0' $next
             Invoke-Check 'Detect v1.2.0 after retry' Detect '1.2.0'
+            Invoke-Check 'Detect newer signed version against minimum' Detect '1.1.0'
+            Invoke-Check 'Detect with standard inventory check' Detect '1.2.0' -WithoutPin
+            $engine = Join-Path $install 'writing_engine.dll'
+            [IO.File]::AppendAllText($engine, 'Damaged fixture')
+            $baseline = Get-TreeSnapshot $install
+            Invoke-Check 'Detect changed installed engine with pin' Detect '1.2.0' $null '^$'
+            Invoke-Check 'Repair altered binary' Install '1.2.0' $next
+            Invoke-Check 'Verify repaired engine' Detect '1.2.0'
             $theme = Join-Path $install 'Microsoft.UI.Xaml/Themes/generic.xbf'
             Remove-Item -LiteralPath $theme
             $baseline = Get-TreeSnapshot $install
@@ -186,6 +251,12 @@ try {
             Invoke-Check 'Detect restored theme' Detect '1.2.0'
             Invoke-Check 'Uninstall application and keep settings' Uninstall
             if (Test-Path -LiteralPath $install) { throw 'Uninstall left the test application in place.' }
+            Invoke-Check 'Recover previous approved version after uninstall' Install '1.1.0' $update
+            Invoke-Check 'Check recovered signed version' Detect '1.1.0'
+            $baseline = Get-TreeSnapshot $install
+            Invoke-Check 'Recovered version does not satisfy newer minimum' Detect '1.2.0' $null '^$'
+            Invoke-Check 'Remove recovered version' Uninstall
+            if (Test-Path -LiteralPath $install) { throw 'Recovered installation remained after uninstall.' }
         } finally {
             [ordered]@{ Runtime=$runtime; ApprovedCertificateSha256=$publisher;
                 ForeignCertificateSha256=$foreignManifest.PublisherCertificateSha256;

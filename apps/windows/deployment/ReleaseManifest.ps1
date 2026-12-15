@@ -8,6 +8,9 @@ $installVersionMarker = '.typeon-install-version'
 $typeOnRequiredFiles = @(
     'WritingAssistant.exe', 'WritingAssistant.dll', 'WritingAssistant.pri', 'App.xbf', 'MainWindow.xbf',
     'writing_engine.dll', 'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll', 'Microsoft.UI.Xaml.dll',
+    'System.Private.CoreLib.dll', 'System.Windows.Forms.dll', 'Microsoft.WindowsAppRuntime.dll',
+    'Microsoft.WinUI.dll', 'Interop.UIAutomationClient.dll', 'CommunityToolkit.Mvvm.dll',
+    'CommunityToolkit.WinUI.Controls.SettingsControls.dll',
     'WritingAssistant.runtimeconfig.json', 'WritingAssistant.deps.json', 'WinRT.Runtime.dll',
     'WritingAssistant.Engine.dll', 'WritingAssistant.Badge.dll', 'WritingAssistant.Focus.dll', 'TypeOn.Preferences.dll',
     'Microsoft.UI.Xaml/Themes/generic.xbf', 'Microsoft.UI.Xaml/Themes/themeresources.xbf',
@@ -91,7 +94,7 @@ function Get-TypeOnPayloadFiles([string] $Root) {
     }
 }
 
-function Assert-TypeOnRelease([string] $Root, [version] $Version, [string] $PublisherCertificateSha256) {
+function Assert-TypeOnRelease([string] $Root, [version] $Version, [string] $PublisherCertificateSha256, [switch] $InstalledTree) {
     Assert-NoLinks $Root
     Assert-TypeOnPayload $Root
     $manifestFile = Get-Item -LiteralPath (Join-Path $Root $releaseManifestName) -ErrorAction SilentlyContinue
@@ -138,6 +141,9 @@ function Assert-TypeOnRelease([string] $Root, [version] $Version, [string] $Publ
         $hashes.Add($entry.path, $entry.sha256)
     }
     foreach ($file in Get-TypeOnPayloadFiles $Root) {
+        # Only the installed copy has a local marker. The signed version
+        # above must match the version read from that marker.
+        if ($InstalledTree -and $file.Path -eq $installVersionMarker) { continue }
         if (-not $hashes.ContainsKey($file.Path)) {
             throw "Unsigned file in the TypeOn release: $($file.Path)"
         }

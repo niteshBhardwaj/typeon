@@ -52,8 +52,12 @@ if ($Action -eq 'Detect') {
     try {
         $installed = Get-InstalledVersion $install
         if (-not $installed -or ($Version -and $installed -lt $Version)) { exit 1 }
-        Assert-NoLinks $install
-        Assert-TypeOnPayload $install
+        if ($PublisherCertificateSha256) {
+            Assert-TypeOnRelease $install $installed $PublisherCertificateSha256 -InstalledTree
+        } else {
+            Assert-NoLinks $install
+            Assert-TypeOnPayload $install
+        }
         Write-Output "TypeOn $installed is installed ($Scope)."
         exit 0
     } catch { exit 1 }
@@ -79,7 +83,12 @@ try {
     if (Test-Path -LiteralPath $install) { Assert-NoLinks $install }
     $installed = Get-InstalledVersion $install
     if ($Action -eq 'Uninstall') {
-        if ($installed) { Remove-TypeOnDirectory $install }
+        if ($installed) {
+            # A locked application must fail before the first file is removed.
+            $retired = Join-Path $base ('TypeOn.previous-' + [Guid]::NewGuid().ToString('N'))
+            [IO.Directory]::Move($install, $retired)
+            Remove-TypeOnDirectory $retired
+        }
         return
     }
     if (-not $Version -or -not $Payload) { throw 'Install requires a published Payload directory and Version.' }
