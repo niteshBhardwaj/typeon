@@ -51,6 +51,12 @@
                     <SolidColorBrush x:Key="TypeOnEditorStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
+            <!-- The tile owns hover, press and high-contrast feedback. Keep the
+                 Button automation peer without a second set of state animations. -->
+            <ControlTemplate x:Key="LauncherButtonTemplate" TargetType="Button">
+                <ContentPresenter Content="{TemplateBinding Content}"
+                                  HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+            </ControlTemplate>
             <DataTemplate x:Key="LauncherTileTemplate">
                 <Grid Background="{ThemeResource TypeOnSurface}">
                     <Border x:Name="Rail" Background="{ThemeResource TypeOnEditorStroke}" />

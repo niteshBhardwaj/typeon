@@ -131,6 +131,32 @@ public sealed class SnippetImportTests
         }
     }
 
+    [TestMethod]
+    public async Task StaleSharedEditAndDuplicateKeywordPreserveTheOtherEditorsVersion()
+    {
+        using var scratch = new Scratch();
+        await using var service = await StartService(scratch.Directory);
+        var library = new SnippetLibrary(scratch.Directory);
+        var first = Account(service, "writer");
+        var second = Account(service, "second");
+        var token = CancellationToken.None;
+        var original = await library.Publish(first, Key("writer"), "alpha", Existing, token);
+        var updated = await library.Publish(second, Key("second"), "alpha", original with { Template = "New wording." }, token);
+        Assert.AreEqual(original.Version + 1, updated.Version);
+        foreach (var draft in new[] { original with { Template = "Stale wording." },
+                     Protected with { Keyword = original.Keyword.ToUpperInvariant() } })
+        {
+            var error = await Assert.ThrowsExactlyAsync<HttpRequestException>(() =>
+                library.Publish(first, Key("writer"), "alpha", draft, token));
+            Assert.AreEqual(HttpStatusCode.Conflict, error.StatusCode);
+        }
+        var current = (await library.ReadShared(first, Key("writer"), token)).Groups.Single().Snippets.Single();
+        Assert.AreEqual(updated, current);
+        var retried = await library.Publish(first, Key("writer"), "alpha", current with { Name = "Reviewed" }, token);
+        Assert.AreEqual(updated.Template, retried.Template);
+        Assert.AreEqual(updated.Version + 1, retried.Version);
+    }
+
     private static void AssertReport(SnippetImportResult result)
     {
         Assert.IsNotNull(result.UndoId);

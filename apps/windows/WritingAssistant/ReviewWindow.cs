@@ -367,12 +367,16 @@ internal sealed partial class ReviewWindow : Form
     private void SetReplacementOptions(Suggestion suggestion)
     {
         AddWord.Visibility = Display(IsDictionarySuggestion(suggestion));
-        Alternatives.Visibility = Display(suggestion.Replacements.Length > 1);
+        bool hasAlternatives = suggestion.Replacements.Length > 1;
+        Alternatives.Visibility = Display(hasAlternatives);
         updatingChoices = true;
         try
         {
-            Alternatives.ItemsSource = suggestion.Replacements;
-            Alternatives.SelectedIndex = 0;
+            // ShowReplacement uses the suggestion directly. Avoid building
+            // hidden combo items for the common single-replacement case.
+            Alternatives.ItemsSource = hasAlternatives ? suggestion.Replacements : null;
+            if (hasAlternatives)
+                Alternatives.SelectedIndex = 0;
         }
         finally { updatingChoices = false; }
     }

@@ -312,6 +312,51 @@ public static class TypeOnFilePicker {
         Find-ReviewControl SnippetEmpty 'Save a phrase' | Out-Null
         Find-ReviewItemByName 'Import JSON file' 'Button' | Out-Null
         if ($CheckFilePickers) { Test-LocalSnippetImport }
+        foreach ($keyword in 'qa-note','QA-NOTE') {
+            Invoke-ReviewControl NewSnippet
+            foreach ($entry in @{ SnippetName = 'Follow up'; SnippetKeyword = $keyword; SnippetTemplate = "Follow up $keyword." }.GetEnumerator()) {
+                (Find-ReviewControl $entry.Key).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($entry.Value)
+            }
+            if ($keyword -ceq 'qa-note') {
+                # Match SnippetLibrary's per-profile mutex. Only the disposable
+                # profile is blocked. Verify the dispatcher answers before release.
+                $file = [IO.Path]::GetFullPath((Join-Path $profilePath 'snippets/local.json'))
+                $sha = [Security.Cryptography.SHA256]::Create()
+                try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($file.ToUpperInvariant()))).Replace('-','') }
+                finally { $sha.Dispose() }
+                $gate = [Threading.Mutex]::new($false, "Local\TypeOn.Snippets.$hash")
+                try {
+                    if (!$gate.WaitOne(1000)) { throw 'Could not isolate the snippet save.' }
+                    try {
+                        $latency = [Diagnostics.Stopwatch]::StartNew()
+                        Invoke-ReviewControl SaveSnippet
+                        $condition = [Windows.Automation.PropertyCondition]::new(
+                            [Windows.Automation.AutomationElement]::AutomationIdProperty, 'SaveSnippet')
+                        $pending = $desk.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+                        if (!$pending -or $pending.Current.IsEnabled -or $latency.Elapsed.TotalSeconds -ge 4) {
+                            throw 'The snippet editor did not respond with a pending save under storage contention.'
+                        }
+                    } finally { $gate.ReleaseMutex() }
+                } finally { $gate.Dispose() }
+                Write-Output 'The snippet editor remained responsive while its personal file was locked.'
+            } else {
+                Invoke-ReviewControl SaveSnippet
+            }
+            if ($keyword -ceq 'qa-note') {
+                Find-ReviewControl SnippetStatus 'Snippet saved.' | Out-Null
+                Assert-AccessibleControl SnippetSearch 'Find by name or keyword' -Focused
+            } else {
+                Find-ReviewControl SnippetStatus 'Use a unique keyword' | Out-Null
+                $draftValue = (Find-ReviewControl SnippetTemplate).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+                if ($draftValue.Current.Value -cne 'Follow up QA-NOTE.') { throw 'Duplicate rejection lost the unsaved text.' }
+                Invoke-ReviewControl CancelSnippet
+            }
+        }
+        Invoke-ReviewControl EditSnippet
+        $stored = (Find-ReviewControl SnippetTemplate).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        if ($stored.Current.Value -cne 'Follow up qa-note.') { throw 'The first snippet was overwritten.' }
+        Invoke-ReviewControl CancelSnippet
+        Write-Output 'Passed personal snippet save, duplicate rejection, draft preservation and reopening.'
         Invoke-ReviewControl NewSnippet
         Invoke-ReviewControl CancelSnippet
         Assert-AccessibleControl SnippetSearch 'Find by name or keyword' -Focused

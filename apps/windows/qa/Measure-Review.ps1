@@ -101,6 +101,10 @@ finally {
 
 $report = Get-Content -LiteralPath $output -Raw | ConvertFrom-Json
 $rows = @($report.samples)
+if (!$WithoutAppTrace) {
+    & (Join-Path $PSScriptRoot 'Get-ReviewTiming.ps1') -OutputDirectory $folder |
+        Export-Csv -NoTypeInformation -LiteralPath (Join-Path $folder 'review-timing.csv')
+}
 $seen = @($rows | Where-Object { $null -ne $_.cardVisible })
 $values = @($seen | ForEach-Object { ($_.cardVisible - $_.click) * 1000 / $report.frequency } | Sort-Object)
 $readable = @($rows | Where-Object { $null -ne $_.firstReadable } |

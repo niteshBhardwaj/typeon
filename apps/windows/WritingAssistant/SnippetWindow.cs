@@ -58,6 +58,7 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
     private bool changingResults;
     private bool refreshing;
     private int sharedRefreshVersion;
+    private int personalRefreshVersion;
     private bool working;
     private bool closed;
     private bool activated;
@@ -108,6 +109,12 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         var save = new Button { Content = "Save snippet", Style = WorkspaceLayout.Style("PagePrimaryButtonStyle") };
         var cancel = new Button { Content = "Cancel editing" };
         AutomationProperties.SetAutomationId(cancel, "CancelSnippet");
+        AutomationProperties.SetAutomationId(name, "SnippetName");
+        AutomationProperties.SetAutomationId(keyword, "SnippetKeyword");
+        AutomationProperties.SetAutomationId(template, "SnippetTemplate");
+        AutomationProperties.SetAutomationId(save, "SaveSnippet");
+        AutomationProperties.SetAutomationId(status, "SnippetStatus");
+        AutomationProperties.SetAutomationId(edit, "EditSnippet");
         editor.Children.Add(name);
         editor.Children.Add(keyword);
         editor.Children.Add(template);
@@ -146,9 +153,8 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
             refreshTimer.Stop();
             lifetime.Cancel();
         };
-        try { personal = library.Personal(account); }
-        catch (Exception error) when (IsLibraryError(error)) { status.Text = "TypeOn couldn’t load your personal snippets."; }
         SetGroups([]);
+        _ = LoadPersonal();
         if (startCreating)
             StartEdit(null);
         Activated += OnFirstActivation;
@@ -215,6 +221,27 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         if (!stillMember || !CanEdit)
             ClearImportReport();
         UpdateResults();
+    }
+
+    private async Task LoadPersonal()
+    {
+        // Another window can hold the file mutex for seconds. Let search and
+        // navigation work, and never overwrite a newer save or import result.
+        int version = ++personalRefreshVersion;
+        try
+        {
+            var loaded = await Task.Run(() => library.Personal(account), lifetime.Token);
+            if (closed || version != personalRefreshVersion)
+                return;
+            personal = loaded;
+            if (GroupId is null)
+                UpdateResults();
+        }
+        catch (Exception error) when (IsLibraryError(error))
+        {
+            if (!closed && version == personalRefreshVersion && GroupId is null)
+                status.Text = "TypeOn couldn’t load your personal snippets.";
+        }
     }
 
     private async Task RefreshGroups(bool force = false)
@@ -351,8 +378,9 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
                 await library.Publish(account, readKey(account), group, draft, lifetime.Token);
             else
             {
-                library.SavePersonal(account, draft);
-                personal = library.Personal(account);
+                var saved = await Task.Run(() => library.SavePersonal(account, draft), lifetime.Token);
+                personalRefreshVersion++;
+                personal = saved;
             }
             if (closed)
                 return;
@@ -360,6 +388,11 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
             search.Text = "";
             status.Text = "Snippet saved.";
             record("SnippetSaved");
+        }
+        catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            if (!closed)
+                status.Text = "The shared collection changed, the keyword is in use, or the collection is full. Copy your edits before reopening the snippet.";
         }
         catch (Exception error) when (IsLibraryError(error))
         {
@@ -435,6 +468,13 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
 
     private void SetWorking(bool value)
     {
+        // An earlier periodic read must not reset the editor or replace a
+        // freshly verified catalog while a command is in progress.
+        if (value && refreshing)
+        {
+            sharedRefreshVersion++;
+            refreshing = false;
+        }
         working = value;
         collection.IsEnabled = !value && editor.Visibility != Visibility.Visible;
         browseSurface.IsEnabled = editorSurface.IsEnabled = !value;

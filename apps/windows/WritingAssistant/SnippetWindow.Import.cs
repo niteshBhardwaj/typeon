@@ -82,7 +82,8 @@ internal sealed partial class SnippetWindow
             status.Text = "";
             record("SnippetImportReported");
             if (group is null)
-                personal = library.Personal(account);
+                await LoadPersonal();
+            if (closed) return;
             search.Text = "";
             UpdateResults();
         }
@@ -125,7 +126,8 @@ internal sealed partial class SnippetWindow
             if (undone)
                 record("SnippetImportUndone");
             if (group is null)
-                personal = library.Personal(account);
+                await LoadPersonal();
+            if (closed) return;
             UpdateResults();
         }
         catch (Exception error) when (IsLibraryError(error))

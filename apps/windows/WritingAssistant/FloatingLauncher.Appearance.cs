@@ -60,11 +60,9 @@ internal sealed partial class FloatingLauncher
             button = FloatingSurface.Identify(new Controls.Button
             {
                 Content = Tile, AllowFocusOnInteraction = false, IsTabStop = false,
-                BorderThickness = new Xaml.Thickness(0), Padding = new Xaml.Thickness(0),
+                Template = (Controls.ControlTemplate)Xaml.Application.Current.Resources["LauncherButtonTemplate"],
                 HorizontalAlignment = Xaml.HorizontalAlignment.Stretch,
-                VerticalAlignment = Xaml.VerticalAlignment.Stretch,
-                HorizontalContentAlignment = Xaml.HorizontalAlignment.Stretch,
-                VerticalContentAlignment = Xaml.VerticalAlignment.Stretch
+                VerticalAlignment = Xaml.VerticalAlignment.Stretch
             }, "OpenTypeOn", Text);
             AutomationProperties.SetHelpText(button, AccessibleDescription);
             surface.Root.Children.Add(button);

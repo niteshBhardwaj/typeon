@@ -18,10 +18,10 @@ public sealed class SnippetLibrary(string directory)
 
     public Snippet[] Personal(PreferenceAccount? account) => WithPersonal(account, (_, collection) => collection.Snippets);
 
-    public void SavePersonal(PreferenceAccount? account, Snippet snippet)
+    public Snippet[] SavePersonal(PreferenceAccount? account, Snippet snippet)
     {
         snippet.Validate();
-        WithPersonal(account, (path, collection) =>
+        return WithPersonal(account, (path, collection) =>
         {
             Snippet[] saved = collection.Snippets;
             int index = Array.FindIndex(saved, item => item.Id == snippet.Id);
