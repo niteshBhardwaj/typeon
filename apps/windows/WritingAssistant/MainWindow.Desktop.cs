@@ -332,7 +332,7 @@ public sealed partial class MainWindow
         SampleDecorationOverlay.Blocks.Clear();
         // In contrast themes Windows can override a transparent foreground.
         // Keep a single native text layer instead of drawing the draft twice.
-        if (System.Windows.Forms.SystemInformation.HighContrast ||
+        if (WorkspaceLayout.HighContrast ||
             Sample.FocusState != FocusState.Unfocused || Sample.ActualHeight >= 519 || Sample.Text != observedDraft || analysis is null || revision != analysis.Revision ||
             analysis.Suggestions.Length == 0 || Sample.Text.Length > 1200 ||
             string.IsNullOrWhiteSpace(Sample.Text))
@@ -380,7 +380,7 @@ public sealed partial class MainWindow
     {
         bool dark = DarkAppearance;
         var palette = InlineCardPalette.For(dark);
-        if (System.Windows.Forms.SystemInformation.HighContrast)
+        if (WorkspaceLayout.HighContrast)
             return InlineCardPalette.ToXamlColor(palette.Ink);
         return category switch
         {
@@ -429,7 +429,7 @@ public sealed partial class MainWindow
     private void UpdateSampleFilterChips()
     {
         var colors = InlineCardPalette.For(DarkAppearance);
-        bool contrast = System.Windows.Forms.SystemInformation.HighContrast;
+        bool contrast = WorkspaceLayout.HighContrast;
         foreach (var (button, filter) in new[]
         {
             (FilterAllSuggestions, "all"), (FilterSpellingSuggestions, "spelling"),

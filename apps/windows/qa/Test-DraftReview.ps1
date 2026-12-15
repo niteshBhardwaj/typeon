@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$AppPath,
     [switch]$CheckReopen,
     [switch]$CheckNavigation,
+    [switch]$CheckContrast,
     [switch]$CheckFilePickers,
     [switch]$CheckWorkspaceRecovery,
     [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System')
@@ -8,7 +9,7 @@ param([Parameter(Mandatory)][string]$AppPath,
 # Run against a disposable profile. Address only windows owned by the test process.
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
-if ($CheckFilePickers -or $CheckWorkspaceRecovery) { $CheckNavigation = $true }
+if ($CheckFilePickers -or $CheckWorkspaceRecovery -or $CheckContrast) { $CheckNavigation = $true }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $testDir = Join-Path ([IO.Path]::GetTempPath()) ("TypeOn-review-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDir | Out-Null
@@ -231,9 +232,30 @@ public static class TypeOnFilePicker {
             }
             $buttons += $bounds
         }
+        if ($CheckContrast) {
+            $inputBox = Find-ReviewControl ChatPrompt 'Chat message'
+            $value = $inputBox.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+            if (!$value.Current.IsReadOnly) { throw 'Use the isolated HighContrast fixture.' }
+            $inputBox.SetFocus()
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            while ($inputBox.Current.ItemStatus -ne 'Outlined') {
+                if ($watch.Elapsed.TotalSeconds -gt 5) { throw "Missing Chat focus outline ($($inputBox.Current.ItemStatus))." }
+                Start-Sleep -Milliseconds 100
+            }
+            Assert-AccessibleControl ChatPrompt 'Chat message' -Focused
+            Assert-VisibleInDesk ChatPrompt | Out-Null
+        }
         $last = Find-ReviewControl ChatAction_feedback
         $last.SetFocus()
         Assert-AccessibleControl ChatAction_feedback 'Give feedback' -Focused
+        if ($CheckContrast) {
+            $watch.Restart()
+            while ($inputBox.Current.ItemStatus -ne 'Hidden') {
+                if ($watch.Elapsed.TotalSeconds -gt 5) { throw 'Chat focus outline remained after focus left the prompt.' }
+                Start-Sleep -Milliseconds 100
+            }
+            Write-Output 'Passed contrast focus outline, system text brush, keyboard focus and dismissal.'
+        }
         Invoke-ReviewControl ChatAction_feedback
         Find-ReviewControl ChatStatus 'Connect ChatGPT or a writing service' | Out-Null
         $connect = Find-ReviewControl ChatConnections

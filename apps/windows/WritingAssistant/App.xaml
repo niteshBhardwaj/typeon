@@ -63,7 +63,7 @@
                     <Border x:Name="Face" Background="{ThemeResource TypeOnSurface}" BorderBrush="{ThemeResource TypeOnStroke}" CornerRadius="14,0,0,14"
                             Width="52" Height="132" BorderThickness="1,1,0,1">
                         <Grid>
-                            <Border x:Name="Mark" Background="{ThemeResource TypeOnBrand}" CornerRadius="10"
+                            <Border x:Name="Mark" Background="{ThemeResource TypeOnBrand}" BorderBrush="{ThemeResource TypeOnOnBrand}" CornerRadius="10"
                                     Width="32" Height="32" VerticalAlignment="Top" Margin="0,8,0,0">
                                 <Grid>
                                     <FontIcon x:Name="Edit" Glyph="&#xE70F;" FontSize="17" Foreground="{ThemeResource TypeOnOnBrand}" />

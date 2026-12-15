@@ -232,14 +232,14 @@ internal sealed partial class ReviewWindow
         uint dpi = Math.Max(96, GetDpiForWindow(Handle));
         int Scale(int dip) => (int)((dip * dpi + 48) / 96);
         var bounds = FloatingPlacement.DockedPanel(work, Scale(expandedDesk ? 1080 : 585));
-        if (popupPlacement == (work, dpi, expandedDesk, SystemInformation.HighContrast, ClientSize) &&
+        if (popupPlacement == (work, dpi, expandedDesk, WorkspaceLayout.HighContrast, ClientSize) &&
             Bounds == bounds)
             return;
         bool canExpand = work.Width > Scale(585);
         bool labels = expandedDesk && bounds.Width >= Scale(968);
         Bounds = bounds;
         chrome!.Resize(expandedDesk, canExpand, labels);
-        popupPlacement = (work, dpi, expandedDesk, SystemInformation.HighContrast, ClientSize);
+        popupPlacement = (work, dpi, expandedDesk, WorkspaceLayout.HighContrast, ClientSize);
     }
 
     private void StylePopup()

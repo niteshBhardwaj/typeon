@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion')][string]$Scenario)
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast')][string]$Scenario)
 
 # Build a disposable WinUI test fixture. Do not install or ship its output.
 $ErrorActionPreference = 'Stop'
@@ -14,10 +14,38 @@ foreach ($file in 'TypeOn.Preferences.dll','WritingAssistant.Badge.dll','Writing
     Copy-Item -LiteralPath "$src/$file" -Destination "$folder/obj/ref"
 }
 
-if ($Scenario -eq 'ReducedMotion') {
+if ($Scenario -eq 'HighContrast') {
+    # Exercise TypeOn's contrast branches without changing the desktop theme.
+    # Keep the disconnected prompt read-only and leave sending disabled.
+    $replace = 'WorkspaceLayout.cs;ChatWindow.cs;ChatWindow.Layout.cs'
+    $observe = @"
+        void ReportFocus()
+        {
+            bool visible = focusRing.Visibility == Visibility.Visible;
+            bool valid = focusRing.ActualWidth > 0 && focusRing.ActualHeight > 0 &&
+                focusRing.BorderThickness.Top >= 2 && !focusRing.IsHitTestVisible &&
+                focusRing.BorderBrush is SolidColorBrush brush &&
+                brush.Color.Equals(InlineCardPalette.ToXamlColor(System.Drawing.SystemColors.WindowText));
+            AutomationProperties.SetItemStatus(prompt, !visible ? "Hidden" : valid ? "Outlined" : "Invalid");
+        }
+        focusRing.SizeChanged += (_, _) => ReportFocus();
+        focusRing.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => ReportFocus());
+"@
+    $patches = @{
+        'WorkspaceLayout.cs' = @('HighContrast => System.Windows.Forms.SystemInformation.HighContrast;', 'HighContrast => true;')
+        'ChatWindow.cs' = @('commandsButton.IsEnabled = prompt.IsEnabled;', 'commandsButton.IsEnabled = false; prompt.IsReadOnly = true; prompt.IsEnabled = true; send.IsEnabled = false;')
+        'ChatWindow.Layout.cs' = @('var shadow = new Border', $observe + [Environment]::NewLine + '        var shadow = new Border')
+    }
+    foreach ($name in $patches.Keys) {
+        $source = [IO.File]::ReadAllText("$code/$name")
+        $from, $to = $patches[$name]
+        if ($source.Split([string[]]@($from), [StringSplitOptions]::None).Length -ne 2) { throw "Expected one contrast fixture target in $name." }
+        [IO.File]::WriteAllText("$folder/$name", $source.Replace($from, $to))
+    }
+} elseif ($Scenario -eq 'ReducedMotion') {
     $replace = 'WorkspaceLayout.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")
-    $patched = $source.Replace('MotionEnabled => Settings.AnimationsEnabled && !System.Windows.Forms.SystemInformation.HighContrast;', 'MotionEnabled => false;')
+    $patched = $source.Replace('MotionEnabled => Settings.AnimationsEnabled && !HighContrast;', 'MotionEnabled => false;')
     if ($patched -eq $source) { throw 'The shared animation setting was not found.' }
     [IO.File]::WriteAllText("$folder/$replace", $patched)
 } elseif ($Scenario -eq 'TrayOutage') {

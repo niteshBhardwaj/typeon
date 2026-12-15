@@ -28,16 +28,20 @@ powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath "$
 
 This test copy doubles selected explicit font sizes in the launcher and Chat, including the search field. The build redirects the compiler to temporary copies of three source files. It leaves the Release output and machine settings alone. Keep this diagnostic separate from Windows text scaling and screen-reader tests.
 
-### Reduced motion and tray recovery
+### High contrast, reduced motion and tray recovery
 
 Build each disposable fixture in a new directory after the normal Release build. Keep the resulting binaries out of release packages.
 
 ```powershell
+./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario HighContrast -OutputDirectory ./evidence/build/winui-hc
+powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath ./evidence/build/winui-hc/bin/WritingAssistant.exe -CheckContrast -CheckReopen -Theme Light
 ./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario ReducedMotion -OutputDirectory ./evidence/build/no-motion
 powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath ./evidence/build/no-motion/bin/WritingAssistant.exe -CheckNavigation -CheckReopen -Theme Dark
 ./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario TrayOutage -OutputDirectory ./evidence/build/tray-outage
 powershell.exe -NoProfile -File apps/windows/qa/Test-TrayLifecycle.ps1 -AppPath ./evidence/build/tray-outage/bin/WritingAssistant.exe -CheckOutage
 ```
+
+The HighContrast fixture exercises TypeOn's contrast logic using the current Windows system colors. It makes the disconnected Chat prompt focusable and read-only in the test copy with sending disabled. The test follows keyboard focus into and out of the prompt at both window widths. It checks the outline's dimensions, stroke width, system text brush and pointer transparency. Windows contrast themes, system resource overrides and screen-reader speech still require device testing. Use a directory such as `winui-hc` because Windows treats a folder beginning with `contrast-` as a resource qualifier.
 
 The motion fixture disables the shared TypeOn motion setting for the launcher, workspace, draft progress and review scrolling. Windows settings and built-in control animations remain unchanged. The tray fixture rejects seven registration attempts only for a disposable draft session. Allow about 130 seconds for the launcher check, real retry timers and eventual Windows registration. The test validates the retry intervals before it sends any taskbar messages. Explorer stays running.
 

@@ -70,7 +70,12 @@ internal sealed partial class FloatingLauncher
             Animate(immediate: true);
         }
 
-        internal void SetTheme(bool dark) => surface.SetTheme(dark);
+        internal void SetTheme(bool dark)
+        {
+            surface.SetTheme(dark);
+            UpdatePressedAppearance();
+            Animate(immediate: true);
+        }
         internal void OnInvoke(Action action) => button.Click += (_, _) => action();
 
         protected override bool ShowWithoutActivation => true;
@@ -146,7 +151,14 @@ internal sealed partial class FloatingLauncher
             if (pressed == value)
                 return;
             pressed = value;
-            mark.Opacity = pressed ? 0.65 : 1;
+            UpdatePressedAppearance();
+        }
+
+        private void UpdatePressedAppearance()
+        {
+            bool contrast = WorkspaceLayout.HighContrast;
+            mark.Opacity = pressed && !contrast ? 0.65 : 1;
+            mark.BorderThickness = new Xaml.Thickness(pressed && contrast ? 2 : 0);
         }
 
         internal bool SetActivity(int? suggestions, bool pending, bool textChanged, bool reset, bool draftFocused)

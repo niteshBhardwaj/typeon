@@ -88,9 +88,9 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         stroke.Color = InlineCardPalette.ToXamlColor(colors.Border);
         primary.Color = InlineCardPalette.ToXamlColor(colors.Ink);
         secondary.Color = InlineCardPalette.ToXamlColor(colors.Muted);
-        accent.Color = InlineCardPalette.ToXamlColor(colors.Accent);
+        accent.Color = InlineCardPalette.ToXamlColor(WorkspaceLayout.HighContrast ? colors.Ink : colors.Accent);
         ownMessage.Color = InlineCardPalette.ToXamlColor(
-            System.Windows.Forms.SystemInformation.HighContrast ? colors.Inset : colors.Selected);
+            WorkspaceLayout.HighContrast ? colors.Inset : colors.Selected);
         ApplyLayoutTheme(dark);
     }
 

@@ -226,6 +226,7 @@ internal sealed partial class ChatWindow
         prompt.BorderThickness = new Thickness(0);
         prompt.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
         prompt.Resources["TextControlBackgroundFocused"] = surface;
+        AutomationProperties.SetAutomationId(prompt, "ChatPrompt");
         AutomationProperties.SetName(prompt, "Chat message");
 
         ConfigureIconButton(attach, "\uE723", "Attach passage");
@@ -250,13 +251,18 @@ internal sealed partial class ChatWindow
         var card = Card(contents, surface, stroke);
         card.CornerRadius = new CornerRadius(12);
         card.Padding = new Thickness(8, 7, 9, 7);
-        if (!System.Windows.Forms.SystemInformation.HighContrast)
+        // The text box has no native border. Overlay a separate focus ring so
+        // changing focus never moves the text or resizes a wrapped message.
+        var focusRing = new Border
         {
-            prompt.GotFocus += (_, _) => card.BorderBrush = accent;
-            prompt.LostFocus += (_, _) => card.BorderBrush = stroke;
-        }
+            IsHitTestVisible = false, Margin = new Thickness(2), CornerRadius = new CornerRadius(10),
+            BorderBrush = accent, BorderThickness = new Thickness(2),
+            Visibility = Visibility.Collapsed
+        };
+        prompt.GotFocus += (_, _) => focusRing.Visibility = Visibility.Visible;
+        prompt.LostFocus += (_, _) => focusRing.Visibility = Visibility.Collapsed;
         var shadow = new Border { Background = shadowInk, CornerRadius = new CornerRadius(12), Margin = new Thickness(1, 3, 1, -3) };
-        return new Grid { Children = { shadow, card } };
+        return new Grid { Children = { shadow, card, focusRing } };
     }
 
     private Button CreateActionButton(WritingAction action, bool pill)
@@ -324,7 +330,7 @@ internal sealed partial class ChatWindow
 
     private void ApplyLayoutTheme(bool dark)
     {
-        bool contrast = System.Windows.Forms.SystemInformation.HighContrast;
+        bool contrast = WorkspaceLayout.HighContrast;
         connectionSurface.Color = contrast ? surface.Color : dark ? Color.FromArgb(255, 22, 52, 44) : Color.FromArgb(255, 235, 249, 242);
         connectionStroke.Color = contrast ? stroke.Color : dark ? Color.FromArgb(255, 45, 99, 78) : Color.FromArgb(255, 165, 224, 196);
         connectionInk.Color = contrast ? primary.Color : dark ? Color.FromArgb(255, 154, 229, 195) : Color.FromArgb(255, 15, 111, 74);

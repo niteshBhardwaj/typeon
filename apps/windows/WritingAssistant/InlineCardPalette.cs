@@ -1,5 +1,4 @@
 using System.Drawing;
-using System.Windows.Forms;
 
 namespace WritingAssistant;
 
@@ -16,7 +15,7 @@ internal sealed record InlineCardPalette(Color Surface, Color Ink, Color Muted, 
         Color.FromArgb(0, 104, 87), Color.White, Color.FromArgb(0, 84, 72), Color.FromArgb(227, 243, 238),
         Color.FromArgb(206, 237, 228), Color.FromArgb(0, 98, 86), Color.FromArgb(245, 247, 249), Color.FromArgb(227, 245, 239));
 
-    internal static InlineCardPalette For(bool dark) => SystemInformation.HighContrast
+    internal static InlineCardPalette For(bool dark) => WorkspaceLayout.HighContrast
         ? new(SystemColors.Window, SystemColors.WindowText, SystemColors.WindowText, SystemColors.WindowText,
             SystemColors.Highlight, SystemColors.HighlightText, SystemColors.Highlight,
             SystemColors.Control, SystemColors.Highlight, SystemColors.WindowText, SystemColors.Window, SystemColors.Window)

@@ -34,7 +34,8 @@ internal static class WorkspaceSizing
 internal static class WorkspaceLayout
 {
     private static readonly Windows.UI.ViewManagement.UISettings Settings = new();
-    internal static bool MotionEnabled => Settings.AnimationsEnabled && !System.Windows.Forms.SystemInformation.HighContrast;
+    internal static bool HighContrast => System.Windows.Forms.SystemInformation.HighContrast;
+    internal static bool MotionEnabled => Settings.AnimationsEnabled && !HighContrast;
 
     // Only compositor properties change. Never animate layout, the caret or hit targets.
     internal static void Reveal(FrameworkElement element)
