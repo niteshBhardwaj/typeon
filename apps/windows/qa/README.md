@@ -28,6 +28,20 @@ powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath "$
 
 This test copy doubles selected explicit font sizes in the launcher and Chat, including the search field. The build redirects the compiler to temporary copies of three source files. It leaves the Release output and machine settings alone. Keep this diagnostic separate from Windows text scaling and screen-reader tests.
 
+### Offline Guided Writing checks
+
+After the normal Release build, create a disposable copy in a new directory. This copy replaces the provider in the tool launch code. It uses synthetic text and does not need a signed-in account.
+
+```powershell
+./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario Guided -OutputDirectory ./evidence/build/winui-guided
+foreach ($theme in 'Light','Dark') {
+    powershell.exe -NoProfile -File apps/windows/qa/Test-DraftReview.ps1 -AppPath ./evidence/build/winui-guided/bin/WritingAssistant.exe -CheckGuided -Theme $theme
+    if ($LASTEXITCODE) { throw "Guided Writing test failed in $theme" }
+}
+```
+
+The probe requires a local fixture marker before entering text. For both Rubric feedback and Cover letter it cancels one delayed reply, edits the source during another request and verifies that the newest reply survives both late completions. It checks keyboard focus, read-only output, removal of stale results after criteria changes, timeouts, empty replies and access loss. The probe checks the Copy button without writing to the clipboard. Keep this build out of release packages. Provider authentication, content filtering and real account policy changes require separate tests.
+
 ### Offline Chat keyboard and history checks
 
 Build the normal Release app first. Use a fresh output directory for this disposable fixture.

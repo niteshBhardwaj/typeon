@@ -3,6 +3,7 @@ param([Parameter(Mandatory)][string]$AppPath,
     [switch]$CheckNavigation,
     [switch]$CheckContrast,
     [switch]$CheckChat,
+    [switch]$CheckGuided,
     [switch]$CheckFilePickers,
     [switch]$CheckWorkspaceRecovery,
     [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System')
@@ -38,6 +39,57 @@ try {
     $root = [System.Windows.Automation.AutomationElement]::RootElement
     . (Join-Path $PSScriptRoot 'DraftProbe.ps1')
     $desk = Wait-DraftDesk $app
+
+    if ($CheckGuided) {
+        function Assert-NoGuidedResponse {
+            foreach ($id in 'GuidedResult','GuidedCopy') {
+                $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+                if ($desk.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)) { throw "Stale $id is visible." }
+            }
+        }
+        Invoke-ReviewControl OpenWritingTools
+        foreach ($tool in 'RubricTool','LetterTool') {
+            Invoke-ReviewControl $tool
+            Find-ReviewControl LocalGuidedFixture | Out-Null
+            $sourceBox = Find-ReviewControl GuidedSource
+            $source = $sourceBox.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+            $criteria = (Find-ReviewControl GuidedCriteria).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+            $criteria.SetValue('First')
+            $source.SetValue('Slow')
+            (Find-ReviewControl GuidedSubmit).SetFocus()
+            Invoke-ReviewControl GuidedSubmit
+            Assert-AccessibleControl GuidedCancel 'Cancel request' -Focused
+            Invoke-ReviewControl GuidedCancel
+            Find-ReviewControl GuidedStatus 'Request cancelled.' | Out-Null
+            Assert-AccessibleControl GuidedSubmit '' -Focused
+            Invoke-ReviewControl GuidedSubmit
+            $sourceBox.SetFocus()
+            $source.SetValue('Fresh')
+            $criteria.SetValue('Second')
+            Invoke-ReviewControl GuidedSubmit
+            Find-ReviewControl GuidedStatus 'Response ready.' | Out-Null
+            Start-Sleep -Milliseconds 2200
+            $result = (Find-ReviewControl GuidedResult).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+            if (!$result.Current.IsReadOnly -or $result.Current.Value -cne 'Fresh / Second') { throw 'Unexpected guided response.' }
+            Assert-AccessibleControl GuidedCopy 'Copy response'
+            $criteria.SetValue('Third')
+            Assert-NoGuidedResponse
+            foreach ($case in 'Timeout','Empty','Revoke') {
+                $source.SetValue($case)
+                (Find-ReviewControl GuidedSubmit).SetFocus()
+                Invoke-ReviewControl GuidedSubmit
+                $expected = @{Timeout='The writing service timed out.';Empty='The writing service did not return';Revoke='Access changed.'}
+                Find-ReviewControl GuidedStatus $expected[$case] | Out-Null
+                Assert-NoGuidedResponse
+                if ($case -ne 'Revoke') { Assert-AccessibleControl GuidedSubmit '' -Focused }
+            }
+            Invoke-ReviewControl ReturnFromTool
+            Write-Output "Passed $Theme $tool cancellation, stale completion, retry, response invalidation, access loss and focus."
+        }
+        Request-SettingsQuit
+        if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Guided fixture failed to quit.' }
+        return
+    }
 
     if ($CheckChat) {
         Invoke-ReviewControl OpenChat

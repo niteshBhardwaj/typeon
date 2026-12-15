@@ -59,11 +59,24 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
                 : "ChatGPT receives both fields when you submit and uses your connected plan."),
             source, criteria, WorkspaceLayout.Actions(submit, cancel), status, result, copy));
         Content = WorkspaceLayout.Scroll(page);
+        AutomationProperties.SetAutomationId(source, "GuidedSource");
+        AutomationProperties.SetAutomationId(criteria, "GuidedCriteria");
+        AutomationProperties.SetAutomationId(submit, "GuidedSubmit");
+        AutomationProperties.SetAutomationId(cancel, "GuidedCancel");
+        AutomationProperties.SetAutomationId(status, "GuidedStatus");
+        AutomationProperties.SetAutomationId(result, "GuidedResult");
+        AutomationProperties.SetAutomationId(copy, "GuidedCopy");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        source.TextChanged += (_, _) => InputChanged();
-        criteria.TextChanged += (_, _) => InputChanged();
+        source.TextChanging += (_, _) => InputChanged();
+        criteria.TextChanging += (_, _) => InputChanged();
         submit.Click += async (_, _) => await Send();
-        cancel.Click += (_, _) => { Stop(); status.Text = "Request cancelled."; Refresh(); };
+        cancel.Click += (_, _) =>
+        {
+            Stop();
+            status.Text = "Request cancelled.";
+            Refresh();
+            if (submit.IsEnabled) submit.Focus(FocusState.Programmatic);
+        };
         copy.Click += (_, _) => CopyResponse();
         Closed += (_, _) => { closed = true; Stop(); };
         Refresh();
@@ -71,8 +84,9 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
 
     private async Task Send()
     {
-        if (!submit.IsEnabled)
+        if (!submit.IsEnabled || !CheckAccess())
             return;
+        bool focusCancel = submit.FocusState != FocusState.Unfocused;
         using var run = new CancellationTokenSource();
         pending = run;
         string text = source.Text.Trim();
@@ -80,12 +94,13 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
         ClearResult();
         status.Text = PlanAccountId is null ? "Waiting for the writing service…" : "Waiting for ChatGPT…";
         Refresh();
+        if (focusCancel) cancel.Focus(FocusState.Programmatic);
         try
         {
             var answer = await send(text, instruction, run.Token);
-            if (!ReferenceEquals(pending, run) || !allowed())
+            if (!ReferenceEquals(pending, run) || !CheckAccess())
                 return;
-            if (answer.Preview is { } preview)
+            if (answer.Preview is { } preview && preview.Alternatives.Any(text => !string.IsNullOrWhiteSpace(text)))
             {
                 result.Text = string.Join("\n\n", preview.Alternatives);
                 result.Visibility = copy.Visibility = Visibility.Visible;
@@ -105,6 +120,7 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
                     "chatgpt_unavailable" => "ChatGPT is unavailable. Check your connection and try again.",
                     "invalid_request" => "Check both fields for unsupported characters and try again.",
                     "timeout" => "The writing service timed out. Try again.",
+                    "policy_changed" => "Access changed. Reopen this tool to try again.",
                     _ => "The writing service did not return a response."
                 };
             }
@@ -113,15 +129,17 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or
             System.Text.Json.JsonException or OperationCanceledException or System.Runtime.InteropServices.COMException)
         {
-            if (ReferenceEquals(pending, run))
+            if (ReferenceEquals(pending, run) && CheckAccess())
                 status.Text = "TypeOn couldn’t use the writing service. Check your connection and try again.";
         }
         finally
         {
             if (ReferenceEquals(pending, run))
             {
+                bool returnFocus = cancel.FocusState != FocusState.Unfocused;
                 pending = null;
                 Refresh();
+                if (returnFocus && submit.IsEnabled) submit.Focus(FocusState.Programmatic);
             }
         }
     }
@@ -147,9 +165,19 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
         result.Visibility = copy.Visibility = Visibility.Collapsed;
     }
 
+    private bool CheckAccess()
+    {
+        if (closed) return false;
+        if (allowed()) return true;
+        ClearResult();
+        submit.IsEnabled = false;
+        status.Text = "Access changed. Reopen this tool to try again.";
+        return false;
+    }
+
     private void CopyResponse()
     {
-        if (closed || !allowed() || result.Visibility != Visibility.Visible)
+        if (!CheckAccess() || result.Visibility != Visibility.Visible)
             return;
         try
         {

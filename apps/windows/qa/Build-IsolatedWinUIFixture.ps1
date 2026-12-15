@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat')][string]$Scenario)
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided')][string]$Scenario)
 
 # Build a disposable WinUI test fixture. Do not install or ship its output.
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,28 @@ foreach ($file in 'TypeOn.Preferences.dll','WritingAssistant.Badge.dll','Writing
     Copy-Item -LiteralPath "$src/$file" -Destination "$folder/obj/ref"
 }
 
-if ($Scenario -eq 'Chat') {
+if ($Scenario -eq 'Guided') {
+    $replace = 'MainWindow.GuidedWriting.cs'
+    $source = [IO.File]::ReadAllText("$code/$replace")
+    $start = $source.IndexOf('string? planId = ChatGptForChat;')
+    $end = $source.IndexOf('guidedWriting = window;')
+    if ($start -lt 0 -or $end -le $start) { throw 'Missing guided writing fixture boundaries.' }
+    $local = @'
+        bool current = true;
+        guidedWriting?.Close();
+        var window = new GuidedWritingWindow(recipe, null, () => current, async (text, instruction, token) =>
+        {
+            // Deliberately complete stale requests, even if the caller cancelled.
+            await Task.Delay(text == "Slow" ? 2000 : 120);
+            if (text == "Timeout") return new(null, "timeout");
+            if (text == "Revoke") current = false;
+            string reply = text == "Empty" ? " " : text + " / " + instruction.Split('\n').Last();
+            return new(new(1, Guid.NewGuid(), Guid.NewGuid(), 0, [reply]), null);
+        });
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(window.Content, "LocalGuidedFixture");
+'@
+    [IO.File]::WriteAllText("$folder/$replace", $source.Substring(0, $start) + $local + [Environment]::NewLine + $source.Substring($end))
+} elseif ($Scenario -eq 'Chat') {
     $replace = 'ChatWindow.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")
     $marker = 'this.passageShortcut = passageShortcut;'
