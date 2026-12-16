@@ -319,3 +319,18 @@
 - The interactive test now displays the Enable request separately from a saved site and gives each step 15 minutes. The observer does not respond to permission requests.
 - A fresh disposable Chrome profile with the unmodified package started without permissions, scripts or preferences. One Enable click and the real browser grant activated checking on 127.0.0.1:43174. Correction, native Undo, reload persistence and isolation from port 43175 passed. Revocation cleared the saved site and the browser origin grant. The run exited successfully and closed the profile. This resolves the earlier Chrome timeout.
 - The automated Chrome extension regression suite also passed. Logs are in `evidence/build/host-followup-261216/chrome-dialog.log` and `chrome-harness-regression.log`. The live result covers Chrome approval only. Edge approval and explicit denial remain separate checks.
+
+### Chrome and Edge permission recovery on 16 December
+
+- Added an interactive decline-first check. The temporary worker observes the real browser decision and passes it through unchanged. No extension package or regular browser profile was modified.
+- Both Chrome and Edge denied the first request without leaving a grant, saved site, registered content script or visible checker. After one new Enable and approval, correction, native Undo, reload and port isolation passed. Revocation removed the site and origin grant. The first Edge session ended before retry. The full repeat succeeded.
+- All 82 browser tests and both automated extension runs passed. The live logs are `chrome-decline.log` and `msedge-retry.log` under `evidence/build/host-followup-261216`.
+
+### Remaining qualification after the browser checks
+
+1. Verify hosted Word Online, advanced Word desktop scenarios, Google Docs and Firefox. Cover formatting, Track Changes, protected ranges, annotations, sensitivity policies, selection and Undo as supported.
+2. Complete keyboard and enlarged-text coverage of secondary dialogs, JAWS speech, mixed-DPI monitor transitions and additional editor versions. NVDA launcher and shortcut confirmations passed.
+3. Profile slow storage, unavailable providers, repeated opening, sustained native memory, idle CPU and different refresh rates. Exercise actual Explorer recovery.
+4. Use authorized test accounts for authentication, AI providers, connected prompts, sync, sharing, policy enforcement, shared conflicts, connectors, mail and reports.
+5. Evaluate English and multilingual accuracy on a separate human-reviewed corpus.
+6. Qualify clean-machine offline launch, storage migration, update and rollback, machine-wide deployment and public signing.

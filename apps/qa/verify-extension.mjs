@@ -11,6 +11,8 @@ const pattern = "http://127.0.0.1/*";
 const site = "http://127.0.0.1:43174";
 const otherPort = "http://127.0.0.1:43175";
 const interactive = process.argv.includes("--interactive");
+const declineFirst = process.argv.includes("--decline-first");
+if (declineFirst && !interactive) throw new Error("--decline-first requires --interactive");
 const html = '<!doctype html><meta charset="utf-8"><div contenteditable="true" id="test">Today. Do she like music?</div>';
 
 async function withExtension(folder, test) {
@@ -67,17 +69,25 @@ await withExtension(bundle, async (context, worker) => {
   // The disposable profile is isolated from the Windows assistant.
   await worker.evaluate(() => chrome.storage.local.set({ desktopExcluded: true }));
   // Observe the toolbar message without responding or changing its permission decision.
-  await worker.evaluate(origin => {
+  await worker.evaluate(({ origin, observeDecision }) => {
+    if (observeDecision) {
+      const request = chrome.permissions.request;
+      chrome.permissions.request = async options => {
+        const approved = await request.call(chrome.permissions, options);
+        globalThis.qaDecision = approved;
+        return approved;
+      };
+    }
     chrome.runtime.onMessage.addListener((message, sender) => {
       if (message?.type === "typeon-enable" && message.origin === origin &&
           sender.url === chrome.runtime.getURL("popup.html")) globalThis.qaEnableClicked = true;
     });
-  }, site);
+  }, { origin: site, observeDecision: declineFirst });
   await page.evaluate(() => {
     document.title = "TypeOn local test";
     const instructions = document.createElement("section");
     instructions.style.cssText = "max-width:560px;margin:40px 24px;font:18px/1.5 system-ui";
-    instructions.innerHTML = "<h1>TypeOn local test</h1><p role='status'></p><small>Only this disposable profile is used. Keep Chrome in front until it closes.</small>";
+    instructions.innerHTML = "<h1>TypeOn local test</h1><p role='status'></p><small>Only this disposable profile is used. Keep this browser in front until it closes.</small>";
     document.body.prepend(instructions);
   });
   const status = page.getByRole("status");
@@ -85,22 +95,40 @@ await withExtension(bundle, async (context, worker) => {
     console.log(message);
     await status.evaluate((element, text) => { element.textContent = text; }, message);
   };
-  await report("Open Extensions → TypeOn Companion and click Enable this site once.");
+  await report("Open Extensions → TypeOn Companion and click Enable this site once." +
+    (declineFirst ? " Decline the first request." : ""));
   let deadline = Date.now() + 900_000;
+  let awaitingDenial = declineFirst;
   let requested = false;
   let grantedAt;
   while (true) {
     const granted = await worker.evaluate(async () => ({
       requested: globalThis.qaEnableClicked === true,
+      decision: globalThis.qaDecision,
       origins: (await chrome.permissions.getAll()).origins,
       sites: (await chrome.storage.local.get("allowedOrigins")).allowedOrigins,
     }));
     if (!requested && granted.requested) {
       requested = true;
       deadline = Date.now() + 900_000;
-      await report("Enable clicked. Look for Chrome’s additional permissions dialog for 127.0.0.1 near the toolbar. Do not click Enable again.");
+      await report(awaitingDenial ? "Decline the first request for 127.0.0.1." :
+        "Enable clicked. Look for the browser’s additional permissions dialog for 127.0.0.1 near the toolbar. Do not click Enable again.");
+    }
+    if (awaitingDenial && granted.decision !== undefined) {
+      assert.equal(granted.decision, false, "Expected the first permission request to be declined");
+      assert.deepEqual(granted.origins, []);
+      assert.deepEqual(granted.sites ?? [], []);
+      assert.deepEqual(await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts()), []);
+      assert.equal(await page.locator("[data-typeon-companion]").count(), 0);
+      console.log("PASS Decline left no grant, saved site, registered script or checker");
+      await worker.evaluate(() => { globalThis.qaEnableClicked = false; delete globalThis.qaDecision; });
+      awaitingDenial = requested = false;
+      deadline = Date.now() + 900_000;
+      await report("Decline verified. Reopen TypeOn Companion, click Enable this site and allow 127.0.0.1.");
+      continue;
     }
     if (granted.sites?.length) {
+      assert.ok(!awaitingDenial, "Missing denial before activation");
       assert.deepEqual(granted.sites, [site]);
       assert.deepEqual(granted.origins, [pattern]);
       break;
