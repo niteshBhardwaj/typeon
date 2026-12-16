@@ -9,7 +9,7 @@ export async function connectPopup(api, document, timeoutMs) {
   const retry = document.querySelector("#retry");
   const status = document.querySelector("#status");
   const site = document.querySelector("#origin");
-  let tab, origin, excluded, busy = false, version = 0;
+  let tab, origin, excluded, granted, busy = false, version = 0;
 
   function lock(message) {
     busy = true;
@@ -31,18 +31,22 @@ export async function connectPopup(api, document, timeoutMs) {
         await waitFor(api.permissions.contains({ origins: [hostPattern(origin)] }));
       // The first popup may have closed during the browser prompt. A host
       // grant alone never opts a port into checking.
-      const granted = !enabled && permitted && settings.desktopExcluded === true &&
+      granted = !enabled && permitted && settings.desktopExcluded === true &&
         (await waitFor(api.permissions.getAll())).origins?.includes(hostPattern(origin));
       if (version !== current) return await refresh(message);
       desktop.checked = settings.desktopExcluded === true;
       desktop.disabled = false;
       enable.disabled = !permitted || !desktop.checked || enabled;
+      const firefox = !!api.runtime?.getManifest().browser_specific_settings?.gecko;
       excluded = settings.excludedOrigins?.includes(origin) === true;
+      enable.textContent = firefox && granted && !excluded ? "Finish enabling this site" : "Enable this site";
       exclude.disabled = !origin || excluded;
       status.textContent = message || (!origin ? "Open a regular web page to enable checking." :
         !permitted ? "Checking is off on this site under your organization policy." :
         enabled ? "Checking is enabled on this site." :
         excluded ? "This site is excluded." :
+        firefox && granted ? "Browser access granted. Checking is off until you finish enabling this site." :
+        firefox && desktop.checked ? "After allowing access, reopen TypeOn to confirm checking is on." :
         desktop.checked && granted ? "Browser access granted. Choose Enable this site to start checking here." :
         desktop.checked ? "Checking is off on this site." : "Exclude this browser in TypeOn for Windows first.");
     } catch {
@@ -95,7 +99,9 @@ export async function connectPopup(api, document, timeoutMs) {
         throw new Error("Site activation failed");
       }
       // Start the permission request in the click handler, before any asynchronous reads.
-      if (!await api.permissions.request({ origins: [hostPattern(origin)] }))
+      // Firefox can close this popup while prompting. On a return visit reuse
+      // the saved host grant. enableOrigin rechecks the tab, permission and policy.
+      if (!granted && !await api.permissions.request({ origins: [hostPattern(origin)] }))
         return "Site access was declined.";
       if (!await waitFor(enableOrigin(api, origin, tab.id, excluded, () => current === version)))
         return "The page or permissions changed. Review the site before enabling it.";

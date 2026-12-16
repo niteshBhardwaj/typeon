@@ -1,4 +1,5 @@
 """Run the built Firefox companion on synthetic text in a disposable WebDriver profile."""
+import argparse
 import json
 import os
 import shutil
@@ -8,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from selenium import webdriver
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.firefox.service import Service
@@ -66,6 +68,75 @@ def test_copy(folder, site):
 """.replace("SITE", json.dumps(site)))
 
 
+def confirm_toolbar(browser, enable):
+    action = "Enable this site" if enable else "Exclude this site"
+    instructions = (
+        "First exclude Firefox in TypeOn for Windows or close the desktop app. "
+        "Confirm the desktop checkbox in the popup. Allow only 127.0.0.1 if prompted. "
+        if enable else ""
+    )
+    verify = ("Reopen TypeOn. If you see 'Finish enabling this site', click it. "
+              "Confirm only when you see 'Checking is enabled on this site'." if enable else
+              "Confirm only when the popup says 'This site is excluded'.")
+    message = (f"Open Extensions > TypeOn Companion. {instructions}Choose {action}. "
+               f"{verify} Close the popup, then confirm below.")
+    print(message, flush=True)
+    browser.execute_script("""
+        document.title = "TypeOn local test - " + arguments[0];
+        const section = document.createElement("section");
+        section.id = "instructions";
+        const prompt = document.createElement("p");
+        prompt.textContent = arguments[1];
+        section.append(prompt);
+        for (const label of [arguments[0] + " confirmed", "Permission declined or unavailable",
+                             "Popup reported an error"]) {
+            const button = document.createElement("button");
+            button.textContent = label;
+            button.onclick = () => { section.dataset.answer = label; };
+            section.append(button);
+        }
+        document.body.prepend(section);
+    """, action, message)
+    try:
+        answer = WebDriverWait(browser, 300).until(lambda d: d.execute_script(
+            "return document.querySelector('#instructions')?.dataset.answer"))
+    except TimeoutException:
+        raise RuntimeError(f"{action}: no manual confirmation in 300 seconds. "
+                           "Permission and checker status unknown.") from None
+    if answer != action + " confirmed":
+        raise RuntimeError(f"{action}: operator reported {answer}")
+    browser.execute_script("document.querySelector('#instructions').remove()")
+    browser.find_element("id", "test").click()
+    try:
+        WebDriverWait(browser, 12).until(
+            lambda d: bool(d.find_elements("css selector", "[data-typeon-companion]")) == enable)
+    except TimeoutException:
+        raise RuntimeError(f"{action}: operator confirmed, but the checker "
+                           f"{'did not appear' if enable else 'remained active'} after refocus.") from None
+
+
+def verify_exclusion_after_reload(browser):
+    # Losing focus also clears the badge. Give the reloaded editor time to
+    # schedule another check before claiming that exclusion persisted.
+    browser.refresh()
+    field = browser.find_element("id", "test")
+    field.click()
+    WebDriverWait(browser, 5).until(lambda d: d.execute_script(
+        "return document.hasFocus() && document.activeElement === arguments[0]", field))
+    try:
+        WebDriverWait(browser, 3, poll_frequency=0.1).until(lambda d: d.execute_script("""
+            return !document.hasFocus() || document.activeElement !== arguments[0] ||
+                !!document.querySelector('[data-typeon-companion]') ||
+                !!CSS.highlights.get('typeon-grammar')?.size;
+        """, field))
+    except TimeoutException:
+        if field.text != CASES["/"][0]:
+            raise AssertionError("The excluded fixture changed after reload")
+        print("PASS Exclusion persisted after reload in the focused editor")
+        return
+    raise AssertionError("Checker returned or editor lost focus during exclusion check")
+
+
 def run(browser, folder, site):
     browser.get(site)
     original = browser.install_web_extension(str(BUNDLE), permanent=False)
@@ -73,13 +144,17 @@ def run(browser, folder, site):
     browser.refresh()
     if browser.find_elements("css selector", "[data-typeon-companion]"):
         raise AssertionError("Unexpected checker before opt-in")
-    browser.uninstall_web_extension(original)
     print("PASS Firefox loaded the unmodified temporary extension")
-    browser.install_web_extension(str(folder), permanent=False)
     wait = WebDriverWait(browser, 12)
-    result = wait.until(lambda d: d.title)
-    if result != "enabled":
-        raise RuntimeError(result)
+    if folder is None:
+        confirm_toolbar(browser, True)
+        print("PASS Firefox toolbar opt-in activated the original extension")
+    else:
+        browser.uninstall_web_extension(original)
+        browser.install_web_extension(str(folder), permanent=False)
+        result = wait.until(lambda d: d.title)
+        if result != "enabled":
+            raise RuntimeError(result)
 
     def shortcut(key):
         (ActionChains(browser).key_down(Keys.ALT).key_down(Keys.SHIFT).send_keys(key)
@@ -110,18 +185,27 @@ def run(browser, folder, site):
     field = browser.find_element("id", "test")
     field.click()
     wait.until(lambda d: d.find_elements("css selector", "[data-typeon-companion]"))
-    browser.get(site + "/#exclude")
-    wait.until(lambda d: d.title == "excluded")
+    if folder is None:
+        confirm_toolbar(browser, False)
+    else:
+        browser.get(site + "/#exclude")
+        wait.until(lambda d: d.title == "excluded")
     wait.until(lambda d: not d.find_elements("css selector", "[data-typeon-companion]"))
     if field.text != CASES["/"][0]:
         raise AssertionError("Exclusion changed the editor")
     print("PASS Exclusion removed the active checker without editing the draft")
+    verify_exclusion_after_reload(browser)
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--toolbar", action="store_true",
+                        help="Wait for real site opt-in and removal in an isolated Firefox window")
+    args = parser.parse_args()
     options = webdriver.FirefoxOptions()
     options.binary_location = os.environ["FIREFOX_BINARY"]
-    options.add_argument("-headless")
+    if not args.toolbar:
+        options.add_argument("-headless")
     options.set_preference("network.proxy.type", 1)
     for protocol in ("http", "ssl"):
         options.set_preference("network.proxy." + protocol, "127.0.0.1")
@@ -132,8 +216,10 @@ if __name__ == "__main__":
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             site = f"http://127.0.0.1:{server.server_port}"
-            folder = Path(tmp) / "addon"
-            test_copy(folder, site)
+            folder = None
+            if not args.toolbar:
+                folder = Path(tmp) / "addon"
+                test_copy(folder, site)
             service = Service(executable_path=os.environ["GECKODRIVER"])
             with webdriver.Firefox(options=options, service=service) as driver:
                 print("Firefox", driver.capabilities["browserVersion"])

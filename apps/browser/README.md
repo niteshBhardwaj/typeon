@@ -34,6 +34,9 @@ checker and creates `apps/browser/dist/chromium` and `apps/browser/dist/firefox`
    and save. Use `chrome.exe`, `msedge.exe`, or `firefox.exe`.
 2. Open the companion from the browser toolbar. Confirm the desktop exclusion,
    choose **Enable this site**, and grant access to the current site.
+   If Firefox closes the popup, reopen TypeOn. Choose **Finish enabling this site**
+   if offered and check that the status says **Checking is enabled on this site**.
+   A browser permission by itself does not enable checking on every port.
 3. Use **Exclude this site** to stop capture immediately on the current
    origin. Other origins stay off until you enable them. If you return the
    browser to desktop checking, first clear the checkbox in the companion.

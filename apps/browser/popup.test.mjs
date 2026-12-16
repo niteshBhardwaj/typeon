@@ -45,6 +45,7 @@ async function openPopup(options = {}) {
       onChanged: { addListener(handler) { changed = handler; } },
     },
   };
+  if (options.firefox) api.runtime = { getManifest: () => ({ browser_specific_settings: { gecko: {} } }) };
   await connectPopup(api, { querySelector: selector => controls[selector.slice(1)] }, options.timeoutMs);
   return { ...controls, api, calls, settings, managed, changed, tab };
 }
@@ -74,6 +75,24 @@ test("a host grant without a saved site explains how to finish without automatic
   await p.enable.click();
   assert.deepEqual(p.settings.allowedOrigins, [other, origin]);
   assert.match(p.status.textContent, /enabled/);
+});
+
+test("Firefox can finish opt-in after the permission prompt closed the first popup", async () => {
+  const p = await openPopup({ firefox: true, grants: ["https://editor.example/*"] });
+  assert.match(p.enable.textContent, /Finish enabling/);
+  assert.deepEqual(p.settings.allowedOrigins, [other]);
+  await p.enable.click();
+  assert.ok(!p.calls.some(([name]) => name === "request"));
+  assert.deepEqual(p.settings.allowedOrigins, [other, origin]);
+  assert.match(p.status.textContent, /Checking is enabled/);
+  await p.exclude.click();
+  assert.equal(p.status.textContent, "This site is excluded.");
+  assert.equal(p.enable.textContent, "Enable this site");
+  const revoked = await openPopup({ firefox: true, grants: ["https://editor.example/*"] });
+  revoked.api.permissions.contains = async () => false;
+  await revoked.enable.click();
+  assert.deepEqual(revoked.calls, []);
+  assert.deepEqual(revoked.settings.allowedOrigins, [other]);
 });
 
 test("the Chromium popup forwards the current click once and handles worker decisions", async () => {
