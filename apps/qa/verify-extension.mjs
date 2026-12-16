@@ -13,18 +13,33 @@ const otherPort = "http://127.0.0.1:43175";
 const html = '<!doctype html><meta charset="utf-8"><div contenteditable="true" id="test">Today. Do she like music?</div>';
 
 async function withExtension(folder, test) {
+  const channel = process.env.TYPEON_BROWSER || "msedge";
+  // Chrome no longer loads unpacked extensions from command-line paths.
+  // Use Playwright's private pipe in this disposable profile only.
+  const extensionArgs = channel === "chrome"
+    ? ["--enable-unsafe-extension-debugging"]
+    : ["--disable-extensions-except=" + folder, "--load-extension=" + folder];
   const context = await chromium.launchPersistentContext("", {
-    channel: process.env.TYPEON_BROWSER || "msedge",
+    channel,
+    ignoreDefaultArgs: ["--disable-extensions"],
     headless: true,
     chromiumSandbox: true,
     args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-      "--disable-extensions-except=" + folder, "--load-extension=" + folder],
+      ...extensionArgs],
   });
   try {
     context.setDefaultTimeout(10_000);
     await context.route(/^https?:/, route =>
       [site + "/", otherPort + "/"].includes(route.request().url())
         ? route.fulfill({ contentType: "text/html", body: html }) : route.abort());
+    if (channel === "chrome") {
+      const session = await context.browser().newBrowserCDPSession();
+      try {
+        await session.send("Extensions.loadUnpacked", { path: folder });
+      } finally {
+        await session.detach();
+      }
+    }
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     assert.equal(await worker.evaluate(() => chrome.runtime.getManifest().name), "TypeOn Companion");
     await test(context, worker);

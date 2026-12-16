@@ -19,7 +19,7 @@ internal sealed partial class LatencyFixture
         editor.Focus();
         editor.Select(editor.TextLength, 0);
         nint host = Handle;
-        await WaitForReadyLauncher(host, owner);
+        await WaitForReviewTarget(host, owner, requireLauncher: !reviewKeyboard);
         GetCursorPos(out Point cursor);
         try
         {
@@ -46,7 +46,7 @@ internal sealed partial class LatencyFixture
             SendEscape(card);
             await WaitForEditor(host);
             string dismissed = editor.Text;
-            await WaitForReadyLauncher(host, owner);
+            await WaitForReviewTarget(host, owner, requireLauncher: !reviewKeyboard);
             await Task.Delay(200);
             OpenReview(host, owner, reviewKeyboard);
             card = await WaitForReview(owner);
@@ -117,8 +117,10 @@ internal sealed partial class LatencyFixture
     private static void SendKey(nint window, ushort key, ushort? modifier = null)
     {
         EnsureForeground(window);
-        var down = new Input { Type = 1, KeyCode = key };
-        var up = new Input { Type = 1, KeyCode = key, Flags = 2 };
+        // NVDA uses the numeric keypad for navigation. Send dedicated arrow keys.
+        uint extended = key is >= 0x25 and <= 0x28 ? 1u : 0u;
+        var down = new Input { Type = 1, KeyCode = key, Flags = extended };
+        var up = new Input { Type = 1, KeyCode = key, Flags = extended | 2 };
         Input[] keys = modifier is ushort code
             ? [new() { Type = 1, KeyCode = code }, down, up, new() { Type = 1, KeyCode = code, Flags = 2 }]
             : [down, up];

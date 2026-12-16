@@ -103,17 +103,22 @@ internal sealed partial class LatencyFixture
         return sample();
     }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-    private static async Task WaitForReadyLauncher(nint host, int owner)
+    private static async Task WaitForReadyLauncher(nint host, int owner) =>
+        await WaitForReviewTarget(host, owner, requireLauncher: true);
+
+    private static async Task WaitForReviewTarget(nint host, int owner, bool requireLauncher)
     {
         for (int attempt = 0; attempt < 100; attempt++)
         {
             EnsureForeground(host);
             if (FindVisibleWindow("TypeOn Inline Underline", owner) != 0 &&
-                LauncherTarget(owner) is not null)
+                (!requireLauncher || LauncherTarget(owner) is not null))
                 return;
             await Task.Delay(25);
         }
-        throw new InvalidOperationException("The launcher did not become clickable with the synthetic draft marked.");
+        throw new InvalidOperationException(requireLauncher
+            ? "The launcher did not become clickable with the synthetic draft marked."
+            : "The synthetic draft was not marked before the review shortcut.");
     }
 
     // During reveal the window already has its full width, but the active

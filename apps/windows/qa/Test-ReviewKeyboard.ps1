@@ -1,5 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$RequireSpokenConfirmation,
     [ValidateSet('Launcher','Shortcut')][string]$OpenWith = 'Launcher'
 )
 
@@ -42,6 +43,13 @@ try {
         $columns[2]
     }
     $initialFocus = if ($OpenWith -eq 'Launcher') { 'ReviewFocusDocumentOccurrences' } else { 'ReviewFocusOccurrences' }
+    if ($RequireSpokenConfirmation) {
+        if (@($events -eq 'ReviewSpokenConfirmation').Count -ne 1 -or
+            [array]::IndexOf($events, 'ReviewSpokenConfirmation') -le [array]::IndexOf($events, 'ReviewApplied')) {
+            throw 'Expected one screen reader confirmation after the edit.'
+        }
+        Write-Output 'The screen reader accepted one confirmation after the edit.'
+    }
     foreach ($expected in 'ReadAttempt',$initialFocus,'ReviewSuggestionSelected','ReviewFocusAlternatives',
         'ReviewAlternativesOpened','ReviewAlternativesClosed','ReviewEscape',
         'ReviewFocusPrimary','ReviewAcceptRequested','ReviewKeyboardAccept','ReviewApplied','ReviewFocusRestored') {
