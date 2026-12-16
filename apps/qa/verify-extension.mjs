@@ -74,7 +74,6 @@ await withExtension(bundle, async (context, worker) => {
   console.log("Waiting for site approval in the disposable browser.");
   const deadline = Date.now() + 300_000;
   let grantedAt;
-  let recovered = false;
   while (true) {
     const granted = await worker.evaluate(async () => ({
       origins: (await chrome.permissions.getAll()).origins,
@@ -89,33 +88,31 @@ await withExtension(bundle, async (context, worker) => {
       grantedAt = Date.now();
       console.log("Browser granted loopback access. Waiting for TypeOn to save the exact site.");
     }
-    if (grantedAt && Date.now() - grantedAt > 10_000) {
-      // Exercise the recovery message when the toolbar popup was closed
-      // during approval. Do not request access again or retry a denial.
-      assert.deepEqual(granted.origins, [pattern]);
-      assert.equal(recovered, false, "TypeOn did not save the site after the second Enable click");
-      const popup = await context.newPage();
-      await page.bringToFront();
-      await popup.goto(new URL("popup.html", worker.url()).href);
-      await popup.getByText(/Browser access granted/).waitFor();
-      assert.equal(await popup.locator("#origin").textContent(), site);
-      await popup.locator("#enable").click();
-      await popup.getByText("Checking is enabled on this site.", { exact: true }).waitFor();
-      await popup.close();
-      recovered = true;
-      console.log("Recovered after browser approval with a second Enable click");
-    }
+    if (grantedAt && Date.now() - grantedAt > 15_000)
+      throw new Error("Browser granted access but the first Enable click did not save the site.");
     if (Date.now() >= deadline) throw new Error("Browser permission was not observed within five minutes.");
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   await page.bringToFront();
   await checkAccess(worker, true);
   await verifyCorrection(page);
+  console.log("PASS Real site opt-in, native correction and Undo");
+  await verifyReload(page, worker);
   await page.goto(otherPort);
   await page.locator("#test").click();
   await checkAccess(worker, false);
   assert.equal(await page.locator("[data-typeon-companion]").count(), 0);
-  console.log("PASS Real site opt-in, native correction, Undo and port isolation");
+  console.log("PASS Real permission isolated to the enabled port");
+  // Revoke only the loopback grant in this temporary profile. Verify that
+  // the worker retires the saved opt-in even if no editor is focused.
+  assert.equal(await worker.evaluate(origin => chrome.permissions.remove({ origins: [origin] }), pattern), true);
+  const revokedBy = Date.now() + 10_000;
+  while ((await worker.evaluate(() => chrome.storage.local.get("allowedOrigins"))).allowedOrigins?.length) {
+    if (Date.now() > revokedBy) throw new Error("Revoked host still has a saved site");
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.deepEqual(await worker.evaluate(async () => (await chrome.permissions.getAll()).origins), []);
+  console.log("PASS Revoking loopback access removed the saved site");
 });
 
 if (!interactive) await verifyStaticGrant();
@@ -141,6 +138,15 @@ async function verifyStaticGrant() {
     await page.bringToFront();
     await popup.goto(new URL("popup.html", worker.url()).href);
     assert.equal(await popup.locator("#origin").textContent(), site);
+    // The toolbar starts with a tiny viewport before measuring the document.
+    await popup.setViewportSize({ width: 88, height: 600 });
+    const width = await popup.locator("main").evaluate(main => main.offsetWidth);
+    assert.ok(width >= 300 && width <= 400, "Popup collapsed during toolbar sizing");
+    await popup.setViewportSize({ width, height: 600 });
+    assert.ok(await popup.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+      document.documentElement.scrollHeight <= innerHeight &&
+      [...document.querySelectorAll("button, label")].every(el => el.scrollWidth <= el.clientWidth + 1)),
+    "Site preferences must fit the toolbar without clipping");
     assert.ok(await popup.locator("#enable").isDisabled());
     await popup.locator("#desktop").check();
     await popup.getByText(/Browser access granted/).waitFor();
@@ -153,6 +159,7 @@ async function verifyStaticGrant() {
     await checkAccess(worker, true);
     await verifyCorrection(page);
     console.log("PASS Extension popup, site opt-in, worker, Wasm, native correction and Undo");
+    await verifyReload(page, worker);
     const field = page.locator("#test");
     const badge = page.locator("[data-typeon-companion]");
     await page.goto(otherPort);
@@ -171,6 +178,15 @@ async function verifyStaticGrant() {
     assert.deepEqual(saved.excludedOrigins, [site]);
     console.log("PASS Checking stays off on a different port and stops on exclusion");
   });
+}
+
+async function verifyReload(page, worker) {
+  await page.reload();
+  await page.locator("#test").click();
+  await page.locator("[data-typeon-companion]").waitFor();
+  await checkAccess(worker, true);
+  assert.deepEqual((await worker.evaluate(() => chrome.storage.local.get("allowedOrigins"))).allowedOrigins, [site]);
+  console.log("PASS Saved site and injected checker survived page reload");
 }
 
 async function checkAccess(worker, expected) {

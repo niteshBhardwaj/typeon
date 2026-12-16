@@ -64,6 +64,14 @@ try {
     $draft.Range(8, 8).Select()
     [WordDelegationCheck]::Verify($process.Id, $window)
     Write-Output "Passed Word $($word.Version) build $($word.Build) delegation for selection and caret with zero desktop field reads."
+    # wdAllowOnlyReading, applied only to the new unsaved fixture.
+    if ($draft.Path -or $draft.Content.Text -cne ($sample + [char]13)) { throw 'Unexpected Word fixture.' }
+    $draft.Protect(3, $true, '')
+    if ($draft.ProtectionType -ne 3) { throw 'Word did not apply read-only protection.' }
+    $draft.Range(3, 6).Select()
+    [WordDelegationCheck]::Verify($process.Id, $window)
+    if ($draft.Content.Text -cne ($sample + [char]13)) { throw 'Protected text changed.' }
+    Write-Output 'Passed protected Word selection with zero desktop field reads and unchanged text.'
 } finally {
     if ($null -ne $draft -and $draft.Content.Text -ceq ($sample + [char]13) -and !$draft.Path) {
         $draft.Close(0)

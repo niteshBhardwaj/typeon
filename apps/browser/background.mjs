@@ -1,6 +1,6 @@
 import "./policy.js";
 import { loadChecker } from "./checker.mjs";
-import { hostPattern, removeRevokedOrigins } from "./sites.mjs";
+import { enableOrigin, hostPattern, removeRevokedOrigins } from "./sites.mjs";
 
 const api = globalThis.browser ?? chrome;
 const { allowed, getOrigin, maxLength, readSettings, redactText } = globalThis.TypeOnBrowserPolicy;
@@ -32,7 +32,40 @@ async function handle(message, sender) {
   }
 }
 
+// Chromium can destroy the toolbar popup when it shows a permission dialog.
+// Keep the request and the matching decision together in the worker. Never
+// treat an unrelated permissions.onAdded event as consent for a specific port.
+async function enableFromPopup({ origin, tabId, excluded }, sender) {
+  if (sender.id !== api.runtime.id || sender.url !== api.runtime.getURL("popup.html") ||
+      !origin || getOrigin(origin) !== origin || !Number.isSafeInteger(tabId) || tabId < 0 ||
+      typeof excluded !== "boolean") return "invalid";
+  let current = true;
+  const invalidate = () => { current = false; };
+  const changed = (changes, area) => {
+    const keys = area === "local" ? TypeOnBrowserPolicy.settingKeys :
+      area === "managed" ? TypeOnBrowserPolicy.managedKeys : [];
+    if (keys.some(key => Object.hasOwn(changes, key))) invalidate();
+  };
+  api.storage.onChanged.addListener(changed);
+  api.permissions.onRemoved.addListener(invalidate);
+  try {
+    // Start synchronously while the forwarded click gesture is active.
+    if (!await api.permissions.request({ origins: [hostPattern(origin)] })) return "declined";
+    if (!current) return "changed";
+    return await TypeOnBrowserPolicy.withDeadline(
+      enableOrigin(api, origin, tabId, excluded, () => current)) ? "enabled" : "changed";
+  } finally {
+    invalidate();
+    api.storage.onChanged.removeListener(changed);
+    api.permissions.onRemoved.removeListener(invalidate);
+  }
+}
+
 api.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message?.type === "typeon-enable") {
+    enableFromPopup(message, sender).then(respond, () => respond("failed"));
+    return true;
+  }
   if (message?.type !== "typeon-check" && message?.type !== "typeon-access") return false;
   handle(message, sender).then(respond, () => respond(null));
   return true;

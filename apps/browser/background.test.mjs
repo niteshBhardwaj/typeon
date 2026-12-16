@@ -83,6 +83,54 @@ test("an unavailable checker is retried on demand only while the exact origin re
   assert.equal(b.loaded, 2);
 });
 
+for (const source of [true, false]) test((source ? "source" : "packaged") +
+    " activation requires the trusted popup, approval and a still-current tab and policy", async t => {
+  const b = await background(t, source);
+  const api = globalThis.browser;
+  api.runtime.id = "fixture";
+  api.runtime.getURL = file => "chrome-extension://fixture/" + file;
+  const popup = { id: api.runtime.id, url: api.runtime.getURL("popup.html") };
+  const message = { type: "typeon-enable", origin, tabId: 7, excluded: false };
+  let requests = 0;
+  let decision = false;
+  let onPrompt;
+  const listeners = new Set();
+  const event = { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) };
+  api.storage.onChanged = api.permissions.onRemoved = event;
+  api.permissions.request = async ({ origins }) => {
+    requests++;
+    assert.deepEqual(origins, ["https://editor.example/*"]);
+    onPrompt?.();
+    return decision;
+  };
+  const tab = { id: 7, url: sender.url };
+  api.tabs = { query: async () => [tab] };
+  const settings = { desktopExcluded: true, allowedOrigins: [] };
+  api.storage.local = { get: async () => structuredClone(settings), set: async patch => Object.assign(settings, patch) };
+  let injected = 0;
+  api.scripting = { getRegisteredContentScripts: async () => [], registerContentScripts: async () => {},
+    insertCSS: async () => {}, executeScript: async () => { injected++; } };
+  assert.equal(await b.send(message, { ...sender, id: popup.id }), "invalid");
+  assert.equal(await b.send(message, { ...popup, id: "other" }), "invalid");
+  assert.equal(await b.send({ ...message, origin: sender.url }, popup), "invalid");
+  assert.equal(requests, 0);
+  assert.equal(await b.send(message, popup), "declined");
+  assert.equal(listeners.size, 0);
+  decision = true;
+  tab.id = 8;
+  assert.equal(await b.send(message, popup), "changed");
+  tab.id = 7;
+  onPrompt = () => { for (const fn of listeners) fn({ desktopExcluded: {} }, "local"); };
+  assert.equal(await b.send(message, popup), "changed");
+  assert.equal(injected, 0);
+  assert.deepEqual(settings.allowedOrigins, []);
+  onPrompt = null;
+  assert.equal(await b.send(message, popup), "enabled");
+  assert.equal(injected, 1);
+  assert.deepEqual(settings.allowedOrigins, [origin]);
+  assert.equal(listeners.size, 0);
+});
+
 test("revoking permission during packaged checker startup discards the pending analysis", async t => {
   const b = await background(t);
   b.onLoad = () => { b.permitted = false; };

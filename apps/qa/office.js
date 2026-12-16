@@ -8,5 +8,5 @@ globalThis.Office = {
   EventType: { DocumentSelectionChanged: "change" },
   context: { requirements: { isSetSupported: (name, version) => name === "WordApi" && version === "1.4" },
     document: { mode: "readWrite", addHandlerAsync(_event, changed) { Word.selectionChanged = changed; } } },
-  onReady: callback => callback({ host: "Word", platform: "desktop" }),
+  onReady: callback => callback({ host: "Word", platform: location.hash === "#web" ? "web" : "desktop" }),
 };

@@ -204,6 +204,15 @@ function render(scope) {
 
 function setControlsDisabled(disabled) {
   const differentDocument = Boolean(webHost && !webHost.isCurrent());
+  if (differentDocument) {
+    reviewing = refreshRequested = false;
+    clearTimeout(timer);
+    lastSection = null;
+    sectionStarts.splice(1);
+    render(null);
+    status.textContent = "";
+    if (session?.scope) void session.clear().catch(() => {});
+  }
   disabled ||= differentDocument || Boolean(sensitivity && !sensitivity.signal);
   const readOnly = !canWrite();
   webAccess.hidden = !differentDocument && !readOnly;
@@ -256,6 +265,10 @@ restoreAll.addEventListener("click", () => {
 
 async function act(item, action, group = false, dismissal = null) {
   if (busy || !session.scope || document.hidden) return;
+  if (webHost && !webHost.isCurrent()) {
+    setControlsDisabled(false);
+    return;
+  }
   const scope = session.scope;
   const applyingPassage = item === scope.passage && action === "replace";
   let restoreFocus = false;
@@ -332,6 +345,10 @@ async function act(item, action, group = false, dismissal = null) {
 
 function scheduleRefresh() {
   if (!reviewing || document.hidden || sensitivity && !sensitivity.signal) return;
+  if (webHost && !webHost.isCurrent()) {
+    setControlsDisabled(busy);
+    return;
+  }
   if (mode === "improve") {
     closePassage("The text or selection changed. Choose Improve writing to preview it again.");
     return;
@@ -352,6 +369,10 @@ function scheduleRefresh() {
 
 function webDocumentChanged(kind) {
   if (!reviewing || document.hidden) return;
+  if (!webHost.isCurrent()) {
+    setControlsDisabled(busy);
+    return;
+  }
   if (mode !== "document") { scheduleRefresh(); return; }
   session.invalidate();
   lastSection = null;
@@ -483,6 +504,9 @@ async function initializeWordFeatures(host, platform) {
     clicked: id => elements.get(session.annotationClicked(id))?.scrollIntoView({ block: "nearest" }),
     removed: ids => session.annotationsRemoved(ids),
   });
+  // The host can change document or editing mode while focus is outside
+  // the task pane, without raising a selection or paragraph event.
+  window.addEventListener("focus", () => setControlsDisabled(busy));
   setControlsDisabled(false);
   function startReview(selectedMode) {
     if (busy || document.hidden || sensitivity && !sensitivity.signal) return;

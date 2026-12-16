@@ -112,6 +112,58 @@ async function checkReview(browser, origin, settings) {
   }
 }
 
+async function checkWordAccess(browser, origin) {
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  try {
+    page.setDefaultTimeout(8_000);
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin
+      ? route.continue() : route.abort());
+    for (const platform of ["desktop", "web"]) {
+      await page.goto("about:blank");
+      await page.goto(origin + "/word/taskpane.html#" + platform);
+      await page.locator("#improve").click();
+      const apply = page.locator("#apply-passage");
+      await apply.waitFor();
+      await page.waitForFunction(() => !document.querySelector("#apply-passage").disabled);
+      assert.equal(await page.locator("#suggested").textContent(), "We were ready.");
+      await page.evaluate(() => { Office.context.document.mode = Office.DocumentMode.ReadOnly; });
+      await apply.click();
+      await page.locator("#web-review-access").waitFor();
+      assert.ok(await apply.isDisabled());
+      assert.deepEqual(await page.evaluate(() => Word.lines), ["We was ready."]);
+      await page.evaluate(() => { Office.context.document.mode = Office.DocumentMode.ReadWrite; });
+      await page.locator("#cancel-passage").click();
+      await page.locator("#review").click();
+      const accept = page.getByRole("button", { name: "Accept", exact: true });
+      await accept.waitFor();
+      assert.ok(await accept.isEnabled());
+      if (platform === "web") {
+        await page.evaluate(() => { Office.context.document.url = "fixture:other"; });
+        await accept.click();
+        await page.getByText(/Reopen TypeOn in the current document/).waitFor();
+        assert.ok(await page.locator("#review").isDisabled());
+        assert.equal(await page.locator("#suggestions").textContent(), "");
+        assert.equal(await page.locator("#status").textContent(), "");
+        assert.deepEqual(await page.evaluate(() => Word.lines), ["We was ready."]);
+        await page.reload();
+        await page.locator("#improve").click();
+        await apply.waitFor();
+        await page.evaluate(() => {
+          Office.context.document.url = "fixture:another";
+          window.dispatchEvent(new Event("focus"));
+        });
+        await page.getByText(/Reopen TypeOn in the current document/).waitFor();
+        for (const id of ["original", "suggested", "suggestions"])
+          assert.equal(await page.locator("#" + id).textContent(), "");
+        assert.ok(await apply.isDisabled());
+      }
+      console.log("PASS Simulated Word", platform, "access loss after preview and return to editing");
+    }
+  } finally {
+    await page.close();
+  }
+}
+
 let browser;
 try {
   server.listen(0, "127.0.0.1");
@@ -123,6 +175,7 @@ try {
     headless: true,
     args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
   });
+  await checkWordAccess(browser, origin);
   for (const settings of [
     { colorScheme: "light", reducedMotion: "no-preference" },
     { colorScheme: "dark", reducedMotion: "reduce" },

@@ -76,6 +76,29 @@ test("a host grant without a saved site explains how to finish without automatic
   assert.match(p.status.textContent, /enabled/);
 });
 
+test("the Chromium popup forwards the current click once and handles worker decisions", async () => {
+  const p = await openPopup();
+  const requests = [];
+  let outcome = "declined";
+  p.api.runtime = {
+    getManifest: () => ({ background: { service_worker: "background.mjs" } }),
+    sendMessage: async message => { requests.push(message); return outcome; },
+  };
+  const pending = p.enable.click();
+  assert.deepEqual(requests, [{ type: "typeon-enable", origin, tabId: 7, excluded: false }]);
+  await pending;
+  assert.match(p.status.textContent, /declined/);
+  outcome = "changed";
+  await p.enable.click();
+  assert.match(p.status.textContent, /changed/);
+  outcome = "failed";
+  await p.enable.click();
+  assert.match(p.status.textContent, /Couldn't enable/);
+  assert.equal(p.enable.disabled, false);
+  assert.deepEqual(p.calls, []);
+  assert.deepEqual(p.settings.allowedOrigins, [other]);
+});
+
 test("a declined permission leaves existing decisions intact and the button usable", async () => {
   const p = await openPopup();
   p.api.permissions.request = async () => false;

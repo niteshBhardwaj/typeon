@@ -167,7 +167,7 @@ With desktop Word closed and the Release build available, run this in a fresh Po
 pwsh.exe -NoProfile -NonInteractive -STA -File apps/windows/qa/Test-WordDelegation.ps1
 ```
 
-The check opens one unsaved sample in installed Word and runs the Release focus monitor with access restricted to Word. It checks that both a selection and a caret produce the delegated state with zero desktop field reads. It closes only the unchanged synthetic sample. The Office.js pane needs separate host testing.
+The check opens one unsaved sample in installed Word and runs the Release focus monitor with access restricted to Word. It checks that both a selection and a caret produce the delegated state with zero desktop field reads. It then applies read-only protection to that sample and repeats the selection check. It closes only the unchanged synthetic sample. The Office.js pane needs separate host testing.
 
 ## Live T3 Code composer
 

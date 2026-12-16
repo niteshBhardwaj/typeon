@@ -87,6 +87,13 @@ export async function connectPopup(api, document, timeoutMs) {
     if (busy || enable.disabled || !origin) return;
     const current = version;
     return save(async () => {
+      if (api.runtime?.getManifest().background?.service_worker) {
+        const result = await api.runtime.sendMessage({ type: "typeon-enable", origin, tabId: tab.id, excluded });
+        if (result === "enabled") return;
+        if (result === "declined") return "Site access was declined.";
+        if (result === "changed") return "The page or permissions changed. Review the site before enabling it.";
+        throw new Error("Site activation failed");
+      }
       // Start the permission request in the click handler, before any asynchronous reads.
       if (!await api.permissions.request({ origins: [hostPattern(origin)] }))
         return "Site access was declined.";
