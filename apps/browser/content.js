@@ -415,7 +415,7 @@
     shortcut = event => {
       if (event.code === "KeyR" || (event.key === "Escape" && showCard)) return toggle;
       if (!showCard || actionPending) return;
-      const control = shortcuts.get(event.code)?.[0];
+      const control = shortcuts.get(event.code === "NumpadEnter" ? "Enter" : event.code)?.[0];
       if (!control || control.hidden || control.disabled) return;
       return () => control.click();
     };

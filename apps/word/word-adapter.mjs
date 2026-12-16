@@ -347,7 +347,7 @@ export class WordAdapter {
         if (wouldWrite && this.protection) context.document.load("protectionType");
         const location = passage?.selection.compareLocationWith(context.document.getSelection());
         const protectedRanges = [];
-        if (wouldWrite && (this.web || passage)) {
+        if (wouldWrite) {
           for (const { target } of targets)
             protectedRanges.push(target.parentContentControlOrNullObject, target.contentControls.getFirstOrNullObject());
           for (const paragraph of new Set(items.map(item => item.paragraph)))

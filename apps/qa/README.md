@@ -86,6 +86,12 @@ For a real permission prompt, run `node apps/qa/verify-extension.mjs --interacti
 
 To test recovery after denial, use `node apps/qa/verify-extension.mjs --interactive --decline-first`. Deny the first request and wait for the page to confirm that no host grant, saved site, registered script or visible checker remains. Reopen the popup, enable the site and allow the second request. The test observes the actual permission result in the temporary worker and continues through the same correction, Undo and revocation checks. It leaves the packaged manifest and normal browser profile alone.
 
+## Firefox companion
+
+Build with `./apps/browser/build.ps1 -Offline`. In a Python environment with Selenium 4.55, set `FIREFOX_BINARY` and `GECKODRIVER` to the full paths of Firefox and Mozilla's geckodriver. Run `python apps/qa/verify-firefox.py`. Tested with Python 3.11, Firefox 162.0.1 and geckodriver 0.37.1.
+
+The check opens a temporary headless profile and installs the unmodified extension first. It then replaces it with an instrumented copy restricted to HTTP loopback. The copy uses the extension's activation and exclusion functions on a synthetic editor. The check exercises both Enter keys, native Undo, reload and exclusion. It does not exercise Firefox's toolbar permission dialog or change a regular profile.
+
 ## Full local JavaScript suite
 
 The full suite adds the packaged checker, citation formatting and service tests to the isolated subset above. The service tests use temporary local HTTP listeners, synthetic documents, test keys and stub models. The loopback guard requires explicit `127.0.0.1` addresses for Node fetch, TCP connections and listeners. Use the isolated suite above if all listeners must be disabled.

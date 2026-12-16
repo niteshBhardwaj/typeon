@@ -88,7 +88,7 @@ export class FakeWord {
   range(index, start = 0, end) {
     const host = this;
     const text = () => (end > host.lines[index].length ? host.lines[index] + "\r" : host.lines[index]).slice(start, end);
-    const notFound = { isNullObject: true, load() {} };
+    const control = kind => ({ isNullObject: this[kind] !== index, load() {} });
     return {
       index, start, end,
       get text() { return text(); },
@@ -99,8 +99,8 @@ export class FakeWord {
         Math.max(end ?? this.lines[index].length, other.end ?? this.lines[index].length) : Infinity),
       compareLocationWith: other => ({ value: other.index === index && other.start === start && other.end === end ?
         "Equal" : "Unrelated" }),
-      parentContentControlOrNullObject: notFound,
-      contentControls: { getFirstOrNullObject: () => notFound },
+      parentContentControlOrNullObject: control("parentControlParagraph"),
+      contentControls: { getFirstOrNullObject: () => control("nestedControlParagraph") },
       fields: { getFirstOrNullObject: () => ({ isNullObject: this.fieldParagraph !== index, load() {} }) },
       select: () => { this.pending.push(() => { this.selection = { index, start, end }; }); },
       search: original => {

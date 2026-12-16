@@ -857,30 +857,32 @@ test("Gmail never restores a failed review into a different draft", async () => 
   assert.equal(review.checks.length, 1);
 });
 
-test("Keyboard review is scoped to trusted actions on the current editor and respects IME", async () => {
-  const review = await openGmailReview();
-  function key(code, extra = {}) {
-    let handled = false;
-    review.keydown({ code, key: code, altKey: true, shiftKey: true, isTrusted: true,
-      preventDefault() { handled = true; }, stopPropagation() {}, ...extra });
-    return handled;
-  }
-  assert.equal(key("Enter", { isTrusted: false }), false);
-  assert.equal(key("Enter", { isComposing: true }), false);
-  assert.equal(key("Enter", { altKey: false }), false);
-  assert.equal(key("ArrowRight"), true);
-  assert.equal(key("KeyD"), true);
-  assert.equal(key("KeyU"), true);
-  assert.equal(key("Escape", { shiftKey: false, altKey: false }), true);
-  assert.equal(key("Enter"), false);
-  assert.equal(key("KeyR"), true);
-  assert.equal(key("Enter"), true);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(review.commands.length, 1);
-  assert.equal(review.commands[0].anchorOffset, 20);
-  review.selectionChanged();
-  assert.equal(key("Enter"), false);
-});
+for (const enter of ["Enter", "NumpadEnter"]) {
+  test(`Keyboard review with ${enter} requires a trusted current editor and respects IME`, async () => {
+    const review = await openGmailReview();
+    function key(code, extra = {}) {
+      let handled = false;
+      review.keydown({ code, key: code, altKey: true, shiftKey: true, isTrusted: true,
+        preventDefault() { handled = true; }, stopPropagation() {}, ...extra });
+      return handled;
+    }
+    assert.equal(key(enter, { isTrusted: false }), false);
+    assert.equal(key(enter, { isComposing: true }), false);
+    assert.equal(key(enter, { altKey: false }), false);
+    assert.equal(key("ArrowRight"), true);
+    assert.equal(key("KeyD"), true);
+    assert.equal(key("KeyU"), true);
+    assert.equal(key("Escape", { shiftKey: false, altKey: false }), true);
+    assert.equal(key(enter), false);
+    assert.equal(key("KeyR"), true);
+    assert.equal(key(enter), true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(review.commands.length, 1);
+    assert.equal(review.commands[0].anchorOffset, 20);
+    review.selectionChanged();
+    assert.equal(key(enter), false);
+  });
+}
 
 test("a retired card cannot dismiss, restore, copy or edit in a later Gmail review", async () => {
   const review = await openGmailReview(true, ["were", "had been"]);

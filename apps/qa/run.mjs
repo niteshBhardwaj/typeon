@@ -54,9 +54,22 @@ async function checkPanes() {
   const docs = select("docs").contentDocument;
   const word = select("word").contentDocument;
   let selection = { status: "ready", text: "We was ready.", review: { key: "fixture" } };
-  select("docs").contentWindow.google = { script: { run: {
+  let focusReturns = 0;
+  const prepared = [];
+  const selected = [];
+  select("docs").contentWindow.google = { script: { host: { editor: { focus() { focusReturns++; } } }, run: {
     withSuccessHandler(resolve) {
-      return { withFailureHandler: () => ({ readTypeOnSelection: () => resolve(selection) }) };
+      return { withFailureHandler: () => ({
+        readTypeOnSelection: () => resolve(selection),
+        prepareTypeOnCorrection(...args) {
+          prepared.push(args);
+          resolve({ status: prepared.length === 1 ? "formatting" : "stale" });
+        },
+        selectTypeOnCorrection(...args) {
+          selected.push(args);
+          resolve({ status: "selected", key: "selected-word" });
+        },
+      }) };
     },
   } } };
   for (const [pane, id, name] of [[docs, "check", "Docs"], [word, "review", "Word"]]) {
@@ -121,10 +134,23 @@ async function checkPanes() {
     }
     report("PASS " + name + " loaded, checked, fit 300 and 240 px at 100–200% text, and restored dismissal focus");
   }
+  const docsStatus = docs.getElementById("status");
+  findButton(docs, "Prepare edit").click();
+  await until(() => docsStatus.textContent.includes("formatting boundary"), "Docs formatting guard");
+  assert(JSON.stringify(prepared[0]) === JSON.stringify([selection.review, "fixture", 3, 6, "were"]),
+    "Docs prepared the wrong target");
+  findButton(docs, "Go to text").click();
+  await until(() => focusReturns === 1, "Docs did not return focus to the document");
+  assert(JSON.stringify(selected[0]) === JSON.stringify([selection.review, "fixture", 3, 6]),
+    "Docs navigated to the wrong target");
+  findButton(docs, "Prepare edit").click();
+  await until(() => docsStatus.textContent.includes("selected text changed"), "Docs stale selection guard");
+  assert(prepared[1][1] === "selected-word" && !findButton(docs, "Prepare edit") && focusReturns === 1,
+    "Docs reused a stale selection or returned focus for a rejected edit");
   selection = { status: "empty" };
   docs.getElementById("check").click();
   await until(() => docs.getElementById("status").textContent.includes("Select some text"), "Docs empty state");
-  report("PASS Docs keyboard focus and empty selection");
+  report("PASS Docs keyboard focus, formatting, exact navigation, stale and empty selection");
 }
 
 async function checkWordImprove(pane, html, base) {

@@ -331,6 +331,25 @@ test("Word Online pages through the document body and applies only the reviewed 
   assert.equal(host.trackedCollections.size, 0);
 });
 
+test("desktop Word keeps structured text navigable without overwriting fields or controls", async () => {
+  for (const kind of ["fieldParagraph", "parentControlParagraph", "nestedControlParagraph"]) {
+    const host = new FakeWord(["We was ready. We was ready."]);
+    const session = localSession(host);
+    const scope = await session.refresh("cursor");
+    const item = scope.items.filter(entry => entry.original === "was")[1];
+    host[kind] = 0;
+    assert.equal(await session.act(item, "replace", () => true), "structured");
+    assert.equal(session.scope, scope);
+    assert.deepEqual(host.history, []);
+    assert.equal(await session.act(item, "select", () => true), "selected");
+    assert.deepEqual(host.selection, { index: 0, start: 17, end: 20 });
+    host[kind] = null;
+    assert.equal(await session.act(item, "replace", () => true), "applied");
+    assert.deepEqual(host.lines, ["We was ready. We were ready."]);
+    await session.clear();
+  }
+});
+
 test("Word Online keeps the review available when a write is denied and rejects a changed document", async () => {
   const host = new FakeWord(["We was ready."]);
   let writable = true;
