@@ -2,6 +2,19 @@
 
 This standalone Node.js tool measures how often TypeOn's first-choice spelling, grammar and punctuation edits bring English sentences closer to human revisions. It leaves the TypeOn checkout unchanged and works offline. It includes no TypeOn binaries, credentials or third-party sentences.
 
+## Full English evaluation on 16 December 2026
+
+Used [JFLEG revision ee06ff8](https://github.com/keisks/jfleg/tree/ee06ff806a208aba815ac45313f4e750a48330a5) with the original source and all four references. Release checker SHA-256 was `94db75054beeb2fa204333518e4975bfa897bbffecf907536b741b34ad628539`. Earlier sample checks reused part of development. No tuning was performed during this evaluation.
+
+| Split | Mode | Sentences | Changed | Closer | Farther | Changed at equal distance | Exact before | Exact after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development | Auto | 754 | 243 | 167 | 55 | 21 | 216 | 215 |
+| Development | US English | 754 | 244 | 168 | 55 | 21 | 216 | 216 |
+| Test | Auto | 747 | 251 | 202 | 29 | 20 | 182 | 219 |
+| Test | US English | 747 | 252 | 202 | 30 | 20 | 182 | 219 |
+
+In automatic mode the test run gained 39 exact matches and lost two. All 32 sentences left unchanged by every test reference stayed intact. The distance measure compares each sentence to its closest reference by Unicode code point. A different valid phrasing can score worse. These figures cover first-choice correctness edits only and cannot establish clarity quality or support unattended replacement.
+
 ## Run the tests
 
 Use Node.js 22 or 24. No npm install is needed. From this directory, run `node --test evaluate.test.mjs`. The tests exercise the evaluator with synthetic data and a test adapter. They do not score TypeOn.

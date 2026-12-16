@@ -1,10 +1,30 @@
 # English correctness evaluation
 
+For automatic language selection across 15 languages, see the
+[parallel text audit](parallel-controls.md). For clarity suggestions, see
+[the simplification comparison](#clarity-suggestions-on-public-text).
+
 The English pack shares one checker across the Windows DLL, Word add-in,
 and browser companion. It checks spelling with a bundled lexicon, simple
 agreement, articles, some repeated words and modal phrases, and common
 punctuation, spacing and casing. The checker returns non-overlapping UTF-16
 ranges and up to four ranked spelling alternatives.
+
+## Clarity suggestions on public text
+
+Use the original and ten simplified versions of each split in the
+[ASSET dataset](https://github.com/facebookresearch/asset/tree/9d659040d0d8942dbc4cd65cf357563b43fd9ab4/dataset).
+Run `node engine/evaluation/clarity-controls.mjs <dataset-directory>` after building
+the release Wasm checker. The script reads local files and prints aggregate counts.
+It applies only first-choice clarity edits in automatic mode and measures Unicode
+edit distance to the closest of the ten references before and after editing.
+
+On 16 December 2026, checker `8222d265a55b` changed one of 359 test sentences.
+That sentence moved farther from the closest reference. Of 2,000 validation
+sentences, three moved closer, one was tied and the remainder did not change.
+None of the changed outputs exactly matched a reference. Only five sentences
+triggered suggestions. This demonstrates limited coverage on these texts and
+does not measure human preference or preservation of meaning.
 
 ## Reproduce the evaluation
 

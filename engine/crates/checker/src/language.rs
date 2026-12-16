@@ -249,6 +249,17 @@ fn additional_scores(tokens: &[Word<'_>]) -> [i32; PACKS.len()] {
             }
         }
     }
+    // Corroborate a vocabulary marker with distinctive spelling, never a name alone.
+    for (tag, letters) in [("pl", "ąęłńśźż"), ("cs", "ěůř"), ("tr", "ğıİş")] {
+        if let Some(index) = PACKS.iter().position(|pack| pack.tag == tag)
+            && scores[index] >= 2
+            && tokens
+                .iter()
+                .any(|word| word.lower.contains(|ch| letters.contains(ch)))
+        {
+            scores[index] += 3;
+        }
+    }
     // Portuguese nasal endings disambiguate shared vocabulary such as “para” and “documento”.
     if let Some(portuguese) = PACKS.iter().position(|pack| pack.tag == "pt")
         && scores[portuguese] >= 4
@@ -338,6 +349,7 @@ fn detect(text: &str) -> Option<Language> {
     }
 
     let mut scores = [0i32; 3];
+    let mut shared_accent = false;
     for word in &tokens {
         let weights = match word.lower.as_str() {
             token if crate::punctuation::first_person_contraction(token) => [3, 0, 0],
@@ -368,7 +380,9 @@ fn detect(text: &str) -> Option<Language> {
             | "tenemos" | "ellos" | "ellas" | "los" | "las" | "una" | "unos" | "para" | "pero"
             | "por" | "con" | "del" | "son" | "está" | "están" | "han" | "hoy" | "mañana"
             | "puede" | "puedes" | "qué" | "cómo" | "cuándo" | "dónde" | "cuál" | "quién"
-            | "hubo" | "hubieron" | "cuesta" | "también" | "tambien" => [0, 0, 2],
+            | "hubo" | "hubieron" | "cuesta" | "también" | "tambien" | "sus" | "fue" | "desde"
+            | "hasta" | "había" | "después" | "años" | "según" | "aunque" | "cuando" | "muy"
+            | "más" | "todo" | "donde" | "hace" => [0, 0, 2],
             "in" | "to" | "of" | "do" | "use" | "by" | "it" | "at" | "on" | "has" => [1, 0, 0],
             "le" | "les" | "il" => [0, 1, 0],
             "bonjour" => [0, 3, 0],
@@ -383,7 +397,18 @@ fn detect(text: &str) -> Option<Language> {
             word.lower
                 .contains(['à', 'ç', 'è', 'ê', 'œ', 'ù', 'ô', 'û']),
         );
-        scores[2] += i32::from(word.lower.contains(['ñ', 'í', 'ó', 'ú'])) * 2;
+        // Repeated acute accents are common in Czech and Polish too.
+        // Count them once and require independent evidence of Spanish.
+        shared_accent |= word.lower.contains(['í', 'ó', 'ú']);
+        scores[2] += i32::from(word.lower.contains('ñ')) * 2;
+    }
+    scores[2] += i32::from(shared_accent);
+    // Short articles alone are ambiguous in French and Italian. With Spanish
+    // vocabulary they help distinguish Spanish from Portuguese cognates.
+    if scores[2] >= 2 {
+        for marker in ["la", "en", "que", "se"] {
+            scores[2] += i32::from(tokens.iter().any(|word| word.lower == marker));
+        }
     }
     if text.contains(['¿', '¡']) {
         scores[2] += 3;
@@ -449,4 +474,24 @@ fn detect(text: &str) -> Option<Language> {
         }
     }
     (best >= 3 && best - next >= 2).then_some(language)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accents_need_language_context() {
+        for (sentence, tag) in [
+            ("Příští týden se vrátí domů.", "cs"),
+            ("Przy tej ulicy rosną drzewa.", "pl"),
+            ("Bu akşam görüşürüz.", "tr"),
+            ("La música llegó desde Madrid.", "es"),
+            ("Han sade att vi skulle åka hem.", "sv"),
+            ("The meeting with José is tomorrow.", "en"),
+        ] {
+            assert!(detect(sentence) == Language::from_tag(tag), "{sentence}");
+        }
+        assert!(detect("Lívia Dúbróv").is_none());
+    }
 }
