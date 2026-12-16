@@ -68,19 +68,19 @@ def test_copy(folder, site):
 """.replace("SITE", json.dumps(site)))
 
 
-def confirm_toolbar(browser, enable):
+def confirm_toolbar(browser, enable, *, fixture=False):
     action = "Enable this site" if enable else "Exclude this site"
     instructions = (
         "First exclude Firefox in TypeOn for Windows or close the desktop app. "
         "Confirm the desktop checkbox in the popup. Allow only 127.0.0.1 if prompted. "
         if enable else ""
     )
-    verify = ("Reopen TypeOn. If you see 'Finish enabling this site', click it. "
-              "Confirm only when you see 'Checking is enabled on this site'." if enable else
-              "Confirm only when the popup says 'This site is excluded'.")
+    verify = ("Reopen TypeOn if needed and choose 'Finish enabling this site' if offered."
+              if enable else "Check that the popup says 'This site is excluded'.")
     message = (f"Open Extensions > TypeOn Companion. {instructions}Choose {action}. "
-               f"{verify} Close the popup, then confirm below.")
-    print(message, flush=True)
+               f"{verify} Close the popup and click the sample sentence. The test continues automatically.")
+    if not fixture:
+        print(message, flush=True)
     browser.execute_script("""
         document.title = "TypeOn local test - " + arguments[0];
         const section = document.createElement("section");
@@ -88,31 +88,39 @@ def confirm_toolbar(browser, enable):
         const prompt = document.createElement("p");
         prompt.textContent = arguments[1];
         section.append(prompt);
-        for (const label of [arguments[0] + " confirmed", "Permission declined or unavailable",
-                             "Popup reported an error"]) {
+        for (const label of ["Permission declined or unavailable", "Popup reported an error"]) {
             const button = document.createElement("button");
             button.textContent = label;
             button.onclick = () => { section.dataset.answer = label; };
             section.append(button);
         }
         document.body.prepend(section);
-    """, action, message)
+        const field = document.getElementById("test");
+        if (!arguments[2]) {
+            field.addEventListener("click", () => { section.dataset.returned = "yes"; }, {once: true});
+        }
+        field.focus();
+    """, action, message, enable)
+    if fixture and not enable:
+        browser.find_element("id", "test").click()
     try:
-        answer = WebDriverWait(browser, 300).until(lambda d: d.execute_script(
-            "return document.querySelector('#instructions')?.dataset.answer"))
+        timeout = 12 if fixture else 300
+        answer = WebDriverWait(browser, timeout).until(lambda d: d.execute_script("""
+            const section = document.getElementById("instructions");
+            if (section.dataset.answer) return section.dataset.answer;
+            if (!document.hasFocus() || document.activeElement.id !== "test") return false;
+            const active = !!document.querySelector("[data-typeon-companion]");
+            if (arguments[0]) return active && CSS.highlights.get("typeon-grammar")?.size === 1;
+            // A toolbar blur also hides the badge. Require a return to the
+            // editor after exclusion, then verify again across a fresh load.
+            return !!section.dataset.returned && !active;
+        """, enable))
     except TimeoutException:
-        raise RuntimeError(f"{action}: no manual confirmation in 300 seconds. "
-                           "Permission and checker status unknown.") from None
-    if answer != action + " confirmed":
+        raise RuntimeError(f"{action}: no matching editor state within {timeout} seconds. "
+                           "Check the popup status and editor focus.") from None
+    if answer is not True:
         raise RuntimeError(f"{action}: operator reported {answer}")
     browser.execute_script("document.querySelector('#instructions').remove()")
-    browser.find_element("id", "test").click()
-    try:
-        WebDriverWait(browser, 12).until(
-            lambda d: bool(d.find_elements("css selector", "[data-typeon-companion]")) == enable)
-    except TimeoutException:
-        raise RuntimeError(f"{action}: operator confirmed, but the checker "
-                           f"{'did not appear' if enable else 'remained active'} after refocus.") from None
 
 
 def verify_exclusion_after_reload(browser):
@@ -155,6 +163,7 @@ def run(browser, folder, site):
         result = wait.until(lambda d: d.title)
         if result != "enabled":
             raise RuntimeError(result)
+        confirm_toolbar(browser, True, fixture=True)
 
     def shortcut(key):
         (ActionChains(browser).key_down(Keys.ALT).key_down(Keys.SHIFT).send_keys(key)
@@ -190,6 +199,7 @@ def run(browser, folder, site):
     else:
         browser.get(site + "/#exclude")
         wait.until(lambda d: d.title == "excluded")
+        confirm_toolbar(browser, False, fixture=True)
     wait.until(lambda d: not d.find_elements("css selector", "[data-typeon-companion]"))
     if field.text != CASES["/"][0]:
         raise AssertionError("Exclusion changed the editor")
