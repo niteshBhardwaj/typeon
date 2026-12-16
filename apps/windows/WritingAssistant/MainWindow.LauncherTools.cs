@@ -150,6 +150,7 @@ public sealed partial class MainWindow
                 SnippetWindow => SnippetTool,
                 PersonalVoiceWindow => VoiceTool,
                 WorkspaceWindow => WorkspaceTool,
+                GuidedWritingWindow guided => guided.Recipe == GuidedWritingRecipe.Rubric ? RubricTool : LetterTool,
                 _ => LauncherDraftButton,
             };
             HideHostedTool();

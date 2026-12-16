@@ -320,6 +320,33 @@ try {
     } | Out-Null
     Write-Output 'Passed launcher recovery after paragraph acceptance and Undo.'
 
+    # A full-sentence clarity card has a primary rewrite and a less extensive
+    # alternative. Picking the second option must leave the next sentence alone.
+    $sentence = 'The lab is located in Paris and is also referred to as HQ.'
+    $suffix = ' We left.'
+    $primary = 'The lab is in Paris and is also called HQ.'
+    $alternative = 'The lab is in Paris and is also referred to as HQ.'
+    $value.SetValue($sentence + $suffix)
+    $paint = Wait-InlineResult 'sentence clarity underline' {
+        $lines = Get-Content -LiteralPath $trace
+        $analysis = $lines -match "	AnalysisPublished	.*	0,$($sentence.Length)	" | Select-Object -Last 1
+        if ($analysis) {
+            $revision = ($analysis -split "	")[1]
+            $lines -match "	$revision	UnderlinePainted	$($fixture.Id)	" | Select-Object -Last 1
+        }
+    }
+    $x,$y,$w,$h = [int[]]((($paint -split "	")[6] -split ';')[0] -split ',')
+    [InlineProbe]::Move($fixture.Id, $fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $x+$w/2, $y+$h/2, $false)
+    Wait-InlineResult 'primary sentence rewrite' { Find-OwnedElement $assistant "Replace with $primary" } | Out-Null
+    $option = Wait-InlineResult 'alternate sentence rewrite' { Find-OwnedElement $assistant "Replace with $alternative" }
+    Invoke-TestButton $option
+    Wait-InlineResult 'alternate rewrite with intact suffix' { $value.Current.Value -ceq ($alternative + $suffix) } | Out-Null
+    [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
+    if ($value.Current.Value -cne ($sentence + $suffix) -or $neighbor.Current.Value -cne $before) {
+        throw 'Alternate rewrite Undo or draft isolation failed.'
+    }
+    Write-Output 'Passed sentence underline, both clarity options, alternate replacement and one Undo.'
+
     # A question with a noun subject should offer the base verb and leave
     # every other character untouched, including the non-BMP prefix.
     $question = [char]::ConvertFromUtf32(0x1f4c5) + ' Does the meeting starts at noon?'
@@ -403,7 +430,7 @@ try {
     Write-Output 'Passed immediate app exclusion with no reads or marks on subsequent editing.'
     $lines = Get-Content -LiteralPath $trace
     $events = @{
-        ReviewKeyboardAccept = 0; ReviewAcceptDispatched = 4; ReviewApplied = 4; ImproveWritingApplied = 1
+        ReviewKeyboardAccept = 0; ReviewAcceptDispatched = 5; ReviewApplied = 5; ImproveWritingApplied = 1
         SelectionImproveApplied = 1; SelectionProofreadApplied = 1; SelectionShortenApplied = 1
     }
     foreach ($eventName in $events.Keys) {

@@ -199,6 +199,7 @@ try {
         foreach ($tool in 'RubricTool','LetterTool') {
             Invoke-ReviewControl $tool
             Find-ReviewControl LocalGuidedFixture | Out-Null
+            Assert-AccessibleControl ReturnFromTool 'Back to Writing tools' -Focused
             $sourceBox = Find-ReviewControl GuidedSource
             $source = $sourceBox.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
             $criteria = (Find-ReviewControl GuidedCriteria).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
@@ -235,6 +236,7 @@ try {
                 if ($case -ne 'Revoke') { Assert-AccessibleControl GuidedSubmit '' -Focused }
             }
             Invoke-ReviewControl ReturnFromTool
+            Assert-AccessibleControl $tool '' -Focused
             Write-Output "Passed $Theme $tool cancellation, stale completion, retry, response invalidation, access loss and focus."
         }
         Request-SettingsQuit

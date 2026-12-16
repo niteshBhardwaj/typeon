@@ -35,6 +35,7 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
     private bool closed;
 
     public string? PlanAccountId { get; }
+    internal GuidedWritingRecipe Recipe => recipe;
 
     public GuidedWritingWindow(GuidedWritingRecipe recipe, string? planAccountId, Func<bool> allowed,
         Func<string, string, CancellationToken, Task<InferenceAttempt>> send)
