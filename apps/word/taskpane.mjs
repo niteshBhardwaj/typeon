@@ -38,6 +38,7 @@ const actionStatus = {
   stale: "The document or selection changed. Review at the cursor again.",
   unavailable: "Word couldn’t verify the target text. Review at the cursor again.",
   unconfirmed: "Word couldn’t confirm the edit. Check the draft before trying again.",
+  insertFailed: "Word couldn’t insert the correction. Check the draft for partial changes and check whether editing is restricted before reviewing again.",
   readonly: "Word is in viewing mode. Open Editing mode to accept a correction.",
   structured: "Word fields and content controls use manual editing. The correction is still available in the review.",
 };
@@ -51,9 +52,10 @@ let timer;
 let loadGuide;
 let accountRevision = 0;
 let webHost;
+let protection;
 function canWrite() {
   if (webHost) return webHost.canWrite();
-  return Office.context.document.mode === Office.DocumentMode.ReadWrite;
+  return !protection?.blocked && Office.context.document.mode === Office.DocumentMode.ReadWrite;
 }
 let lastSection = null;
 const sectionStarts = [0];
@@ -217,6 +219,7 @@ function setControlsDisabled(disabled) {
   const readOnly = !canWrite();
   webAccess.hidden = !differentDocument && !readOnly;
   if (!webAccess.hidden) webAccess.textContent = differentDocument ? "Reopen TypeOn in the current document to review it." :
+    protection?.blocked ? "Word restricts editing in this document. You can still review suggestions and go to the text." :
     "Viewing mode. You can review suggestions here. Switch to Editing to accept them.";
   review.disabled = reviewDocument.disabled = improve.disabled = disabled;
   applyPassage.disabled = disabled || readOnly || !session?.preview;
@@ -318,6 +321,7 @@ async function act(item, action, group = false, dismissal = null) {
     else if (group && outcome === "dismissed") status.textContent = "Consistency group dismissed.";
     else if (group && outcome === "restored") status.textContent = "Consistency group restored.";
     else if (group && outcome === "applied") status.textContent = "Consistency changes applied to the reviewed text.";
+    else if (outcome === "readonly" && protection?.blocked) status.textContent = "Word restricts editing in this document.";
     else if (actionStatus[outcome]) status.textContent = actionStatus[outcome];
   } catch (error) {
     if (!(error instanceof SensitivityDenied)) {
@@ -472,8 +476,9 @@ async function initializeWordFeatures(host, platform) {
     webHost = { isCurrent: current, canWrite: () => current() && loaded.mode === Office.DocumentMode.ReadWrite };
   }
   const trackedChanges = requirements.isSetSupported("WordApi", "1.6");
+  if (!webHost && requirements.isSetSupported("WordApiDesktop", "1.4")) protection = { blocked: false };
   const createAdapter = authorship => new WordAdapter(Word, requirements.isSetSupported("WordApi", "1.7"),
-    trackedChanges, authorship, sensitivity, webHost, canWrite);
+    trackedChanges, authorship, sensitivity, webHost, canWrite, protection);
   const adapter = trackedChanges && Office.context.document.settings ? connectAuthorship(Office, createAdapter, sensitivity) : createAdapter();
   connectKnowledge(adapter, sensitivity);
   connectSources(adapter, sensitivity);

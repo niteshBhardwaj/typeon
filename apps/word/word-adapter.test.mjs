@@ -9,6 +9,50 @@ import { WordAdapter } from "./word-adapter.mjs";
 const fixture = JSON.parse(await readFile(new URL("../../fixtures/agreement.json", import.meta.url)));
 const current = () => true;
 
+test("desktop protection gates review writes, rechecks before dispatch and permits tracked revisions", async () => {
+  const host = new FakeWord(["teh box"]);
+  const protection = {};
+  let type = "AllowOnlyReading";
+  const run = host.run.bind(host);
+  host.run = (handles, callback = handles) => run(handles, context => {
+    context.document.load = key => {
+      assert.equal(key, "protectionType");
+      context.document.protectionType = type;
+    };
+    return callback(context);
+  });
+  const adapter = new WordAdapter(host, false, false, null, null, null, current, protection);
+  const item = change(host, 0, 0, 3, "the");
+  for (const mode of ["cursor", "improve", "document"]) {
+    type = "AllowOnlyReading";
+    assert.ok(await adapter.capture(current, mode));
+    assert.equal(adapter.canWrite(), false);
+    assert.equal(await adapter.edit(item, current), "readonly");
+    type = "NoProtection";
+    await adapter.capture(current, mode);
+    assert.equal(adapter.canWrite(), true);
+    type = "AllowOnlyComments";
+    assert.equal(await adapter.edit(item, current), "readonly");
+    assert.deepEqual(host.history, []);
+  }
+  type = "AllowOnlyRevisions";
+  await adapter.capture(current);
+  assert.equal(await adapter.edit(item, current), "applied");
+});
+
+test("older Word insert failures differ from a lost reply after dispatch", async () => {
+  for (const location of ["Range.insertText", "Unknown"]) {
+    const host = new FakeWord(["teh box"]);
+    host.onSync = () => {
+      if (host.syncs === 5) throw { code: "GeneralException", debugInfo: { errorLocation: location } };
+    };
+    const adapter = new WordAdapter(host, false);
+    assert.equal(await adapter.edit(change(host, 0, 0, 3, "the"), current),
+      location === "Range.insertText" ? "insertFailed" : "unconfirmed");
+    assert.deepEqual(host.history, []);
+  }
+});
+
 function change(host, index, start, end, replacement) {
   const text = host.lines[index];
   return { text, paragraph: host.paragraph(index), start, end, original: text.slice(start, end), replacement };

@@ -19,8 +19,18 @@ internal static class ReviewSpeech
         {
             if (TestNvda() == 0)
             {
-                // NVDA cancels queued speech on focus changes. Let the editor
-                // or the returning review list announce focus before confirming.
+                // The launcher reopens asynchronously after the editor regains
+                // focus. Give its new list a separate settling interval so the
+                // second focus announcement cannot immediately cancel speech.
+                if (returningLauncher != 0)
+                {
+                    for (int attempt = 0; attempt < 12 && !NativeEditHost.IsReviewForeground(returningLauncher); attempt++)
+                    {
+                        if (!NativeEditHost.IsActive(snapshot))
+                            return false;
+                        await Task.Delay(50).ConfigureAwait(false);
+                    }
+                }
                 await Task.Delay(400).ConfigureAwait(false);
                 if (!NativeEditHost.IsActive(snapshot) &&
                     (returningLauncher == 0 || !NativeEditHost.IsReviewForeground(returningLauncher)))

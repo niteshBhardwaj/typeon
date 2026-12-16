@@ -69,14 +69,20 @@ async function capturePassage(context, paragraph, selection, isCurrent) {
 
 export class WordAdapter {
   constructor(word, annotationsSupported, trackedChangesSupported = false, authorship = null, sensitivity = null, web = null,
-    canWrite = () => !web || web.canWrite()) {
+    canWrite = () => !web || web.canWrite(), protection = null) {
     this.word = word;
     this.annotationsSupported = !web && annotationsSupported;
     this.trackedChangesSupported = trackedChangesSupported;
     this.authorship = authorship;
     this.sensitivity = sensitivity;
     this.web = web;
-    this.canWrite = canWrite;
+    this.protection = protection;
+    this.canWrite = () => !protection?.blocked && canWrite();
+  }
+
+  readProtection(document) {
+    if (!this.protection) return;
+    this.protection.blocked = !["NoProtection", "AllowOnlyRevisions"].includes(document.protectionType);
   }
 
   guard(current) {
@@ -96,13 +102,19 @@ export class WordAdapter {
     isCurrent = this.guard(isCurrent);
     if (!isCurrent()) return null;
     return this.word.run(async context => {
-      if (mode === "document") return this.web ? this.captureWebSection(context, isCurrent, offset) :
-        this.captureDocument(context, isCurrent);
+      if (this.protection) context.document.load("protectionType");
+      if (mode === "document") {
+        if (this.web) return this.captureWebSection(context, isCurrent, offset);
+        const scope = await this.captureDocument(context, isCurrent);
+        if (scope && isCurrent()) this.readProtection(context.document);
+        return scope;
+      }
       const selection = context.document.getSelection();
       const current = selection.paragraphs.getFirstOrNullObject();
       current.load("isNullObject");
       await context.sync();
       if (current.isNullObject || !isCurrent()) return null;
+      this.readProtection(context.document);
 
       current.parentBody.load("type");
       await context.sync();
@@ -321,6 +333,7 @@ export class WordAdapter {
             prefix: start.expandTo(target.getRange("End")).getReviewedText("Current") });
         }
         const final = currentText();
+        if (wouldWrite && this.protection) context.document.load("protectionType");
         const location = passage?.selection.compareLocationWith(context.document.getSelection());
         const protectedRanges = [];
         if (wouldWrite && (this.web || passage)) {
@@ -338,6 +351,7 @@ export class WordAdapter {
         if (!isCurrent() || (passage && location.value !== "Equal") || !unchanged(final) || targets.some(({ prefix, original, expected, item }) =>
           prefix.value !== expected || original.value !== item.original)) return "stale";
 
+        if (wouldWrite) this.readProtection(context.document);
         if (wouldWrite && !this.canWrite()) return "readonly";
         if (protectedRanges.some(range => !range.isNullObject)) return "structured";
         if (action === "select") {
@@ -394,7 +408,11 @@ export class WordAdapter {
       });
       if (outcome === "applied") record?.(ranges);
       return outcome;
-    } catch {
+    } catch (error) {
+      // Older desktop Word reports a generic insert failure on protected text.
+      // A batch may have partially applied, so never offer a blind retry.
+      if (dispatched && error?.debugInfo?.errorLocation === "Range.insertText" &&
+          ["GeneralException", "AccessDenied"].includes(error.code)) return "insertFailed";
       return dispatched ? "unconfirmed" : "unavailable";
     }
   }

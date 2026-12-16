@@ -177,6 +177,33 @@ async function verifyStaticGrant() {
     assert.deepEqual(saved.allowedOrigins, []);
     assert.deepEqual(saved.excludedOrigins, [site]);
     console.log("PASS Checking stays off on a different port and stops on exclusion");
+
+    // In the disposable worker, hold the real permission result until the
+    // popup has gone away. Do not synthesize a grant or alter the package.
+    await worker.evaluate(() => {
+      const request = chrome.permissions.request;
+      const gate = new Promise(resolve => { globalThis.releaseDecision = resolve; });
+      chrome.permissions.request = async options => {
+        const approved = await request.call(chrome.permissions, options);
+        globalThis.decisionPending = true;
+        await gate;
+        return approved;
+      };
+    });
+    await popup.locator("#enable").click();
+    const deadline = Date.now() + 5_000;
+    while (!await worker.evaluate(() => globalThis.decisionPending)) {
+      if (Date.now() >= deadline) throw new Error("Activation did not reach the worker");
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await popup.close();
+    assert.deepEqual((await worker.evaluate(() => chrome.storage.local.get("allowedOrigins"))).allowedOrigins, []);
+    await worker.evaluate(() => globalThis.releaseDecision());
+    await field.click();
+    await badge.waitFor();
+    await checkAccess(worker, true);
+    await verifyReload(page, worker);
+    console.log("PASS Site activation completed after the popup closed");
   });
 }
 
