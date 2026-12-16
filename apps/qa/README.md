@@ -78,6 +78,8 @@ After the offline browser build, use Node 24, the same Playwright Core installat
 
 The first temporary profile loads the unmodified Chromium package. It checks that the worker starts without granted sites, registered scripts or saved settings. The second profile loads a disposable copy. Its manifest replaces optional site permissions with access only to `http://127.0.0.1/*`. The bundled scripts and Wasm are unchanged. Playwright supplies two synthetic pages at different ports without a server. The test opens the extension popup as a page, enables checking, applies a correction with the keyboard, uses native Undo and verifies the worker denies access on the other port and after exclusion.
 
+For a real permission prompt, run `node apps/qa/verify-extension.mjs --interactive`. This uses a single disposable profile with the unmodified package. The test sets the desktop exclusion preference in that profile only. Open the Extensions menu on the synthetic page, choose TypeOn Companion and click **Enable this site**. Confirm the browser's additional permission for 127.0.0.1. Temporary access to the active tab alone does not enable checking. Leave the test window open while the script verifies the saved origin, correction, Undo and isolation of a second port. The test closes the profile on completion or after five minutes without approval.
+
 This test leaves the packaged manifest and normal browser profile alone. Accepting or denying the browser's permission prompt and opening the popup from the toolbar still need an interactive check.
 
 ## Full local JavaScript suite

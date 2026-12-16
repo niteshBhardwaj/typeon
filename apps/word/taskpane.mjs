@@ -51,6 +51,10 @@ let timer;
 let loadGuide;
 let accountRevision = 0;
 let webHost;
+function canWrite() {
+  if (webHost) return webHost.canWrite();
+  return Office.context.document.mode === Office.DocumentMode.ReadWrite;
+}
 let lastSection = null;
 const sectionStarts = [0];
 const sensitivity = deploymentSensitivity(document);
@@ -77,7 +81,7 @@ function renderPassage(scope) {
   const preview = session.preview;
   const count = preview?.changes.length ?? 0;
   applyPassage.textContent = count === 1 ? "Apply 1 change" : count ? `Apply ${count} changes` : "Apply changes";
-  applyPassage.disabled = busy || !preview || Boolean(webHost && !webHost.canWrite());
+  applyPassage.disabled = busy || !preview || !canWrite();
   if (!preview) {
     status.textContent = scope.items.length ? "These fixes can’t be combined. Dismiss individual suggestions or use Review at cursor." :
       scope.dismissed.length ? "All suggestions dismissed." : "No local changes suggested.";
@@ -201,7 +205,7 @@ function render(scope) {
 function setControlsDisabled(disabled) {
   const differentDocument = Boolean(webHost && !webHost.isCurrent());
   disabled ||= differentDocument || Boolean(sensitivity && !sensitivity.signal);
-  const readOnly = Boolean(webHost && !webHost.canWrite());
+  const readOnly = !canWrite();
   webAccess.hidden = !differentDocument && !readOnly;
   if (!webAccess.hidden) webAccess.textContent = differentDocument ? "Reopen TypeOn in the current document to review it." :
     "Viewing mode. You can review suggestions here. Switch to Editing to accept them.";
@@ -258,7 +262,7 @@ async function act(item, action, group = false, dismissal = null) {
   const targetList = group ? consistencyList : list;
   let index = dismissal?.index ?? (group ? scope.consistency : scope.items).indexOf(item);
   if (!applyingPassage && index < 0) return;
-  if (action === "replace" && webHost && !webHost.canWrite()) {
+  if (action === "replace" && !canWrite()) {
     setControlsDisabled(false);
     status.textContent = actionStatus.readonly;
     return;
@@ -448,7 +452,7 @@ async function initializeWordFeatures(host, platform) {
   }
   const trackedChanges = requirements.isSetSupported("WordApi", "1.6");
   const createAdapter = authorship => new WordAdapter(Word, requirements.isSetSupported("WordApi", "1.7"),
-    trackedChanges, authorship, sensitivity, webHost);
+    trackedChanges, authorship, sensitivity, webHost, canWrite);
   const adapter = trackedChanges && Office.context.document.settings ? connectAuthorship(Office, createAdapter, sensitivity) : createAdapter();
   connectKnowledge(adapter, sensitivity);
   connectSources(adapter, sensitivity);

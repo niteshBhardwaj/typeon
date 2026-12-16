@@ -68,7 +68,7 @@ public sealed class FocusMonitor : IDisposable
     private Policy policy = new(false, new(StringComparer.OrdinalIgnoreCase));
     private long revision;
     private bool stopped;
-    private bool retryNotepadCapture;
+    private bool retryCapture;
     private TrackedField? tracked;
     private FocusedTarget? reportedTarget;
     private WritingSelectionAnchor? reportedSelection;
@@ -228,7 +228,7 @@ public sealed class FocusMonitor : IDisposable
             int idleSkips = 0;
             while (true)
             {
-                bool signaled = pending.WaitOne(tracked is null && !retryNotepadCapture ? Timeout.Infinite : BoundsRefreshMilliseconds);
+                bool signaled = pending.WaitOne(tracked is null && !retryCapture ? Timeout.Infinite : BoundsRefreshMilliseconds);
                 Policy currentPolicy;
                 long currentRevision;
                 while (true)
@@ -261,12 +261,12 @@ public sealed class FocusMonitor : IDisposable
                 if (currentRevision != refreshedRevision)
                 {
                     refreshedRevision = currentRevision;
-                    retryNotepadCapture = false;
+                    retryCapture = false;
                     Refresh(source, currentPolicy, currentRevision, allowRetry: true);
                 }
-                else if (retryNotepadCapture)
+                else if (retryCapture)
                 {
-                    retryNotepadCapture = false;
+                    retryCapture = false;
                     Refresh(source, currentPolicy, currentRevision, allowRetry: false);
                 }
                 else
@@ -319,7 +319,7 @@ public sealed class FocusMonitor : IDisposable
                 {
                     // Windows can briefly focus a TypeOn helper window before the card is shown.
                     // Keep the verified marks during that handoff without inspecting TypeOn itself.
-                    retryNotepadCapture = true;
+                    retryCapture = true;
                     return;
                 }
                 Reject(FocusState.SelfOwned);
@@ -378,6 +378,9 @@ public sealed class FocusMonitor : IDisposable
             if (field.GetIdentity(host) is not { } identity)
             {
                 Reject(FocusState.NoEditableField, FieldDiagnostic("MissingFocusedIdentity", field));
+                // A newly focused provider may publish its runtime ID after the
+                // focus event. Retry once through the full policy and identity checks.
+                retryCapture = allowRetry && IsCurrent(currentRevision) && source.Foreground == host;
                 return;
             }
             nint nativeWindow = field.NativeWindow;
@@ -530,7 +533,7 @@ public sealed class FocusMonitor : IDisposable
 
                 // Caret movement can invalidate the paragraph range during a read. A retry
                 // for the same verified editor leaves the document underline request intact.
-                retryNotepadCapture = true;
+                retryCapture = true;
                 return true;
             }
 
@@ -563,12 +566,12 @@ public sealed class FocusMonitor : IDisposable
             if (reason is FocusState.Changed or FocusState.Unavailable && window is { } notepad &&
                 source.Foreground == notepad && MayRetryNotepadPointerHandoff(notepad, currentRevision))
             {
-                retryNotepadCapture = true;
+                retryCapture = true;
                 return;
             }
             // Accept or Undo can invalidate the range during a read. Once the watcher is dropped,
             // Notepad may leave the same editor focused without another event to restart capture.
-            retryNotepadCapture = allowRetry && isNotepad && reason == FocusState.Changed && IsCurrent(currentRevision);
+            retryCapture = allowRetry && isNotepad && reason == FocusState.Changed && IsCurrent(currentRevision);
             captured = null;
             UseCurrentRevision(currentRevision, ClearUnderlines);
             tracked = null;

@@ -277,7 +277,7 @@ public sealed partial class MainWindow
         if (activeLauncherPopup is null)
         {
             var work = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
-            var popup = CreateLauncherPopup(floatingLauncher?.Anchor ?? new Rectangle(work.Right - 1, work.Top, 1, 1));
+            var popup = CreateLauncherPopup(floatingLauncher?.Anchor ?? new Rectangle(work.Right - 1, work.Top, 1, 1), writingDesk: true);
             activeLauncherPopup = popup;
             CaptureLauncherDraftSource();
             UpdateFloatingLauncherVisibility();

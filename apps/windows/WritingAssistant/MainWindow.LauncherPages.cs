@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         return Task.CompletedTask;
     }
 
-    private LauncherPopup CreateLauncherPopup(Rectangle anchor)
+    private LauncherPopup CreateLauncherPopup(Rectangle anchor, bool writingDesk = false)
     {
         LauncherPopup popup = null!;
         popup = new(anchor,
@@ -33,14 +33,15 @@ public sealed partial class MainWindow
             {
                 SettingsSection.SelectedIndex = section;
                 SettingsSection.Focus(FocusState.Keyboard);
-            }, () => LauncherPopupClosed(popup));
+            }, () => LauncherPopupClosed(popup), writingDesk);
         return popup;
     }
 
     private void DisplayLauncherPage(LauncherDestination destination, Grid host)
     {
         HideHostedTool();
-        if (destination == LauncherDestination.Suggestions)
+        bool draftReviewPage = destination == LauncherDestination.Suggestions;
+        if (draftReviewPage && (activeLauncherPopup?.WritingDesk != true || launcherReview?.HasOpenReview == true))
             return;
         if (launcherWorkspaceRoot is null)
         {
@@ -54,8 +55,18 @@ public sealed partial class MainWindow
         {
             if (destination == LauncherDestination.Chat)
                 OpenChat();
+            else if (draftReviewPage)
+            {
+                ShowDesktopPage(LauncherDestination.Proofread);
+                if (sampleAnalysis is { Suggestions.Length: > 0 })
+                    ShowDraftReview();
+            }
             else
+            {
                 ShowDesktopPage(destination);
+                if (destination == LauncherDestination.Proofread)
+                    ProofreadPage.ChangeView(null, 0, null, disableAnimation: true);
+            }
         }
         finally { navigatingLauncher = false; }
     }

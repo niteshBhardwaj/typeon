@@ -94,7 +94,9 @@ public sealed partial class MainWindow
         };
     }
 
-    private void JumpToDraftReview(object sender, RoutedEventArgs args)
+    private void JumpToDraftReview(object sender, RoutedEventArgs args) => ShowDraftReview();
+
+    private void ShowDraftReview()
     {
         if (sampleAnalysis is not { } analysis)
             return;
@@ -122,6 +124,9 @@ public sealed partial class MainWindow
 
     private void FocusDraftEditor()
     {
+        if (launcherReview is { HasLauncherPopup: true, Destination: LauncherDestination.Suggestions } &&
+            activeLauncherPopup?.WritingDesk == true)
+            launcherReview.SelectLauncherPage(LauncherDestination.Proofread, focus: false, navigate: false);
         Sample.Focus(FocusState.Programmatic);
         Sample.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = WorkspaceLayout.MotionEnabled });
     }

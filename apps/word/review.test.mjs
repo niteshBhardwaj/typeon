@@ -37,6 +37,29 @@ test("Go to text confirms the exact occurrence and rejects a changed paragraph o
   }
 });
 
+test("desktop viewing mode keeps navigation and previews available and rechecks access before writing", async () => {
+  const host = new FakeWord([sample]);
+  let writable = false;
+  const adapter = new WordAdapter(host, true, false, null, null, null, () => writable);
+  const session = new ReviewSession(adapter, checker, "word-local");
+  const scope = await session.refresh("cursor");
+  assert.equal(host.annotations.size, 0);
+  assert.equal(await session.act(scope.items[0], "select", () => true), "selected");
+  assert.equal(await session.act(scope.items[0], "replace", () => true), "readonly");
+  const preview = await session.refresh("improve");
+  assert.equal(session.preview.text, "were"); // Go to text selected just "was".
+  assert.equal(await session.acceptPreview(preview.passage, () => true), "readonly");
+  writable = true;
+  host.onSync = () => { writable = false; };
+  assert.equal(await session.acceptPreview(preview.passage, () => true), "readonly");
+  assert.deepEqual(host.history, []);
+  assert.deepEqual(host.lines, [sample]);
+  host.onSync = null;
+  writable = true;
+  assert.equal(await session.acceptPreview(preview.passage, () => true), "applied");
+  await session.clear();
+});
+
 test("Improve previews the middle paragraph locally and writes only the three verified corrections", async () => {
   const host = new FakeWord(["Heading.", sample, "After."], 1, true);
   const session = localSession(host);

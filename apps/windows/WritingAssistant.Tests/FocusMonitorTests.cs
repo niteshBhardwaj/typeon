@@ -14,6 +14,31 @@ public sealed class FocusMonitorTests
     private const int OwnProcess = 100;
 
     [TestMethod]
+    public async Task InitialFocusRetriesMissingIdentityOnceWithoutReadingAnUnverifiedField()
+    {
+        foreach (bool recovers in new[] { true, false })
+        {
+            int attempts = 0;
+            var field = new Field(200, "draft", "We was ready.")
+            {
+                IdentityAvailable = () => Interlocked.Increment(ref attempts) > 1 && recovers
+            };
+            var source = new Source(field, "drafts", 201);
+            var events = Channel.CreateUnbounded<FocusObservation>();
+            using var monitor = Open(source, events, (_, _) => { });
+            monitor.Configure(true, []);
+            await Expect(events, FocusState.NoEditableField);
+            await Expect(events, recovers ? FocusState.Captured : FocusState.NoEditableField);
+            if (!recovers)
+            {
+                await Task.Delay(350, TestContext.CancellationToken);
+                Assert.AreEqual(2, Volatile.Read(ref attempts));
+            }
+            Assert.AreEqual(recovers ? 1 : 0, field.ReadCalls);
+        }
+    }
+
+    [TestMethod]
     public async Task AppliedRewriteRecapturesUndoEvenIfProviderOmitsTextEvent()
     {
         const string original = "We was ready in order to go.";
@@ -1230,7 +1255,9 @@ public sealed class FocusMonitorTests
 
         public FieldIdentity GetIdentity(HostWindow host) => new(host, id);
 
-        FieldIdentity? IFocusField.GetIdentity(HostWindow host) => GetIdentity(host);
+        public Func<bool>? IdentityAvailable { get; init; }
+        FieldIdentity? IFocusField.GetIdentity(HostWindow host) =>
+            IdentityAvailable?.Invoke() == false ? null : GetIdentity(host);
 
         public PreparedParagraph? PrepareParagraph()
         {

@@ -63,6 +63,7 @@ internal sealed partial class ReviewWindow
 
     public nint LauncherHandle => Handle;
     public bool HasLauncherPopup => popup is not null;
+    public bool HasOpenReview => open;
     public bool OwnsLauncherFocus => popup is not null && NativeEditHost.IsReviewForeground(Handle);
     public LauncherDestination Destination => popupPage;
 
@@ -246,7 +247,7 @@ internal sealed partial class ReviewWindow
     {
         if (chrome is null || popup is null) return;
         chrome.Appearance(reviewDark, popup.GetAppearance());
-        chrome.Show(popupNeedsActivation && !open ? null : popupPage, open, popupNotice);
+        chrome.Show(popupNeedsActivation && !open ? null : popupPage, open, popupNotice, popup.WritingDesk);
     }
 
 }

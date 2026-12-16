@@ -53,7 +53,7 @@ internal sealed class LauncherChrome
 
     private readonly AutoSuggestBox search = new()
     {
-        PlaceholderText = "Find a tool or setting",
+        PlaceholderText = "Search",
         QueryIcon = new SymbolIcon(Symbol.Find), MaxWidth = 370, MinWidth = 0,
         VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = true,
     };
@@ -282,14 +282,15 @@ internal sealed class LauncherChrome
         AutomationProperties.SetHelpText(theme, $"Current theme: {mode}");
     }
 
-    internal void Show(LauncherDestination? page, bool hasReview, string notice)
+    internal void Show(LauncherDestination? page, bool hasReview, string notice, bool writingDesk = false)
     {
         if (Navigation.Current != page) ClearSearch();
         Navigation.Current = page;
         message.Text = notice;
-        empty.Visibility = page == LauncherDestination.Suggestions && !hasReview ? Visibility.Visible : Visibility.Collapsed;
+        bool draftReview = page == LauncherDestination.Suggestions && writingDesk && !hasReview;
+        empty.Visibility = FloatingSurface.Display(page == LauncherDestination.Suggestions && !hasReview && !draftReview);
         Review.Visibility = FloatingSurface.Display(page == LauncherDestination.Suggestions && hasReview);
-        Workspace.Visibility = page is null or LauncherDestination.Suggestions ? Visibility.Collapsed : Visibility.Visible;
+        Workspace.Visibility = FloatingSurface.Display(draftReview || page is not (null or LauncherDestination.Suggestions));
     }
 
     internal void FocusCurrent()

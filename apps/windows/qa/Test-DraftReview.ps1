@@ -523,6 +523,11 @@ public static class TypeOnFilePicker {
                 throw "Missing keyboard navigation or current page announcement for $destination."
             }
             if ($destination -eq 'Chat') { Test-ChatLayout }
+            if ($destination -eq 'Suggestions') {
+                Find-ReviewControl DraftSuggestionPreview 'Suggestion 1 of 2. Spelling.' | Out-Null
+                Assert-VisibleInDesk FilterAllSuggestions | Out-Null
+            }
+            if ($destination -eq 'Proofread') { Assert-VisibleInDesk Sample | Out-Null }
             if ($destination -eq 'Privacy') { Test-ExclusionSettings }
             if ($destination -eq 'WritingTools') { Assert-VisibleInDesk SnippetTool | Out-Null }
             if ($destination -eq 'Preferences') { Assert-VisibleInDesk SettingsSection | Out-Null }

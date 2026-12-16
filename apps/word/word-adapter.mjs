@@ -68,13 +68,15 @@ async function capturePassage(context, paragraph, selection, isCurrent) {
 }
 
 export class WordAdapter {
-  constructor(word, annotationsSupported, trackedChangesSupported = false, authorship = null, sensitivity = null, web = null) {
+  constructor(word, annotationsSupported, trackedChangesSupported = false, authorship = null, sensitivity = null, web = null,
+    canWrite = () => !web || web.canWrite()) {
     this.word = word;
     this.annotationsSupported = !web && annotationsSupported;
     this.trackedChangesSupported = trackedChangesSupported;
     this.authorship = authorship;
     this.sensitivity = sensitivity;
     this.web = web;
+    this.canWrite = canWrite;
   }
 
   guard(current) {
@@ -259,7 +261,7 @@ export class WordAdapter {
     isCurrent = this.guard(isCurrent);
     if (!isCurrent()) return "stale";
     const wouldWrite = action === "replace";
-    if (wouldWrite && this.web && !this.web.canWrite()) return "readonly";
+    if (wouldWrite && !this.canWrite()) return "readonly";
     if (!wouldWrite && (action !== "select" || items.length !== 1)) return "unavailable";
     const ordered = orderedTargets(items, snapshots, wouldWrite);
     if (!ordered) return "unavailable";
@@ -336,7 +338,7 @@ export class WordAdapter {
         if (!isCurrent() || (passage && location.value !== "Equal") || !unchanged(final) || targets.some(({ prefix, original, expected, item }) =>
           prefix.value !== expected || original.value !== item.original)) return "stale";
 
-        if (wouldWrite && this.web && !this.web.canWrite()) return "readonly";
+        if (wouldWrite && !this.canWrite()) return "readonly";
         if (protectedRanges.some(range => !range.isNullObject)) return "structured";
         if (action === "select") {
           const { target, item } = targets[0];
@@ -400,7 +402,7 @@ export class WordAdapter {
   async annotate(scope, items, isCurrent) {
     isCurrent = this.guard(isCurrent);
     if (!isCurrent()) return "unavailable";
-    if (!this.annotationsSupported) return "unavailable";
+    if (!this.annotationsSupported || !this.canWrite()) return "unavailable";
     if (!items.length) return "available";
     try {
       const byParagraph = new Map();
@@ -420,7 +422,7 @@ export class WordAdapter {
           const reviewed = range.getReviewedText("Current");
           await context.sync();
           // The inline offsets are only safe when the displayed and backing text agree.
-          if (!isCurrent() || range.text !== group[0].text || reviewed.value !== group[0].text) return;
+          if (!isCurrent() || !this.canWrite() || range.text !== group[0].text || reviewed.value !== group[0].text) return;
 
           const result = paragraph.insertAnnotations({ critiques: group.map(item => ({
             colorScheme: this.word.CritiqueColorScheme.red,

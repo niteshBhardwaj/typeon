@@ -63,9 +63,21 @@ async function checkPanes() {
     const review = pane.getElementById(id);
     const status = pane.getElementById("status");
     await until(() => !review.disabled, name + " failed to load");
+    if (name === "Word") {
+      const office = pane.defaultView.Office;
+      const notice = pane.getElementById("web-review-access");
+      office.context.document.mode = office.DocumentMode.ReadOnly;
+      review.focus();
+      review.click();
+      await until(() => !notice.hidden && findButton(pane, "Go to text"), "Word viewing mode unavailable");
+      assert(!findButton(pane, "Accept"), "Word allowed edits in viewing mode");
+      assert(findButton(pane, "Dismiss"), "Word disabled dismissal in viewing mode");
+      office.context.document.mode = office.DocumentMode.ReadWrite;
+    }
     review.focus();
     review.click();
     await until(() => findButton(pane, "Dismiss"), name + " suggestions unavailable");
+    if (name === "Word") await until(() => findButton(pane, "Accept"), "Word did not restore editing");
     assert(status.getAttribute("role") === "status", name + " status role");
     assert(pane.body.textContent.includes("were"), name + " replacement");
     const html = pane.documentElement;

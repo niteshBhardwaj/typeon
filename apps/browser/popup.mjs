@@ -29,6 +29,10 @@ export async function connectPopup(api, document, timeoutMs) {
       const permitted = origin && managedAllows(origin, settings.managed);
       const enabled = allowed(origin, settings) &&
         await waitFor(api.permissions.contains({ origins: [hostPattern(origin)] }));
+      // The first popup may have closed during the browser prompt. A host
+      // grant alone never opts a port into checking.
+      const granted = !enabled && permitted && settings.desktopExcluded === true &&
+        (await waitFor(api.permissions.getAll())).origins?.includes(hostPattern(origin));
       if (version !== current) return await refresh(message);
       desktop.checked = settings.desktopExcluded === true;
       desktop.disabled = false;
@@ -39,6 +43,7 @@ export async function connectPopup(api, document, timeoutMs) {
         !permitted ? "Checking is off on this site under your organization policy." :
         enabled ? "Checking is enabled on this site." :
         excluded ? "This site is excluded." :
+        desktop.checked && granted ? "Browser access granted. Choose Enable this site to start checking here." :
         desktop.checked ? "Checking is off on this site." : "Exclude this browser in TypeOn for Windows first.");
     } catch {
       status.textContent = "Couldn't read site preferences. Try again.";

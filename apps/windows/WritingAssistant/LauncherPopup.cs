@@ -9,6 +9,7 @@ internal sealed record LauncherPopup(
     Action<AppearanceMode> SelectAppearance,
     Func<string[]> GetSettingsTitles,
     Action<int> SelectSettings,
-    Action Closed);
+    Action Closed,
+    bool WritingDesk);
 
 internal enum LauncherDestination { Suggestions, Chat, Proofread, WritingTools, Preferences, Privacy, Connections, GetStarted }

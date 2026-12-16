@@ -18,6 +18,7 @@ async function openPopup(options = {}) {
   const api = {
     tabs: { query: async () => [{ ...tab }] },
     permissions: {
+      getAll: async () => ({ origins: options.grants ?? [] }),
       onRemoved: { addListener(handler) { this.fire = handler; } },
       contains: async () => true,
       request: async ({ origins }) => { calls.push(["request", ...origins]); return true; },
@@ -62,6 +63,17 @@ test("the popup requests access directly on click and enables only the selected 
   await p.exclude.click();
   assert.deepEqual(p.settings.allowedOrigins, [other]);
   assert.deepEqual(p.settings.excludedOrigins, [origin]);
+});
+
+test("a host grant without a saved site explains how to finish without automatically enabling a port", async () => {
+  const p = await openPopup({ grants: ["https://editor.example/*"] });
+  assert.match(p.status.textContent, /Browser access granted.*Enable this site/);
+  assert.equal(p.enable.disabled, false);
+  assert.deepEqual(p.calls, []);
+  assert.deepEqual(p.settings.allowedOrigins, [other]);
+  await p.enable.click();
+  assert.deepEqual(p.settings.allowedOrigins, [other, origin]);
+  assert.match(p.status.textContent, /enabled/);
 });
 
 test("a declined permission leaves existing decisions intact and the button usable", async () => {
