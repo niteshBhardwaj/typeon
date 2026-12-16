@@ -313,3 +313,9 @@
 - Chrome and Edge exercised the packaged pane against a simulated WordApiDesktop 1.4 host. Confirmed disabled Accept and Apply, Go to text selecting the exact word, protection changes in both directions during preview, restriction before dispatch and successful editing after recovery. Real newer desktop Word and Word Online still need host testing.
 - All 238 JavaScript tests passed with the loopback guard. Package verification passed for Chromium, Firefox, Word and Docs with 313 examples per language mode. Both browser review suites passed light, reduced-motion dark and forced-color runs. Evidence is under `evidence/build/host-followup-261216`.
 - The real Chrome toolbar opened the additional permissions dialog. No grant was observed before the five-minute timeout and the disposable profile closed. First-click persistence and live revocation remain unverified.
+
+### Chrome first-click permission verified on 16 December
+
+- The interactive test now displays the Enable request separately from a saved site and gives each step 15 minutes. The observer does not respond to permission requests.
+- A fresh disposable Chrome profile with the unmodified package started without permissions, scripts or preferences. One Enable click and the real browser grant activated checking on 127.0.0.1:43174. Correction, native Undo, reload persistence and isolation from port 43175 passed. Revocation cleared the saved site and the browser origin grant. The run exited successfully and closed the profile. This resolves the earlier Chrome timeout.
+- The automated Chrome extension regression suite also passed. Logs are in `evidence/build/host-followup-261216/chrome-dialog.log` and `chrome-harness-regression.log`. The live result covers Chrome approval only. Edge approval and explicit denial remain separate checks.

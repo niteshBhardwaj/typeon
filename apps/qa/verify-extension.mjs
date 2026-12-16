@@ -66,19 +66,40 @@ await withExtension(bundle, async (context, worker) => {
   assert.equal(await page.locator("[data-typeon-companion]").count(), 0);
   // The disposable profile is isolated from the Windows assistant.
   await worker.evaluate(() => chrome.storage.local.set({ desktopExcluded: true }));
-  await page.locator("body").evaluate(body => {
-    const instructions = document.createElement("p");
-    instructions.textContent = "TypeOn local test. Open Extensions > TypeOn Companion, choose Enable this site and allow access to 127.0.0.1. Keep this window active until the test finishes.";
-    body.prepend(instructions);
+  // Observe the toolbar message without responding or changing its permission decision.
+  await worker.evaluate(origin => {
+    chrome.runtime.onMessage.addListener((message, sender) => {
+      if (message?.type === "typeon-enable" && message.origin === origin &&
+          sender.url === chrome.runtime.getURL("popup.html")) globalThis.qaEnableClicked = true;
+    });
+  }, site);
+  await page.evaluate(() => {
+    document.title = "TypeOn local test";
+    const instructions = document.createElement("section");
+    instructions.style.cssText = "max-width:560px;margin:40px 24px;font:18px/1.5 system-ui";
+    instructions.innerHTML = "<h1>TypeOn local test</h1><p role='status'></p><small>Only this disposable profile is used. Keep Chrome in front until it closes.</small>";
+    document.body.prepend(instructions);
   });
-  console.log("Waiting for site approval in the disposable browser.");
-  const deadline = Date.now() + 300_000;
+  const status = page.getByRole("status");
+  const report = async message => {
+    console.log(message);
+    await status.evaluate((element, text) => { element.textContent = text; }, message);
+  };
+  await report("Open Extensions → TypeOn Companion and click Enable this site once.");
+  let deadline = Date.now() + 900_000;
+  let requested = false;
   let grantedAt;
   while (true) {
     const granted = await worker.evaluate(async () => ({
+      requested: globalThis.qaEnableClicked === true,
       origins: (await chrome.permissions.getAll()).origins,
       sites: (await chrome.storage.local.get("allowedOrigins")).allowedOrigins,
     }));
+    if (!requested && granted.requested) {
+      requested = true;
+      deadline = Date.now() + 900_000;
+      await report("Enable clicked. Look for Chrome’s additional permissions dialog for 127.0.0.1 near the toolbar. Do not click Enable again.");
+    }
     if (granted.sites?.length) {
       assert.deepEqual(granted.sites, [site]);
       assert.deepEqual(granted.origins, [pattern]);
@@ -86,14 +107,16 @@ await withExtension(bundle, async (context, worker) => {
     }
     if (granted.origins.includes(pattern) && !grantedAt) {
       grantedAt = Date.now();
-      console.log("Browser granted loopback access. Waiting for TypeOn to save the exact site.");
+      await report("Browser granted loopback access. Waiting for TypeOn to save the exact site.");
     }
     if (grantedAt && Date.now() - grantedAt > 15_000)
       throw new Error("Browser granted access but the first Enable click did not save the site.");
-    if (Date.now() >= deadline) throw new Error("Browser permission was not observed within five minutes.");
+    if (Date.now() >= deadline) throw new Error(requested
+      ? "No browser grant within 15 minutes of Enable." : "No Enable message observed within 15 minutes.");
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   await page.bringToFront();
+  await report("Site enabled. Checking correction and Undo…");
   await checkAccess(worker, true);
   await verifyCorrection(page);
   console.log("PASS Real site opt-in, native correction and Undo");
