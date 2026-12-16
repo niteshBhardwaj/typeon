@@ -140,7 +140,8 @@ function render(scope) {
   for (const item of scope.items) {
     const entry = document.createElement("li");
     entry.tabIndex = -1;
-    const context = item.text.slice(Math.max(0, item.start - 26), item.end + 38)
+    const context = item.displayText.slice(Math.max(0, item.start - 26), item.end + 38)
+      .replace(/\ufffc+/g, "[field]")
       .replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "");
     entry.append(element("strong", item.source === "organization" ? "Organization style" :
       item.category.charAt(0).toUpperCase() + item.category.slice(1)),
@@ -279,6 +280,7 @@ async function act(item, action, group = false, dismissal = null) {
   const targetList = group ? consistencyList : list;
   let index = dismissal?.index ?? (group ? scope.consistency : scope.items).indexOf(item);
   if (!applyingPassage && index < 0) return;
+  for (const note of document.querySelectorAll(".edit-notice")) note.remove();
   if (action === "replace" && !canWrite()) {
     setControlsDisabled(false);
     status.textContent = actionStatus.readonly;
@@ -322,6 +324,14 @@ async function act(item, action, group = false, dismissal = null) {
     else if (group && outcome === "dismissed") status.textContent = "Consistency group dismissed.";
     else if (group && outcome === "restored") status.textContent = "Consistency group restored.";
     else if (group && outcome === "applied") status.textContent = "Consistency changes applied to the reviewed text.";
+    else if (outcome === "structured" && !applyingPassage && session.scope === scope && targetList.children[index]) {
+      // The pane's general status can be several screens above the clicked card.
+      const note = element("p", "", "edit-notice");
+      note.setAttribute("role", "status");
+      targetList.children[index].append(note);
+      note.textContent = actionStatus.structured;
+      note.scrollIntoView({ block: "nearest" });
+    }
     else if (outcome === "readonly" && protection?.blocked) status.textContent = actionStatus.protected;
     else if (actionStatus[outcome]) status.textContent = actionStatus[outcome];
   } catch (error) {

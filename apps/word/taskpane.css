@@ -22,6 +22,7 @@ ol { list-style: none; margin: 18px 0 0; padding: 0; }
 li { padding: 14px 0; border-top: 1px solid ButtonBorder; overflow-wrap: anywhere; }
 li strong { font-size: 1.1rem; }
 .context { color: GrayText; }
+.edit-notice { border-inline-start: 3px solid currentColor; padding-inline-start: 10px; margin-block-end: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions[hidden] { display: none; }
 li select { display: block; max-width: 100%; margin-top: 4px; font: inherit; }

@@ -4,6 +4,19 @@ import { MAX_PARAGRAPH_UNITS } from "./word-adapter.mjs";
 
 const RESULT_KEYS = ["schemaVersion", "editorId", "paragraphId", "revision", "preferencesVersion"];
 const MAX_GROUP_CHANGES = 48;
+
+// Word may include nested field instructions and results in reviewed text.
+// Keep one placeholder per UTF-16 unit so every surrounding offset stays exact.
+function maskFields(text) {
+  if (!text.includes("\u0013")) return text;
+  let depth = 0;
+  return text.replace(/[\s\S]/g, unit => {
+    if (unit === "\u0013") depth++;
+    if (!depth) return unit;
+    if (unit === "\u0015") depth--;
+    return "\ufffc";
+  });
+}
 const LOCAL_CATEGORIES = new Set(["grammar", "spelling", "punctuation", "clarity", "fluency", "consistency", "vocabulary"]);
 
 export const CONSISTENCY_LABELS = {
@@ -124,7 +137,8 @@ export class ReviewSession {
       };
       for (const { id, paragraph, text, deleted } of scope.paragraphs) {
         if (!current()) break;
-        const request = { ...requestFor(id, text), languageMode: "auto" };
+        const displayText = maskFields(text);
+        const request = { ...requestFor(id, displayText), languageMode: "auto" };
         if (guide) request.organizationGuide = guide;
         const result = await analyze(request);
         if (result.guide?.brandTone && !deleted) {
@@ -133,7 +147,7 @@ export class ReviewSession {
         supportsEnglishConsistency &&= !result.language || result.language === "en" || result.language === "und";
         const seen = new Set();
         for (const suggestion of result.suggestions) {
-          if (!validSpan(text, suggestion) || seen.has(suggestion.occurrenceId) ||
+          if (!validSpan(displayText, suggestion) || seen.has(suggestion.occurrenceId) ||
               includesDeletion(deleted, suggestion.start, suggestion.end)) continue;
           // Keep the sentence context for agreement and casing, but never
           // suggest an edit that crosses either edge of the selection.
@@ -142,7 +156,7 @@ export class ReviewSession {
           const replacements = usableReplacements(suggestion);
           if (replacements.length) {
             seen.add(suggestion.occurrenceId);
-            items.push({ ...suggestion, replacements, key: `${id}:${suggestion.occurrenceId}`, paragraph, text,
+            items.push({ ...suggestion, replacements, key: `${id}:${suggestion.occurrenceId}`, paragraph, text, displayText,
               paragraphNumber: scope.page ? Number(id) + 1 : undefined });
           }
         }
@@ -155,7 +169,7 @@ export class ReviewSession {
           position = range.end + 1;
           return range;
         });
-        const text = ranges.map(range => range.text).join("\n");
+        const text = ranges.map(range => maskFields(range.text)).join("\n");
         const result = await analyze({ ...requestFor("document-consistency", text), consistencyOnly: true });
         const seen = new Set();
         for (const suggestion of result.suggestions) {
@@ -337,5 +351,5 @@ function validSpan(text, suggestion) {
   const { start, end, original, category, occurrenceId } = suggestion;
   return typeof occurrenceId === "string" && occurrenceId.length > 0 &&
     typeof category === "string" && category.length > 0 && Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= text.length &&
-    text.slice(start, end) === original && !/\p{Cs}/u.test(original);
+    text.slice(start, end) === original && !/[\p{Cs}\ufffc]/u.test(original);
 }

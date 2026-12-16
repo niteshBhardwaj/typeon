@@ -331,6 +331,32 @@ test("Word Online pages through the document body and applies only the reviewed 
   assert.equal(host.trackedCollections.size, 0);
 });
 
+test("Word masks nested field instructions and results without shifting later UTF-16 offsets", async () => {
+  const field = "\u0013 IF \u0013 PAGE \u00141\u0015 = 1 \u0014secret 😀\u0015";
+  const text = "Page " + field + ". Use teh box.";
+  const host = new FakeWord([text]);
+  const requests = [];
+  const session = localSession(host, async request => {
+    requests.push(request.text);
+    const result = await checker(request);
+    if (request.consistencyOnly) return result;
+    const start = text.indexOf("secret");
+    const stale = { ...result.suggestions.find(item => item.original === "teh"),
+      occurrenceId: "old-field", original: "secret", start, end: start + 6 };
+    return { ...result, suggestions: [...result.suggestions, stale] };
+  });
+  const scope = await session.refresh("document");
+  assert.equal(requests.length, 2);
+  for (const request of requests) assert.equal(request, text.replace(field, "\ufffc".repeat(field.length)));
+  const typo = scope.items.find(item => item.original === "teh");
+  assert.ok(!scope.items.some(item => item.occurrenceId === "old-field"));
+  assert.equal(typo.start, text.indexOf("teh"));
+  assert.equal(typo.text, text);
+  assert.equal(typo.displayText, requests[0]);
+  await session.clear();
+  assert.equal(await session.refresh("improve"), null);
+});
+
 test("desktop Word keeps structured text navigable without overwriting fields or controls", async () => {
   for (const kind of ["fieldParagraph", "parentControlParagraph", "nestedControlParagraph"]) {
     const host = new FakeWord(["We was ready. We was ready."]);

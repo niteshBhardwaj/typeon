@@ -59,7 +59,7 @@ async function capturePassage(context, paragraph, selection, isCurrent) {
   const end = start + original.length;
   if (text !== range.text || text.length > MAX_PARAGRAPH_UNITS || !original.trim() ||
       !text.startsWith(prefix.value) || text.slice(start, end) !== original ||
-      /[\r\n\u0007\u2028\u2029\p{Cs}]/u.test(original)) return null;
+      /[\r\n\u0007\u0013-\u0015\u2028\u2029\p{Cs}]/u.test(original)) return null;
   paragraph.track();
   selection.track();
   await context.sync();

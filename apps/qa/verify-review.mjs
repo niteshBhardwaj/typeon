@@ -137,6 +137,14 @@ async function checkWordAccess(browser, origin) {
       const accept = page.getByRole("button", { name: "Accept", exact: true });
       await accept.waitFor();
       assert.ok(await accept.isEnabled());
+      await page.evaluate(() => { Word.parentControlParagraph = 0; });
+      await accept.click();
+      const notice = page.locator("#suggestions li .edit-notice");
+      await notice.waitFor();
+      assert.match(await notice.textContent(), /manual editing/);
+      assert.ok(await notice.evaluate(node => node.getBoundingClientRect().bottom <= innerHeight + 1));
+      assert.deepEqual(await page.evaluate(() => Word.history), []);
+      await page.evaluate(() => { Word.parentControlParagraph = null; });
       if (platform === "web") {
         await page.evaluate(() => { Office.context.document.url = "fixture:other"; });
         await accept.click();
