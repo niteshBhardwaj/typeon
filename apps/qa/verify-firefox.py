@@ -5,11 +5,12 @@ import os
 import shutil
 import tempfile
 import threading
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from selenium import webdriver
-from selenium.common.exceptions import TimeoutException
+from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.firefox.service import Service
@@ -29,7 +30,18 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html")
         self.end_headers()
         text = CASES.get(self.path, ("", ""))[0]
-        self.wfile.write(f'<div id="test" contenteditable="true">{text}</div>'.encode())
+        self.wfile.write(f"""<!doctype html><html lang="en"><meta charset="utf-8">
+            <title>TypeOn local test</title>
+            <style>
+            :root {{ color-scheme: light dark; font: 18px/1.5 system-ui }}
+            body {{ max-width: 42rem; margin: 4vh auto; padding: 1rem }}
+            #test {{ border: 1px solid GrayText; border-radius: .5rem; padding: 1rem; margin-top: 1rem }}
+            #test:focus {{ outline: 3px solid Highlight }}
+            button {{ font: inherit; margin: .5rem .5rem 0 0 }}
+            </style>
+            <main><h1>TypeOn local test</h1>
+            <div id="test" aria-label="Sample sentence" contenteditable="true">{escape(text)}</div>
+            </main></html>""".encode())
 
     def log_message(self, *args):
         pass
@@ -94,27 +106,49 @@ def confirm_toolbar(browser, enable, *, fixture=False):
             button.onclick = () => { section.dataset.answer = label; };
             section.append(button);
         }
-        document.body.prepend(section);
+        const status = document.createElement("p");
+        status.setAttribute("role", "status");
+        status.id = "progress";
+        section.append(status);
         const field = document.getElementById("test");
-        if (!arguments[2]) {
-            field.addEventListener("click", () => { section.dataset.returned = "yes"; }, {once: true});
-        }
+        field.before(section);
+        field.addEventListener("click", () => { section.dataset.returned = "yes"; }, {once: true});
         field.focus();
-    """, action, message, enable)
+    """, action, message)
     if fixture and not enable:
         browser.find_element("id", "test").click()
     try:
         timeout = 12 if fixture else 300
-        answer = WebDriverWait(browser, timeout).until(lambda d: d.execute_script("""
+        previous = None
+
+        def observed(driver):
+            nonlocal previous
+            state = driver.execute_script("""
             const section = document.getElementById("instructions");
-            if (section.dataset.answer) return section.dataset.answer;
-            if (!document.hasFocus() || document.activeElement.id !== "test") return false;
+            const focused = document.hasFocus() && document.activeElement?.id === "test";
             const active = !!document.querySelector("[data-typeon-companion]");
-            if (arguments[0]) return active && CSS.highlights.get("typeon-grammar")?.size === 1;
-            // A toolbar blur also hides the badge. Require a return to the
-            // editor after exclusion, then verify again across a fresh load.
-            return !!section.dataset.returned && !active;
-        """, enable))
+            const marked = CSS.highlights.get("typeon-grammar")?.size === 1;
+            const clicked = !!section.dataset.returned;
+            const status = document.getElementById("progress");
+            const label = !focused ? "Waiting for focus on the sample sentence." :
+                arguments[0] ? (active ? "Checking the grammar underline…" : "Waiting for the TypeOn badge…") :
+                active ? "Checking is still active." : "Click the sample sentence to verify exclusion.";
+            if (status.textContent !== label) status.textContent = label;
+            return {focused, active, marked, clicked, answer: section.dataset.answer || ""};
+            """, enable)
+            if state != previous:
+                print("Firefox editor", state, flush=True)
+                previous = state
+            if state["answer"]:
+                return state["answer"]
+            if not state["focused"]:
+                return False
+            if enable:
+                return state["active"] and state["marked"]
+            # Blur alone hides the badge. Require a click and a separate reload check.
+            return state["clicked"] and not state["active"] and not state["marked"]
+
+        answer = WebDriverWait(browser, timeout).until(observed)
     except TimeoutException:
         raise RuntimeError(f"{action}: no matching editor state within {timeout} seconds. "
                            "Check the popup status and editor focus.") from None
@@ -160,7 +194,7 @@ def run(browser, folder, site):
     else:
         browser.uninstall_web_extension(original)
         browser.install_web_extension(str(folder), permanent=False)
-        result = wait.until(lambda d: d.title)
+        result = wait.until(lambda d: d.title if d.title != "TypeOn local test" else False)
         if result != "enabled":
             raise RuntimeError(result)
         confirm_toolbar(browser, True, fixture=True)
@@ -207,6 +241,32 @@ def run(browser, folder, site):
     verify_exclusion_after_reload(browser)
 
 
+def show_result(driver, site, passed):
+    # An automatic window close used to look the same for a timeout and a pass.
+    if driver.current_url != site + "/":
+        driver.get(site)
+    driver.execute_script("""
+        const title = arguments[0] ? "Passed" : "Test incomplete";
+        document.title = title + " — TypeOn local test";
+        const heading = document.createElement("h1");
+        heading.textContent = title;
+        const status = document.createElement("p");
+        status.setAttribute("role", "status");
+        status.textContent = arguments[0] ?
+            "Grammar, spelling, clarity, Undo and exclusion after reload passed." :
+            "One or more checks did not finish. See the test log for the last observed step.";
+        const close = document.createElement("button");
+        close.textContent = "Close test";
+        close.onclick = () => { document.body.dataset.done = "yes"; };
+        document.body.replaceChildren(heading, status, close);
+        close.focus();
+    """, passed)
+    try:
+        WebDriverWait(driver, 20).until(lambda d: d.execute_script("return document.body.dataset.done"))
+    except TimeoutException:
+        pass
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--toolbar", action="store_true",
@@ -233,6 +293,15 @@ if __name__ == "__main__":
             service = Service(executable_path=os.environ["GECKODRIVER"])
             with webdriver.Firefox(options=options, service=service) as driver:
                 print("Firefox", driver.capabilities["browserVersion"])
-                run(driver, folder, site)
+                passed = False
+                try:
+                    run(driver, folder, site)
+                    passed = True
+                finally:
+                    if args.toolbar:
+                        try:
+                            show_result(driver, site, passed)
+                        except WebDriverException:
+                            print("Firefox closed before the result could be displayed.")
         finally:
             server.shutdown()
