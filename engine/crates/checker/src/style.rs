@@ -13,10 +13,42 @@ struct Rule {
     reason: &'static str,
 }
 
-const CLARITY: &str = "Shorten the sentence while keeping its request, conditions and details.";
+const CLARITY: &str = "Use fewer words while keeping the meaning and details.";
 const WORD_CHOICE: &str = "Use a more familiar expression in this context.";
 
+const fn shorter(phrase: &'static str, replacement: &'static str) -> Rule {
+    Rule {
+        phrase,
+        replacement,
+        category: "clarity",
+        id: "clarity.sentence",
+        reason: CLARITY,
+    }
+}
+
 const RULES: &[Rule] = &[
+    shorter("is located in", "is in"),
+    shorter("are located in", "are in"),
+    shorter("was located in", "was in"),
+    shorter("were located in", "were in"),
+    shorter("is also referred to as", "is also called"),
+    shorter("are also referred to as", "are also called"),
+    shorter("is commonly referred to as", "is commonly called"),
+    shorter("is made up of", "consists of"),
+    shorter("are made up of", "consist of"),
+    shorter("was made up of", "consisted of"),
+    shorter("were made up of", "consisted of"),
+    shorter("on a daily basis", "daily"),
+    shorter("on a weekly basis", "weekly"),
+    shorter("on a monthly basis", "monthly"),
+    shorter("on an annual basis", "annually"),
+    shorter("in the absence of", "without"),
+    shorter("for the duration of", "throughout"),
+    shorter("at the present moment", "now"),
+    shorter("at this moment in time", "now"),
+    shorter("a large number of", "many"),
+    shorter("a small number of", "a few"),
+    shorter("despite the fact that", "although"),
     Rule {
         phrase: "at a later date",
         replacement: "later",
@@ -283,13 +315,16 @@ fn check_sentence(
             ));
         }
         for rule in RULES {
-            let mut terms = rule.phrase.split_whitespace();
-            if terms.next() != Some(word.lower.as_str()) {
+            let Some(rest) = rule
+                .phrase
+                .strip_prefix(word.lower.as_str())
+                .and_then(|tail| tail.strip_prefix(' '))
+            else {
                 continue;
-            }
+            };
             let mut last = word;
             let mut matches = true;
-            for (relative, term) in terms.enumerate() {
+            for (relative, term) in rest.split_ascii_whitespace().enumerate() {
                 let Some(next) = words.get(index + relative + 1) else {
                     matches = false;
                     break;

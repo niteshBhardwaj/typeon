@@ -375,7 +375,9 @@ fn detect(text: &str) -> Option<Language> {
             "je" | "nous" | "vous" | "ils" | "elles" | "sont" | "est" | "une" | "des" | "du"
             | "dans" | "avec" | "pour" | "sur" | "mais" | "et" | "ce" | "ces" | "cette" | "par"
             | "chez" | "pas" | "être" | "suis" | "sommes" | "êtes" | "merci" | "elle" | "puis"
-            | "avons" | "avez" | "avant" => [0, 2, 0],
+            | "avons" | "avez" | "avant" | "était" | "étaient" | "été" | "aussi" | "après"
+            | "c'est" | "qu'il" | "qu'elle" | "leurs" | "depuis" | "lorsque" | "selon"
+            | "alors" | "pendant" | "ainsi" | "français" => [0, 2, 0],
             "yo" | "tú" | "usted" | "ustedes" | "nosotros" | "nosotras" | "tiene" | "tienen"
             | "tenemos" | "ellos" | "ellas" | "los" | "las" | "una" | "unos" | "para" | "pero"
             | "por" | "con" | "del" | "son" | "está" | "están" | "han" | "hoy" | "mañana"

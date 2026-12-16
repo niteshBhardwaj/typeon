@@ -301,7 +301,7 @@ pub(crate) const PACKS: [LanguagePack; 20] = [
     ),
     pack!(
         "fi",
-        "me olemme eivät tämä koska mutta varten myös tänään tänne huomenna nyt tällä tässä raportti tiedosto lähettää lähetämme voimme tarkistaa valmis valmiina jotta ajanhetkellä meillä kopiota raportista tämän päivän aikana raportin ennen kello tekee tehdään nämä heillä oli ovat että kuin kanssa sitä jossa joka jälkeen mukaan hän hänen ensimmäinen ollut sillä hänet sekä kun jotka niiden vuonna alueella yksi muita vain niin kaikki sen vuoksi vaan vaikka heitä",
+        "me olemme eivät tämä koska mutta varten myös tänään tänne huomenna nyt tällä tässä raportti tiedosto lähettää lähetämme voimme tarkistaa valmis valmiina jotta ajanhetkellä meillä kopiota raportista tämän päivän aikana raportin ennen kello tekee tehdään nämä heillä oli ovat että kuin kanssa sitä jossa joka jälkeen mukaan hän hänen ensimmäinen ollut sillä hänet sekä kun jotka niiden vuonna alueella yksi muita vain niin kaikki sen vuoksi vaan vaikka heitä ja ei tai jos voi onkin vielä sitten myöhemmin silloin tulee heidän sai paljon missä mikä siitä kuitenkin itse eikä sama muut kautta jolloin kaksi enemmän ilman olivat ole esimerkiksi suuri hyvin ensimmäisen kunnes siksi lisäksi miten aina kuten niitä yhdessä toisen samalla",
         [
             ("tarkotuksella", "tarkoituksella"),
             ("enään", "enää"),

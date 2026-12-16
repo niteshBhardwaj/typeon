@@ -1359,6 +1359,123 @@ mod tests {
     }
 
     #[test]
+    fn concise_phrases_work_in_automatic_mode() {
+        for (template, phrase, concise) in [
+            ("The lab {} Paris.", "is located in", "is in"),
+            ("The labs {} Paris.", "are located in", "are in"),
+            ("The lab {} Paris.", "was located in", "was in"),
+            ("The labs {} Paris.", "were located in", "were in"),
+            (
+                "The group {} the board.",
+                "is also referred to as",
+                "is also called",
+            ),
+            (
+                "The groups {} boards.",
+                "are also referred to as",
+                "are also called",
+            ),
+            (
+                "The group {} the board.",
+                "is commonly referred to as",
+                "is commonly called",
+            ),
+            ("The team {} five people.", "is made up of", "consists of"),
+            ("The teams {} five people.", "are made up of", "consist of"),
+            ("The team {} five people.", "was made up of", "consisted of"),
+            (
+                "The teams {} five people.",
+                "were made up of",
+                "consisted of",
+            ),
+            ("We meet {}.", "on a daily basis", "daily"),
+            ("We meet {}.", "on a weekly basis", "weekly"),
+            ("We meet {}.", "on a monthly basis", "monthly"),
+            ("We meet {}.", "on an annual basis", "annually"),
+            ("We worked {} a plan.", "in the absence of", "without"),
+            (
+                "We waited {} the meeting.",
+                "for the duration of",
+                "throughout",
+            ),
+            ("We need help {}.", "at the present moment", "now"),
+            ("We need help {}.", "at this moment in time", "now"),
+            ("We saw {} people.", "a large number of", "many"),
+            ("We saw {} people.", "a small number of", "a few"),
+            (
+                "We left {} it was raining.",
+                "despite the fact that",
+                "although",
+            ),
+        ] {
+            let text = template.replace("{}", phrase);
+            let mut snapshot = request(&text);
+            snapshot.language_mode = Some("auto".into());
+            let edits = analyze(snapshot).unwrap().suggestions;
+            assert_eq!(edits.len(), 1, "{text}");
+            assert_eq!(edits[0].category, "clarity", "{text}");
+            assert_eq!(edits[0].original, text);
+            assert_eq!(edits[0].replacements[0], template.replace("{}", concise));
+        }
+    }
+
+    #[test]
+    fn clarity_keeps_names_numbers_agreement_and_quoted_text() {
+        for (text, expected) in [
+            ("The lab is located in Paris.", "The lab is in Paris."),
+            (
+                "The teams were made up of 12 people.",
+                "The teams consisted of 12 people.",
+            ),
+            (
+                "We review the notes on a weekly basis.",
+                "We review the notes weekly.",
+            ),
+            (
+                "Despite the fact that we left early, we arrived late.",
+                "Although we left early, we arrived late.",
+            ),
+            (
+                "The office is located in Oslo and is also referred to as HQ.",
+                "The office is in Oslo and is also called HQ.",
+            ),
+        ] {
+            let result = analyze(request(text)).unwrap();
+            let edit = result
+                .suggestions
+                .iter()
+                .find(|s| s.category == "clarity")
+                .expect(text);
+            assert_eq!(
+                text.replacen(&edit.original, &edit.replacements[0], 1),
+                expected
+            );
+            assert!(
+                !analyze(request(expected))
+                    .unwrap()
+                    .suggestions
+                    .iter()
+                    .any(|s| s.category == "clarity")
+            );
+        }
+        for text in [
+            "He wrote “The lab is located in Paris.”",
+            "We will have the ability to edit.",
+            "The lab is located, in fact, near Paris.",
+            "We are located inside the station.",
+        ] {
+            assert!(
+                !analyze(request(text))
+                    .unwrap()
+                    .suggestions
+                    .iter()
+                    .any(|s| s.category == "clarity"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
     fn respects_boundaries_and_preferences_in_verb_and_quantity_checks() {
         for text in [
             "I typed “I am try to built the app” as an example.",

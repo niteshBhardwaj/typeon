@@ -17,3 +17,12 @@ Use the [Universal Dependencies parallel treebanks](https://universaldependencie
 The original checker hash starts with `94db75054bee` and the revised hash starts with `8222d265a55b`. The same inputs informed the changes and the rerun, so treat them as regression data. A treebank label can differ from the language of a quotation or name. These sentences have no gold correction labels. A flag is not necessarily an error. The counts cannot establish correction precision, recall or clarity quality.
 
 Czech sentences classified as Spanish fell from 636 to one. French matches fell from 906 to 897. Finnish had the lowest revised coverage at 433 matches. Further work should check ambiguous short phrases and test unseen examples independently before extending the rules.
+
+### Finnish and French follow-up
+
+Checker `a66308afd78b` adds common Finnish and French vocabulary markers. On the
+same data, Finnish matches rose from 433 to 651 and French from 897 to 918.
+The other 13 languages retained their match counts. Of 15,000 sentences,
+12,735 matched, 197 received another label and 2,068 were undetermined.
+There were 70 sentences with correctness suggestions and 14 with clarity
+suggestions. These are repeat measurements on the development inputs.

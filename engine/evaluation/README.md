@@ -26,6 +26,12 @@ None of the changed outputs exactly matched a reference. Only five sentences
 triggered suggestions. This demonstrates limited coverage on these texts and
 does not measure human preference or preservation of meaning.
 
+The follow-up run with checker `a66308afd78b` and 22 additional phrase rules
+changed three test sentences, all farther from the nearest reference. Seven
+validation sentences changed. Four moved closer, one tied and two moved
+farther. One validation output matched a reference exactly. These are repeats
+on the same inputs. More suggestions do not establish improved accuracy.
+
 ## Reproduce the evaluation
 
 From the repository root, run the following with the Rust Wasm target and
