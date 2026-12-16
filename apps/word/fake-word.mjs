@@ -11,6 +11,7 @@ export class FakeWord {
   nextAnnotation = 0;
   CritiqueColorScheme = { red: "Red" };
   syncs = 0;
+  protectionType = "NoProtection";
 
   constructor(lines, cursor = 0, trackChanges = false) {
     this.lines = lines;
@@ -27,8 +28,13 @@ export class FakeWord {
       track: () => this.trackedCollections.add(paragraphs),
       untrack: () => this.trackedCollections.delete(paragraphs),
     };
+    const host = this;
     return callback({
       document: {
+        load(key) {
+          if (key !== "protectionType") throw new Error("Unexpected document property");
+          host.pending.push(() => { this.protectionType = host.protectionType; });
+        },
         body: { paragraphs },
         getSelection: () => {
           const { index, start, end } = this.selection ?? { index: this.cursor, start: 0, end: 0 };

@@ -64,6 +64,8 @@ node apps/qa/verify-review.mjs
 
 Set `TYPEON_BROWSER` to `msedge` to use Edge. Chrome is the default. Each run starts a short-lived fixture on 127.0.0.1 and uses disposable browser contexts. The page blocks off-origin requests and substitutes a local clipboard stub for Copy. It runs in light, dark with reduced motion, and forced colors. The keyboard checks exercise dismissal, restoration, accepting a correction, native Undo and a narrow textarea with different errors on two lines.
 
+The Word pane checks use simulated Office APIs. The desktop protection fixture checks that review and navigation remain available when editing is restricted, changes to protection refresh the current preview on focus, and a restriction imposed just before Accept prevents the edit. Run the protected document procedure in [Windows QA](../windows/qa/README.md) for real Word behavior.
+
 The simulated Word host exercises Improve on a selection and a paragraph, dismissal and restore, focus, cancellation, and a selection event during a write. It uses the packaged checker and pane. These tests do not establish behavior in a hosted Office.js session.
 
 For a manual run, use `node apps/qa/serve-review.mjs`. Open its loopback URL and choose **Run checks**. Keep this tab focused. Restart the server after a rebuild. It stops automatically after 15 minutes.

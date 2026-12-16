@@ -85,6 +85,17 @@ export class WordAdapter {
     this.protection.blocked = !["NoProtection", "AllowOnlyRevisions"].includes(document.protectionType);
   }
 
+  async refreshProtection(current) {
+    const valid = this.guard(current);
+    if (!this.protection || !valid()) return;
+    await this.word.run(async context => {
+      if (!valid()) return;
+      context.document.load("protectionType");
+      await context.sync();
+      if (valid()) this.readProtection(context.document);
+    });
+  }
+
   guard(current) {
     const signal = this.sensitivity?.signal;
     return () => current() && (!this.web || this.web.isCurrent()) &&
@@ -438,7 +449,9 @@ export class WordAdapter {
           const range = paragraph.getRange("Content");
           range.load("text");
           const reviewed = range.getReviewedText("Current");
+          if (this.protection) context.document.load("protectionType");
           await context.sync();
+          if (isCurrent()) this.readProtection(context.document);
           // The inline offsets are only safe when the displayed and backing text agree.
           if (!isCurrent() || !this.canWrite() || range.text !== group[0].text || reviewed.value !== group[0].text) return;
 

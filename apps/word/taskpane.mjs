@@ -40,6 +40,7 @@ const actionStatus = {
   unconfirmed: "Word couldn’t confirm the edit. Check the draft before trying again.",
   insertFailed: "Word couldn’t insert the correction. Check the draft for partial changes and check whether editing is restricted before reviewing again.",
   readonly: "Word is in viewing mode. Open Editing mode to accept a correction.",
+  protected: "Word restricts editing in this document.",
   structured: "Word fields and content controls use manual editing. The correction is still available in the review.",
 };
 
@@ -321,7 +322,7 @@ async function act(item, action, group = false, dismissal = null) {
     else if (group && outcome === "dismissed") status.textContent = "Consistency group dismissed.";
     else if (group && outcome === "restored") status.textContent = "Consistency group restored.";
     else if (group && outcome === "applied") status.textContent = "Consistency changes applied to the reviewed text.";
-    else if (outcome === "readonly" && protection?.blocked) status.textContent = "Word restricts editing in this document.";
+    else if (outcome === "readonly" && protection?.blocked) status.textContent = actionStatus.protected;
     else if (actionStatus[outcome]) status.textContent = actionStatus[outcome];
   } catch (error) {
     if (!(error instanceof SensitivityDenied)) {
@@ -511,7 +512,21 @@ async function initializeWordFeatures(host, platform) {
   });
   // The host can change document or editing mode while focus is outside
   // the task pane, without raising a selection or paragraph event.
-  window.addEventListener("focus", () => setControlsDisabled(busy));
+  let focusRevision = 0;
+  window.addEventListener("focus", async () => {
+    const revision = ++focusRevision;
+    setControlsDisabled(busy);
+    const scope = session.scope;
+    if (!protection || !scope || busy || document.hidden) return;
+    const current = () => revision === focusRevision && session.scope === scope && !busy && !document.hidden;
+    // Refresh only host metadata. A failed probe preserves the previous state,
+    // and every replacement still checks protection in its own Word batch.
+    await adapter.refreshProtection(current).catch(() => {});
+    if (!current()) return;
+    setControlsDisabled(false);
+    if (canWrite() && [actionStatus.readonly, actionStatus.protected].includes(status.textContent))
+      status.textContent = "Editing is available again.";
+  });
   setControlsDisabled(false);
   function startReview(selectedMode) {
     if (busy || document.hidden || sensitivity && !sensitivity.signal) return;

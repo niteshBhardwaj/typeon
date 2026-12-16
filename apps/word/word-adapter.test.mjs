@@ -12,32 +12,52 @@ const current = () => true;
 test("desktop protection gates review writes, rechecks before dispatch and permits tracked revisions", async () => {
   const host = new FakeWord(["teh box"]);
   const protection = {};
-  let type = "AllowOnlyReading";
-  const run = host.run.bind(host);
-  host.run = (handles, callback = handles) => run(handles, context => {
-    context.document.load = key => {
-      assert.equal(key, "protectionType");
-      context.document.protectionType = type;
-    };
-    return callback(context);
-  });
   const adapter = new WordAdapter(host, false, false, null, null, null, current, protection);
   const item = change(host, 0, 0, 3, "the");
   for (const mode of ["cursor", "improve", "document"]) {
-    type = "AllowOnlyReading";
+    host.protectionType = "AllowOnlyReading";
     assert.ok(await adapter.capture(current, mode));
     assert.equal(adapter.canWrite(), false);
     assert.equal(await adapter.edit(item, current), "readonly");
-    type = "NoProtection";
+    host.protectionType = "NoProtection";
     await adapter.capture(current, mode);
     assert.equal(adapter.canWrite(), true);
-    type = "AllowOnlyComments";
+    host.protectionType = "AllowOnlyComments";
     assert.equal(await adapter.edit(item, current), "readonly");
     assert.deepEqual(host.history, []);
   }
-  type = "AllowOnlyRevisions";
+  host.protectionType = "AllowOnlyRevisions";
   await adapter.capture(current);
   assert.equal(await adapter.edit(item, current), "applied");
+});
+
+test("a superseded protection response cannot enable editing or read draft text", async () => {
+  const host = new FakeWord(["We was ready."]);
+  const protection = { blocked: true };
+  const adapter = new WordAdapter(host, true, false, null, null, null, current, protection);
+  let active = true;
+  host.onSync = () => { active = false; };
+  await adapter.refreshProtection(() => active);
+  assert.equal(adapter.canWrite(), false);
+  await adapter.refreshProtection(current);
+  assert.equal(adapter.canWrite(), true);
+  assert.deepEqual(host.reads, []);
+});
+
+test("Word skips underlines when protection changes after capture", async () => {
+  const host = new FakeWord(["We was ready."]);
+  const adapter = new WordAdapter(host, true, false, null, null, null, current, {});
+  const session = new ReviewSession(adapter, request => {
+    host.protectionType = "AllowOnlyReading";
+    return { ...request, suggestions: [
+      { occurrenceId: "agreement", category: "grammar", start: 3, end: 6, original: "was", replacements: ["were"] },
+    ] };
+  }, "protected");
+  const scope = await session.refresh();
+  assert.equal(scope.items.length, 1);
+  assert.equal(host.annotations.size, 0);
+  assert.equal(adapter.canWrite(), false);
+  await session.clear();
 });
 
 test("older Word insert failures differ from a lost reply after dispatch", async () => {

@@ -159,6 +159,49 @@ async function checkWordAccess(browser, origin) {
       }
       console.log("PASS Simulated Word", platform, "access loss after preview and return to editing");
     }
+    await page.goto("about:blank");
+    await page.goto(origin + "/word/taskpane.html#protected");
+    await page.waitForFunction(() => globalThis.Word);
+    const protect = type => page.evaluate(value => { Word.protectionType = value; }, type);
+    const access = page.locator("#web-review-access");
+    const accept = page.getByRole("button", { name: "Accept", exact: true });
+    await protect("AllowOnlyReading");
+    await page.locator("#review").click();
+    await accept.waitFor();
+    await access.waitFor();
+    assert.match(await access.textContent(), /restricts editing/);
+    assert.ok(await accept.isDisabled());
+    await page.getByRole("button", { name: "Go to text" }).click();
+    await page.getByText("Word selected the matching text.").waitFor();
+    assert.deepEqual(await page.evaluate(() => Word.selection), { index: 0, start: 3, end: 6 });
+    await page.locator("#improve").click();
+    const apply = page.locator("#apply-passage");
+    await apply.waitFor();
+    assert.ok(await apply.isDisabled());
+    await protect("NoProtection");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await access.waitFor({ state: "hidden" });
+    assert.ok(await apply.isEnabled());
+    await protect("AllowOnlyFormFields");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await access.waitFor();
+    assert.ok(await apply.isDisabled());
+    await protect("NoProtection");
+    await page.locator("#review").click();
+    await access.waitFor({ state: "hidden" });
+    await accept.waitFor();
+    await protect("AllowOnlyComments");
+    await accept.click();
+    await access.waitFor();
+    assert.ok(await accept.isDisabled());
+    assert.deepEqual(await page.evaluate(() => Word.history), []);
+    await protect("NoProtection");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.getByText("Editing is available again.").waitFor();
+    await accept.click();
+    await page.getByText(/Change applied/).waitFor();
+    assert.deepEqual(await page.evaluate(() => Word.lines), ["We were ready."]);
+    console.log("PASS Simulated Word desktop protection, navigation, preview, late restriction and recovery");
   } finally {
     await page.close();
   }
