@@ -1,10 +1,5 @@
 using Microsoft.UI.Xaml;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.IO.MemoryMappedFiles;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Text;
 using TypeOn.Preferences;
 using WritingAssistant.Focus;
 
@@ -13,24 +8,29 @@ namespace WritingAssistant;
 public partial class App : Application
 {
     private MainWindow? window;
-    private Mutex? instance;
+    private bool released;
+    private readonly string preferencesPath;
+    private readonly string ownerName;
     private MemoryMappedFile? profileOwner;
-    private EventWaitHandle? reopen;
+    private readonly EventWaitHandle reopen;
     private RegisteredWaitHandle? reopenWait;
 
     private void ReleaseInstance()
     {
+        released = true;
         reopenWait?.Unregister(null);
         reopenWait = null;
-        reopen?.Dispose();
-        reopen = null;
         profileOwner?.Dispose();
         profileOwner = null;
-        instance?.Dispose();
-        instance = null;
     }
 
-    public App() => InitializeComponent();
+    internal App(EventWaitHandle reopen, string preferencesPath, string ownerName)
+    {
+        this.reopen = reopen;
+        this.preferencesPath = preferencesPath;
+        this.ownerName = ownerName;
+        InitializeComponent();
+    }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
@@ -38,30 +38,10 @@ public partial class App : Application
         string[] excludedApps = AppExclusions.Normalize(arguments
             .Where(argument => argument.StartsWith("--exclude-app=", StringComparison.Ordinal))
             .SelectMany(argument => argument["--exclude-app=".Length..].Split(',')));
-        string storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TypeOn");
         string? traceArgument = arguments.FirstOrDefault(argument => argument.StartsWith("--focus-trace=", StringComparison.Ordinal));
         string? exclusionsArgument = arguments.FirstOrDefault(argument => argument.StartsWith("--exclusions-file=", StringComparison.Ordinal));
-        string exclusionsPath = exclusionsArgument is null ? Path.Combine(storage, "app-exclusions.json") :
+        string exclusionsPath = exclusionsArgument is null ? Path.Combine(Program.Storage, "app-exclusions.json") :
             exclusionsArgument["--exclusions-file=".Length..];
-        string? preferencesArgument = arguments.FirstOrDefault(argument => argument.StartsWith("--preferences-dir=", StringComparison.Ordinal));
-        string preferencesPath = preferencesArgument is null ? Path.Combine(storage, "preferences") :
-            preferencesArgument["--preferences-dir=".Length..];
-        string profile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(preferencesPath)).ToUpperInvariant();
-        string identity = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profile)));
-        // Create the signal before taking the instance lock so a launch during
-        // startup is retained. The signal carries no arguments or draft data.
-        reopen = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\TypeOn.Reopen.{identity}");
-        instance = new Mutex(initiallyOwned: false, $@"Local\TypeOn.Desktop.{identity}", out bool firstInstance);
-        string ownerName = $@"Local\TypeOn.Owner.{identity}";
-        if (!firstInstance)
-        {
-            AllowProfileActivation(ownerName);
-            reopen.Set();
-            ReleaseInstance();
-            Exit();
-            return;
-        }
-
         var trace = traceArgument is null ? null : new FocusTrace(traceArgument["--focus-trace=".Length..]);
         try
         {
@@ -87,7 +67,7 @@ public partial class App : Application
             {
                 queue.TryEnqueue(() =>
                 {
-                    if (instance is not null)
+                    if (!released)
                         window.ReopenLauncher();
                 });
             }, null, Timeout.Infinite, executeOnlyOnce: false);
@@ -124,32 +104,4 @@ public partial class App : Application
             trace?.Policy("ProfileActivationUnavailable", error.GetType().Name);
         }
     }
-
-    // Windows can grant the newly launched process foreground rights without
-    // granting them to the already-running instance. Pass them only to the
-    // matching TypeOn binary in this session. The reopen signal works either way.
-    private static void AllowProfileActivation(string ownerName)
-    {
-        try
-        {
-            using var map = MemoryMappedFile.OpenExisting(ownerName, MemoryMappedFileRights.Read);
-            using var view = map.CreateViewAccessor(0, sizeof(int), MemoryMappedFileAccess.Read);
-            int id = view.ReadInt32(0);
-            if (id <= 0)
-                return;
-            using var owner = Process.GetProcessById(id);
-            using var current = Process.GetCurrentProcess();
-            if (owner.SessionId == current.SessionId && Environment.ProcessPath is { } path &&
-                path.Equals(owner.MainModule?.FileName, StringComparison.OrdinalIgnoreCase))
-                AllowSetForegroundWindow(id);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
-            or InvalidOperationException or Win32Exception)
-        {
-            // The first instance may still be starting, closing or running an older version.
-        }
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool AllowSetForegroundWindow(int processId);
 }
