@@ -22,7 +22,7 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
     private readonly PreferenceAccount? account;
     private readonly Func<PreferenceAccount, string> readKey;
     private readonly CultureInfo locale;
-    private readonly SnippetInsertion? insertion;
+    private SnippetInsertion? insertion;
     private readonly Func<bool> canInsert;
     private readonly Action<string> record;
     private readonly CancellationTokenSource lifetime = new();
@@ -161,6 +161,7 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         Closed += (_, _) =>
         {
             closed = true;
+            this.insertion?.Revoke();
             refreshTimer.Stop();
             lifetime.Cancel();
         };
@@ -470,22 +471,30 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
                     return;
                 }
             }
-            if (insertion is null)
+            if (insertion is not { } destination)
             {
                 status.Text = WritingClipboard.TryCopy(text)
                     ? "Snippet copied." : "The clipboard is unavailable. Try again.";
                 return;
             }
-            if (!canInsert() || !NativeEditHost.TryRestore(insertion.Snapshot, SurfaceHandle))
-            {
-                status.Text = "Return to the draft and reopen the picker before inserting.";
-                return;
-            }
-            EditOutcome outcome = await Task.Run(() => insertion.Apply(text));
+            var picker = SurfaceHandle;
+            EditOutcome outcome = await destination.ApplyFromPickerAsync(text, picker,
+                () => !closed && picker == SurfaceHandle && canInsert());
             record("Snippet" + outcome);
             if (closed)
                 return;
-            Close();
+            if (outcome == EditOutcome.Applied)
+            {
+                Close();
+                return;
+            }
+            destination.Revoke();
+            insertion = null;
+            commit.Content = "Copy snippet";
+            AutomationProperties.SetAutomationId(commit, "CopySnippet");
+            status.Text = outcome == EditOutcome.Unconfirmed
+                ? "Check the draft before pasting. TypeOn couldn't confirm the insertion."
+                : "Couldn't insert into the original field. Copy the snippet or reopen the picker in your draft.";
         }
         catch (Exception error) when (IsLibraryError(error))
         {

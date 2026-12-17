@@ -32,6 +32,7 @@ internal static class NativeEditFixture
                 }
                 await CheckTextRanges(form, field);
                 CheckMixedCorrections(form, field);
+                await CheckSnippetCapture(form, field);
                 await CheckChatCapture(form, field);
                 Check(form, field);
                 field.PasswordChar = '\0';
@@ -130,6 +131,36 @@ internal static class NativeEditFixture
         public string? GetExecutableName(int processId) => null;
         public void Watch(IFocusField? field, FieldIdentity? identity) { }
         public void Dispose() { }
+    }
+
+    private static async Task CheckSnippetCapture(Form form, TextBox field)
+    {
+        var draft = new FocusedParagraph(new(new(form.Handle, Environment.ProcessId), "snippet"), 1, @"Hello \", field.Handle);
+        field.Text = draft.Text;
+        field.Select(field.Text.Length, 0);
+        field.ClearUndo();
+        var previous = draft with { Text = "Hello " };
+        var literal = await SnippetInsertion.CaptureAsync(draft, () => true, previous)
+            ?? throw new InvalidOperationException("Could not capture the literal trigger.");
+        Require(await Task.Run(() => literal.Apply("there")) == EditOutcome.Applied && field.Text == "Hello there",
+            "Snippet did not replace the trigger.");
+        field.Undo();
+        Require(field.Text == draft.Text, "One Undo did not restore the trigger.");
+        field.Select(0, 5);
+        var selected = await SnippetInsertion.CaptureAsync(draft, () => true)
+            ?? throw new InvalidOperationException("Could not capture the selected text.");
+        field.Select(1, 3);
+        Require(await Task.Run(() => selected.Apply("Hi")) == EditOutcome.Stale && field.Text == draft.Text,
+            "A snippet overwrote a changed selection.");
+        field.Text = "";
+        bool allowed = true;
+        var empty = await SnippetInsertion.CaptureAsync(draft with { Text = "" }, () => allowed)
+            ?? throw new InvalidOperationException("Could not capture the blank editor.");
+        allowed = false;
+        Require(await Task.Run(() => empty.Apply("Hello")) == EditOutcome.Stale && field.Text == "",
+            "An insertion survived access revocation.");
+        field.Text = Draft;
+        Console.WriteLine("Passed literal snippet, one Undo, selection change and blank-field revocation.");
     }
 
     private static async Task CheckChatCapture(Form form, TextBox field)

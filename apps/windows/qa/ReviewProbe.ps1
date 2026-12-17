@@ -70,6 +70,12 @@ public static class InlineProbe {
                 throw new InvalidOperationException("Unable to release launcher.");
         }
     }
+    public static void TypeSnippetTrigger(int editor, IntPtr field, int caret) {
+        IntPtr result;
+        if (!HasSelection(editor, field, caret, caret) ||
+            SendMessageTimeout(field, 0x102, (IntPtr)92, (IntPtr)1, 2, 1000, out result) == IntPtr.Zero)
+            throw new InvalidOperationException("Could not type the trigger into the fixture.");
+    }
     public static void Undo(int editor, IntPtr field) {
         IntPtr result;
         if (!Owned(field,editor) || !Owned(GetForegroundWindow(),editor) ||

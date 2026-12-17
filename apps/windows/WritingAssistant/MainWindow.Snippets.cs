@@ -12,36 +12,47 @@ public sealed partial class MainWindow
     private readonly SnippetLibrary snippetLibrary;
     private SnippetWindow? snippetWindow;
     private FocusedParagraph? previousSnippetParagraph;
+    private int snippetRequest;
+    private int insertionPolicy;
 
     private void OpenSnippetManager(object sender, RoutedEventArgs args) => OpenSnippets(null, false);
 
-    private SnippetInsertion? CaptureSnippetInsertion()
+    private Func<bool> CaptureInsertionPermission(FocusedTarget target)
     {
-        if (reviewRequested || previousSnippetParagraph is not { } paragraph ||
-            currentTarget is not { } target || target.Field != paragraph.Field || !CanInspectTarget(target))
-            return null;
-        // Keyboard navigation can invalidate the analysis revision while the draft is still unchanged.
-        // Capture rechecks the active native field, text and selection before the picker opens.
-        return SnippetInsertion.Capture(paragraph, unavailable: reason => trace?.Policy("SnippetCaptureUnavailable", reason));
+        var lifetime = contentRevoked.Token;
+        int policy = insertionPolicy, generation = accountGeneration;
+        return () => !lifetime.IsCancellationRequested && policy == Volatile.Read(ref insertionPolicy) &&
+            generation == Volatile.Read(ref accountGeneration) && ManagedTargetAllowed(target);
     }
 
-    private void TryOpenLiteralSnippets(FocusedParagraph paragraph, FocusedParagraph preceding)
+    private async Task OpenSnippetsAtFocusAsync(FocusedParagraph? paragraph, FocusedParagraph? preceding = null)
     {
-        if (snippetWindow is not null || reviewRequested ||
+        bool literal = preceding is not null;
+        if (snippetWindow is not null || reviewRequested || paragraph is null ||
             currentTarget is not { } target || target.Field != paragraph.Field || !CanInspectTarget(target))
-            return;
-        SnippetInsertion? captured = null;
-        focusMonitor.UseCurrentRevision(paragraph.Revision, () => captured = SnippetInsertion.Capture(paragraph, preceding,
-            reason => trace?.Policy("SnippetLiteralUnavailable", reason)));
-        if (captured is not null)
         {
-            trace?.Review("SnippetLiteralTrigger", paragraph);
-            OpenSnippets(captured, false, literal: true);
+            if (!literal) OpenSnippets(null, false);
+            return;
         }
+        int request = ++snippetRequest;
+        var permitted = CaptureInsertionPermission(target);
+        if (literal && !focusMonitor.IsCurrent(paragraph.Revision)) return;
+        var captured = await SnippetInsertion.CaptureAsync(paragraph, permitted, preceding,
+            reason => trace?.Policy(literal ? "SnippetLiteralUnavailable" : "SnippetCaptureUnavailable", reason));
+        if (request != snippetRequest || quitting || reviewRequested || !permitted() ||
+            currentTarget?.Field != paragraph.Field || !CanInspectTarget(target) || !NativeEditHost.IsActive(paragraph))
+            return;
+        if (literal)
+        {
+            if (captured is null || !focusMonitor.IsCurrent(paragraph.Revision)) return;
+            trace?.Review("SnippetLiteralTrigger", paragraph);
+        }
+        OpenSnippets(captured, false, literal);
     }
 
     private void OpenSnippets(SnippetInsertion? insertion, bool create, bool literal = false)
     {
+        snippetRequest++;
         if (snippetWindow is { } current)
         {
             PresentTool(current);
@@ -54,7 +65,7 @@ public sealed partial class MainWindow
         var window = new SnippetWindow(snippetLibrary, profiles?.Active, ReadKey,
             CultureInfo.GetCultureInfo(language), insertion,
             () => CanInspectApps && generation == accountGeneration &&
-                (executable is null || ManagedAppAllowed(executable)),
+                (executable is null || ManagedAppAllowed(executable) && !LocallyExcluded(executable)),
             kind =>
             {
                 if (insertion is null)

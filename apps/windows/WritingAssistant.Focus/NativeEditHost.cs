@@ -354,6 +354,15 @@ public sealed class NativeEditHost : IReviewHost
         Send(GetSelection, 0, 0, out nuint range) && range != unchecked((nuint)(nint)(-1))
         ? ((int)(range & 0xffff), (int)((range >> 16) & 0xffff)) : null;
 
+    // A WinForms TextBox may select all on activation. Check only the saved
+    // caret while our picker owns focus, never the inactive editor's text.
+    internal bool HasWinFormsCaret(nint picker, int caret) =>
+        IsReviewForeground(picker) && snapshot.Formatting is null && snapshot.NotepadCaret is null &&
+        snapshot.Outlook is null && Supports(snapshot) &&
+        WindowClass(Edit).StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase) &&
+        Send(GetSelection, 0, 0, out nuint range) && range == ((nuint)(uint)caret | (nuint)(uint)caret << 16) &&
+        IsReviewForeground(picker);
+
     private string? ReadNotepad(int caret)
     {
         automation ??= WindowsFocusSource.CreateAutomation();

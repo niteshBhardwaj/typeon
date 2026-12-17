@@ -300,6 +300,7 @@ public sealed partial class MainWindow : Window
 
     private void ConfigureFocus()
     {
+        Interlocked.Increment(ref insertionPolicy);
         Interlocked.Increment(ref chatCapture);
         Interlocked.Increment(ref rewriteCapture);
         CloseRewriteIfRestricted();
@@ -449,7 +450,7 @@ public sealed partial class MainWindow : Window
             {
                 dismissed.Get(paragraph);
                 if (previousSnippetParagraph is { } prior && prior.Field == paragraph.Field &&
-                    paragraph.Text.Length == prior.Text.Length + 1 && paragraph.Text.Contains('\\'))
+                    SnippetInsertion.CouldTrigger(prior.Text, paragraph.Text))
                     (literal, preceding) = (paragraph, prior);
             }
             previousSnippetParagraph = currentParagraph;
@@ -458,7 +459,7 @@ public sealed partial class MainWindow : Window
                 ShowFocusStatus(observation.State);
         });
         if (literal is not null && preceding is not null)
-            TryOpenLiteralSnippets(literal, preceding);
+            _ = OpenSnippetsAtFocusAsync(literal, preceding);
         if (accepted)
         {
             if (observation.Paragraph is not null)
@@ -808,7 +809,7 @@ public sealed partial class MainWindow : Window
                 OpenLauncherHome(LauncherDestination.Privacy);
                 break;
             case TrayCommand.Snippets:
-                OpenSnippets(CaptureSnippetInsertion(), false);
+                _ = OpenSnippetsAtFocusAsync(previousSnippetParagraph);
                 break;
             case TrayCommand.CreateSnippet:
                 OpenSnippets(null, true);

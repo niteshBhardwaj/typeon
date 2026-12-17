@@ -59,6 +59,17 @@ SharedSnippets replaces the catalog and publish calls with an in-memory group an
 
 RestrictedChat changes permissions during preflight and rejects any unexpected send in the local test provider. It checks prompt-only access, blocked passage commands, account denial, prompt retention, attachment removal and restoration of the attachment control. Real account policies and hosted sync require separate verification.
 
+### Literal snippet picker
+
+Build the Release app and test editor first. Close other TypeOn instances and leave the mouse and keyboard idle. Each command uses a new local profile and a disposable two-field editor. Add `-AppPath "path/to/WritingAssistant.exe"` to test a package.
+
+```powershell
+powershell.exe -NoProfile -File apps/windows/qa/Test-InlineReview.ps1 -CheckSnippet -Theme Light -OutputDirectory ./evidence/build/snippet-picker
+powershell.exe -NoProfile -File apps/windows/qa/Test-InlineReview.ps1 -CheckStaleSnippet -Theme Dark -OutputDirectory ./evidence/build/snippet-stale
+```
+
+The first scenario types a backslash at a word boundary, clicks Insert snippet and checks the expansion, native Undo and the adjacent field. The second changes the selection before clicking Insert and expects an unchanged draft and a Copy button. Neither scenario writes to the clipboard. These switches run separately from the full inline correction test.
+
 ### Custom selection prompts
 
 Build the Release app and test editor first. Close other TypeOn instances and leave the mouse and keyboard idle during these tests. Use fresh output directories.

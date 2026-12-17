@@ -53,7 +53,7 @@ public sealed partial class MainWindow
             target.Field == snapshot.Field)
         {
             if (snapshot.Text.Length == 0)
-                OpenDraft(snapshot, target);
+                _ = OpenDraftAsync(snapshot, target);
             else
                 _ = OpenRewriteAsync(snapshot, target, improve: !CanRewrite(target));
         }
@@ -74,7 +74,7 @@ public sealed partial class MainWindow
             return;
         }
         if (source.Draft.Text.Length == 0)
-            OpenDraft(source.Draft, source.Target);
+            await OpenDraftAsync(source.Draft, source.Target, popup);
         else
             await OpenRewriteAsync(source.Draft, source.Target, improve: !CanRewrite(source.Target));
         if (activeLauncherPopup != popup) return;
@@ -83,11 +83,15 @@ public sealed partial class MainWindow
         ActivateWritingSurface();
     }
 
-    private void OpenDraft(FocusedParagraph snapshot, FocusedTarget target)
+    private async Task OpenDraftAsync(FocusedParagraph snapshot, FocusedTarget target, LauncherPopup? popup = null)
     {
-        Interlocked.Increment(ref rewriteCapture);
-        if (!CanRewrite(target) || profiles?.Active is not { } account ||
-            SnippetInsertion.Capture(snapshot) is not { } insertion)
+        int request = Interlocked.Increment(ref rewriteCapture);
+        if (snapshot.Field != target.Field || !CanRewrite(target) || profiles?.Active is not { } account)
+            return;
+        var permitted = CaptureInsertionPermission(target);
+        var insertion = await SnippetInsertion.CaptureAsync(snapshot, permitted);
+        if (insertion is null || quitting || request != rewriteCapture || !permitted() || !CanRewrite(target) ||
+            (popup is not null && popup != activeLauncherPopup) || !NativeEditHost.IsActive(snapshot))
             return;
 
         rewriteWindow?.Close();

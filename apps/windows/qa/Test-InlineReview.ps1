@@ -1,6 +1,8 @@
 param([Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$CheckCorner,
     [switch]$CheckCopy,
+    [switch]$CheckSnippet,
+    [switch]$CheckStaleSnippet,
     [string]$AppPath,
     [string]$CustomFixture,
     [switch]$CheckOfflineCustom,
@@ -8,6 +10,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
 
 # Windows PowerShell 5.1. Drive only a disposable TypeOn instance and its native test editor.
 $ErrorActionPreference = 'Stop'
+if ($CheckStaleSnippet) { $CheckSnippet = $true }
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 . (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
 
@@ -40,6 +43,11 @@ if ($CustomFixture) {
     $tabs | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
 }
 @{ mode = $Theme } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'appearance.json') -Encoding ascii
+if ($CheckSnippet) {
+    $snippets = New-Item -ItemType Directory -Path (Join-Path $profilePath 'snippets')
+    $sample = @{ id=[guid]::NewGuid().ToString(); name='Greeting'; keyword='hello'; template='there'; version=1 }
+    ConvertTo-Json -InputObject @($sample) | Set-Content -LiteralPath "$snippets/local.json" -Encoding ascii
+}
 $options = @('--qa-test-editor-only', ('"--preferences-dir=' + $folder + '\profile"'),
     ('"--exclusions-file=' + $folder + '\exclusions.json"'), ('"--focus-trace=' + $trace + '"'))
 $assistant = $fixture = $null
@@ -67,6 +75,47 @@ try {
     Wait-InlineResult 'the test editor owning keyboard focus' {
         $fixture.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow() -and $field.Current.HasKeyboardFocus
     } | Out-Null
+    if ($CheckSnippet) {
+        $handle = [IntPtr]$field.Current.NativeWindowHandle
+        $baseline = @(Select-String -LiteralPath $trace -Pattern "\tCaptured\t$($fixture.Id)\t").Count
+        $value.SetValue('Hello ')
+        Wait-InlineResult 'initial snippet draft' {
+            @(Select-String -LiteralPath $trace -Pattern "\tCaptured\t$($fixture.Id)\t").Count -gt $baseline
+        } | Out-Null
+        Start-Sleep -Milliseconds 350
+        $box = $field.Current.BoundingRectangle
+        [InlineProbe]::Move($fixture.Id, $fixture.Id, $handle, $box.Right-12, $box.Y+$box.Height/2, $true)
+        Wait-InlineResult 'caret at end of greeting' { [InlineProbe]::HasSelection($fixture.Id, $handle, 6, 6) } | Out-Null
+        [InlineProbe]::TypeSnippetTrigger($fixture.Id, $handle, 6)
+        $insert = Wait-InlineResult 'literal snippet picker' { Find-OwnedElement $assistant 'Insert snippet' }
+        if ($CheckStaleSnippet) {
+            [InlineProbe]::Select($fixture.Id, $handle, 1, 4)
+            if (![InlineProbe]::HasSelection($fixture.Id, $handle, 1, 4)) { throw 'Selection did not change.' }
+        }
+        Invoke-TestButton $insert
+        if ($CheckStaleSnippet) {
+            Wait-InlineResult 'copy fallback after a changed selection' { Find-OwnedElement $assistant 'Copy snippet' } | Out-Null
+            if ($value.Current.Value -cne 'Hello \' -or $neighbor.Current.Value -cne $before) {
+                throw 'A stale picker changed a draft.'
+            }
+            Write-Output 'Passed changed-selection rejection and Copy fallback without modifying the clipboard.'
+            return
+        }
+        Wait-InlineResult 'snippet expansion' {
+            if (Select-String -LiteralPath $trace -SimpleMatch 'SnippetStale' -Quiet) {
+                $caret = [InlineProbe]::HasSelection($fixture.Id, $handle, 7, 7)
+                $all = [InlineProbe]::HasSelection($fixture.Id, $handle, 0, 7)
+                throw "Stale snippet. Focus=$($field.Current.HasKeyboardFocus), caret=$caret, all=$all."
+            }
+            $value.Current.Value -ceq 'Hello there'
+        } | Out-Null
+        Wait-InlineResult 'confirmed insertion' { Select-String -LiteralPath $trace -SimpleMatch 'SnippetApplied' -Quiet } | Out-Null
+        [InlineProbe]::Undo($fixture.Id, $handle)
+        Wait-InlineResult 'restored snippet trigger' { $value.Current.Value -ceq 'Hello \' } | Out-Null
+        if ($neighbor.Current.Value -cne $before) { throw 'Snippet changed the other draft.' }
+        Write-Output 'Passed literal snippet picker, insertion, one Undo and second-draft isolation.'
+        return
+    }
     $value.SetValue($text)
     $cases = [ordered]@{ 'try' = 'trying'; 'teh' = 'the'; 'in order to' = 'to' }
     $offsets = ($cases.Keys | ForEach-Object {

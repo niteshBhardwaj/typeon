@@ -93,6 +93,52 @@ public sealed class SnippetTests
     }
 
     [TestMethod]
+    public void TriggerFilterSkipsPathTypingAndKeepsAmbiguousBackslashInsertions()
+    {
+        Assert.IsFalse(SnippetInsertion.CouldTrigger(@"C:\Temp", @"C:\Temp1"));
+        Assert.IsFalse(SnippetInsertion.CouldTrigger(@"C:\Temp", @"C:\Temp\"));
+        Assert.IsFalse(SnippetInsertion.CouldTrigger(@"a \b", @"a \bc"));
+        Assert.IsFalse(SnippetInsertion.CouldTrigger("one ", @"two \"));
+        foreach (string original in new[] { "", " ", "word next", @" \abc", @"\\", "line\nend", "😀 text" })
+        {
+            for (int i = 0; i <= original.Length; i++)
+            {
+                string changed = original.Insert(i, @"\");
+                if (SnippetInsertion.WasLiteralTrigger(original, changed, i + 1))
+                    Assert.IsTrue(SnippetInsertion.CouldTrigger(original, changed));
+            }
+        }
+    }
+
+    [TestMethod]
+    public void OnlyVerifiedLiteralCaretMayRecoverFromActivationSelectingAll()
+    {
+        var draft = new FocusedParagraph(new(new(11, 13), "draft"), 2, @"Hello \world");
+        var host = new Host(draft.Text, (0, draft.Text.Length));
+        Assert.AreEqual(EditOutcome.Stale, new SnippetInsertion(draft, 7, 7, true).Apply(host, "there "));
+        Assert.AreEqual(EditOutcome.Stale, new SnippetInsertion(draft, 7, 7, false).Apply(host, "there ", true));
+        host.Select(1, 4);
+        Assert.AreEqual(EditOutcome.Stale, new SnippetInsertion(draft, 7, 7, true).Apply(host, "there ", true));
+        Assert.AreEqual(0, host.Replacements);
+        host.Select(0, draft.Text.Length);
+        Assert.AreEqual(EditOutcome.Applied, new SnippetInsertion(draft, 7, 7, true).Apply(host, "there ", true));
+        Assert.AreEqual("Hello there world", host.Text);
+        host.Undo();
+        Assert.AreEqual(draft.Text, host.Text);
+    }
+
+    [TestMethod]
+    public void PermissionWithdrawalDuringSelectionStopsReplacement()
+    {
+        var draft = new FocusedParagraph(new(new(11, 13), "draft"), 2, @"Hello \");
+        var host = new Host(draft.Text, (7, 7));
+        var insertion = new SnippetInsertion(draft, 7, 7, literal: true, () => host.HasSelection(7, 7));
+        Assert.AreEqual(EditOutcome.Stale, insertion.Apply(host, "again"));
+        Assert.AreEqual(0, host.Replacements);
+        Assert.AreEqual(draft.Text, host.Text);
+    }
+
+    [TestMethod]
     public void LiteralTriggerMatchesOneInsertionAtAWordBoundary()
     {
         Assert.IsTrue(SnippetInsertion.WasLiteralTrigger("😀 Ready. ", "😀 Ready. \\", 11));
