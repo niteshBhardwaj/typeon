@@ -29,6 +29,8 @@ public sealed partial class InlineUnderline : IDisposable
     private UnderlineGeometry? visible;
     private UnderlineRectangle[] segments = [];
     private readonly List<Rectangle> displayBounds = [];
+    private readonly List<Rectangle> hoverDisplays = [];
+    private int hoverHostTop;
     private readonly List<UnderlineRectangle> clipped = [];
     private readonly MonitorProcedure collectMonitor;
     private Rectangle extent;
@@ -168,6 +170,7 @@ public sealed partial class InlineUnderline : IDisposable
             var marks = CollectionsMarshal.AsSpan(clipped)[..count];
             if (visible?.Field == geometry.Field && visible.IsDocument == geometry.IsDocument &&
                 visible.FieldBounds == geometry.FieldBounds && marks.SequenceEqual(segments) &&
+                hoverHostTop == hostBounds.Top && CollectionsMarshal.AsSpan(displayBounds).SequenceEqual(CollectionsMarshal.AsSpan(hoverDisplays)) &&
                 visible.TextRects.AsSpan().SequenceEqual(geometry.TextRects))
             {
                 visible = geometry;
@@ -190,7 +193,10 @@ public sealed partial class InlineUnderline : IDisposable
         {
             reportPaint = trace is not null;
             InvalidateRect(hwnd, 0, false);
-            hits = UnderlineLayout.HoverAreas(next, geometry);
+            hits = UnderlineLayout.HoverAreas(next, geometry, hostBounds, displayBounds);
+            hoverHostTop = hostBounds.Top;
+            hoverDisplays.Clear();
+            hoverDisplays.AddRange(displayBounds);
             trace?.Invoke(new(kind, geometry.Field, geometry.Revision, next.Select(segment => segment.Bounds).ToArray()));
         }
         else

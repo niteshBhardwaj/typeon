@@ -144,8 +144,11 @@ try {
         $x,$y,$w,$h = [int[]]($segments[$index] -split ',')
         [InlineProbe]::Move($fixture.Id, $fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $x+$w/2, $y+$h/2, $false)
         $choice = Wait-InlineResult "replacement for $original" { Find-OwnedElement $assistant "Replace with $replacement" }
-        $button = if ($index -eq 1) { $choice } else { Find-OwnedElement $assistant 'Accept replacement' }
-        if (!$button) { throw 'The inline popup has no editable replacement.' }
+        $button = if ($index -eq 1) { $choice } else {
+            Wait-InlineResult "enabled Accept for $original" {
+                if (Find-OwnedElement $assistant "Replace with $replacement") { Find-OwnedElement $assistant 'Accept replacement' }
+            }
+        }
         if ($index -eq 0) {
             Invoke-TestButton (Wait-InlineResult 'inline explanation' { Find-OwnedElement $assistant 'Explain this fix' })
             Invoke-TestButton (Wait-InlineResult 'collapse inline explanation' { Find-OwnedElement $assistant 'Hide explanation' })

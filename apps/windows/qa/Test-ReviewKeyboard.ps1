@@ -1,5 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$AppPath,
     [switch]$RequireSpokenConfirmation,
     [ValidateSet('Launcher','Shortcut')][string]$OpenWith = 'Launcher'
 )
@@ -9,7 +10,9 @@ $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = 'bin/Release/net10.0-windows10.0.19041.0/win-x64'
-$app = (Resolve-Path (Join-Path $root "WritingAssistant/$runtime/WritingAssistant.exe")).Path
+$app = if ($AppPath) { (Resolve-Path -LiteralPath $AppPath).Path } else {
+    (Resolve-Path (Join-Path $root "WritingAssistant/$runtime/WritingAssistant.exe")).Path
+}
 $editor = (Resolve-Path (Join-Path $root "WritingAssistant.TestEditor/$runtime/WritingAssistant.TestEditor.exe")).Path
 if (Get-Process WritingAssistant -ErrorAction SilentlyContinue) {
     throw 'Close other TypeOn instances before testing the review shortcut.'
@@ -26,8 +29,11 @@ $options = @(
 $assistant = Start-Process -FilePath $app -WindowStyle Hidden -ArgumentList $options -PassThru
 $fixture = $null
 try {
-    Start-Sleep -Seconds 2
-    if ($assistant.HasExited) { throw 'The test instance of TypeOn exited during startup.' }
+    $startup = [Diagnostics.Stopwatch]::StartNew()
+    while (!(Test-Path -LiteralPath $trace) -or !(Select-String -LiteralPath $trace -SimpleMatch 'FloatingLauncherShown' -Quiet)) {
+        if ($assistant.HasExited -or $startup.Elapsed.TotalSeconds -gt 30) { throw 'The test launcher did not start.' }
+        Start-Sleep -Milliseconds 100
+    }
     $arguments = '"--latency-fixture={0}" --card-owner={1} --review-speech --wait-for-foreground' -f $report,$assistant.Id
     if ($OpenWith -eq 'Shortcut') { $arguments += ' --review-keyboard' }
     $fixture = Start-Process -FilePath $editor -ArgumentList $arguments -PassThru

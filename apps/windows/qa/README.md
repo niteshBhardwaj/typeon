@@ -212,11 +212,17 @@ Focus the empty composer during the eight-second countdown. Leave the mouse and 
 
 Both inline tests check that the floating launcher returns with the original suggestion count after the paragraph edit and Undo. Start with the launcher visible and the Writing tools panel closed.
 
-The T3 Code paste route writes each correction to the clipboard. The script clears only the expected phrase and removes only an exact sample from the original focused composer. If interrupted, inspect the composer and clipboard before continuing. An interrupted run can leave the sample in place.
+The T3 Code paste route writes each correction to the clipboard. The default test stops before typing if any clipboard format is present. Do not clear the clipboard in a wrapper. To test with disposable plain text already copied, add `-PreserveTextClipboard`. This keeps supported text formats in memory and restores their bytes after each verified test paste. It rejects unsupported formats, including OLE bookkeeping entries, before typing. A changed clipboard or a failed edit stops the test. The script removes only an exact sample from the original focused composer. A process interruption can leave the sample or clipboard changed, so save anything important separately.
+
+Run the snapshot tests without accessing the Windows clipboard using the in-memory fixture below. It exercises the empty default, repeated Unicode recovery, concurrent changes and unsupported metadata.
+
+```powershell
+powershell.exe -NoProfile -File apps/windows/qa/Test-ClipboardProbe.ps1 -OutputDirectory ./evidence/build/clipboard-probe
+```
 
 ## Keyboard review in the test editor
 
-Close other instances of TypeOn. Run these checks one at a time on an unlocked desktop with the test editor in front. The launcher test moves the pointer and both tests send keystrokes. The fixture checks the expected foreground window before each input. Give each run a new output directory.
+Close other instances of TypeOn. Run these checks one at a time on an unlocked desktop with the test editor in front. The launcher test moves the pointer and both tests send keystrokes. The fixture checks the expected foreground window before each input. Give each run a new output directory. Add `-AppPath "path/to/WritingAssistant.exe"` to exercise a self-contained package.
 
 ```powershell
 pwsh -File ./apps/windows/qa/Test-ReviewKeyboard.ps1 -OpenWith Launcher -OutputDirectory ./evidence/build/launcher-keys

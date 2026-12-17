@@ -256,7 +256,11 @@ try {
         $replacement = $cases[$word]
         Move-ToWord $word
         $choice = Wait-InlineResult "popup for $word" { Find-OwnedElement $assistant "Replace with $replacement" }
-        $button = if ($word -eq 'teh') { $choice } else { Find-OwnedElement $assistant 'Accept replacement' }
+        $button = if ($word -eq 'teh') { $choice } else {
+            Wait-InlineResult "enabled Accept for $word" {
+                if (Find-OwnedElement $assistant "Replace with $replacement") { Find-OwnedElement $assistant 'Accept replacement' }
+            }
+        }
         Assert-EditorDraft $line
         Invoke-TestButton $button
         Assert-EditorEdit ($line.Replace($word, $replacement)) 2

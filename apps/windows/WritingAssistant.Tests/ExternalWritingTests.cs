@@ -335,7 +335,7 @@ public sealed class ExternalWritingTests
         Rectangle viewport = new(10, 8, 180, 45);
         var geometry = new UnderlineGeometry(Composer("teh").Field, 1, viewport, [new(span, new(3, 5, 32, 22))]);
         var marks = UnderlineLayout.Clip(geometry.TextRects, viewport, viewport, [viewport]);
-        var hover = UnderlineLayout.HoverAreas(marks, geometry);
+        var hover = UnderlineLayout.HoverAreas(marks, geometry, viewport, [viewport]);
         Assert.AreEqual(span, UnderlineLayout.Hit(hover, new(15, 14))?.Span);
         Assert.IsNull(UnderlineLayout.Hit(hover, new(9, 14)));
         Assert.IsNull(UnderlineLayout.Hit(hover, new(15, 7)));

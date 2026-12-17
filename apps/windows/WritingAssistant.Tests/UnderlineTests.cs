@@ -140,6 +140,44 @@ public sealed class UnderlineTests
     }
 
     [TestMethod]
+    public void HoverStopsAtEachDisplayAndHostEdgeEvenWhenTheInkDoesNotMove()
+    {
+        var word = new UnderlineSpan(0, 3, "teh");
+        Rectangle field = new(-90, -60, 180, 180);
+        Rectangle[] work = [new(-300, -90, 300, 250), new(0, 10, 300, 250)];
+        foreach (int height in new[] { 16, 20, 24, 28, 32, 40, 48 })
+        {
+            var glyph = new Rectangle(-30, 22 - height, 60, height);
+            var geometry = new UnderlineGeometry(new(new(11, 12), "draft"), 1, field, [new(word, glyph)]);
+            var marks = UnderlineLayout.Clip(geometry.TextRects, field, field, work);
+            Assert.HasCount(2, marks);
+            var hover = UnderlineLayout.HoverAreas(marks, geometry, field, work);
+            Assert.AreEqual(word, UnderlineLayout.Hit(hover, new(-1, glyph.Top))?.Span);
+            Assert.IsNull(UnderlineLayout.Hit(hover, new(1, 9)));
+            Assert.AreEqual(word, UnderlineLayout.Hit(hover, new(1, 10))?.Span);
+            Rectangle host = new(-90, 12, 180, 100);
+            CollectionAssert.AreEqual(marks, UnderlineLayout.Clip(geometry.TextRects, field, host, work));
+            var clipped = UnderlineLayout.HoverAreas(marks, geometry, host, work);
+            Assert.IsNull(UnderlineLayout.Hit(clipped, new(-1, 11)));
+            Assert.AreEqual(word, UnderlineLayout.Hit(clipped, new(-1, 12))?.Span);
+        }
+    }
+
+    [TestMethod]
+    public void KeyboardReviewAtWrappedEndUsesLastRowAndRejectsCompetingEndings()
+    {
+        var phrase = new UnderlineSpan(0, 11, "in order to");
+        var first = new UnderlineRectangle(phrase, new(-30, 20, 40, 5));
+        var last = new UnderlineRectangle(phrase, new(-70, 45, 20, 5));
+        var other = new UnderlineRectangle(new(9, 11, "to"), new(20, 20, 10, 5));
+        var next = new UnderlineRectangle(new(11, 12, ","), new(-50, 45, 5, 5));
+        Assert.AreEqual(last, UnderlineLayout.AtCaret([first, last], 11));
+        Assert.AreEqual(last, UnderlineLayout.AtCaret([last, first], 11));
+        Assert.IsNull(UnderlineLayout.AtCaret([first, other, last], 11));
+        Assert.AreEqual(next, UnderlineLayout.AtCaret([first, other, last, next], 11));
+    }
+
+    [TestMethod]
     public void OnlyTheRenderedUnderlineTriggersHover()
     {
         var word = new UnderlineSpan(3, 6, "was");

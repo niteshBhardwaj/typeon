@@ -1,9 +1,10 @@
-param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus, [string]$AppPath)
+param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus, [string]$AppPath, [switch]$PreserveTextClipboard)
 
-# Run interactively on a blank T3 Code composer and an empty clipboard only.
+# Run interactively on a blank T3 Code composer with an empty clipboard by default.
 # Never submit, launch an external service, read a different draft or close either application.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
+. (Join-Path $PSScriptRoot 'ClipboardProbe.ps1')
 # Use the same COM range array as the app. The legacy managed selection
 # wrapper in Windows PowerShell can crash when Chromium changes its selection.
 $runtime = '../WritingAssistant/bin/Release/net10.0-windows10.0.19041.0/win-x64'
@@ -44,16 +45,6 @@ public static class ComposerProbe {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern uint SendInput(uint n, Input[] inputs, int size);
-    [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr window);
-    [DllImport("user32.dll")] static extern bool CloseClipboard();
-    [DllImport("user32.dll")] static extern bool EmptyClipboard();
-    [DllImport("user32.dll")] static extern int CountClipboardFormats();
-    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
-    [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint format);
-    [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr handle);
-    [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr handle);
-    [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr handle);
-
     static void Send(IntPtr window, params Input[] keys) {
         foreach (int key in new int[]{ 1, 2, 16, 17, 18, 91, 92 })
             if (GetAsyncKeyState(key) < 0) throw new InvalidOperationException("Release mouse and modifier keys.");
@@ -75,28 +66,6 @@ public static class ComposerProbe {
     }
     public static void RemoveSample(IntPtr window) {
         Send(window, new Input(8,false), new Input(8,true));
-    }
-    public static void AssertEmpty() {
-        if (!OpenClipboard(IntPtr.Zero)) throw new InvalidOperationException("Clipboard is busy.");
-        try {
-            if (CountClipboardFormats() != 0) throw new InvalidOperationException("Test requires an empty clipboard.");
-        } finally { CloseClipboard(); }
-    }
-    // Hold the clipboard lock from checking the test phrase through cleanup.
-    public static bool ClearExpected(string expected) {
-        if (!OpenClipboard(IntPtr.Zero)) return false;
-        try {
-            uint sequence = GetClipboardSequenceNumber();
-            var handle = GetClipboardData(13);
-            if (handle == IntPtr.Zero || GlobalSize(handle).ToUInt64() < (ulong)(expected.Length+1)*2) return false;
-            var p = GlobalLock(handle);
-            if (p == IntPtr.Zero) return false;
-            try {
-                if (Marshal.ReadInt16(p, expected.Length*2) != 0 || Marshal.PtrToStringUni(p, expected.Length) != expected)
-                    return false;
-            } finally { GlobalUnlock(handle); }
-            return sequence != 0 && sequence == GetClipboardSequenceNumber() && EmptyClipboard();
-        } finally { CloseClipboard(); }
     }
 }
 '@
@@ -135,10 +104,10 @@ function Assert-ComposerEdit([string]$expected, [string]$clipboard) {
     } catch {
         $unchanged = Test-ComposerText $sample
         $focused = Test-ComposerFocus
-        $copied = [ComposerProbe]::ClearExpected($clipboard)
-        throw "Composer edit not confirmed. Original intact=$unchanged, editor focused=$focused, expected clipboard=$copied. No retry."
+        throw "Composer edit not confirmed. Original intact=$unchanged, editor focused=$focused. No retry."
     }
-    Wait-InlineResult 'the expected clipboard phrase' { [ComposerProbe]::ClearExpected($clipboard) } | Out-Null
+    [void]$saved.VerifyAndRestore($clipboard)
+    $script:clipboardPhrase = $null
     Assert-Composer $expected
     [ComposerProbe]::Undo($window)
     Wait-InlineResult 'one Undo restoring the exact sample' { Test-ComposerText $sample } | Out-Null
@@ -171,7 +140,6 @@ $value = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
 $pattern = $field.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern)
 $blank = [string][char]10
 Assert-Composer $blank
-[ComposerProbe]::AssertEmpty()
 $prefix = 'Good news. '
 $passage = 'I am try to fix teh app in order to go. Please utilize the template.'
 $sample = $prefix + $passage
@@ -189,7 +157,10 @@ $cursor = New-Object InlineProbe+Point
 $dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $restore = [InlineProbe]::GetCursorPos([ref]$cursor)
 $clipboardPhrase = $null
+$clipboardOwner = New-Object System.Windows.Forms.Control
 try {
+    Assert-Composer $blank
+    $saved = [ResponseClipboard]::new($clipboardOwner.Handle, $PreserveTextClipboard.IsPresent)
     Assert-Composer $blank
     [ComposerProbe]::TypeSample($window, $sample)
     Wait-InlineResult 'the exact synthetic draft' { Test-ComposerText $sample } | Out-Null
@@ -206,9 +177,15 @@ try {
         [InlineProbe]::Move($fixture.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($point), $point.X, $point.Y, $false)
         $replacement = $changes[$original]
         $choice = Wait-InlineResult "popup for $original" { Find-OwnedElement $assistant "Copy and replace with $replacement" }
-        $button = if ($original -eq 'teh') { $choice } else { Find-OwnedElement $assistant 'Copy and replace' }
+        $button = if ($original -eq 'teh') { $choice } else {
+            Wait-InlineResult "enabled Copy and replace for $original" {
+                if (Find-OwnedElement $assistant "Copy and replace with $replacement") {
+                    Find-OwnedElement $assistant 'Copy and replace'
+                }
+            }
+        }
         Assert-Composer $sample
-        [ComposerProbe]::AssertEmpty()
+        $saved.CheckUnchanged()
         $clipboardPhrase = $replacement
         Invoke-TestButton $button
         Assert-ComposerEdit ($sample.Replace($original, $replacement)) $clipboardPhrase
@@ -234,9 +211,10 @@ try {
         } | Out-Null
         Assert-Composer $sample
         if (!(Test-Selection $passage)) { throw 'The selection changed.' }
-        [ComposerProbe]::AssertEmpty()
+        $accept = Wait-InlineResult 'accept selection' { Find-OwnedElement $assistant 'Copy and replace' }
+        $saved.CheckUnchanged()
         $clipboardPhrase = $expected
-        Invoke-TestButton (Wait-InlineResult 'accept selection' { Find-OwnedElement $assistant 'Copy and replace' })
+        Invoke-TestButton $accept
         Assert-ComposerEdit ($prefix + $expected) $clipboardPhrase
         $clipboardPhrase = $null
         Write-Output "Passed T3 Code selection $action, preserved prefix and one Undo."
@@ -258,7 +236,7 @@ try {
         if ($preview) { $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $full }
     } | Out-Null
     if (!(Test-ComposerText $sample)) { throw 'Draft changed before paragraph replacement.' }
-    [ComposerProbe]::AssertEmpty()
+    $saved.CheckUnchanged()
     $clipboardPhrase = $full
     Invoke-PanelButton 'Copy and replace'
     Assert-ComposerEdit $full $clipboardPhrase
@@ -269,7 +247,10 @@ try {
 } finally {
     if ($restore -and [InlineProbe]::GetForegroundWindow() -eq $window) { [void][InlineProbe]::SetCursorPos($cursor.X, $cursor.Y) }
     if ($dpi -ne [IntPtr]::Zero) { [void][InlineProbe]::SetThreadDpiAwarenessContext($dpi) }
-    if ($clipboardPhrase) { [void][ComposerProbe]::ClearExpected($clipboardPhrase) }
+    try {
+        if ($clipboardPhrase) { [void]$saved.VerifyAndRestore($clipboardPhrase) }
+    } catch { Write-Warning "Could not verify clipboard recovery. $($_.Exception.Message)" }
+    finally { $clipboardOwner.Dispose() }
     if (Test-ComposerFocus) {
         foreach ($phrase in $known) {
             if (!(Test-ComposerText $phrase)) { continue }
@@ -285,4 +266,4 @@ try {
     }
 }
 Assert-Composer $blank
-[ComposerProbe]::AssertEmpty()
+$saved.CheckUnchanged()
