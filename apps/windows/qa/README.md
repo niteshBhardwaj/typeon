@@ -206,6 +206,8 @@ This optional interactive Windows PowerShell 5.1 check types a short, unsent sam
 powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-T3Composer.ps1 -ComposerProcessId 1234 -WaitForFocus
 ```
 
+To test a trusted local package, run it instead of the developer build and pass its exact executable path with `-AppPath`. The test uses the accessibility library beside that executable and verifies the running process path.
+
 Focus the empty composer during the eight-second countdown. Leave the mouse and keyboard untouched until the test finishes. The script checks the process, focused Chromium editor and empty field before typing. It hovers over four marked spans and applies each change separately. It waits for the four suggestions to return after Undo and allows 650 ms before each selection. It checks Improve, Proofread and Shorten on the last two sentences and Improve on the whole paragraph. It verifies a single Ctrl+Z after each change. It checks the help text for local processing before clicking a selection action and uses **Preview local fixes** for the paragraph. It sends no Enter key.
 
 Both inline tests check that the floating launcher returns with the original suggestion count after the paragraph edit and Undo. Start with the launcher visible and the Writing tools panel closed.

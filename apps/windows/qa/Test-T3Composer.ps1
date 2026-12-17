@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus)
+param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus, [string]$AppPath)
 
 # Run interactively on a blank T3 Code composer and an empty clipboard only.
 # Never submit, launch an external service, read a different draft or close either application.
@@ -7,7 +7,10 @@ $ErrorActionPreference = 'Stop'
 # Use the same COM range array as the app. The legacy managed selection
 # wrapper in Windows PowerShell can crash when Chromium changes its selection.
 $runtime = '../WritingAssistant/bin/Release/net10.0-windows10.0.19041.0/win-x64'
-$interop = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "$runtime/Interop.UIAutomationClient.dll")).Path
+$expectedApp = if ($AppPath) { (Resolve-Path -LiteralPath $AppPath).Path } else {
+    (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "$runtime/WritingAssistant.exe")).Path
+}
+$interop = (Resolve-Path -LiteralPath (Join-Path (Split-Path $expectedApp) 'Interop.UIAutomationClient.dll')).Path
 Add-Type -Path $interop
 Add-Type -ReferencedAssemblies $interop -TypeDefinition @'
 using System;
@@ -147,8 +150,8 @@ if ($fixture.ProcessName -notin 'T3 Code (Beta)','T3 Code','t3code') { throw 'No
 $instances = @(Get-Process WritingAssistant)
 if ($instances.Count -ne 1) { throw 'Run a single TypeOn instance.' }
 $assistant = $instances[0]
-if ($assistant.Path -ne (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "$runtime/WritingAssistant.exe")).Path) {
-    throw 'Run the TypeOn Release build from this checkout.'
+if ($assistant.Path -ne $expectedApp) {
+    throw 'Run the specified TypeOn package or the Release build from this checkout.'
 }
 $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
 if ($WaitForFocus) {

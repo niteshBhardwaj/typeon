@@ -49,7 +49,13 @@ Run the isolated update test from this directory in PowerShell 7. It uses epheme
 .\Test-TypeOnDeployment.ps1 -OutputDirectory .\deployment-test-output
 ```
 
-For an interactive local check of the published application, use a fresh, trusted, unsigned publish directory. The following command runs from the repository root in PowerShell 7.
+The Windows project links the MSVC runtime into the Rust checker. Use the desktop project to publish so the x64 compiler option applies. The following PowerShell 7 probe inspects the native DLL without loading it. It rejects a non-x64 checker or a direct import of the Visual C++ redistributable. It does not test transitive dependencies or replace a clean Windows installation test.
+
+```powershell
+./apps/windows/deployment/Test-TypeOnEngine.ps1 -Engine ./payload/writing_engine.dll
+```
+
+For an interactive local check of the published application, use a fresh, trusted, unsigned publish directory. The following command runs from the repository root in PowerShell 7. It includes the checker probe for the new payload.
 
 ```powershell
 ./apps/windows/deployment/Test-TypeOnDeployment.ps1 -PublishedPayload ./payload -OutputDirectory ./evidence/build/deployment-smoke
@@ -63,7 +69,7 @@ To exercise two distinct builds, supply two trusted, unsigned, self-contained Wi
 ./apps/windows/deployment/Test-TypeOnDeployment.ps1 -PreviousPublishedPayload ./previous -PublishedPayload ./payload -OutputDirectory ./evidence/build/deployment-continuity
 ```
 
-The driver rejects matching application DLL hashes. It opens the installed older app, switches to dark mode and saves a Unicode draft. The upgraded app reopens and revises it. After uninstall and recovery the older app must read the revision. All sessions check the theme, draft identity and complete version text. Between sessions the installer must preserve the disposable profile byte for byte. Check `verification.json` for eight successful deployment steps and three draft sessions with build identities and hashes. Manifest versions 1.0.0 and 1.1.0 are test labels. Compatibility applies only to the builds and data formats exercised.
+The builds must differ in the desktop assembly or native checker. The driver verifies both hashes after each installation and checks that the running app loads its own checker. The older app switches to dark mode and saves a Unicode draft. The upgraded app reopens and revises it. Both sessions exercise grammar correction and Undo before saving. After uninstall and recovery the older app must read the revision. All sessions check the theme, draft identity and complete version text. Between sessions the installer must preserve the disposable profile byte for byte. Check `verification.json` for eight successful deployment steps and three draft sessions with build identities and hashes. Manifest versions 1.0.0 and 1.1.0 are test labels. Compatibility applies only to the builds and data formats exercised.
 
 ## Set a Windows policy
 

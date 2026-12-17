@@ -54,6 +54,25 @@ try {
     $expected = switch ($Stage) { Create { '' } Upgrade { $original } Recover { $revision } }
     if ($editor.Current.Value -cne $expected) { throw "Unexpected draft content when starting $Stage." }
     if ($Stage -ne 'Recover') {
+        $editor.SetValue('It is late. do she needs help?')
+        Find-ReviewControl Result '2 suggestions' | Out-Null
+        Invoke-ReviewControl AcceptAllSampleSuggestions
+        Find-ReviewControl Result 'No suggestions found' | Out-Null
+        if ($editor.Current.Value.Trim() -cne 'It is late. Does she need help?') { throw "Installed checker failed during $Stage." }
+        Invoke-ReviewControl UndoDraft
+        Find-ReviewControl Result '2 suggestions' | Out-Null
+        if ($editor.Current.Value.Trim() -cne 'It is late. do she needs help?') { throw "Installed Undo failed during $Stage." }
+    }
+    $enginePath = Join-Path (Split-Path $exe) 'writing_engine.dll'
+    $loaded = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $app.Refresh()
+        if ($enginePath -in $app.Modules.FileName) { break }
+        if ($loaded.Elapsed.TotalSeconds -gt 8) { throw "Installed checker did not load during $Stage." }
+        Start-Sleep -Milliseconds 100
+    } while ($true)
+    Write-Output "Verified app-local Rust checker during $Stage."
+    if ($Stage -ne 'Recover') {
         $value = if ($Stage -eq 'Create') { $original } else { $revision }
         $editor.SetValue($value)
         Invoke-ReviewControl SaveDraftButton

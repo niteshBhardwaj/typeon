@@ -15,6 +15,8 @@
     <Content Include="$(EngineDirectory)/crates/checker/lexicon/scowl-license.txt" Link="scowl-license.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="BuildWritingEngine" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
-    <Exec WorkingDirectory="$(EngineDirectory)" Command="cargo build --locked --release --package checker-ffi --target $(EngineTarget) --target-dir &quot;$(EngineBuildDirectory)&quot;" />
+    <!-- Keep the native checker usable on machines without the VC++ redistributable.
+         Scope this flag to the desktop target so build scripts and Wasm are unaffected. -->
+    <Exec WorkingDirectory="$(EngineDirectory)" Command="cargo build --locked --release --package checker-ffi --target $(EngineTarget) --config &quot;target.$(EngineTarget).rustflags=['-Ctarget-feature=+crt-static']&quot; --target-dir &quot;$(EngineBuildDirectory)&quot;" />
   </Target>
 </Project>

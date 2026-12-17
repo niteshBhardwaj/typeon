@@ -69,12 +69,15 @@ function Invoke-DraftContinuity([string] $Stage) {
     $probe = Join-Path $PSScriptRoot '../qa/Test-DraftContinuity.ps1'
     $assembly = Join-Path $install 'WritingAssistant.dll'
     $hash = (Get-FileHash -LiteralPath $assembly).Hash
+    $engineHash = (Get-FileHash -LiteralPath (Join-Path $install 'writing_engine.dll')).Hash
+    $expectedEngine = if ($Stage -eq 'Upgrade') { $currentEngine } else { $previousEngine }
+    if ($engineHash -ne $expectedEngine) { throw "Unexpected native checker for $Stage." }
     $expectedHash = if ($Stage -eq 'Upgrade') { $currentHash } else { $previousHash }
     if ($hash -ne $expectedHash) { throw "Unexpected installed build for $Stage." }
     & powershell.exe -NoProfile -NonInteractive -File $probe -AppPath $exe -TestDirectory $continuity -Stage $Stage
     if ($LASTEXITCODE) { throw "Draft continuity failed during $Stage." }
     $script:continuityBaseline = Get-TreeSnapshot $continuity
-    $sessions.Add([ordered]@{ Stage=$Stage; Build=(Get-Item -LiteralPath $assembly).VersionInfo.ProductVersion; SHA256=$hash })
+    $sessions.Add([ordered]@{ Stage=$Stage; Build=(Get-Item -LiteralPath $assembly).VersionInfo.ProductVersion; SHA256=$hash; EngineSHA256=$engineHash })
 }
 
 function Invoke-Check([string] $Name, [string] $Action, [string] $Version, [string] $Payload,
@@ -114,13 +117,18 @@ try {
         # signer. Never sign or install directly from the supplied directory.
         Assert-NoLinks $PublishedPayload
         Assert-TypeOnPayload $PublishedPayload
+        & (Join-Path $PSScriptRoot 'Test-TypeOnEngine.ps1') -Engine (Join-Path $PublishedPayload 'writing_engine.dll')
         $priorSource = $PublishedPayload
         if ($PreviousPublishedPayload) {
             Assert-NoLinks $PreviousPublishedPayload
             Assert-TypeOnPayload $PreviousPublishedPayload
             $previousHash = (Get-FileHash -LiteralPath (Join-Path $PreviousPublishedPayload 'WritingAssistant.dll')).Hash
             $currentHash = (Get-FileHash -LiteralPath (Join-Path $PublishedPayload 'WritingAssistant.dll')).Hash
-            if ($previousHash -eq $currentHash) { throw 'Continuity testing requires distinct TypeOn builds.' }
+            $previousEngine = (Get-FileHash -LiteralPath (Join-Path $PreviousPublishedPayload 'writing_engine.dll')).Hash
+            $currentEngine = (Get-FileHash -LiteralPath (Join-Path $PublishedPayload 'writing_engine.dll')).Hash
+            if ($previousHash -eq $currentHash -and $previousEngine -eq $currentEngine) {
+                throw 'Continuity testing requires distinct TypeOn builds.'
+            }
             $priorSource = $PreviousPublishedPayload
         }
         $prior = Copy-Fixture $priorSource 'prior'
