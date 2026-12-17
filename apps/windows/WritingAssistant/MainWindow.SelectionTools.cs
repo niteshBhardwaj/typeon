@@ -74,7 +74,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private SelectionPreviewContext? CaptureSelectionPreview(WritingSelectionAnchor selection)
+    private async Task<SelectionPreviewContext?> CaptureSelectionPreview(WritingSelectionAnchor selection, CancellationToken token)
     {
         if (currentTarget is not { } target || currentParagraph is not { } snapshot ||
             snapshot.Field != selection.Field || target.Field != selection.Field ||
@@ -82,9 +82,12 @@ public sealed partial class MainWindow
             !NativeEditHost.IsActive(snapshot) || !AllowsFeature(ManagedFeature.Ai | ManagedFeature.Rewrite))
             return null;
 
-        RewriteSelection? captured = null;
-        focusMonitor.UseCurrentRevision(snapshot.Revision, () => captured = RewriteSelection.CaptureWritingSelection(snapshot));
-        if (captured is not { } source)
+        var editPermitted = CaptureRewritePermission(target);
+        var captured = await focusMonitor.CaptureSelectionAsync(snapshot, editPermitted, token);
+        if (captured is not { } source || token.IsCancellationRequested || !editPermitted() ||
+            !focusMonitor.IsCurrent(snapshot.Revision) || currentParagraph?.Revision != snapshot.Revision ||
+            currentTarget?.Field != target.Field ||
+            !CanInspectTarget(target) || !NativeEditHost.IsActive(snapshot))
             return null;
 
         var prefs = writingSnapshot.Preferences;
@@ -142,6 +145,6 @@ public sealed partial class MainWindow
 
         trace?.Review("SelectionDropdownOpened", snapshot);
         return new(source, clientId is not null, Permitted, Generate, kind => trace?.Review(kind, snapshot),
-            CaptureRewritePermission(target));
+            editPermitted);
     }
 }

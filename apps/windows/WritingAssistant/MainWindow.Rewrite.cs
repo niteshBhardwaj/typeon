@@ -9,6 +9,7 @@ namespace WritingAssistant;
 public sealed partial class MainWindow
 {
     private RewriteWindow? rewriteWindow;
+    private int rewriteCapture;
     private FocusedTarget? rewriteTarget;
     private DraftWindow? draftWindow;
     private FocusedTarget? draftTarget;
@@ -32,7 +33,7 @@ public sealed partial class MainWindow
         return () => dispatcher.TryEnqueue(() =>
         {
             if (account == ChatGptForCorrection && generation == accountGeneration)
-                OpenRewrite(snapshot, target, improve: true);
+                _ = OpenRewriteAsync(snapshot, target, improve: true);
         });
     }
 
@@ -54,7 +55,7 @@ public sealed partial class MainWindow
             if (snapshot.Text.Length == 0)
                 OpenDraft(snapshot, target);
             else
-                OpenRewrite(snapshot, target, improve: !CanRewrite(target));
+                _ = OpenRewriteAsync(snapshot, target, improve: !CanRewrite(target));
         }
     }
 
@@ -75,7 +76,8 @@ public sealed partial class MainWindow
         if (source.Draft.Text.Length == 0)
             OpenDraft(source.Draft, source.Target);
         else
-            OpenRewrite(source.Draft, source.Target, improve: !CanRewrite(source.Target));
+            await OpenRewriteAsync(source.Draft, source.Target, improve: !CanRewrite(source.Target));
+        if (activeLauncherPopup != popup) return;
         if (rewriteWindow?.LauncherHost is not > 0 && draftWindow?.LauncherHost is not > 0)
             GuidedWritingStatus.Text = "TypeOn couldn’t capture this draft. Return to the editor and try again.";
         ActivateWritingSurface();
@@ -83,6 +85,7 @@ public sealed partial class MainWindow
 
     private void OpenDraft(FocusedParagraph snapshot, FocusedTarget target)
     {
+        Interlocked.Increment(ref rewriteCapture);
         if (!CanRewrite(target) || profiles?.Active is not { } account ||
             SnippetInsertion.Capture(snapshot) is not { } insertion)
             return;
@@ -110,7 +113,7 @@ public sealed partial class MainWindow
         trace?.Review("DraftOpened", snapshot);
     }
 
-    private void OpenRewrite(FocusedParagraph snapshot, FocusedTarget target, bool improve = false)
+    private async Task OpenRewriteAsync(FocusedParagraph snapshot, FocusedTarget target, bool improve = false)
     {
         if (snapshot.Field != target.Field || !(improve ? CanImprove(target) : CanRewrite(target)))
             return;
@@ -119,13 +122,13 @@ public sealed partial class MainWindow
         bool local = improve && chatGptId is null;
         bool useChatGptForWriting = chatGptId is not null && account is null;
 
-        // The native selection route validates the active field, exact text and live selection.
-        // Multiline and copy-only selections require the current policy-filtered UI Automation revision.
-        RewriteSelection? selection = improve ? RewriteSelection.CaptureReviewedParagraph(snapshot) :
-            RewriteSelection.Capture(snapshot, allowCopyOnly: false);
-        if (!improve && selection is null)
-            focusMonitor.UseCurrentRevision(snapshot.Revision, () => selection = RewriteSelection.Capture(snapshot,
-                allowCopyOnly: true, allowMultiline: chatGptId is not null));
+        int request = Interlocked.Increment(ref rewriteCapture);
+        var editPermitted = CaptureRewritePermission(target);
+        var selection = await focusMonitor.CaptureRewriteAsync(snapshot, improve, chatGptId is not null,
+            () => request == Volatile.Read(ref rewriteCapture) && editPermitted());
+        if (quitting || request != rewriteCapture || !editPermitted() || chatGptId != ChatGptForCorrection ||
+            !(improve ? CanImprove(target) : CanRewrite(target)) || !NativeEditHost.IsActive(snapshot))
+            return;
         if (selection is not { } source)
         {
             if (improve) trace?.Review("ImproveWritingSourceUnavailable", snapshot);
@@ -179,7 +182,7 @@ public sealed partial class MainWindow
             },
             () => generation == accountGeneration && (improve ? CanImprove(target) : CanRewrite(target)) &&
                 (chatGptId is null || chatGptId == ChatGptForCorrection),
-            CaptureRewritePermission(target),
+            editPermitted,
             kind => trace?.Review(kind, snapshot),
             async (voice, token) => account is not null && await voiceClient.Read(account, ReadKey(account), token)
                 is { Enabled: true, Profile: { } saved } && saved.Revision == voice.Revision, account is not null, chatGptId is not null,

@@ -161,6 +161,58 @@ public sealed class FocusMonitorTests
     }
 
     [TestMethod]
+    public async Task SlowSelectionProviderDoesNotHoldTheRevisionLockOrPublishStaleText()
+    {
+        var source = new Source(new Field(200, "draft", "First draft."), "editor", 201);
+        var observations = Channel.CreateUnbounded<FocusObservation>();
+        using var monitor = Open(source, observations);
+        monitor.Configure(true, []);
+        var initial = await Expect(observations, FocusState.Captured);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var pending = monitor.CaptureSelectionAsync(initial.Revision, () => true, CancellationToken.None, () =>
+        {
+            started.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5), TestContext.CancellationToken))
+                Assert.Fail("The provider was still blocked after five seconds.");
+            return new(initial.Paragraph!, 0, 5, true, true);
+        });
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(3), TestContext.CancellationToken);
+            await Task.Run(() => monitor.Configure(false, []), TestContext.CancellationToken)
+                .WaitAsync(TimeSpan.FromSeconds(2), TestContext.CancellationToken);
+        }
+        finally { release.Set(); }
+        Assert.IsNull(await pending);
+    }
+
+    [TestMethod]
+    public async Task SelectionCaptureRejectsCancelledOrDeniedReadsAndHandlesProviderFailure()
+    {
+        var source = new Source(new Field(200, "draft", "First draft."), "editor", 201);
+        var observations = Channel.CreateUnbounded<FocusObservation>();
+        using var monitor = Open(source, observations);
+        monitor.Configure(true, []);
+        var initial = await Expect(observations, FocusState.Captured);
+        int reads = 0;
+        RewriteSelection Read()
+        {
+            reads++;
+            return new(initial.Paragraph!, 0, 5, true, true);
+        }
+        Assert.IsNull(await monitor.CaptureSelectionAsync(initial.Revision, () => false, CancellationToken.None, Read));
+        Assert.IsNull(await monitor.CaptureSelectionAsync(initial.Revision, () => true, new CancellationToken(true), Read));
+        Assert.AreEqual(0, reads);
+        Assert.IsNull(await monitor.CaptureSelectionAsync(initial.Revision, () => true, CancellationToken.None,
+            () => throw new InvalidOperationException("Editor closed")));
+        Assert.IsNull(await monitor.CaptureSelectionAsync(initial.Revision, () => reads == 0, CancellationToken.None, Read));
+        Assert.AreEqual(1, reads);
+        var result = await monitor.CaptureSelectionAsync(initial.Revision, () => true, CancellationToken.None, Read);
+        Assert.AreEqual("First", result?.Passage);
+    }
+
+    [TestMethod]
     public async Task SelectionAndTextBurstRevokesOldResultsBeforeCapturingOnlyTheLatestDraft()
     {
         var draft = new Field(200, "draft", "First draft.");

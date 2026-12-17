@@ -837,11 +837,53 @@ public sealed class FocusMonitor : IDisposable
         }
     }
 
-    private bool IsCurrent(long value)
+    public bool IsCurrent(long value)
     {
         lock (gate)
             return !stopped && revision == value;
     }
+
+    public Task<RewriteSelection?> CaptureSelectionAsync(FocusedParagraph snapshot, Func<bool> permitted,
+        CancellationToken cancellation) => CaptureSelectionAsync(snapshot.Revision, permitted, cancellation,
+            () => RewriteSelection.CaptureWritingSelection(snapshot));
+
+    public async Task<RewriteSelection?> CaptureRewriteAsync(FocusedParagraph snapshot, bool improve,
+        bool allowMultiline, Func<bool> permitted)
+    {
+        // Opening the launcher can itself change the focus revision. Native
+        // hosts revalidate the field and text after focus returns. Only the
+        // copy-only fallback requires the original monitor revision too.
+        var native = await Task.Run(() =>
+        {
+            try
+            {
+                if (!permitted()) return null;
+                return improve ? RewriteSelection.CaptureReviewedParagraph(snapshot) :
+                    NativeEditHost.WaitForEditorFocus(snapshot) && permitted()
+                        ? RewriteSelection.Capture(snapshot, allowCopyOnly: false) : null;
+            }
+            catch (Exception error) when (IsProviderFailure(error)) { return null; }
+        }).ConfigureAwait(false);
+        if (!permitted()) return null;
+        if (improve || native is not null) return native;
+        return await CaptureSelectionAsync(snapshot.Revision, permitted, CancellationToken.None,
+            () => RewriteSelection.Capture(snapshot, allowCopyOnly: true, allowMultiline)).ConfigureAwait(false);
+    }
+
+    // Never hold the monitor lock during a cross-process provider call. A
+    // focus change must be able to invalidate the result while the call runs.
+    internal Task<RewriteSelection?> CaptureSelectionAsync(long value, Func<bool> permitted,
+        CancellationToken cancellation, Func<RewriteSelection?> read) => Task.Run(() =>
+    {
+        bool Current() => !cancellation.IsCancellationRequested && IsCurrent(value) && permitted();
+        try
+        {
+            if (!Current()) return null;
+            var result = read();
+            return Current() ? result : null;
+        }
+        catch (Exception error) when (IsProviderFailure(error)) { return null; }
+    });
 
     public void UseCurrentRevision(long value, Action use)
     {

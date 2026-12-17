@@ -300,6 +300,7 @@ public sealed partial class MainWindow : Window
 
     private void ConfigureFocus()
     {
+        Interlocked.Increment(ref rewriteCapture);
         CloseRewriteIfRestricted();
         chatWindow?.RecheckContext();
         if (documentReviewTarget is { } document && !CanInspectTarget(document))
@@ -637,8 +638,8 @@ public sealed partial class MainWindow : Window
         int rewriteAccount = accountGeneration;
         Action? rewrite = CanRewrite(target) ? () => queue.TryEnqueue(() =>
         {
-            if (rewriteAccount == accountGeneration && NativeEditHost.WaitForEditorFocus(item.Snapshot))
-                OpenRewrite(item.Snapshot, target);
+            if (rewriteAccount == accountGeneration)
+                _ = OpenRewriteAsync(item.Snapshot, target);
         }) : null;
         Action? chat = profiles?.Active is not null && AllowsFeature(ManagedFeature.Ai) ? () => queue.TryEnqueue(() =>
         {

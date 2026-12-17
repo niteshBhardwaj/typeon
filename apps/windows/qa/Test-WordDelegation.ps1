@@ -13,12 +13,18 @@ using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 using WritingAssistant.Focus;
+using Interop.UIAutomationClient;
 
 public static class WordDelegationCheck {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     public static void Verify(int wordProcess, IntPtr window) {
         if (GetForegroundWindow() != window) {
+            var automation = (IUIAutomation)new CUIAutomation8();
+            var root = automation.ElementFromHandle(window);
+            if (root.CurrentProcessId != wordProcess)
+                throw new InvalidOperationException("The scratch window changed owners.");
+            root.SetFocus();
             SetForegroundWindow(window);
             if (!SpinWait.SpinUntil(() => GetForegroundWindow() == window, 2000))
                 throw new InvalidOperationException("The new Word window did not receive focus.");

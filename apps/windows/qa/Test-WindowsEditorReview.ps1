@@ -202,8 +202,10 @@ try {
     $handle = [IntPtr]$field.Current.NativeWindowHandle
     $start = $lead.Length + 1
     Assert-EditorDraft $line
+    if (!$field.Current.HasKeyboardFocus -or ($rich -and [InlineProbe]::GetForegroundWindow() -ne $fixture.MainWindowHandle)) {
+        $field.SetFocus()
+    }
     if ($rich) { [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle) }
-    if (!$field.Current.HasKeyboardFocus) { $field.SetFocus() }
     Wait-InlineResult 'test field focus' {
         $fixture.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow() -and $field.Current.HasKeyboardFocus
     } | Out-Null

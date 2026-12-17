@@ -48,7 +48,11 @@ $cursor = New-Object InlineProbe+Point
 $restore = [InlineProbe]::GetCursorPos([ref]$cursor)
 try {
     $assistant = Start-Process -FilePath $appPath -WindowStyle Hidden -ArgumentList $options -PassThru
-    Start-Sleep -Seconds 2
+    $ready = [Diagnostics.Stopwatch]::StartNew()
+    while (!(Test-Path -LiteralPath $trace) -or !(Select-String -LiteralPath $trace -SimpleMatch 'FloatingLauncherShown' -Quiet)) {
+        if ($assistant.HasExited -or $ready.Elapsed.TotalSeconds -gt 20) { throw 'The test launcher did not start.' }
+        Start-Sleep -Milliseconds 100
+    }
     $fixture = Start-Process -FilePath "$root/WritingAssistant.TestEditor/$runtime/WritingAssistant.TestEditor.exe" -ArgumentList '--review-fixture' -PassThru
     $field = Wait-InlineResult 'Draft A' { Find-OwnedElement $fixture 'Draft A' }
     $other = Wait-InlineResult 'Draft B' { Find-OwnedElement $fixture 'Draft B' }
@@ -56,7 +60,13 @@ try {
     $neighbor = $other.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
     $before = $neighbor.Current.Value
     $text = [char]::ConvertFromUtf32(0x1f600) + ' I am try to fix teh app in order to go.'
+    # UI Automation can leave the child edit HWND in the foreground. Activate its root last.
     $field.SetFocus()
+    $fixture.Refresh()
+    [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
+    Wait-InlineResult 'the test editor owning keyboard focus' {
+        $fixture.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow() -and $field.Current.HasKeyboardFocus
+    } | Out-Null
     $value.SetValue($text)
     $cases = [ordered]@{ 'try' = 'trying'; 'teh' = 'the'; 'in order to' = 'to' }
     $offsets = ($cases.Keys | ForEach-Object {

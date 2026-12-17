@@ -24,7 +24,9 @@ internal sealed record SelectionPreviewContext(RewriteSelection Source, bool Use
 
 internal sealed partial class SelectionToolsWindow : Forms.Form
 {
-    private readonly Func<WritingSelectionAnchor, SelectionPreviewContext?> capture;
+    private readonly Func<WritingSelectionAnchor, CancellationToken, Task<SelectionPreviewContext?>> capture;
+    private CancellationTokenSource? opening;
+    private bool keyboardOpening;
     private readonly Func<WritingSelectionAnchor, RewriteSelection?, CancellationToken, Task<SelectionTone?>> analyzeTone;
     private readonly Action openConnections;
     private readonly Action<string, WritingSelectionAnchor>? trace;
@@ -74,7 +76,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private bool needsConnection;
     private string? replacement;
 
-    internal SelectionToolsWindow(Func<WritingSelectionAnchor, SelectionPreviewContext?> capture,
+    internal SelectionToolsWindow(Func<WritingSelectionAnchor, CancellationToken, Task<SelectionPreviewContext?>> capture,
         Func<WritingSelectionAnchor, RewriteSelection?, CancellationToken, Task<SelectionTone?>> analyzeTone,
         Action openConnections, IReadOnlyList<SelectionTab> initialTabs, bool taskbarForQa,
         Action<string, WritingSelectionAnchor>? trace = null)
@@ -338,9 +340,22 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
     internal bool OpenFromKeyboard()
     {
-        if (anchor is not { } selection || GetForegroundWindow() != selection.Field.Window.Handle ||
-            !OpenActions("SelectionKeyboardOpened"))
+        if (anchor is not { } selection || GetForegroundWindow() != selection.Field.Window.Handle)
             return false;
+        if (!expanded)
+        {
+            dismissed = false;
+            OpenActions("SelectionKeyboardOpened", keyboard: true);
+        }
+        else if (context is not null)
+            FocusActions();
+        else
+            return false;
+        return true;
+    }
+
+    private void FocusActions()
+    {
         // The explicit shortcut lets keyboard and assistive-technology users operate the same dropdown.
         Reveal();
         timer.Start();
@@ -350,17 +365,29 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             island.Enter();
             FloatingSurface.Focus(tabButtons[tabs[0]]);
         }
-        return true;
     }
 
-    private bool OpenActions(string trigger)
+    private async void OpenActions(string trigger, bool keyboard = false)
     {
-        if (expanded)
-            return context is not null;
-        if (anchor is not { } current || GetForegroundWindow() != current.Field.Window.Handle)
-            return false;
+        if (expanded || dismissed || anchor is not { } current || GetForegroundWindow() != current.Field.Window.Handle)
+            return;
+        if (opening is not null)
+        {
+            keyboardOpening |= keyboard;
+            return;
+        }
         trace?.Invoke(trigger, current);
-        context = capture(current);
+        using var pending = new CancellationTokenSource();
+        opening = pending;
+        keyboardOpening = keyboard;
+        SelectionPreviewContext? captured;
+        try { captured = await capture(current, pending.Token); }
+        finally { if (ReferenceEquals(opening, pending)) opening = null; }
+        if (pending.IsCancellationRequested || IsDisposed || dismissed ||
+            anchor is not { } live || live.Field != current.Field || live.Revision != current.Revision ||
+            GetForegroundWindow() != current.Field.Window.Handle || captured?.Permitted() == false)
+            return;
+        context = captured;
         expanded = true;
         // A tab can start a request on the first click. Describe its actual
         // destination before the user chooses it, including on keyboard focus.
@@ -396,7 +423,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         language.SelectedIndex = -1;
         PrepareAction();
         trace?.Invoke("SelectionCardVisible", current);
-        return context is not null;
+        if (keyboardOpening && context is not null)
+            FocusActions();
     }
 
     private async Task GeneratePreview()
@@ -598,6 +626,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
     private void Dismiss()
     {
+        opening?.Cancel();
+        opening = null;
         selectionCheck++;
         if (Visible && anchor is { } previous)
             trace?.Invoke(expanded ? "SelectionCardHidden" : "SelectionArrowHidden", previous);
@@ -666,6 +696,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     {
         if (disposing)
         {
+            opening?.Cancel();
             StopRequest();
             StopToneFeedback();
             edit?.Revoke();
