@@ -66,12 +66,14 @@ public sealed partial class ResponseClipboard
         try {
             var window = (IntPtr)1;
             var empty = new ResponseClipboard(window, false);
-            Write("sample", false);
+            empty.SeedEmpty("sample");
+            Reject(() => empty.SeedEmpty("again"));
             if (empty.VerifyAndRestore("sample") != 0 || data.Count != 0) throw new Exception("Expected empty clipboard.");
             const string original = "Caf\u00e9 \ud83d\udcdd\r\nSecond line";
             Write(original, true);
             Reject(() => new ResponseClipboard(window, false));
             var saved = new ResponseClipboard(window, true);
+            Reject(() => saved.SeedEmpty("overwrite"));
             Reject(() => saved.VerifyAndRestore(original));
             for (int i = 0; i < 8; i++) {
                 saved.CheckUnchanged();

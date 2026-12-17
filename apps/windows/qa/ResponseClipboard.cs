@@ -66,6 +66,29 @@ public sealed partial class ResponseClipboard {
     public void CheckUnchanged() {
         if (sequence != GetClipboardSequenceNumber()) throw new InvalidOperationException("Clipboard changed before retry.");
     }
+    // Only seed a previously empty clipboard. Keep the check and write under one lock.
+    public void SeedEmpty(string sample) {
+        if (String.IsNullOrEmpty(sample) || sample.Contains("\0")) throw new ArgumentException("Expected test text.");
+        var bytes = System.Text.Encoding.Unicode.GetBytes(sample + "\0");
+        Lock();
+        IntPtr handle = IntPtr.Zero;
+        try {
+            CheckUnchanged();
+            if (original.Count != 0 || CountClipboardFormats() != 0)
+                throw new InvalidOperationException("Fixture requires an empty clipboard.");
+            handle = GlobalAlloc(0x42, (UIntPtr)bytes.Length);
+            var pointer = GlobalLock(handle);
+            if (pointer == IntPtr.Zero) throw new InvalidOperationException("Cannot allocate test text.");
+            try { Marshal.Copy(bytes, 0, pointer, bytes.Length); }
+            finally { GlobalUnlock(handle); }
+            if (!EmptyClipboard() || SetClipboardData(13, handle) == IntPtr.Zero)
+                throw new InvalidOperationException("Cannot seed test text.");
+            handle = IntPtr.Zero;
+        } finally {
+            if (handle != IntPtr.Zero) GlobalFree(handle);
+            CloseClipboard();
+        }
+    }
     public int VerifyAndRestore(string expected) {
         if (String.IsNullOrEmpty(expected) || expected.Contains("\0")) throw new ArgumentException("Expected a test phrase.");
         Lock();

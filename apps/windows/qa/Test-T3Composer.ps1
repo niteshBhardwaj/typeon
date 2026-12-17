@@ -1,4 +1,5 @@
-param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus, [string]$AppPath, [switch]$PreserveTextClipboard)
+param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus, [string]$AppPath,
+    [switch]$PreserveTextClipboard, [switch]$TestClipboardRestore, [switch]$WrappedDraft)
 
 # Run interactively on a blank T3 Code composer with an empty clipboard by default.
 # Never submit, launch an external service, read a different draft or close either application.
@@ -81,8 +82,8 @@ function Test-ComposerFocus {
 function Assert-Composer([string]$expected) {
     if (!(Test-ComposerText $expected) -or !(Test-ComposerFocus)) { throw 'Composer focus or text changed.' }
 }
-function Get-SampleRange([string]$phrase) {
-    $range = $pattern.DocumentRange.FindText($phrase, $false, $false)
+function Get-SampleRange([string]$phrase, [switch]$Last) {
+    $range = $pattern.DocumentRange.FindText($phrase, $Last.IsPresent, $false)
     if (!$range -or $range.GetText(-1) -cne $phrase) { throw 'Missing sample range.' }
     return $range
 }
@@ -141,6 +142,9 @@ $pattern = $field.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern)
 $blank = [string][char]10
 Assert-Composer $blank
 $prefix = 'Good news. '
+if ($WrappedDraft) {
+    $prefix = 'Please try the new app before the team meeting on Friday. We can review the notes together and share the final draft with the rest of the team. '
+}
 $passage = 'I am try to fix teh app in order to go. Please utilize the template.'
 $sample = $prefix + $passage
 $improved = 'I am trying to fix the app to go. Please use the template.'
@@ -152,22 +156,38 @@ $actions = [ordered]@{
 }
 $known = @($sample)
 foreach ($expected in $actions.Values) { $known += $prefix + $expected }
-foreach ($key in $changes.Keys) { $known += $sample.Replace($key, $changes[$key]) }
+foreach ($key in $changes.Keys) { $known += $prefix + $passage.Replace($key, $changes[$key]) }
 $cursor = New-Object InlineProbe+Point
 $dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $restore = [InlineProbe]::GetCursorPos([ref]$cursor)
 $clipboardPhrase = $null
 $clipboardOwner = New-Object System.Windows.Forms.Control
+$seeded = $false
+$seedError = $null
+$seed = 'TypeOn QA ' + [guid]::NewGuid().ToString('N') + " Caf$([char]0xe9)`r`nSecond line"
 try {
     Assert-Composer $blank
-    $saved = [ResponseClipboard]::new($clipboardOwner.Handle, $PreserveTextClipboard.IsPresent)
+    if ($TestClipboardRestore) {
+        $empty = [ResponseClipboard]::new($clipboardOwner.Handle, $false)
+        $empty.SeedEmpty($seed)
+        $seeded = $true
+    }
+    $saved = [ResponseClipboard]::new($clipboardOwner.Handle, ($PreserveTextClipboard -or $TestClipboardRestore))
     Assert-Composer $blank
     [ComposerProbe]::TypeSample($window, $sample)
     Wait-InlineResult 'the exact synthetic draft' { Test-ComposerText $sample } | Out-Null
+    if ($WrappedDraft) {
+        Wait-InlineResult 'second occurrence on a later line' {
+            $first = (Get-SampleRange 'try').GetBoundingRectangles()
+            $last = (Get-SampleRange 'try' -Last).GetBoundingRectangles()
+            $first.Count -and $last.Count -and $last[0].Y -gt $first[0].Y
+        } | Out-Null
+        Write-Output 'Verified the two occurrences of try are on different lines.'
+    }
     foreach ($original in $changes.Keys) {
         Wait-ComposerLauncher | Out-Null
         Assert-Composer $sample
-        $boxes = (Get-SampleRange $original).GetBoundingRectangles()
+        $boxes = (Get-SampleRange $original -Last).GetBoundingRectangles()
         # A phrase may wrap. Hover over the widest visible line of that phrase.
         $b = $boxes | Where-Object { $_.Width -gt 0 -and $_.Height -gt 0 } | Sort-Object Width -Descending | Select-Object -First 1
         if (!$b) { throw 'Missing word rectangle.' }
@@ -188,7 +208,7 @@ try {
         $saved.CheckUnchanged()
         $clipboardPhrase = $replacement
         Invoke-TestButton $button
-        Assert-ComposerEdit ($sample.Replace($original, $replacement)) $clipboardPhrase
+        Assert-ComposerEdit ($prefix + $passage.Replace($original, $replacement)) $clipboardPhrase
         $clipboardPhrase = $null
         Write-Output "Passed T3 Code hover, exact replacement and one Undo for '$original'."
     }
@@ -250,7 +270,17 @@ try {
     try {
         if ($clipboardPhrase) { [void]$saved.VerifyAndRestore($clipboardPhrase) }
     } catch { Write-Warning "Could not verify clipboard recovery. $($_.Exception.Message)" }
-    finally { $clipboardOwner.Dispose() }
+    finally {
+        try {
+            if ($seeded) {
+                [void]$empty.VerifyAndRestore($seed)
+                Write-Output 'Verified the original synthetic Unicode clipboard text and restored the empty clipboard.'
+            }
+        } catch {
+            $seedError = $_
+            Write-Warning 'Could not confirm the synthetic clipboard. No further clipboard writes will be attempted.'
+        } finally { $clipboardOwner.Dispose() }
+    }
     if (Test-ComposerFocus) {
         foreach ($phrase in $known) {
             if (!(Test-ComposerText $phrase)) { continue }
@@ -266,4 +296,5 @@ try {
     }
 }
 Assert-Composer $blank
-$saved.CheckUnchanged()
+if ($seedError) { throw $seedError }
+if ($seeded) { $empty.CheckUnchanged() } else { $saved.CheckUnchanged() }

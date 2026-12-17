@@ -212,6 +212,10 @@ Focus the empty composer during the eight-second countdown. Leave the mouse and 
 
 Both inline tests check that the floating launcher returns with the original suggestion count after the paragraph edit and Undo. Start with the launcher visible and the Writing tools panel closed.
 
+For a repeatable clipboard recovery test, use `-TestClipboardRestore` with an empty clipboard. The script checks for an empty clipboard under the write lock, seeds unique multiline Unicode text and exercises the text preservation path on every paste. It checks the seed before returning the clipboard to empty. This is a QA feature. The normal Copy and replace command still copies the replacement.
+
+Add `-WrappedDraft` to check repeated words across visual lines. The test verifies that the second “try” is below the first and that only the incorrect occurrence changes. If both fit on the same line, use a narrower composer for this scenario.
+
 The T3 Code paste route writes each correction to the clipboard. The default test stops before typing if any clipboard format is present. Do not clear the clipboard in a wrapper. To test with disposable plain text already copied, add `-PreserveTextClipboard`. This keeps supported text formats in memory and restores their bytes after each verified test paste. It rejects unsupported formats, including OLE bookkeeping entries, before typing. A changed clipboard or a failed edit stops the test. The script removes only an exact sample from the original focused composer. A process interruption can leave the sample or clipboard changed, so save anything important separately.
 
 Run the snapshot tests without accessing the Windows clipboard using the in-memory fixture below. It exercises the empty default, repeated Unicode recovery, concurrent changes and unsupported metadata.
