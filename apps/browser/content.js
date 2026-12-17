@@ -1,6 +1,5 @@
 (() => {
   if (globalThis.typeOnCompanionRunning) return;
-  globalThis.typeOnCompanionRunning = true;
 
   const api = globalThis.browser ?? chrome;
   const { capture, getOrigin, readSettings, redactText, safeSuggestions, settingKeys, managedKeys,
@@ -694,5 +693,12 @@
     const keys = area === "local" ? settingKeys : area === "managed" ? managedKeys : [];
     if (keys.some(key => Object.hasOwn(changes, key))) schedule();
   });
+  // A saved preference can survive a missing content script. Confirm only
+  // this document's origin, without reading the editor or starting a check.
+  api.runtime.onMessage.addListener((message, sender, respond) => {
+    if (message?.type === "typeon-ready" && sender.id === api.runtime.id)
+      respond(origin);
+  });
+  globalThis.typeOnCompanionRunning = true;
   schedule();
 })();

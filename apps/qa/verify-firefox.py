@@ -64,15 +64,63 @@ def test_copy(folder, site):
   const report = value => browser.scripting.executeScript({
     target: {tabId: tab.id}, func: s => { document.title = s; }, args: [value]
   });
+  // Render the packaged extension page while leaving the fixture tab active.
+  // A new frame per visit models the toolbar losing its previous document.
+  async function popup(action) {
+    const frame = document.createElement("iframe");
+    frame.src = browser.runtime.getURL("popup.html");
+    const loaded = new Promise(resolve => frame.onload = resolve);
+    document.body.append(frame);
+    try {
+      await loaded;
+      const control = id => frame.contentDocument.getElementById(id);
+      async function waitFor(test) {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          if (test()) return;
+          await new Promise(resolve => setTimeout(resolve, 40));
+        }
+        throw Error(action + ": " + control("status").textContent);
+      }
+      await waitFor(() => !control("desktop").disabled);
+      if (control("origin").textContent !== origin) throw Error("Unexpected popup site");
+      if (action === "desktop") {
+        if (control("desktop").checked || !control("enable").disabled)
+          throw Error("Unexpected initial desktop state");
+        control("desktop").click();
+        await waitFor(() => !control("enable").disabled);
+      } else {
+        const enabling = action !== "exclude";
+        const button = control(enabling ? "enable" : "exclude");
+        const label = action === "repair" ? "Reconnect checker" : "Finish enabling this site";
+        const expected = enabling ? "Checking is enabled on this site." : "This site is excluded.";
+        if (!control("desktop").checked || button.disabled ||
+            (enabling && button.textContent !== label) ||
+            (!enabling && control("status").textContent !== "Checking is enabled on this site."))
+          throw Error("Unexpected popup state: " + control("status").textContent);
+        button.click();
+        await waitFor(() => control("status").textContent === expected);
+      }
+    } finally { frame.remove(); }
+  }
   try {
-    await browser.storage.local.set({desktopExcluded: true});
-    if (!await enableOrigin(browser, origin, tab.id, false, () => true))
-      throw Error("Activation failed " + JSON.stringify(await readSettings(browser)));
+    await popup("desktop");
+    await popup("enable");
     browser.tabs.onUpdated.addListener(async (id, change) => {
-      if (id !== tab.id || change.url !== origin + "/#exclude") return;
-      const { excludeOrigin } = await import("./sites.mjs");
-      await excludeOrigin(browser, origin);
-      if (!allowed(origin, await readSettings(browser))) await report("excluded");
+      if (id !== tab.id || !change.url) return;
+      try {
+        if (change.url === origin + "/#disconnect") {
+          await browser.scripting.unregisterContentScripts();
+          return await report("disconnected");
+        }
+        if (change.url === origin + "/#repair") {
+          await popup("repair");
+          return await report("reconnected");
+        }
+        if (change.url !== origin + "/#exclude") return;
+        await popup("exclude");
+        if (allowed(origin, await readSettings(browser))) throw Error("Exclusion was not saved");
+        await report("excluded");
+      } catch (error) { await report("error " + error.message); }
     });
     await report("enabled");
   } catch (error) { await report("error " + error.message); }
@@ -87,7 +135,7 @@ def confirm_toolbar(browser, enable, *, fixture=False):
         "Confirm the desktop checkbox in the popup. Allow only 127.0.0.1 if prompted. "
         if enable else ""
     )
-    verify = ("Reopen TypeOn if needed and choose 'Finish enabling this site' if offered."
+    verify = ("Reopen TypeOn if needed. Choose 'Finish enabling this site' or 'Reconnect checker' if offered."
               if enable else "Check that the popup says 'This site is excluded'.")
     message = (f"Open Extensions > TypeOn Companion. {instructions}Choose {action}. "
                f"{verify} Close the popup and click the sample sentence. The test continues automatically.")
@@ -197,6 +245,7 @@ def run(browser, folder, site):
         result = wait.until(lambda d: d.title if d.title != "TypeOn local test" else False)
         if result != "enabled":
             raise RuntimeError(result)
+        print("PASS Packaged popup desktop checkbox and activation with existing loopback grant")
         confirm_toolbar(browser, True, fixture=True)
 
     def shortcut(key):
@@ -224,15 +273,40 @@ def run(browser, folder, site):
         wait.until(lambda d: field.text == original)
         print("PASS", category, name, "highlight, correction and native Undo")
 
+    def trigger(action, expected):
+        browser.get(site + "/#" + action)
+        result = wait.until(lambda d: d.title if d.title == expected or d.title.startswith("error ") else False)
+        if result != expected:
+            raise RuntimeError(result)
+        # Do not replay the command on reload. In particular a second repair
+        # would hide a failure to persist the restored script registration.
+        browser.execute_script("history.replaceState(null, '', '/')")
+
     browser.get(site)
+    if folder is not None:
+        trigger("disconnect", "disconnected")
+        browser.refresh()
+        browser.find_element("id", "test").click()
+        trigger("repair", "reconnected")
+        wait.until(lambda d: d.execute_script("return CSS.highlights.get('typeon-grammar')?.size === 1"))
+        field = browser.find_element("id", "test")
+        shortcut("r")
+        shortcut(Keys.RETURN)
+        wait.until(lambda d: field.text == CASES["/"][1])
+        field.send_keys(Keys.CONTROL, "z")
+        wait.until(lambda d: field.text == CASES["/"][0])
+        browser.refresh()
+        browser.find_element("id", "test").click()
+        wait.until(lambda d: d.execute_script("return CSS.highlights.get('typeon-grammar')?.size === 1"))
+        print("PASS Reconnect restored correction, native Undo and highlights across reload")
+        browser.get(site)
     field = browser.find_element("id", "test")
     field.click()
     wait.until(lambda d: d.find_elements("css selector", "[data-typeon-companion]"))
     if folder is None:
         confirm_toolbar(browser, False)
     else:
-        browser.get(site + "/#exclude")
-        wait.until(lambda d: d.title == "excluded")
+        trigger("exclude", "excluded")
         confirm_toolbar(browser, False, fixture=True)
     wait.until(lambda d: not d.find_elements("css selector", "[data-typeon-companion]"))
     if field.text != CASES["/"][0]:

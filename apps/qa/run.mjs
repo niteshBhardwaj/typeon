@@ -30,6 +30,8 @@ HTMLElement.prototype.attachShadow = function (options) {
   return result;
 };
 await import("/browser/background.mjs");
+// The page and worker have separate message listeners in a real extension.
+browser.runtime.onMessage = { addListener() {} };
 await import("/browser/content.js");
 
 function report(text) {

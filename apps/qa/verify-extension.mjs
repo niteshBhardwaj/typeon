@@ -211,6 +211,17 @@ async function verifyStaticGrant() {
     await verifyCorrection(page);
     console.log("PASS Extension popup, site opt-in, worker, Wasm, native correction and Undo");
     await verifyReload(page, worker);
+    // Simulate a lost dynamic registration while retaining the site's decision.
+    await worker.evaluate(() => chrome.scripting.unregisterContentScripts());
+    await page.reload();
+    await popup.reload();
+    await popup.getByText(/checker is unavailable in this tab/).waitFor();
+    assert.equal(await page.locator("[data-typeon-companion]").count(), 0);
+    await popup.getByRole("button", { name: "Reconnect checker" }).click();
+    await popup.getByText("Checking is enabled on this site.", { exact: true }).waitFor();
+    await verifyCorrection(page);
+    await verifyReload(page, worker);
+    console.log("PASS Reconnect restored checking, correction and Undo after lost registration");
     const field = page.locator("#test");
     const badge = page.locator("[data-typeon-companion]");
     await page.goto(otherPort);

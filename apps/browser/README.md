@@ -32,8 +32,9 @@ checker and creates `apps/browser/dist/chromium` and `apps/browser/dist/firefox`
 
 With Selenium installed and `FIREFOX_BINARY` and `GECKODRIVER` set to the local
 executables, run `python apps/qa/verify-firefox.py` from the repository root.
-The headless run loads the original package first, then checks corrections
-using a temporary copy with loopback access.
+The headless run loads the original package first. A temporary copy with
+loopback access then opens the packaged popup in an extension frame. It checks
+activation, corrections, recovery after losing the registered script and exclusion.
 
 For a real permission test, run `python apps/qa/verify-firefox.py --toolbar`.
 Use the temporary window and follow its instructions. Allow only 127.0.0.1.
@@ -53,6 +54,10 @@ focus, badge, highlight and click state without logging sentence contents.
    If Firefox closes the popup, reopen TypeOn. Choose **Finish enabling this site**
    if offered and check that the status says **Checking is enabled on this site**.
    A browser permission by itself does not enable checking on every port.
+   If the checker is unavailable in the current tab, choose **Reconnect checker**
+   and return focus to the editor. The popup checks for a response from the
+   top-level page without reading the editor. A response confirms the script
+   is present. Protected fields and unsupported editors still stay unchecked.
 3. Use **Exclude this site** to stop capture immediately on the current
    origin. Other origins stay off until you enable them. If you return the
    browser to desktop checking, first clear the checkbox in the companion.

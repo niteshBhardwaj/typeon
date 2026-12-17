@@ -16,7 +16,7 @@ async function openPopup(options = {}) {
   let changed;
   const calls = [];
   const api = {
-    tabs: { query: async () => [{ ...tab }] },
+    tabs: { query: async () => [{ ...tab }], sendMessage: async () => new URL(tab.url).origin },
     permissions: {
       getAll: async () => ({ origins: options.grants ?? [] }),
       onRemoved: { addListener(handler) { this.fire = handler; } },
@@ -75,6 +75,39 @@ test("a host grant without a saved site explains how to finish without automatic
   await p.enable.click();
   assert.deepEqual(p.settings.allowedOrigins, [other, origin]);
   assert.match(p.status.textContent, /enabled/);
+});
+
+test("a saved site requires a live top-frame checker and can reconnect explicitly", async () => {
+  const p = await openPopup({ firefox: true, local: { allowedOrigins: [origin] }, grants: ["https://editor.example/*"] });
+  for (const reply of [async () => { throw Error("No receiver"); }, async () => other]) {
+    p.api.tabs.sendMessage = async (...args) => {
+      assert.deepEqual(args, [7, { type: "typeon-ready" }, { frameId: 0 }]);
+      return reply();
+    };
+    await p.changed({ allowedOrigins: {} }, "local");
+    assert.equal(p.enable.textContent, "Reconnect checker");
+    assert.match(p.status.textContent, /unavailable in this tab/);
+    assert.equal(p.enable.disabled, false);
+    assert.deepEqual(p.calls, []);
+  }
+  p.api.tabs.sendMessage = async () => origin;
+  await p.enable.click();
+  assert.deepEqual(p.calls.map(([name]) => name), ["register", "styles", "scripts"]);
+  assert.equal(p.status.textContent, "Checking is enabled on this site.");
+  assert.equal(p.enable.disabled, true);
+  assert.deepEqual(p.settings.allowedOrigins, [origin]);
+});
+
+test("a stalled tab cannot block exclusion, and excluded sites receive no readiness probe", async () => {
+  const p = await openPopup({ timeoutMs: 30, local: { allowedOrigins: [origin] } });
+  let probes = 0;
+  p.api.tabs.sendMessage = () => { probes++; return new Promise(() => {}); };
+  await p.changed({ allowedOrigins: {} }, "local");
+  assert.equal(p.enable.textContent, "Reconnect checker");
+  assert.equal(p.exclude.disabled, false);
+  await p.exclude.click();
+  assert.equal(p.status.textContent, "This site is excluded.");
+  assert.equal(probes, 1);
 });
 
 test("Firefox can finish opt-in after the permission prompt closed the first popup", async () => {

@@ -491,7 +491,7 @@ async function openReview({ commandSucceeds = true, replacements = ["were", "had
     chrome: {
       storage: { local: { get: readLocal }, managed: { get: async () => ({}) },
         onChanged: { addListener() {} } },
-      runtime: { sendMessage: async message => {
+      runtime: { onMessage: { addListener() {} }, sendMessage: async message => {
         if (message.type === "typeon-access") return access(message);
         checks.push(message.text);
         if (firstCheck && checks.length === 1) return firstCheck(message);
@@ -1128,7 +1128,7 @@ test("an unavailable or stale host grant prevents the first read or the post-ana
       chrome: {
         storage: { local: { get: async () => on }, managed: { get: async () => ({}) },
           onChanged: { addListener() {} } },
-        runtime: { sendMessage: async message => {
+        runtime: { onMessage: { addListener() {} }, sendMessage: async message => {
           messages.push(message);
           if (message.type === "typeon-check") return { revision: message.revision, suggestions: [] };
           if (mode === "unavailable") throw new Error("background unavailable");
@@ -1167,7 +1167,7 @@ test("the content script sends only masked text and discards a reply when policy
     chrome: {
       storage: { local: { get: async () => on }, managed: { get: async () => settings },
         onChanged: { addListener: callback => { policyChanged = callback; } } },
-      runtime: { sendMessage: message => {
+      runtime: { onMessage: { addListener() {} }, sendMessage: message => {
         if (message.type === "typeon-access") return true;
         sent(message);
         return new Promise(resolve => { resolveReply = resolve; });

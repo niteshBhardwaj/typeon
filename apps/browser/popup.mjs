@@ -27,8 +27,11 @@ export async function connectPopup(api, document, timeoutMs) {
       site.textContent = origin ?? "This page is unavailable for review.";
       const settings = await waitFor(readSettings(api));
       const permitted = origin && managedAllows(origin, settings.managed);
-      const enabled = allowed(origin, settings) &&
+      const authorized = allowed(origin, settings) &&
         await waitFor(api.permissions.contains({ origins: [hostPattern(origin)] }));
+      const enabled = authorized && origin === await waitFor(
+        api.tabs.sendMessage(tab.id, { type: "typeon-ready" }, { frameId: 0 })).catch(() => null);
+      const disconnected = authorized && !enabled;
       // The first popup may have closed during the browser prompt. A host
       // grant alone never opts a port into checking.
       granted = !enabled && permitted && settings.desktopExcluded === true &&
@@ -39,11 +42,13 @@ export async function connectPopup(api, document, timeoutMs) {
       enable.disabled = !permitted || !desktop.checked || enabled;
       const firefox = !!api.runtime?.getManifest().browser_specific_settings?.gecko;
       excluded = settings.excludedOrigins?.includes(origin) === true;
-      enable.textContent = firefox && granted && !excluded ? "Finish enabling this site" : "Enable this site";
+      enable.textContent = disconnected ? "Reconnect checker" :
+        firefox && granted && !excluded ? "Finish enabling this site" : "Enable this site";
       exclude.disabled = !origin || excluded;
       status.textContent = message || (!origin ? "Open a regular web page to enable checking." :
         !permitted ? "Checking is off on this site under your organization policy." :
         enabled ? "Checking is enabled on this site." :
+        disconnected ? "This site is enabled, but the checker is unavailable in this tab. Reconnect or reload the page." :
         excluded ? "This site is excluded." :
         firefox && granted ? "Browser access granted. Checking is off until you finish enabling this site." :
         firefox && desktop.checked ? "After allowing access, reopen TypeOn to confirm checking is on." :

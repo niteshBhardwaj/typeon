@@ -90,7 +90,7 @@ To test recovery after denial, use `node apps/qa/verify-extension.mjs --interact
 
 Build with `./apps/browser/build.ps1 -Offline`. In a Python environment with Selenium 4.55, set `FIREFOX_BINARY` and `GECKODRIVER` to the full paths of Firefox and Mozilla's geckodriver. Run `python apps/qa/verify-firefox.py`. Tested with Python 3.11, Firefox 162.0.1 and geckodriver 0.37.1.
 
-The check opens a temporary headless profile and installs the unmodified extension first. It then replaces it with an instrumented copy restricted to HTTP loopback. The copy uses the extension's activation and exclusion functions on a synthetic editor. The check exercises both Enter keys, native Undo, reload and exclusion. It does not exercise Firefox's toolbar permission dialog or change a regular profile.
+The check opens a temporary headless profile and installs the unmodified extension first. It then replaces it with an instrumented copy restricted to HTTP loopback. The temporary background page opens the packaged popup in a new frame for each visit. It uses the desktop checkbox, finishes activation with a preexisting grant, checks both Enter keys and native Undo, removes the dynamic registration and reconnects through the popup. Reload checks verify both recovery and exclusion. This does not exercise Firefox's toolbar permission dialog or change a regular profile.
 
 ## Full local JavaScript suite
 
