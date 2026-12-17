@@ -50,11 +50,7 @@ try {
     }
     $initialFocus = if ($OpenWith -eq 'Launcher') { 'ReviewFocusDocumentOccurrences' } else { 'ReviewFocusOccurrences' }
     if ($RequireSpokenConfirmation) {
-        if (@($events -eq 'ReviewSpokenConfirmation').Count -ne 1 -or
-            [array]::IndexOf($events, 'ReviewSpokenConfirmation') -le [array]::IndexOf($events, 'ReviewApplied')) {
-            throw 'Expected one screen reader confirmation after the edit.'
-        }
-        Write-Output 'The screen reader accepted one confirmation after the edit.'
+        & (Join-Path $PSScriptRoot 'Test-ReviewConfirmation.ps1') -Trace $trace -OpenWith $OpenWith
     }
     foreach ($expected in 'ReadAttempt',$initialFocus,'ReviewSuggestionSelected','ReviewFocusAlternatives',
         'ReviewAlternativesOpened','ReviewAlternativesClosed','ReviewEscape',

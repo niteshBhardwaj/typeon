@@ -15,6 +15,7 @@ internal sealed partial class FloatingLauncher : IDisposable
     private Settings settings;
     private Point? press;
     private int dragOffsetY;
+    private int dragStartHeight;
     private bool dragging;
     private Rectangle? editorBounds;
 
@@ -139,14 +140,19 @@ internal sealed partial class FloatingLauncher : IDisposable
             PlaceIcon();
     }
 
-    private void PlaceIcon(Screen? display = null, int? dragTop = null)
+    private void PlaceIcon(Screen? display = null, int? cursorY = null)
     {
         display ??= Screen.AllScreens.FirstOrDefault(screen => screen.DeviceName == settings.Position?.Display) ??
             (editorBounds is { } editor ? Screen.FromRectangle(editor) : Screen.PrimaryScreen ?? Screen.FromPoint(Point.Empty));
-        if (!display.Bounds.Contains(icon.Location))
+        bool crossing = !display.Bounds.Contains(icon.Location);
+        if (crossing)
             icon.Location = display.WorkingArea.Location;
-        var expandedSize = new Size(icon.ScaleDip(LauncherIcon.WidthDip), icon.ScaleDip(LauncherIcon.RevealedHeightDip));
-        icon.Bounds = FloatingPlacement.DockedIcon(display.WorkingArea, expandedSize, expandedSize, icon.ScaleDip(14),
+        int dpi = crossing ? FloatingSurface.DisplayDpi(display, icon.Handle) : icon.DeviceDpi;
+        int Scale(int dip) => (dip * dpi + 48) / 96;
+        var expandedSize = new Size(Scale(LauncherIcon.WidthDip), Scale(LauncherIcon.RevealedHeightDip));
+        int? dragTop = cursorY is int y ? FloatingPlacement.DragTop(y, dragOffsetY, dragStartHeight,
+            Math.Min(expandedSize.Height, display.WorkingArea.Height)) : null;
+        icon.Bounds = FloatingPlacement.DockedIcon(display.WorkingArea, expandedSize, expandedSize, Scale(14),
             settings.Position, dragTop);
     }
 
@@ -155,6 +161,7 @@ internal sealed partial class FloatingLauncher : IDisposable
         icon.SetRevealed(true, immediate: true);
         press = origin;
         dragOffsetY = icon.PointToClient(origin).Y;
+        dragStartHeight = icon.ClientSize.Height;
         dragging = false;
         icon.SetPressed(true);
     }
@@ -170,7 +177,7 @@ internal sealed partial class FloatingLauncher : IDisposable
         {
             dragging = true;
         }
-        PlaceIcon(Screen.FromPoint(cursor), cursor.Y - dragOffsetY);
+        PlaceIcon(Screen.FromPoint(cursor), cursor.Y);
     }
 
     private bool FinishPress()

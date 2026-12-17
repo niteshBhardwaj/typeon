@@ -59,6 +59,28 @@ public sealed class BadgeTests
     }
 
     [TestMethod]
+    public void DragKeepsTheGrabbedRowAcrossDisplayScalesAndReturnTrips()
+    {
+        int[] heights = [132, 165, 198, 231, 264, 330, 396];
+        foreach (int from in heights)
+        foreach (int to in heights)
+        foreach (int row in new[] { 0, from / 4, from / 2, from - 1 })
+        {
+            var work = new Rectangle(-1920, -1080, 1920, 1080);
+            const int cursor = -540;
+            int top = FloatingPlacement.DragTop(cursor, row, from, to);
+            var size = new Size(42, to);
+            var bounds = FloatingPlacement.DockedIcon(work, size, size, 14, null, top);
+            Assert.AreEqual(top, bounds.Top);
+            Assert.IsTrue(work.Contains(bounds) && cursor >= bounds.Top && cursor < bounds.Bottom);
+            Assert.AreEqual(row * (to - 1d) / (from - 1), cursor - bounds.Top, 0.501);
+            var saved = FloatingPlacement.Remember("target", work, bounds, 14);
+            Assert.AreEqual(bounds, FloatingPlacement.DockedIcon(work, size, size, 14, saved));
+            Assert.AreEqual(520 - row, FloatingPlacement.DragTop(520, row, from, from));
+        }
+    }
+
+    [TestMethod]
     public void LauncherFitsWhenMovingFromHighDpiToASmallerWorkArea()
     {
         var work = new Rectangle(-360, 44, 360, 420);

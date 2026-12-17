@@ -6,6 +6,15 @@ public sealed record FloatingPosition(string Display, double X, double Y);
 
 public static class FloatingPlacement
 {
+    // Keep the grabbed row under the pointer as the launcher changes height.
+    // Both endpoints are inclusive so the bottom row stays inside on a smaller display.
+    public static int DragTop(int cursorY, int grabbedRow, int originalHeight, int targetHeight)
+    {
+        int lastRow = Math.Max(1, originalHeight - 1);
+        double fraction = Math.Clamp(grabbedRow, 0, lastRow) / (double)lastRow;
+        return cursorY - (int)Math.Round(fraction * Math.Max(0, targetHeight - 1));
+    }
+
     public static Rectangle Icon(Rectangle work, Size size, int margin, FloatingPosition? position)
     {
         size = Fit(work, size);

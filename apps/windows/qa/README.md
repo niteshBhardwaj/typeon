@@ -235,6 +235,10 @@ pwsh -File ./apps/windows/qa/Test-ReviewKeyboard.ps1 -OpenWith Shortcut -OutputD
 
 The tests exercise the floating launcher and Ctrl+Shift+F7 separately. They navigate to the spelling suggestion and its alternatives, dismiss with Escape, reopen review, accept the grammar correction and use native Undo. The launcher check also samples the wording in both rows before and after moving the selection. Both must show text and change their selected style. The launcher refreshes the remaining suggestions after acceptance. The fixture dismisses that refreshed list before Undo. It checks the exact text in both fields and the focus trace. Spoken announcements need a separate screen reader check.
 
+With NVDA or JAWS running, add `-RequireSpokenConfirmation` to either keyboard command. The test requires exactly one confirmation after focus returns. For the launcher it must follow the refreshed issue list and precede Escape. The reported interval measures controller acceptance after focus. Audible wording and interruptions require listening separately.
+
+To recheck a saved trace on the same PC, run `./apps/windows/qa/Test-ReviewConfirmation.ps1 -Trace ./evidence/build/launcher-keys/focus.tsv -OpenWith Launcher`. For traces from another PC, supply its performance counter frequency in ticks per second with `-Frequency`.
+
 ## Idle resource checks
 
 Close other TypeOn instances and leave the synthetic editor focused and untouched for the full run. Each command uses an isolated profile and a new output directory. The default measurement window is five minutes after warm-up. Use `-Seconds` for a shorter smoke test.
