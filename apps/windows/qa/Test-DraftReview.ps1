@@ -353,6 +353,12 @@ try {
     Invoke-ReviewControl FirstUseSampleButton
     Find-ReviewControl CheckingStatus 'Checking the built-in draft only' | Out-Null
     Find-ReviewControl Result '2 suggestions' | Out-Null
+    if ($env:TYPEON_QA_SELF_CONTAINED -eq '1') {
+        $app.Refresh()
+        $checker = Join-Path (Split-Path -Parent $app.Path) 'writing_engine.dll'
+        if ($checker -notin $app.Modules.FileName) { throw 'The draft did not load the packaged Rust checker.' }
+        Write-Output 'Verified the packaged Rust checker in the live draft.'
+    }
     function Assert-VisibleInDesk([string]$key) {
         $control = Find-ReviewControl $key
         $bounds = $control.Current.BoundingRectangle

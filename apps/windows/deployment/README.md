@@ -64,6 +64,26 @@ To check the probe itself, run the following against a current SDK publish. It c
 ./apps/windows/deployment/Test-TypeOnNativeFailures.ps1 -PublishedPayload ./payload -OutputDirectory ./native-failure-test
 ```
 
+### Portable desktop checks
+
+Build a kit from a trusted x64 publish using PowerShell 7 on the build machine. Use a new output directory.
+
+```powershell
+./apps/windows/deployment/New-TypeOnSmokeKit.ps1 -PublishedPayload ./payload -OutputDirectory ./desktop-check
+```
+
+On a machine with Windows Sandbox, open `desktop-check/TypeOn.wsb` on the same host. The configuration uses an absolute path to the generated Kit folder. It maps only that folder read-only, disables networking and clipboard redirection and starts the checks in the guest. Record the console result before closing the guest. The guest has no writable host folder.
+
+For a clean machine or VM, copy the complete Kit folder to a local disk. Use an interactive Windows desktop with no TypeOn instance running and a policy permitting these trusted scripts. From that folder run the following with 64-bit Windows PowerShell 5.1.
+
+```powershell
+powershell.exe -NoProfile -File .\Test-TypeOnSmokeKit.ps1
+```
+
+Each probe gets a disposable profile, a Windows-only search path and no inherited .NET runtime overrides. The checks cover tray registration and reopening, loaded .NET, WinUI and Rust module locations, offline correction and Undo in both themes, and draft recovery in the light theme. A local run still has access to installed system components. Record the machine and application hash with the result. Use the separate deployment test for signed upgrade and rollback.
+
+### Local upgrade and rollback
+
 For an interactive local check of the published application, use a fresh, trusted, unsigned publish directory. The following command runs from the repository root in PowerShell 7. It inspects both the new payload and any previous payload supplied for recovery testing.
 
 ```powershell
