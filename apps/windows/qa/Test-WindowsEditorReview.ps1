@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Notepad', 'WordPad')][string]$Editor,
     [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$AppPath,
     [switch]$CheckDocumentActions,
     [switch]$CheckCopy
 )
@@ -12,10 +13,16 @@ $ErrorActionPreference = 'Stop'
 $wordpad = Join-Path $env:ProgramFiles 'Windows NT/Accessories/wordpad.exe'
 $rich = $Editor -eq 'WordPad'
 if ($rich -and !(Test-Path -LiteralPath $wordpad)) { throw 'WordPad is not installed.' }
-$instances = @(Get-Process WritingAssistant)
-if ($instances.Count -ne 1) { throw 'Run one TypeOn Release instance before the test.' }
-$assistant = $instances[0]
-$owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
+$instances = @(Get-Process WritingAssistant -ErrorAction SilentlyContinue)
+$assistant = $null
+if ($AppPath) {
+    if ($instances.Count) { throw 'Close TypeOn before running the isolated package test.' }
+    $AppPath = (Resolve-Path -LiteralPath $AppPath).Path
+    if ([IO.Path]::GetFileName($AppPath) -ne 'WritingAssistant.exe') { throw 'Expected WritingAssistant.exe.' }
+} else {
+    if ($instances.Count -ne 1) { throw 'Run one TypeOn Release instance before the test.' }
+    $assistant = $instances[0]
+}
 $folder = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
 $name = 'TypeOn-' + [guid]::NewGuid().ToString('N')
 $lead = 'Test heading.'
@@ -218,6 +225,30 @@ try {
                 $focused.Current.NativeWindowHandle -eq $field.Current.NativeWindowHandle
         } | Out-Null
     }
+    if ($AppPath) {
+        # Keep the checker off until the exact scratch document owns focus.
+        $excluded = @((Get-Process).ProcessName | Where-Object { $_ -ne $Editor } | Sort-Object -Unique)
+        $excluded | ConvertTo-Json | Set-Content -LiteralPath "$folder/exclusions.json" -Encoding UTF8
+        $options = @(('"--preferences-dir=' + $folder + '\profile"'), ('"--exclusions-file=' + $folder + '\exclusions.json"'),
+            ('"--focus-trace=' + $folder + '\focus.tsv"'))
+        Assert-EditorDraft $line
+        if ($rich -and $fixture.MainWindowHandle -ne [InlineProbe]::GetForegroundWindow()) {
+            $root.SetFocus()
+            [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
+        }
+        Wait-InlineResult 'sample focus before package startup' {
+            $fixture.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow() -and $field.Current.HasKeyboardFocus
+        } | Out-Null
+        $assistant = Start-Process -FilePath $AppPath -ArgumentList $options -WindowStyle Hidden -PassThru
+        $startup = [Diagnostics.Stopwatch]::StartNew()
+        while (!(Test-Path -LiteralPath "$folder/focus.tsv") -or
+               !(Select-String -LiteralPath "$folder/focus.tsv" -SimpleMatch 'FloatingLauncherShown' -Quiet)) {
+            if ($assistant.HasExited -or $startup.Elapsed.TotalSeconds -gt 30) { throw 'Package launcher failed to start.' }
+            Start-Sleep -Milliseconds 100
+        }
+        Assert-EditorDraft $line
+    }
+    $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
     [InlineProbe]::Select($fixture.Id, $handle, $start+2, $start+2)
     Wait-EditorCount 3 | Out-Null
     $cases = [ordered]@{ was = 'were'; teh = 'the'; 'in order to' = 'to' }
@@ -348,6 +379,10 @@ try {
     throw
 } finally {
     try {
+        if ($AppPath -and $assistant -and !$assistant.HasExited) {
+            $assistant.Kill()
+            $assistant.WaitForExit()
+        }
         if ($rich) { Close-WordPadSample } else { Close-NotepadSample }
     }
     finally {

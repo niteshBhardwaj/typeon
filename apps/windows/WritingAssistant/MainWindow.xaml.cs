@@ -300,6 +300,7 @@ public sealed partial class MainWindow : Window
 
     private void ConfigureFocus()
     {
+        Interlocked.Increment(ref chatCapture);
         Interlocked.Increment(ref rewriteCapture);
         CloseRewriteIfRestricted();
         chatWindow?.RecheckContext();
@@ -643,8 +644,8 @@ public sealed partial class MainWindow : Window
         }) : null;
         Action? chat = profiles?.Active is not null && AllowsFeature(ManagedFeature.Ai) ? () => queue.TryEnqueue(() =>
         {
-            if (rewriteAccount == accountGeneration && NativeEditHost.WaitForEditorFocus(item.Snapshot))
-                OpenChat(item.Snapshot, target);
+            if (rewriteAccount == accountGeneration)
+                OpenChat(item.Snapshot, target, restoreFocus: true);
         }) : null;
         reviewedParagraph = item.Snapshot;
         reviewedLauncherPopup = launcherPopup;

@@ -206,6 +206,7 @@ public sealed partial class MainWindow
     {
         if (activeLauncherPopup != popup)
             return;
+        Interlocked.Increment(ref chatCapture);
         RestoreLauncherWorkspace();
         activeLauncherPopup = null;
         launcherDraftSource = null;

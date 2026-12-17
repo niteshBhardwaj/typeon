@@ -847,6 +847,42 @@ public sealed class FocusMonitor : IDisposable
         CancellationToken cancellation) => CaptureSelectionAsync(snapshot.Revision, permitted, cancellation,
             () => RewriteSelection.CaptureWritingSelection(snapshot));
 
+    public Task<RewriteSelection?> CaptureChatAsync(FocusedParagraph snapshot, Func<bool> permitted,
+        out long requestRevision)
+    {
+        return CaptureChatAsync(snapshot.Revision, permitted,
+            () => RewriteSelection.CaptureWritingSelection(snapshot),
+            allowCopy => RewriteSelection.Capture(snapshot, allowCopyOnly: allowCopy), out requestRevision);
+    }
+
+    internal Task<RewriteSelection?> CaptureChatAsync(long value, Func<bool> permitted,
+        Func<RewriteSelection?> selection, Func<bool, RewriteSelection?> passage, out long requestRevision)
+    {
+        // Bind the request before queueing so an edit while the worker is
+        // waiting cannot be mistaken for focus returning from a review card.
+        lock (gate)
+        {
+            requestRevision = revision;
+            if (stopped || !policy.Enabled) return Task.FromResult<RewriteSelection?>(null);
+        }
+        long before = requestRevision;
+        return Task.Run(() =>
+        {
+            try
+            {
+                bool Valid() => permitted() && IsCurrent(before);
+                if (!Valid()) return null;
+                // Only the native route revalidates the exact text when focus
+                // returned from a review card with a newer revision.
+                bool current = before == value;
+                var result = current ? selection() : null;
+                if (result is null && Valid()) result = passage(current);
+                return Valid() ? result : null;
+            }
+            catch (Exception error) when (IsProviderFailure(error)) { return null; }
+        });
+    }
+
     public async Task<RewriteSelection?> CaptureRewriteAsync(FocusedParagraph snapshot, bool improve,
         bool allowMultiline, Func<bool> permitted)
     {

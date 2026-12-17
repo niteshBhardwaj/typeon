@@ -39,6 +39,7 @@ public sealed partial class MainWindow
 
     private void DisplayLauncherPage(LauncherDestination destination, Grid host)
     {
+        Interlocked.Increment(ref chatCapture);
         HideHostedTool();
         bool draftReviewPage = destination == LauncherDestination.Suggestions;
         if (draftReviewPage && (activeLauncherPopup?.WritingDesk != true || launcherReview?.HasOpenReview == true))

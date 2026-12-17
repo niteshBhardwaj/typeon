@@ -173,6 +173,8 @@ powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-WindowsEdit
 powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-WindowsEditorReview.ps1 -Editor WordPad -OutputDirectory ./evidence/build/wordpad-review
 ```
 
+To test a packaged build, close TypeOn first and add `-AppPath "path/to/WritingAssistant.exe"` to either command. The probe starts the package with fresh preferences after validating the sample and stops its own process before closing the sample. It excludes other running application names at startup. Keep the sample tab selected throughout the run because the exclusions apply to apps and cannot isolate individual tabs. Use `-CheckDocumentActions` with Notepad to include dismissal recovery, Go to text, Accept all and Undo.
+
 Each run creates a uniquely named three-paragraph sample and checks three hover replacements, Improve, Proofread and Shorten on a selected sentence, and Improve writing on the middle paragraph. The test waits 650 ms before each selection and verifies the selected range before opening the toolbar. It also accepts one correction through the launcher, runs Improve writing on the refreshed text and reverses the two edits independently. It checks the complete text, editor focus, launcher count and native Undo. WordPad also checks font, size, emphasis, color and the copy-only fallback for a word containing two styles. The script uses no clipboard. It targets the restored sample tab or WordPad document for cleanup. A failed check can leave the sample open.
 
 ## Desktop Word handoff

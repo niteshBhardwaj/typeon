@@ -213,6 +213,46 @@ public sealed class FocusMonitorTests
     }
 
     [TestMethod]
+    public async Task ChatCapturePrefersSelectionAndLimitsFallbackAfterFocusRestoration()
+    {
+        var observations = Channel.CreateUnbounded<FocusObservation>();
+        using var monitor = Open(new Source(new Field(200, "draft", "First draft."), "editor", 201), observations);
+        monitor.Configure(true, []);
+        var initial = await Expect(observations, FocusState.Captured);
+        var choice = new RewriteSelection(initial.Paragraph!, 0, 5, true, true);
+        var revision = initial.Revision;
+        Assert.AreSame(choice, await monitor.CaptureChatAsync(revision, () => true, () => choice,
+            _ => throw new AssertFailedException("Selection was replaced by a paragraph."), out _));
+        Assert.AreSame(choice, await monitor.CaptureChatAsync(revision, () => true, () => null,
+            copy => copy ? choice : null, out long offered));
+        monitor.Invalidate();
+        Assert.IsFalse(monitor.IsCurrent(offered));
+        Assert.AreSame(choice, await monitor.CaptureChatAsync(revision, () => true,
+            () => throw new AssertFailedException("Stale selection read."), copy => copy ? null : choice, out _));
+        Assert.IsNull(await monitor.CaptureChatAsync(revision, () => true, () => null,
+            _ => { monitor.Invalidate(); return choice; }, out _));
+    }
+
+    [TestMethod]
+    public async Task ChatCaptureDropsRevokedTextAndSkipsFallbackAfterAnEdit()
+    {
+        var observations = Channel.CreateUnbounded<FocusObservation>();
+        using var monitor = Open(new Source(new Field(200, "draft", "First draft."), "editor", 201), observations);
+        monitor.Configure(true, []);
+        var initial = await Expect(observations, FocusState.Captured);
+        bool allowed = true;
+        RewriteSelection? Unexpected(bool _) => throw new AssertFailedException("Unexpected fallback.");
+        Assert.IsNull(await monitor.CaptureChatAsync(initial.Revision, () => allowed,
+            () => { allowed = false; return new(initial.Paragraph!, 0, 5, true, true); }, Unexpected, out _));
+        Assert.IsNull(await monitor.CaptureChatAsync(initial.Revision, () => true,
+            () => throw new InvalidOperationException("Editor closed"), Unexpected, out _));
+        Assert.IsNull(await monitor.CaptureChatAsync(initial.Revision, () => true,
+            () => { monitor.Invalidate(); return null; }, Unexpected, out _));
+        monitor.Configure(false, []);
+        Assert.IsNull(await monitor.CaptureChatAsync(initial.Revision, () => true, () => null, Unexpected, out _));
+    }
+
+    [TestMethod]
     public async Task SelectionAndTextBurstRevokesOldResultsBeforeCapturingOnlyTheLatestDraft()
     {
         var draft = new Field(200, "draft", "First draft.");

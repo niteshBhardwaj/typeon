@@ -23,8 +23,16 @@ internal static class NativeEditFixture
             {
                 form.Activate();
                 field.Focus();
+                var fixture = new HostWindow(form.Handle, Environment.ProcessId);
+                if (!NativeEditHost.IsEditorActive(fixture, field.Handle))
+                {
+                    await Task.Run(() => WindowsFocusSource.CreateAutomation().ElementFromHandle(fixture.Handle).SetFocus());
+                    form.Activate();
+                    field.Focus();
+                }
                 await CheckTextRanges(form, field);
                 CheckMixedCorrections(form, field);
+                await CheckChatCapture(form, field);
                 Check(form, field);
                 field.PasswordChar = '\0';
                 string prefix = string.Concat(Enumerable.Repeat("😀 First paragraph.\r\n", 300));
@@ -111,6 +119,40 @@ internal static class NativeEditFixture
             Require(field.Text == message, $"Undo did not restore {original}.");
         }
         field.Text = Draft;
+    }
+
+    // Drive revisions explicitly while reading the real EDIT control. Do not
+    // subscribe to other windows or require a Chat account for this check.
+    private sealed class FixtureFocus : IFocusSource
+    {
+        public HostWindow? Foreground => null;
+        public IFocusField? FocusedField => null;
+        public string? GetExecutableName(int processId) => null;
+        public void Watch(IFocusField? field, FieldIdentity? identity) { }
+        public void Dispose() { }
+    }
+
+    private static async Task CheckChatCapture(Form form, TextBox field)
+    {
+        using var monitor = new FocusMonitor((Action _) => new FixtureFocus(), Environment.ProcessId, _ => { });
+        monitor.Configure(true, []);
+        var snapshot = new FocusedParagraph(new(new(form.Handle, Environment.ProcessId), "chat"), 1, Draft, field.Handle);
+        int start = Draft.LastIndexOf("was", StringComparison.Ordinal);
+        field.Select(start, 3);
+        var selected = await monitor.CaptureChatAsync(snapshot, () => true, out long revision);
+        Require(selected is { IsSelection: true, Passage: "was" } && selected.Start == start &&
+            monitor.IsCurrent(revision), "Chat did not capture the second selected occurrence.");
+        monitor.Invalidate();
+        Require(!monitor.IsCurrent(revision), "Chat retained a stale selection.");
+        field.Select(start, 0);
+        var paragraph = await monitor.CaptureChatAsync(snapshot, () => true, out _);
+        Require(paragraph is { IsSelection: false, Passage: Draft } && field.Text == Draft &&
+            field.SelectionStart == start && field.SelectionLength == 0, "Chat changed the draft or missed the paragraph.");
+        field.Text = Draft + " Updated.";
+        Require(await monitor.CaptureChatAsync(snapshot, () => true, out _) is null,
+            "Chat offered stale text after the document changed.");
+        field.Text = Draft;
+        Console.WriteLine("Passed native Chat selection, paragraph, caret preservation and stale draft rejection.");
     }
 
     private static void Check(Form form, TextBox field)

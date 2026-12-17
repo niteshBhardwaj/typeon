@@ -11,12 +11,14 @@ namespace WritingAssistant;
 public sealed partial class MainWindow
 {
     private ChatWindow? chatWindow;
+    private int chatCapture;
     private FocusedTarget? chatSource;
 
     private void OpenChatButton(object sender, RoutedEventArgs args) => OpenChat();
 
     private void CloseChat()
     {
+        Interlocked.Increment(ref chatCapture);
         if (chatWindow is not { } window)
             return;
         bool wasVisible = ChatPageHost.Visibility == Visibility.Visible;
@@ -54,8 +56,16 @@ public sealed partial class MainWindow
             OpenChat();
     }
 
-    private void OpenChat(FocusedParagraph? snapshot = null, FocusedTarget? target = null)
+    private void OpenChat(FocusedParagraph? snapshot = null, FocusedTarget? target = null, bool restoreFocus = false) =>
+        _ = OpenChatAsync(snapshot, target, restoreFocus);
+
+    private async Task OpenChatAsync(FocusedParagraph? snapshot, FocusedTarget? target, bool restoreFocus)
     {
+        int request = Interlocked.Increment(ref chatCapture);
+        int generation = accountGeneration;
+        var lifetime = contentRevoked.Token;
+        bool Current() => request == Volatile.Read(ref chatCapture) && !lifetime.IsCancellationRequested &&
+            generation == Volatile.Read(ref accountGeneration) && AllowsFeature(ManagedFeature.Ai);
         if (!AllowsFeature(ManagedFeature.Ai))
         {
             if (navigatingLauncher)
@@ -64,6 +74,9 @@ public sealed partial class MainWindow
                 GuidedWritingStatus.Text = "Your current work policy does not allow AI chat.";
             return;
         }
+        if (restoreFocus && (snapshot is null || !await Task.Run(() => Current() && NativeEditHost.WaitForEditorFocus(snapshot)) ||
+            !Current() || quitting))
+            return;
         if (chatWindow is not { } window)
         {
             chatSource = null;
@@ -86,12 +99,12 @@ public sealed partial class MainWindow
             CanInspectTarget(active))
         {
             // A deliberate shortcut or review-card action selects a source. Normal focus events never change it.
-            RewriteSelection? selection = null;
-            focusMonitor.UseCurrentRevision(snapshot.Revision, () =>
-                selection = RewriteSelection.CaptureWritingSelection(snapshot) ??
-                    RewriteSelection.Capture(snapshot, allowCopyOnly: true));
-            selection ??= RewriteSelection.Capture(snapshot, allowCopyOnly: false);
-            if (selection is { } captured)
+            var selection = await focusMonitor.CaptureChatAsync(snapshot, () => Current() && ManagedTargetAllowed(active),
+                out long requestRevision);
+            if (!Current() || quitting || chatWindow != window || !focusMonitor.IsCurrent(requestRevision) || !CanInspectTarget(active) ||
+                !NativeEditHost.IsActive(snapshot))
+                return;
+            if (selection is { } captured && window.CanOffer)
             {
                 var title = new StringBuilder(241);
                 GetWindowText(active.Field.Window.Handle, title, title.Capacity);
