@@ -229,6 +229,13 @@ def verify_exclusion_after_reload(browser):
 
 def run(browser, folder, site):
     browser.get(site)
+    if folder is None:
+        # Keep the disposable toolbar test on the primary display even if
+        # Windows last placed a browser on another monitor.
+        browser.set_window_rect(x=20, y=20, width=960, height=680)
+        browser.maximize_window()
+        browser.switch_to.window(browser.current_window_handle)
+        print("Firefox toolbar test window", browser.get_window_rect(), flush=True)
     original = browser.install_web_extension(str(BUNDLE), permanent=False)
     browser.find_element("id", "test").click()
     browser.refresh()
