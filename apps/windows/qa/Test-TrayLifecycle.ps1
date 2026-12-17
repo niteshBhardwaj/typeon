@@ -1,4 +1,6 @@
-param([Parameter(Mandatory)][string]$AppPath, [switch]$CheckOutage)
+param([Parameter(Mandatory)][string]$AppPath, [switch]$CheckOutage,
+    [ValidateRange(1,500)][int]$Cycles = 1, [string]$ResourceLog,
+    [ValidateRange(0,3600)][int]$IdleSeconds = 0)
 
 # Address only the disposable profile. Never broadcast or send global input.
 $ErrorActionPreference = 'Stop'
@@ -85,6 +87,30 @@ try {
         $attemptPath = Join-Path (Split-Path -Parent $exe) 'tray-attempts.txt'
         $previous = if (Test-Path -LiteralPath $attemptPath) { @(Get-Content -LiteralPath $attemptPath).Count } else { 0 }
     }
+    # Hold the primary's handles before it publishes its PID or registers a wait.
+    # A repeat launch must leave a pending signal even in this startup gap.
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try {
+        $normalized = [IO.Path]::GetFullPath("$folder\profile").ToUpperInvariant()
+        $identity = [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($normalized))).Replace('-', '')
+    } finally { $hash.Dispose() }
+    $signal = $lock = $null
+    try {
+        $signal = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, "Local\TypeOn.Reopen.$identity")
+        $lock = [Threading.Mutex]::new($false, "Local\TypeOn.Desktop.$identity")
+        $earlyOptions = $options.Clone()
+        $earlyOptions[2] = '"--preferences-dir=' + $folder + '\.\PROFILE/"'
+        $repeat = Start-Process -FilePath $exe -ArgumentList $earlyOptions -WindowStyle Hidden -PassThru
+        if (!$repeat.WaitForExit(10000) -or $repeat.ExitCode -ne 0 -or !$signal.WaitOne(0)) {
+            throw 'The repeat launch did not leave a signal during startup.'
+        }
+        $repeat.Dispose()
+        $repeat = $null
+        Write-Output 'Passed early reopen with an equivalent profile path and no foreground mapping.'
+    } finally {
+        if ($lock) { $lock.Dispose() }
+        if ($signal) { $signal.Dispose() }
+    }
     $app = Start-Process -FilePath $exe -ArgumentList $options -WindowStyle Hidden -PassThru
     if ($CheckOutage) {
         Wait-TrayCondition 'launcher during registration failure' {
@@ -131,18 +157,66 @@ try {
         [TypeOnTrayProbe]::Post($app.Id, $main, $created, 0, 0)
         Wait-TrayCondition "registration after taskbar message $attempt" { (Get-EventCount TrayRegistered) -gt $before }
     }
-    [TypeOnTrayProbe]::Post($app.Id, $main, 0x10, 0, 0) # WM_CLOSE
-    Wait-TrayCondition 'close to tray' { (Get-EventCount DesktopHidden) -ge 1 }
-    $repeat = Start-Process -FilePath $exe -ArgumentList $options -WindowStyle Hidden -PassThru
-    if (!$repeat.WaitForExit(10000) -or $repeat.ExitCode -ne 0) { throw 'Repeat launch failed.' }
-    Wait-TrayCondition 'the original profile reopening' {
-        (Get-EventCount DesktopReopened) -ge 1 -and
-            [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Floating Popup', $true) -ne [IntPtr]::Zero
+    $samples = for ($cycle = 1; $cycle -le $Cycles; $cycle++) {
+        $hidden = Get-EventCount DesktopHidden
+        $opened = Get-EventCount DesktopReopened
+        # The initial tray owner and the subsequently opened writing desk
+        # are separate windows. Close the visible desk on later iterations.
+        $desk = [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Floating Popup', $true)
+        if ($cycle -gt 1 -and $desk -eq [IntPtr]::Zero) { throw "Missing desk before cycle $cycle." }
+        $closing = if ($desk -eq [IntPtr]::Zero) { $main } else { $desk }
+        [TypeOnTrayProbe]::Post($app.Id, $closing, 0x10, 0, 0) # WM_CLOSE
+        Wait-TrayCondition "close to tray $cycle" {
+            ($closing -ne $main -or (Get-EventCount DesktopHidden) -gt $hidden) -and
+                [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Floating Popup', $true) -eq [IntPtr]::Zero
+        }
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        $repeat = Start-Process -FilePath $exe -ArgumentList $options -WindowStyle Hidden -PassThru
+        if (!$repeat.WaitForExit(10000) -or $repeat.ExitCode -ne 0) { throw "Repeat launch $cycle failed." }
+        $repeat.Dispose()
+        $repeat = $null
+        Wait-TrayCondition "the original profile reopening $cycle" {
+            (Get-EventCount DesktopReopened) -gt $opened -and
+                [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Floating Popup', $true) -ne [IntPtr]::Zero
+        }
+        $timer.Stop()
+        Start-Sleep -Milliseconds 1000 # Let the entrance animation and focus settle.
+        $app.Refresh()
+        [pscustomobject]@{
+            Cycle = $cycle
+            ReopenMs = $timer.ElapsedMilliseconds
+            Handles = $app.HandleCount
+            Threads = $app.Threads.Count
+            PrivateBytes = $app.PrivateMemorySize64
+            WorkingSet = $app.WorkingSet64
+        }
     }
+    if ($ResourceLog) { $samples | Export-Csv -LiteralPath $ResourceLog -NoTypeInformation -NoClobber }
     Write-Output 'Passed initial registration, repeated taskbar messages, close to tray and same-profile reopening.'
 
+    if ($IdleSeconds) {
+        $desk = [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Floating Popup', $true)
+        [TypeOnTrayProbe]::Post($app.Id, $desk, 0x10, 0, 0)
+        Wait-TrayCondition 'desk hidden for idle measurement' {
+            [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Floating Popup', $true) -eq [IntPtr]::Zero
+        }
+        Start-Sleep -Seconds 2
+        $app.Refresh()
+        $cpu = $app.TotalProcessorTime
+        $privateStart = $app.PrivateMemorySize64
+        $idle = [Diagnostics.Stopwatch]::StartNew()
+        for ($remaining = $IdleSeconds; $remaining -gt 0; $remaining -= 30) {
+            Start-Sleep -Seconds ([Math]::Min($remaining, 30))
+            $app.Refresh()
+            if ($app.HasExited -or [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Floating Popup', $true) -ne [IntPtr]::Zero) {
+                throw 'The app did not stay in the tray.'
+            }
+            $cpuMs = ($app.TotalProcessorTime - $cpu).TotalMilliseconds
+            Write-Output "Tray idle elapsedMs=$($idle.ElapsedMilliseconds) cpuMs=$cpuMs privateStart=$privateStart privateEnd=$($app.PrivateMemorySize64) handles=$($app.HandleCount) threads=$($app.Threads.Count)"
+        }
+    }
+
     # Simulate the v4 context-menu callback on the test window, then use only its verified native menu.
-    Start-Sleep -Milliseconds 1000 # Allow the opening panel to finish taking focus.
     [TypeOnTrayProbe]::Post($app.Id, $main, 0x8001, 0x00640064, 0x0001007b)
     Wait-TrayCondition 'the tray menu with Quit' {
         [TypeOnTrayProbe]::Find($app.Id, '#32768', $true) -ne [IntPtr]::Zero

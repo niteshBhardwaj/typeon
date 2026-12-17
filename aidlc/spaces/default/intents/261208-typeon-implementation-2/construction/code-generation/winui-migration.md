@@ -2,7 +2,19 @@
 
 14 December 2026. Inventory taken before UI changes, starting from fe66247. See [the redesign log](redesign.md) for earlier evidence. This is the work queue. A check here means implementation and the stated local checks are complete. Host and release checks stay separate.
 
-## Outstanding work at intake
+## Remaining verification as of 17 December
+
+The dated entries below preserve prior results. Use this list for follow-up.
+
+1. Capture live Firefox checker activation, replacement, Undo and exclusion with the original extension. The toolbar showed enabled, but the automated check timed out. Chrome and Edge passed denial, retry, correction, Undo and revocation.
+2. Google blocked the bound Docs script. Hosted Docs needs an approved test environment. Word Online needs separate authorization. Desktop Word passed repeated selection, formatting, tracking, Undo, locked controls and fields. Annotation ownership, newer protection APIs and managed sensitivity policies still need compatible environments.
+3. Verify connected services with authorized accounts, including authentication, remote AI, sync, sharing, policies, connectors, mail and reports. Keep automatic checking local.
+4. Finish secondary dialog accessibility, JAWS, mixed-DPI monitor transitions and additional editor versions. NVDA launcher and shortcut confirmations passed.
+5. Extend desktop testing to long normal-profile sessions, slow providers and storage, different machines and refresh rates and an actual Explorer restart. The tray measurements below use a disposable draft-only profile.
+6. Evaluate multilingual corrections and clarity with independent human judgments. JFLEG covers English corrections. Language identification and unchanged-text controls do not measure correction quality.
+7. Check installation, offline startup, update and rollback on a clean PC. Machine-wide deployment and public signing remain open.
+
+## Outstanding work at intake (historical)
 
 - [ ] Exercise the rebuilt Office.js pane in a hosted Word desktop and web session. Check selection tracking, repeated text, formatting, Track Changes, protected ranges, annotation ownership, native Undo grouping and managed sensitivity events. Installed Word has passed desktop delegation only.
 - [ ] Exercise live hosted Google Docs and the installed browser extensions, including selection, replacement, permission changes, Undo and disabled domains. Local synthetic hosts have passed.
@@ -385,3 +397,10 @@
 - Added the isolated GuidedLarge fixture and checks for field names, focus bounds and visible status messages. Standard and enlarged tests passed for both tools in Light and Dark with the offline service substitute. Covered cancellation, late replies, retry, read-only response, stale output invalidation, access loss and return focus. No clipboard write, hosted account or system text-size change was required. This does not establish screen-reader speech or real service behavior.
 - Built 6131ad2 offline with zero warnings or errors and all 359 Windows tests passing. The self-contained x64 package loaded its own runtime, reopened from the tray and quit cleanly. The Light run verified saved workspace recovery, repeat launch with unsaved text, profile isolation and saving the exact draft at exit. Evidence and the local package are under `evidence/build/qa-261217`.
 - Light and Dark navigation passed at 731 and 1,350 pixels, including keyboard focus, search, snippets, workspace actions, Undo, live checking, bulk accept and theme changes. The Dark run also covered cancelling Quit and confirmed discard on the disposable profile.
+
+### Repeat launch and tray measurements on 17 December
+
+- fd34e8a creates the profile event and mutex before WinUI starts. Repeat launches keep the existing foreground checks and signal the first instance without creating another XAML application. The offline Release build had zero warnings or errors. All 359 Windows tests passed.
+- Light Release and Dark self-contained x64 runs passed navigation at 731 and 1,350 pixels, workspace recovery, focus, missing foreground mapping fallback, separate profiles, reopening with unsaved text and saving the exact draft at exit. The tray test also verified an equivalent profile path leaves a pending signal before the owner publishes its PID or registers its wait. Three additional cycles and native Quit passed with this check.
+- Compared 25 self-contained launches per build on this PC. The 6131ad2 baseline averaged 1,092 ms with median 1,082 ms. The revised build averaged 361.56 ms with median 344 ms. This includes repeat process exit and polling for the existing visible desk and reopen event. Cold startup and first frame were not measured. Revised handles went from 1,082 to 1,092 and private bytes from 55,271,424 to 57,421,824 across cycles.
+- The first minute hidden after 25 cycles added 2,412,544 private bytes. A separate 180.123-second hidden run after one cycle used 140.625 ms of CPU time. Private bytes went from 55,296,000 to 54,099,968. Neither draft-only run establishes long-term memory stability with global checking. Simulated taskbar messages and clean Quit passed. Evidence in `evidence/build/qa-261217` includes reopen25.csv, reopen-fast25.csv, tray-fast.log, tray-idle.log, tray-early.log, navigation-dev.log and navigation-fast.log.

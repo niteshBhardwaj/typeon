@@ -1,5 +1,17 @@
 # Windows review and timing checks
 
+For repeated tray testing, append `-Cycles 25 -ResourceLog ./reopen.csv` to the
+`Test-TrayLifecycle.ps1` command below. Choose a new CSV path for each run.
+Each sample times the repeat process launch through its exit and detection of
+the original process's visible writing desk and reopen event. This includes
+polling overhead. It does not measure cold startup or time to first frame.
+After one second the test samples the original process's handles, threads,
+private bytes and working set. Taskbar messages simulate registration recovery
+without restarting Explorer.
+Add `-IdleSeconds 60` to hide the desk after the final cycle and print process
+CPU time, private bytes, handles and threads every 30 seconds for a minute.
+This isolated draft-only profile excludes global editor monitoring.
+
 ## Local review checks
 
 After a Release x64 build, run the following in PowerShell from the repository root. Use a terminal with the Windows .NET 10 SDK and Desktop runtime available. The native check runs in the foreground and exits on its own. Keep the test window focused during each run.
