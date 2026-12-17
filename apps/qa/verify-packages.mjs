@@ -77,6 +77,10 @@ for (const browser of ["chromium", "firefox"]) {
   const manifest = JSON.parse(text(source + "manifest.json"));
   if (browser === "firefox") {
     delete manifest.storage;
+    manifest.action.default_area = "navbar";
+    manifest.action.default_icon = "typeon.svg";
+    manifest.icons = { 48: "typeon.svg", 96: "typeon.svg" };
+    copied(dir, source, ["typeon.svg"]);
     manifest.commands = { _execute_action: { suggested_key: { default: "Alt+Shift+Y" } } };
     manifest.background = { scripts: [manifest.background.service_worker], type: "module" };
     manifest.browser_specific_settings = { gecko: { id: "companion@typeon.local",

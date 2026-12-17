@@ -421,3 +421,9 @@ The dated entries below preserve prior results. Use this list for follow-up.
 - The next toolbar attempt timed out without a highlight after the tester had difficulty finding TypeOn Companion. Permission state remains unknown. See `evidence/build/qa-261217/firefox-live-165955.log`.
 - Added Alt+Shift+Y for the Firefox extension action so the popup is reachable without finding a toolbar icon. The action opens site preferences and does not opt a site into checking. Chromium is unchanged.
 - The offline package checks passed, including 313 examples per language mode. Firefox 162 loaded the original extension. The disposable loopback copy confirmed command registration via commands.getAll and passed popup, grammar, spelling, clarity, Undo, reconnection and exclusion checks. See `evidence/build/qa-261217/firefox-hotkey.log`. Physical shortcut activation and the native permission prompt remain unverified.
+
+### Firefox toolbar visibility on 17 December
+
+- The tester pressed Alt+Shift+Y with no visible result. The live run timed out without a checker. The shortcut was registered, but the cause of the missing popup is unknown.
+- The Firefox build now requests navbar placement for fresh profiles and supplies a blue T icon for the action and extension list. Existing user choices and policy can still affect placement. The local fixture distinguishes a missing button from a popup that did not open and groups test-ending controls under a disclosure.
+- Offline package checks passed. Firefox 162 loaded the unmodified build. The isolated loopback copy confirmed the navbar manifest, decoded the SVG and passed popup, correction, Undo, reconnection and exclusion tests. See `evidence/build/qa-261217/firefox-navbar.log`. Visible placement and the permission prompt still need a live check.

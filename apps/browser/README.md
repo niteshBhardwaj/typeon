@@ -6,7 +6,8 @@ process and is neither saved nor sent to an online checker.
 
 ## Review from the keyboard
 
-In Firefox, press **Alt+Shift+Y** to open TypeOn Companion for the current tab.
+On new Firefox profiles, look for the blue **T** button beside the address bar.
+You can also try **Alt+Shift+Y** to open TypeOn Companion for the current tab.
 This opens site preferences. You still choose whether to enable checking.
 If another extension uses the shortcut, use **Extensions → TypeOn Companion**.
 

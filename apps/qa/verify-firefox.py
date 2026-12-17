@@ -103,6 +103,13 @@ def test_copy(folder, site):
     } finally { frame.remove(); }
   }
   try {
+    const action = browser.runtime.getManifest().action;
+    if (action.default_area !== "navbar" || action.default_icon !== browser.runtime.getURL("typeon.svg"))
+      throw Error("Unexpected Firefox toolbar action");
+    const icon = new Image();
+    icon.src = action.default_icon;
+    await icon.decode();
+    if (!icon.naturalWidth) throw Error("Invalid TypeOn toolbar icon");
     const commands = await browser.commands.getAll();
     if (!commands.some(command => command.name === "_execute_action" && command.shortcut === "Alt+Shift+Y"))
       throw Error("Missing Firefox popup shortcut: " + JSON.stringify(commands));
@@ -140,7 +147,8 @@ def confirm_toolbar(browser, enable, *, fixture=False):
     )
     verify = ("Reopen TypeOn if needed. Choose 'Finish enabling this site' or 'Reconnect checker' if offered."
               if enable else "Check that the popup says 'This site is excluded'.")
-    message = (f"Press Alt+Shift+Y to open TypeOn Companion (or use the Extensions menu). {instructions}Choose {action}. "
+    message = (f"Click the blue T beside the Firefox address bar to open TypeOn Companion. "
+               f"If hidden, use Extensions > TypeOn Companion. {instructions}Choose {action}. "
                f"{verify} Close the popup and click the sample sentence. The test continues automatically.")
     if not fixture:
         print(message, flush=True)
@@ -151,11 +159,17 @@ def confirm_toolbar(browser, enable, *, fixture=False):
         const prompt = document.createElement("p");
         prompt.textContent = arguments[1];
         section.append(prompt);
-        for (const label of ["Permission declined or unavailable", "Popup reported an error"]) {
+        const help = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "Report a problem and end the test";
+        help.append(summary);
+        section.append(help);
+        for (const label of ["Toolbar button missing", "Popup did not open",
+                             "Permission declined or unavailable", "Popup reported an error"]) {
             const button = document.createElement("button");
             button.textContent = label;
             button.onclick = () => { section.dataset.answer = label; };
-            section.append(button);
+            help.append(button);
         }
         const status = document.createElement("p");
         status.setAttribute("role", "status");
@@ -255,7 +269,7 @@ def run(browser, folder, site):
         result = wait.until(lambda d: d.title if d.title != "TypeOn local test" else False)
         if result != "enabled":
             raise RuntimeError(result)
-        print("PASS Firefox registered Alt+Shift+Y for the popup")
+        print("PASS Firefox accepted the navbar action, decoded the toolbar icon and registered Alt+Shift+Y")
         print("PASS Packaged popup desktop checkbox and activation with existing loopback grant")
         confirm_toolbar(browser, True, fixture=True)
 

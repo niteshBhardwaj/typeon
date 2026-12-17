@@ -18,6 +18,10 @@ foreach ($browser in 'chromium','firefox') {
     Add-Content -LiteralPath (Join-Path $out 'popup.css') -Value (Get-Content (Join-Path $repo 'shared/review.css') -Raw) -Encoding utf8
     $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') -Raw | ConvertFrom-Json
     if ($browser -eq 'firefox') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'typeon.svg') -Destination $out -Force
+        $manifest.action | Add-Member -NotePropertyName default_area -NotePropertyValue 'navbar'
+        $manifest.action | Add-Member -NotePropertyName default_icon -NotePropertyValue 'typeon.svg'
+        $manifest | Add-Member -NotePropertyName icons -NotePropertyValue @{ '48'='typeon.svg'; '96'='typeon.svg' }
         $manifest.background = [pscustomobject]@{ scripts=@('background.mjs'); type='module' }
         $manifest.PSObject.Properties.Remove('storage')
         $manifest | Add-Member -NotePropertyName commands -NotePropertyValue @{
