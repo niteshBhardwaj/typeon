@@ -27,6 +27,8 @@ To include the desktop client and guide management commands, use PowerShell 7 wi
 .\services\preferences-sync\Test-Sync.ps1 -DataDirectory .\desktop-sync-smoke-data -DesktopDirectory .\apps\windows\WritingAssistant\bin\Release\net10.0-windows10.0.19041.0\win-x64
 ```
 
+The desktop run also checks managed application and domain exclusions, lease expiry and updated group membership after reconnection. Add `-CheckInference` to exercise desktop Chat with a disposable Node.js provider on loopback. This checks attachment, Rewrite and AI restrictions, email masking and revocation. The provider accepts only the expected masked prompt and returns a fixed reply. No model credentials are required.
+
 ## Shared drafts
 
 Set `DraftSharing__Accounts__<id>` to a group ID for each provisioned personal account that can use shared drafts. Account IDs and group IDs use lowercase letters, digits, hyphens and underscores. Use the same group ID for users who may collaborate. Accounts with a managed policy cannot use the personal sharing routes.

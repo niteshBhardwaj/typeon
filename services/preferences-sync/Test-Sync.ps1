@@ -1,7 +1,8 @@
 # Exercise a live service with two offline replicas and two synthetic accounts.
-param([Parameter(Mandatory)][string]$DataDirectory, [string]$DesktopDirectory)
+param([Parameter(Mandatory)][string]$DataDirectory, [string]$DesktopDirectory, [switch]$CheckInference)
 
 $ErrorActionPreference = 'Stop'
+if ($CheckInference -and !$DesktopDirectory) { throw 'CheckInference requires DesktopDirectory and Node.js.' }
 $DataDirectory = [IO.Path]::GetFullPath($DataDirectory)
 if (Test-Path $DataDirectory) { throw 'Use a new directory for this test.' }
 New-Item -ItemType Directory $DataDirectory | Out-Null
@@ -15,7 +16,7 @@ function New-AccessKey {
 function Get-KeyHash($key) {
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($key)))
 }
-function Start-SyncService($port) {
+function Start-SyncService($port, [switch]$RestrictChat) {
     $info = [Diagnostics.ProcessStartInfo]::new($service)
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
@@ -26,6 +27,21 @@ function Start-SyncService($port) {
     $info.Environment['AccountKeys__one'] = Get-KeyHash $keyOne
     $info.Environment['AccountKeys__two'] = Get-KeyHash $keyTwo
     if ($DesktopDirectory) {
+        $info.Environment['ManagedPolicy__Accounts__one'] = 'editors,regional'
+        if ($RestrictChat) { $info.Environment['ManagedPolicy__Accounts__one'] += ',restricted' }
+        $info.Environment['ManagedPolicy__Groups__editors__ExcludedApps'] = 'notepad.exe'
+        $info.Environment['ManagedPolicy__Groups__editors__Disabled'] = 'Rewrite'
+        $info.Environment['ManagedPolicy__Groups__regional__ExcludedDomains'] = '*.private.example'
+        $info.Environment['ManagedPolicy__Groups__regional__Redact'] = 'Email'
+        $info.Environment['ManagedPolicy__Accounts__two'] = 'restricted'
+        $info.Environment['ManagedPolicy__Groups__restricted__Disabled'] = 'Ai'
+        if ($CheckInference) {
+            $info.Environment['Inference__ProviderUrl'] = "$providerOrigin/preview"
+            $info.Environment['Inference__ProviderKey'] = $providerKey
+            $info.Environment['Inference__Accounts__one'] = 'both'
+            $info.Environment['Inference__Accounts__two'] = 'both'
+            $info.Environment['Inference__ChatAttachments__one'] = 'false'
+        }
         foreach ($id in 'one','two') {
             $info.Environment["StyleGuides__Accounts__${id}__Organization"] = 'fixture'
             $info.Environment["StyleGuides__Accounts__${id}__Group"] = 'writing'
@@ -40,6 +56,8 @@ function Start-SyncService($port) {
             $line = $process.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(15)).GetAwaiter().GetResult()
             if ($null -eq $line) { throw $process.StandardError.ReadToEnd() }
             if ($line -match 'Now listening on: (http://127\.0\.0\.1:\d+)') {
+                $null = $process.StandardOutput.ReadToEndAsync()
+                $null = $process.StandardError.ReadToEndAsync()
                 return @{ Process = $process; Origin = $Matches[1] }
             }
         }
@@ -88,7 +106,20 @@ $a = [guid]::NewGuid().ToString('N')
 $b = [guid]::NewGuid().ToString('N')
 $term = 'word:writng'
 $server = $null
+$provider = $null
 try {
+    if ($CheckInference) {
+        $providerKey = New-AccessKey
+        $start = [Diagnostics.ProcessStartInfo]::new('node')
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardOutput = $true
+        $start.ArgumentList.Add((Join-Path $PSScriptRoot 'test-provider.mjs'))
+        $start.Environment['TYPEON_TEST_PROVIDER_KEY'] = $providerKey
+        $provider = [Diagnostics.Process]::Start($start)
+        $providerOrigin = $provider.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(10)).GetAwaiter().GetResult()
+        if ($providerOrigin -notmatch '^http://127\.0\.0\.1:\d+$') { throw 'Test provider failed to start.' }
+    }
     $server = Start-SyncService 0
     $origin = $server.Origin
     if ($DesktopDirectory) {
@@ -97,6 +128,44 @@ try {
         $client = [TypeOn.Preferences.PreferenceSyncClient]::new()
         $first = [TypeOn.Preferences.PreferenceAccount]::Create($origin, 'one')
         $second = [TypeOn.Preferences.PreferenceAccount]::Create($origin, 'two')
+        $token = [Threading.CancellationToken]::None
+        $policies = [TypeOn.Preferences.ManagedPolicyClient]::new()
+        $device = [TypeOn.Preferences.ManagedDevice]::new('Managed', $first.Endpoint, [string[]]@('blocked.exe'), $true, $null, 'None')
+        $clock = [TimeProvider]::System
+        $access = [TypeOn.Preferences.ManagedAccess]::new($device, $first, $clock, $false)
+        Assert-Check (!$access.CanCheck -and $null -eq $policies.Read($first, $keyTwo, $token).GetAwaiter().GetResult()) 'Managed checking waits for the correct account key'
+        $started = $clock.GetTimestamp()
+        $policy = $policies.Read($first, $keyOne, $token).GetAwaiter().GetResult()
+        $access.SetPolicy($policy, $started)
+        Assert-Check ($access.CanReadApp('writer') -and !$access.CanReadApp('Notepad') -and !$access.CanReadApp('blocked') -and
+            !$access.Domains.Allows([string[]]@('docs.private.example')) -and $access.Domains.Allows([string[]]@('public.example')) -and
+            $access.Redact -eq 'Email') 'Device and group exclusions and email redaction apply together'
+        Assert-Check (!$access.AllowsPersonalInference -and !$access.Allows('Rewrite') -and $access.Allows('Ai')) 'Work policy separates Chat from Rewrite and personal inference'
+        $access.SetPolicy($policy, $started - $clock.TimestampFrequency * $policy.LifetimeSeconds)
+        Assert-Check (!$access.CanCheck -and !$access.Allows('Ai')) 'Expired policy blocks checking and AI'
+        if ($CheckInference) {
+            $ai = [WritingAssistant.Engine.InferenceClient]::new($null)
+            $one = $ai.ChatAccess($first, $keyOne, $token).GetAwaiter().GetResult()
+            $two = $ai.ChatAccess($second, $keyTwo, $token).GetAwaiter().GetResult()
+            Assert-Check ($one.Chat -and !$one.ChatAttachments -and $null -ne $two -and !$two.Chat -and !$two.ChatAttachments) 'Chat permissions reflect each account'
+            $chat = [WritingAssistant.Engine.DesktopChat]::new()
+            function Send-DesktopChat($account, $key) {
+                $chat.Send($ai, $account, $key, 'en-US', 'Contact writer@example.org', $token).GetAwaiter().GetResult()
+            }
+            $chat.Attach([WritingAssistant.Engine.ChatAttachment]::new('Test draft', 'Sample', 1))
+            $blocked = Send-DesktopChat $first $keyOne
+            if ($blocked.Failure -ne 'chat_attachment_not_allowed') { throw "Unexpected attachment result '$($blocked.Failure)'." }
+            Assert-Check ($null -eq $blocked.Preview) 'Service refuses disabled Chat attachments'
+            $chat.RemoveAttachment()
+            $rewrite = [TypeOn.Inference.InferenceRequest]::new(1, [guid]::NewGuid(), [guid]::NewGuid(), 1,
+                'rewrite', 'en-US', 'Sample', 'Improve')
+            $attempt = $ai.Preview($first, $keyOne, $rewrite, $token).GetAwaiter().GetResult()
+            Assert-Check ($attempt.Failure -eq 'inference_not_allowed') 'Service enforces the Rewrite restriction'
+            Assert-Check ((Send-DesktopChat $second $keyTwo).Failure -eq 'inference_not_allowed') 'Service enforces the AI restriction'
+            $result = Send-DesktopChat $first $keyOne
+            if (!$result.Preview) { throw "Chat failed with '$($result.Failure)'." }
+            Assert-Check ($result.Preview.Alternatives[0] -eq 'Synthetic reply') 'Chat returns a matching preview after server-side email masking'
+        }
         $profilePath = Join-Path $DataDirectory 'desktop-fixture'
         $profiles = [WritingAssistant.Engine.PreferenceProfiles]::new($profilePath)
         $profiles.Switch($first)
@@ -164,10 +233,20 @@ try {
         dialect = @(@{ clock = @{ $b = 1 }; value = 'en-CA' })
         punctuation = @(@{ clock = @{ $b = 1 }; value = 'off' })
     }
-    $server = Start-SyncService $port
+    $server = Start-SyncService $port -RestrictChat
     $persisted = Send-Replica one $keyOne @{}
     Assert-Check ($persisted[$term][0].value -eq 'Writng') 'Service state survives a process restart'
     if ($DesktopDirectory) {
+        $started = $clock.GetTimestamp()
+        $access.SetPolicy($policies.Read($first, $keyOne, $token).GetAwaiter().GetResult(), $started)
+        Assert-Check ($access.CanCheck -and !$access.Allows('Ai') -and !$access.CanReadApp('Notepad')) 'Updated group membership disables AI while retaining local checking and exclusions'
+        if ($CheckInference) {
+            $updated = $ai.ChatAccess($first, $keyOne, $token).GetAwaiter().GetResult()
+            Assert-Check ($null -ne $updated -and !$updated.Chat -and
+                (Send-DesktopChat $first $keyOne).Failure -eq 'inference_not_allowed') 'Chat permission revocation takes effect after reconnect'
+            $calls = Invoke-RestMethod "$providerOrigin/count" -Headers @{ Authorization = "Bearer $providerKey" } -TimeoutSec 5
+            Assert-Check ($calls -eq 1) 'Only the permitted Chat request reached the provider'
+        }
         $guide = Read-DesktopGuide
         Assert-Check ($guide.Version -eq 1 -and $guide.Pack.Rules[0].Explanation -ceq $packs.alpha.rules[0].explanation) 'Desktop reads the published Unicode guide after a service restart'
         $packs.alphaNext | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $packPath -Encoding utf8
@@ -207,5 +286,11 @@ try {
         Assert-Check ($null -eq $reopened.Active -and $reopened.State.Entries.Count -eq 0) 'Sign-out restores the local profile on restart'
     }
 } finally {
-    Stop-SyncService $server
+    try { Stop-SyncService $server }
+    finally {
+        if ($provider) {
+            if (!$provider.HasExited) { $provider.Kill(); $provider.WaitForExit() }
+            $provider.Dispose()
+        }
+    }
 }
