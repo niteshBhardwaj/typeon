@@ -42,7 +42,8 @@ loopback access then opens the packaged popup in an extension frame. It checks
 activation, corrections, recovery after losing the registered script and exclusion.
 
 For a real permission test, run `python apps/qa/verify-firefox.py --toolbar`.
-Use the temporary window and follow its instructions. Allow only 127.0.0.1.
+Use the temporary window and follow its instructions. Each manual step allows
+15 minutes. Allow only 127.0.0.1.
 Keep the sample sentence focused until the page requests exclusion. After
 excluding the site, click the sentence again. The test checks a fresh page
 load before showing **Passed**. If the test times out it shows **Test incomplete**.

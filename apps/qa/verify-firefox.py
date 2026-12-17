@@ -142,10 +142,11 @@ def confirm_toolbar(browser, enable, *, fixture=False):
     action = "Enable this site" if enable else "Exclude this site"
     instructions = (
         "First exclude Firefox in TypeOn for Windows or close the desktop app. "
-        "Confirm the desktop checkbox in the popup. Allow only 127.0.0.1 if prompted. "
+        "Tick the checkbox above Enable this site to unlock the button. "
         if enable else ""
     )
-    verify = ("Reopen TypeOn if needed. Choose 'Finish enabling this site' or 'Reconnect checker' if offered."
+    verify = ("Allow only 127.0.0.1 if prompted. Reopen TypeOn if needed. "
+              "Choose 'Finish enabling this site' or 'Reconnect checker' if offered."
               if enable else "Check that the popup says 'This site is excluded'.")
     message = (f"Click the blue T beside the Firefox address bar to open TypeOn Companion. "
                f"If hidden, use Extensions > TypeOn Companion. {instructions}Choose {action}. "
@@ -183,7 +184,7 @@ def confirm_toolbar(browser, enable, *, fixture=False):
     if fixture and not enable:
         browser.find_element("id", "test").click()
     try:
-        timeout = 12 if fixture else 300
+        timeout = 12 if fixture else 900
         previous = None
 
         def observed(driver):
