@@ -117,11 +117,12 @@ try {
         # signer. Never sign or install directly from the supplied directory.
         Assert-NoLinks $PublishedPayload
         Assert-TypeOnPayload $PublishedPayload
-        & (Join-Path $PSScriptRoot 'Test-TypeOnEngine.ps1') -Engine (Join-Path $PublishedPayload 'writing_engine.dll')
+        & (Join-Path $PSScriptRoot 'Test-TypeOnEngine.ps1') -Payload $PublishedPayload
         $priorSource = $PublishedPayload
         if ($PreviousPublishedPayload) {
             Assert-NoLinks $PreviousPublishedPayload
             Assert-TypeOnPayload $PreviousPublishedPayload
+            & (Join-Path $PSScriptRoot 'Test-TypeOnEngine.ps1') -Payload $PreviousPublishedPayload
             $previousHash = (Get-FileHash -LiteralPath (Join-Path $PreviousPublishedPayload 'WritingAssistant.dll')).Hash
             $currentHash = (Get-FileHash -LiteralPath (Join-Path $PublishedPayload 'WritingAssistant.dll')).Hash
             $previousEngine = (Get-FileHash -LiteralPath (Join-Path $PreviousPublishedPayload 'writing_engine.dll')).Hash
@@ -197,6 +198,8 @@ try {
     $incomplete = Copy-Fixture $next 'missing-runtime'
     Remove-Item -LiteralPath (Join-Path $incomplete 'hostfxr.dll')
     $missingToolkit = Copy-Fixture $next 'missing-toolkit'
+    $missingXaml = Copy-Fixture $next 'missing-delay-import'
+    Remove-Item -LiteralPath (Join-Path $missingXaml 'Microsoft.UI.Xaml.Internal.dll')
     Remove-Item -LiteralPath (Join-Path $missingToolkit 'CommunityToolkit.WinUI.Controls.SettingsControls.dll')
     $missingTheme = Copy-Fixture $next 'missing-theme'
     Remove-Item -LiteralPath (Join-Path $missingTheme 'Microsoft.UI.Xaml/Themes/generic.xbf')
@@ -253,6 +256,7 @@ try {
             Invoke-Check 'Reject file omitted from signed inventory' Install '1.2.0' $added 'Unsigned file in the TypeOn release: resources/extra.txt'
             Invoke-Check 'Reject missing signed file' Install '1.2.0' $missing 'Files are missing from the TypeOn release: resources/labels.txt'
             Invoke-Check 'Reject incomplete runtime' Install '1.2.0' $incomplete 'Missing hostfxr.dll'
+            Invoke-Check 'Reject missing delayed XAML import' Install '1.2.0' $missingXaml 'Missing Microsoft.UI.Xaml.Internal.dll'
             Invoke-Check 'Reject missing settings controls' Install '1.2.0' $missingToolkit 'Missing\s+CommunityToolkit.WinUI.Controls.SettingsControls.dll'
             Invoke-Check 'Reject missing WinUI theme' Install '1.2.0' $missingTheme 'Missing Microsoft.UI.Xaml/Themes/generic.xbf'
             Invoke-Check 'Reject damaged WinUI theme' Install '1.2.0' $brokenTheme 'Invalid compiled TypeOn resource'

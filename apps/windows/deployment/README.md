@@ -49,13 +49,22 @@ Run the isolated update test from this directory in PowerShell 7. It uses epheme
 .\Test-TypeOnDeployment.ps1 -OutputDirectory .\deployment-test-output
 ```
 
-The Windows project links the MSVC runtime into the Rust checker. Use the desktop project to publish so the x64 compiler option applies. The following PowerShell 7 probe inspects the native DLL without loading it. It rejects a non-x64 checker or a direct import of the Visual C++ redistributable. It does not test transitive dependencies or replace a clean Windows installation test.
+The Windows project links the MSVC runtime into the Rust checker. Use the desktop project to publish so the x64 compiler option applies. Before signing, run the PowerShell 7 payload probe. It reads PE headers without loading the binaries, checks native architecture and inspects direct and delayed imports in the top-level native executables and DLLs. It rejects external Visual C++ runtime imports and checks other dependencies against the package and the current Windows system directory. Windows API sets are resolved by the operating system. The Windows App SDK includes an ARM64 workloads companion alongside its x64 DLL.
+
+Use the engine-only command for a quick checker build test. Neither command covers dynamic library loads or establishes compatibility with a clean Windows machine.
 
 ```powershell
+./apps/windows/deployment/Test-TypeOnEngine.ps1 -Payload ./payload
 ./apps/windows/deployment/Test-TypeOnEngine.ps1 -Engine ./payload/writing_engine.dll
 ```
 
-For an interactive local check of the published application, use a fresh, trusted, unsigned publish directory. The following command runs from the repository root in PowerShell 7. It includes the checker probe for the new payload.
+To check the probe itself, run the following against a current SDK publish. It copies the payload to a fresh directory, tests four substitutions and two missing dependencies, restores the copy and verifies it again.
+
+```powershell
+./apps/windows/deployment/Test-TypeOnNativeFailures.ps1 -PublishedPayload ./payload -OutputDirectory ./native-failure-test
+```
+
+For an interactive local check of the published application, use a fresh, trusted, unsigned publish directory. The following command runs from the repository root in PowerShell 7. It inspects both the new payload and any previous payload supplied for recovery testing.
 
 ```powershell
 ./apps/windows/deployment/Test-TypeOnDeployment.ps1 -PublishedPayload ./payload -OutputDirectory ./evidence/build/deployment-smoke

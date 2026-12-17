@@ -9,6 +9,8 @@ $typeOnRequiredFiles = @(
     'WritingAssistant.exe', 'WritingAssistant.dll', 'WritingAssistant.pri', 'App.xbf', 'MainWindow.xbf',
     'writing_engine.dll', 'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll', 'Microsoft.UI.Xaml.dll',
     'System.Private.CoreLib.dll', 'System.Windows.Forms.dll', 'Microsoft.WindowsAppRuntime.dll',
+    'CoreMessagingXP.dll', 'Microsoft.Internal.FrameworkUdk.dll', 'Microsoft.UI.Windowing.Core.dll',
+    'Microsoft.UI.Xaml.Internal.dll', 'Microsoft.UI.Xaml.Controls.dll',
     'Microsoft.WinUI.dll', 'Interop.UIAutomationClient.dll', 'CommunityToolkit.Mvvm.dll',
     'CommunityToolkit.WinUI.Controls.SettingsControls.dll',
     'WritingAssistant.runtimeconfig.json', 'WritingAssistant.deps.json', 'WinRT.Runtime.dll',
