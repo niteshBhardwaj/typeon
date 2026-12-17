@@ -20,6 +20,9 @@ foreach ($browser in 'chromium','firefox') {
     if ($browser -eq 'firefox') {
         $manifest.background = [pscustomobject]@{ scripts=@('background.mjs'); type='module' }
         $manifest.PSObject.Properties.Remove('storage')
+        $manifest | Add-Member -NotePropertyName commands -NotePropertyValue @{
+            '_execute_action' = @{ suggested_key = @{ default = 'Alt+Shift+Y' } }
+        }
         $manifest | Add-Member -NotePropertyName browser_specific_settings -NotePropertyValue @{
             gecko=@{id='companion@typeon.local';strict_min_version='140.0';data_collection_permissions=@{required=@('none')}}
         }

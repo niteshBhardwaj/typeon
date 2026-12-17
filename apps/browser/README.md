@@ -6,6 +6,10 @@ process and is neither saved nor sent to an online checker.
 
 ## Review from the keyboard
 
+In Firefox, press **Alt+Shift+Y** to open TypeOn Companion for the current tab.
+This opens site preferences. You still choose whether to enable checking.
+If another extension uses the shortcut, use **Extensions → TypeOn Companion**.
+
 Keep the caret in the editor. When the TypeOn badge appears, press Alt+Shift+R to
 open review or to request a Gmail check. With the card open, hold Alt+Shift and
 press Left or Right to navigate, O for another option, D to dismiss, U to

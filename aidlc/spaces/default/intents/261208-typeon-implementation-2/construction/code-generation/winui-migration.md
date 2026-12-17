@@ -415,3 +415,9 @@ The dated entries below preserve prior results. Use this list for follow-up.
 
 - Firefox 162 loaded the original temporary extension in two disposable profiles. The first run received the fixture response "Permission declined or unavailable". The user could not see the window. This does not establish a browser denial.
 - The interactive test now positions its window on the primary display and maximizes it. The second run reported a 1550 by 830 window, with the sample focused but no recorded sample click, badge or highlight during 300 seconds. Permission status and live edits remain unverified. Both sessions ended. Logs are in `evidence/build/qa-261217/firefox-live-164746.log` and `firefox-live-165215.log`.
+
+### Firefox popup shortcut on 17 December
+
+- The next toolbar attempt timed out without a highlight after the tester had difficulty finding TypeOn Companion. Permission state remains unknown. See `evidence/build/qa-261217/firefox-live-165955.log`.
+- Added Alt+Shift+Y for the Firefox extension action so the popup is reachable without finding a toolbar icon. The action opens site preferences and does not opt a site into checking. Chromium is unchanged.
+- The offline package checks passed, including 313 examples per language mode. Firefox 162 loaded the original extension. The disposable loopback copy confirmed command registration via commands.getAll and passed popup, grammar, spelling, clarity, Undo, reconnection and exclusion checks. See `evidence/build/qa-261217/firefox-hotkey.log`. Physical shortcut activation and the native permission prompt remain unverified.

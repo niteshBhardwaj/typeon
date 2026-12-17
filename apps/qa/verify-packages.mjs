@@ -77,6 +77,7 @@ for (const browser of ["chromium", "firefox"]) {
   const manifest = JSON.parse(text(source + "manifest.json"));
   if (browser === "firefox") {
     delete manifest.storage;
+    manifest.commands = { _execute_action: { suggested_key: { default: "Alt+Shift+Y" } } };
     manifest.background = { scripts: [manifest.background.service_worker], type: "module" };
     manifest.browser_specific_settings = { gecko: { id: "companion@typeon.local",
       strict_min_version: "140.0", data_collection_permissions: { required: ["none"] } } };

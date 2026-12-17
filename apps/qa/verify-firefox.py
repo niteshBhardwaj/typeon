@@ -103,6 +103,9 @@ def test_copy(folder, site):
     } finally { frame.remove(); }
   }
   try {
+    const commands = await browser.commands.getAll();
+    if (!commands.some(command => command.name === "_execute_action" && command.shortcut === "Alt+Shift+Y"))
+      throw Error("Missing Firefox popup shortcut: " + JSON.stringify(commands));
     await popup("desktop");
     await popup("enable");
     browser.tabs.onUpdated.addListener(async (id, change) => {
@@ -137,7 +140,7 @@ def confirm_toolbar(browser, enable, *, fixture=False):
     )
     verify = ("Reopen TypeOn if needed. Choose 'Finish enabling this site' or 'Reconnect checker' if offered."
               if enable else "Check that the popup says 'This site is excluded'.")
-    message = (f"Open Extensions > TypeOn Companion. {instructions}Choose {action}. "
+    message = (f"Press Alt+Shift+Y to open TypeOn Companion (or use the Extensions menu). {instructions}Choose {action}. "
                f"{verify} Close the popup and click the sample sentence. The test continues automatically.")
     if not fixture:
         print(message, flush=True)
@@ -252,6 +255,7 @@ def run(browser, folder, site):
         result = wait.until(lambda d: d.title if d.title != "TypeOn local test" else False)
         if result != "enabled":
             raise RuntimeError(result)
+        print("PASS Firefox registered Alt+Shift+Y for the popup")
         print("PASS Packaged popup desktop checkbox and activation with existing loopback grant")
         confirm_toolbar(browser, True, fixture=True)
 
