@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','Correction','SharedSnippets','RestrictedChat','CustomSelection')][string]$Scenario)
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection')][string]$Scenario)
 
 # Build a disposable WinUI test fixture. Do not install or ship its output.
 $ErrorActionPreference = 'Stop'
@@ -139,7 +139,7 @@ if ($Scenario -eq 'CustomSelection') {
         'sampleReady && profiles?.Active is not null;', 'sampleReady; PreviewInference.Content = "Local correction fixture"; OnlineOptions.IsExpanded = true;').Replace(
         '!PreviewInference.IsEnabled || account is null', '!PreviewInference.IsEnabled')
     [IO.File]::WriteAllText("$folder/$replace", $source)
-} elseif ($Scenario -eq 'Guided') {
+} elseif ($Scenario -in 'Guided','GuidedLarge') {
     $replace = 'MainWindow.GuidedWriting.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")
     $start = $source.IndexOf('string? planId = ChatGptForChat;')
@@ -160,6 +160,25 @@ if ($Scenario -eq 'CustomSelection') {
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(window.Content, "LocalGuidedFixture");
 '@
     [IO.File]::WriteAllText("$folder/$replace", $source.Substring(0, $start) + $local + [Environment]::NewLine + $source.Substring($end))
+    if ($Scenario -eq 'GuidedLarge') {
+        $replace += ';GuidedWritingWindow.cs'
+        $view = [IO.File]::ReadAllText("$code/GuidedWritingWindow.cs")
+        $marker = 'Content = scroll;'
+        if (!$view.Contains($marker)) { throw 'Guided writing page was not found.' }
+        $enlarged = @'
+        foreach (var control in new Control[] { source, criteria, submit, cancel, result, copy })
+            control.FontSize = 28;
+        status.FontSize = 28;
+        if (recipe == GuidedWritingRecipe.CoverLetter)
+        {
+            scroll.MaxWidth = 340;
+            scroll.MaxHeight = 400;
+        }
+        Content = scroll;
+        AutomationProperties.SetItemStatus(Content, "Large guided labels");
+'@
+        [IO.File]::WriteAllText("$folder/GuidedWritingWindow.cs", $view.Replace($marker, $enlarged))
+    }
 } elseif ($Scenario -eq 'Chat') {
     $replace = 'ChatWindow.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")

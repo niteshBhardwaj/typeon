@@ -28,8 +28,8 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
     private readonly TextBox criteria;
     private readonly TextBox result = TextEntry("Response", 0, 140);
     private readonly Button submit = new();
-    private readonly Button cancel = new() { Content = "Cancel request", IsEnabled = false };
-    private readonly Button copy = new() { Content = "Copy response", Visibility = Visibility.Collapsed };
+    private readonly Button cancel = new() { IsEnabled = false };
+    private readonly Button copy = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private CancellationTokenSource? pending;
     private bool closed;
@@ -49,16 +49,43 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
         criteria = TextEntry(recipe.Criteria, 650, 100);
         result.IsReadOnly = true;
         result.Visibility = Visibility.Collapsed;
-        submit.Content = recipe.Action;
+        SetLabel(submit, recipe.Action);
+        SetLabel(cancel, "Cancel request");
+        SetLabel(copy, "Copy response");
         var page = WorkspaceLayout.ToolPage();
         page.Children.Add(WorkspaceLayout.Heading(recipe.Title));
         submit.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
         WorkspaceLayout.CollapseWhenEmpty(status);
+        var feedback = new StackPanel { Spacing = 10 };
+        feedback.Children.Add(WorkspaceLayout.Actions(submit, cancel));
+        feedback.Children.Add(status);
         page.Children.Add(WorkspaceLayout.Card(null, WorkspaceLayout.Note(planAccountId is null
                 ? "Your TypeOn writing service receives both fields when you submit."
                 : "ChatGPT receives both fields when you submit and uses your connected plan."),
-            source, criteria, WorkspaceLayout.Actions(submit, cancel), status, result, copy));
-        Content = WorkspaceLayout.Scroll(page);
+            source, criteria, feedback, result, copy));
+        var scroll = WorkspaceLayout.Scroll(page);
+        Content = scroll;
+        // Automation and keyboard focus can move below the fold without scrolling
+        // the hosted page. Keep short feedback together with its actions.
+        void RevealActions()
+        {
+            if (!feedback.IsLoaded) return;
+            var focus = submit.FocusState != FocusState.Unfocused ? submit : cancel;
+            if (focus.FocusState == FocusState.Unfocused) return;
+            FrameworkElement target = feedback.ActualHeight <= scroll.ViewportHeight ? feedback : focus;
+            target.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+        }
+        submit.GotFocus += (_, _) => RevealActions();
+        cancel.GotFocus += (_, _) => RevealActions();
+        feedback.SizeChanged += (_, _) => RevealActions();
+        foreach (Control field in new Control[] { source, criteria, result, copy })
+        {
+            field.GotFocus += (_, _) =>
+            {
+                if (field.ActualHeight <= scroll.ViewportHeight)
+                    field.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            };
+        }
         AutomationProperties.SetAutomationId(source, "GuidedSource");
         AutomationProperties.SetAutomationId(criteria, "GuidedCriteria");
         AutomationProperties.SetAutomationId(submit, "GuidedSubmit");
@@ -172,6 +199,13 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
         ClearResult();
         submit.IsEnabled = false;
         status.Text = "Access changed. Reopen this tool to try again.";
+        // Both actions become disabled on revocation. Let WinUI finish moving
+        // focus before revealing the reason, even on a small hosted page.
+        status.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!closed && status.IsLoaded && status.Visibility == Visibility.Visible && !submit.IsEnabled)
+                status.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+        });
         return false;
     }
 
@@ -188,6 +222,12 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
         submit.IsEnabled = !closed && pending is null && allowed() &&
             !string.IsNullOrWhiteSpace(source.Text) && !string.IsNullOrWhiteSpace(criteria.Text);
         cancel.IsEnabled = pending is not null;
+    }
+
+    private static void SetLabel(Button button, string label)
+    {
+        button.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetName(button, label);
     }
 
     private static TextBox TextEntry(string name, int maxLength, double minHeight) => new()

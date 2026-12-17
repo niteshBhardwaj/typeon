@@ -93,6 +93,8 @@ foreach ($theme in 'Light','Dark') {
 
 The probe requires a local fixture marker before entering text. For both Rubric feedback and Cover letter it cancels one delayed reply, edits the source during another request and verifies that the newest reply survives both late completions. It checks keyboard focus, read-only output, removal of stale results after criteria changes, timeouts, empty replies and access loss. The probe checks the Copy button without writing to the clipboard. Keep this build out of release packages. Provider authentication, content filtering and real account policy changes require separate tests.
 
+For the enlarged-text check, use a fresh directory with `-Scenario GuidedLarge` and run the corresponding executable with `-CheckGuidedLarge` in each theme. This variant sets the text fields, action buttons and status to 28 effective pixels. The rubric uses the available space and the cover letter uses a viewport limited to 340 by 400 effective pixels. The probe verifies visible focus targets and feedback after scrolling. It leaves system text size unchanged. Run desktop tests one at a time to avoid competing for focus.
+
 ### Offline Chat keyboard and history checks
 
 Build the normal Release app first. Use a fresh output directory for this disposable fixture.

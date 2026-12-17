@@ -5,6 +5,7 @@ param([Parameter(Mandatory)][string]$AppPath,
     [switch]$CheckChat,
     [switch]$CheckRestrictedChat,
     [switch]$CheckGuided,
+    [switch]$CheckGuidedLarge,
     [switch]$CheckCorrection,
     [switch]$CheckSharedSnippets,
     [switch]$CheckCopy,
@@ -14,6 +15,7 @@ param([Parameter(Mandatory)][string]$AppPath,
 
 # Run against a disposable profile. Address only windows owned by the test process.
 $ErrorActionPreference = 'Stop'
+if ($CheckGuidedLarge) { $CheckGuided = $true }
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 if ($CheckFilePickers -or $CheckWorkspaceRecovery -or $CheckContrast) { $CheckNavigation = $true }
 if ($CheckCopy -and !$CheckChat -and !$CheckGuided -and !$CheckCorrection) { $CheckNavigation = $true }
@@ -195,32 +197,85 @@ try {
                 if ($desk.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)) { throw "Stale $id is visible." }
             }
         }
+        function Assert-GuidedStatusVisible {
+            if (!$CheckGuidedLarge) { return }
+            Start-Sleep -Milliseconds 450
+            $status = Find-ReviewControl GuidedStatus
+            $box = $status.Current.BoundingRectangle
+            $frame = $guidedPage.Current.BoundingRectangle
+            if ($status.Current.IsOffscreen -or $box.Height -le 0 -or
+                $box.Top -lt $frame.Top -or $box.Bottom -gt $frame.Bottom) {
+                throw "$tool status '$($status.Current.Name)' is outside the page. Status $box, viewport $frame."
+            }
+        }
+        function Test-GuidedFocus([string]$id) {
+            if (!$CheckGuidedLarge) { return }
+            $control = Find-ReviewControl $id
+            $control.SetFocus()
+            Start-Sleep -Milliseconds 450
+            $bounds = $control.Current.BoundingRectangle
+            $frame = $guidedPage.Current.BoundingRectangle
+            if (!$control.Current.HasKeyboardFocus -or $control.Current.IsOffscreen -or
+                $bounds.Width -le 0 -or $bounds.Height -le 0 -or
+                $bounds.Top -lt $frame.Top -or $bounds.Bottom -gt $frame.Bottom) {
+                throw "$tool $id is clipped or unfocused. Control $bounds, viewport $frame."
+            }
+        }
         Invoke-ReviewControl OpenWritingTools
         foreach ($tool in 'RubricTool','LetterTool') {
             Invoke-ReviewControl $tool
-            Find-ReviewControl LocalGuidedFixture | Out-Null
+            $guidedPage = Find-ReviewControl LocalGuidedFixture
+            if ($CheckGuidedLarge -and $guidedPage.Current.ItemStatus -ne 'Large guided labels') {
+                throw 'Use the GuidedLarge test build for enlarged text.'
+            }
             Assert-AccessibleControl ReturnFromTool 'Back to Writing tools' -Focused
-            $sourceBox = Find-ReviewControl GuidedSource
+            $sourceLabel,$criteriaLabel,$actionLabel = if ($tool -eq 'RubricTool') {
+                'Draft excerpt','Rubric criteria','Request feedback'
+            } else {
+                'Verified experience and achievements','Role and requirements','Draft cover letter'
+            }
+            $sourceBox = Find-ReviewControl GuidedSource $sourceLabel
+            Assert-AccessibleControl GuidedCriteria $criteriaLabel
+            Test-GuidedFocus GuidedSource
+            Test-GuidedFocus GuidedCriteria
             $source = $sourceBox.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
             $criteria = (Find-ReviewControl GuidedCriteria).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
             $criteria.SetValue('First')
             $source.SetValue('Slow')
-            (Find-ReviewControl GuidedSubmit).SetFocus()
+            $submit = Find-ReviewControl GuidedSubmit $actionLabel
+            $submit.SetFocus()
+            if ($CheckGuidedLarge) {
+                Start-Sleep -Milliseconds 450
+                $bounds = $submit.Current.BoundingRectangle
+                $viewport = $guidedPage.Current.BoundingRectangle
+                if ($submit.Current.IsOffscreen -or !$submit.Current.HasKeyboardFocus -or
+                    $bounds.Height -lt 42 -or $bounds.Width -le 0 -or
+                    $bounds.Left -lt $viewport.Left -or $bounds.Right -gt $viewport.Right -or
+                    $bounds.Top -lt $viewport.Top -or $bounds.Bottom -gt $viewport.Bottom) {
+                    throw "Enlarged $tool submit is clipped or unfocused. Button $bounds, viewport $viewport."
+                }
+                Write-Output "Passed enlarged $tool submit bounds $bounds in $viewport."
+            }
             Invoke-ReviewControl GuidedSubmit
             Assert-AccessibleControl GuidedCancel 'Cancel request' -Focused
             Invoke-ReviewControl GuidedCancel
             Find-ReviewControl GuidedStatus 'Request cancelled.' | Out-Null
+            Assert-GuidedStatusVisible
             Assert-AccessibleControl GuidedSubmit '' -Focused
             Invoke-ReviewControl GuidedSubmit
             $sourceBox.SetFocus()
             $source.SetValue('Fresh')
             $criteria.SetValue('Second')
+            if ($CheckGuidedLarge) { (Find-ReviewControl GuidedSubmit).SetFocus() }
             Invoke-ReviewControl GuidedSubmit
             Find-ReviewControl GuidedStatus 'Response ready.' | Out-Null
+            Assert-GuidedStatusVisible
             Start-Sleep -Milliseconds 2200
-            $result = (Find-ReviewControl GuidedResult).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+            $result = (Find-ReviewControl GuidedResult 'Response').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
             if (!$result.Current.IsReadOnly -or $result.Current.Value -cne 'Fresh / Second') { throw 'Unexpected guided response.' }
             Assert-AccessibleControl GuidedCopy 'Copy response'
+            Test-GuidedFocus GuidedResult
+            Test-GuidedFocus GuidedCopy
             if ($CheckCopy) {
                 & "$PSScriptRoot/Test-ResponseCopy.ps1" GuidedCopy GuidedStatus 'Fresh / Second' 'TypeOn couldn'
             }
@@ -232,6 +287,7 @@ try {
                 Invoke-ReviewControl GuidedSubmit
                 $expected = @{Timeout='The writing service timed out.';Empty='The writing service did not return';Revoke='Access changed.'}
                 Find-ReviewControl GuidedStatus $expected[$case] | Out-Null
+                Assert-GuidedStatusVisible
                 Assert-NoGuidedResponse
                 if ($case -ne 'Revoke') { Assert-AccessibleControl GuidedSubmit '' -Focused }
             }
