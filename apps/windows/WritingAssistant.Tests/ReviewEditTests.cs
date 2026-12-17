@@ -90,6 +90,41 @@ public sealed class ReviewEditTests
     }
 
     [TestMethod]
+    public void LosingPermissionDuringSelectionStopsBeforeReadingOrChangingTheDraftAgain()
+    {
+        bool allowed = true;
+        var host = new Editor(Draft.Text) { AfterSelect = _ => allowed = false };
+        var edit = FirstOccurrence();
+        Assert.AreEqual(EditOutcome.Stale, edit.Apply(host, () => allowed));
+        Assert.AreEqual(1, host.Reads);
+        Assert.AreEqual(0, host.Replacements);
+        Assert.AreEqual(Draft.Text, host.Text);
+        allowed = true;
+        Assert.AreEqual(EditOutcome.AlreadyUsed, edit.Apply(host, () => allowed));
+    }
+
+    [TestMethod]
+    public void LosingPermissionWhileReadingPreventsSelection()
+    {
+        bool selected = false;
+        var host = new Editor(Draft.Text) { AfterSelect = _ => selected = true };
+        Assert.AreEqual(EditOutcome.Stale, FirstOccurrence().Apply(host, () => host.Reads == 0));
+        Assert.IsFalse(selected);
+        Assert.AreEqual(0, host.Replacements);
+    }
+
+    [TestMethod]
+    public void LosingPermissionAfterDispatchSkipsReadbackAndNeverRetries()
+    {
+        var host = new Editor(Draft.Text);
+        var edit = FirstOccurrence();
+        Assert.AreEqual(EditOutcome.Unconfirmed, edit.Apply(host, () => host.Replacements == 0));
+        Assert.AreEqual(2, host.Reads);
+        Assert.AreEqual(EditOutcome.AlreadyUsed, edit.Apply(host));
+        Assert.AreEqual(1, host.Replacements);
+    }
+
+    [TestMethod]
     public void NotepadRewriteChangesOnlyTheSelectedOccurrenceAndKeepsSelectedSpaces()
     {
         const string paragraph = "😀 The same wording. The same wording. End.";

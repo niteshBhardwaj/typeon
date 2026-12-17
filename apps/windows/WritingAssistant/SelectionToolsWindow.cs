@@ -20,7 +20,7 @@ namespace WritingAssistant;
 
 internal sealed record SelectionPreviewContext(RewriteSelection Source, bool UsesChatGpt, Func<bool> Permitted,
     Func<SelectionAction, WritingRequest, Action<string>?, CancellationToken, Task<WritingPreview>> Generate,
-    Action<string> Trace);
+    Action<string> Trace, Func<bool> EditPermitted);
 
 internal sealed partial class SelectionToolsWindow : Forms.Form
 {
@@ -537,7 +537,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             {
                 edit = active.Source.Replacement(text);
                 var pending = edit;
-                outcome = await pending.ApplyFromReviewAsync();
+                outcome = await pending.ApplyFromReviewAsync(active.EditPermitted);
             }
             active.Trace($"Selection{selectedAction}{outcome}");
         }

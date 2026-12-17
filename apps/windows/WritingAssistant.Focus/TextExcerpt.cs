@@ -32,7 +32,19 @@ internal sealed class TextExcerpt
 
         // A single long paragraph needs a window around the caret. Avoid
         // inventing a misspelling by clipping through either boundary word.
-        int left = Math.Clamp(selection.Start - Limit / 2, start, end - Limit);
+        // Center on the selection, not its first character. Reserve room for
+        // both boundary words when they fit so trimming cannot hide an issue
+        // at the far end of a selected passage.
+        int anchor = selection.Start;
+        if (selection.End > selection.Start && selection.End - selection.Start <= Limit)
+        {
+            int first = selection.Start, last = selection.End;
+            while (first > start && !char.IsWhiteSpace(draft[first - 1])) first--;
+            while (last < end && !char.IsWhiteSpace(draft[last])) last++;
+            if (last - first <= Limit)
+                anchor = first + (last - first + 1) / 2;
+        }
+        int left = Math.Clamp(anchor - Limit / 2, start, end - Limit);
         int right = left + Limit;
         if (left > start)
             while (left < right && !char.IsWhiteSpace(draft[left - 1])) left++;

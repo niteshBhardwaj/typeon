@@ -18,6 +18,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
     private readonly RewriteSelection source;
     private readonly Func<WritingRequest, CancellationToken, Task<WritingPreview>> generate;
     private readonly Func<bool> permitted;
+    private readonly Func<bool> editPermitted;
     private readonly Action<string> trace;
     private readonly Func<VoiceSelection, CancellationToken, Task<bool>> verifyVoice;
     private readonly CancellationTokenSource lifetime = new();
@@ -60,12 +61,13 @@ internal sealed class RewriteWindow : LauncherToolWindow
 
     public RewriteWindow(RewriteSelection source, FocusedTarget target, string? preferredSource,
         Func<WritingRequest, CancellationToken, Task<WritingPreview>> generate,
-        Func<bool> permitted, Action<string> trace, Func<VoiceSelection, CancellationToken, Task<bool>> verifyVoice,
+        Func<bool> permitted, Func<bool> editPermitted, Action<string> trace, Func<VoiceSelection, CancellationToken, Task<bool>> verifyVoice,
         bool serviceAvailable, bool chatGptAvailable, bool improve = false,
         bool chatGptForWriting = false)
     {
         (this.source, this.generate, this.permitted, this.trace) = (source, generate, permitted, trace);
         this.verifyVoice = verifyVoice;
+        this.editPermitted = editPermitted;
         (this.serviceAvailable, this.chatGptAvailable) = (serviceAvailable, chatGptAvailable);
         this.chatGptForWriting = chatGptForWriting;
         this.improve = improve;
@@ -429,7 +431,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
         var action = source.Replacement(replacement);
         committing = action;
         bool restored = NativeEditHost.TryRestore(source.Snapshot, SurfaceHandle);
-        EditOutcome outcome = restored ? await action.ApplyFromReviewAsync() : EditOutcome.Stale;
+        EditOutcome outcome = restored ? await action.ApplyFromReviewAsync(editPermitted) : EditOutcome.Stale;
         Trace(outcome.ToString());
         if (closed)
             return;

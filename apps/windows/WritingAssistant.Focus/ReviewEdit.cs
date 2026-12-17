@@ -41,7 +41,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
     public Task<EditOutcome> ApplyFromReviewAsync(Func<bool>? permitted = null)
     {
         if (!snapshot.UsesComposerPaste)
-            return Task.Run(() => permitted?.Invoke() != false ? Apply() : EditOutcome.Stale);
+            return Task.Run(() => permitted?.Invoke() != false ? ApplyCore(false, permitted) : EditOutcome.Stale);
         // WinRT clipboard calls need an OLE-initialized STA. Keep UIA and
         // editor waits off both the review and the main dispatcher threads.
         var result = new TaskCompletionSource<EditOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -83,6 +83,8 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
             : NativeEditHost.WaitForEditorFocus(snapshot);
         if (!focused)
             return EditOutcome.Stale;
+        if (Volatile.Read(ref revoked) != 0 || permitted?.Invoke() == false)
+            return EditOutcome.Stale;
 
         if (snapshot.UsesComposerPaste)
         {
@@ -92,7 +94,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
             try
             {
                 composer = new(snapshot, () => Volatile.Read(ref revoked) == 0 && permitted?.Invoke() != false, intendedSelection);
-                return Apply(composer);
+                return Apply(composer, permitted);
             }
             catch (Exception error) when (FocusMonitor.IsProviderFailure(error))
             {
@@ -111,7 +113,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
             try
             {
                 review = new(outlook, snapshot);
-                return Apply(review);
+                return Apply(review, permitted);
             }
             catch (Exception error) when (OutlookDraft.IsProviderFailure(error))
             {
@@ -124,7 +126,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
             WholeNotepadDocument ? intendedSelection : null);
         try
         {
-            return Apply(host);
+            return Apply(host, permitted);
         }
         catch (Exception error) when (FocusMonitor.IsProviderFailure(error))
         {
@@ -132,7 +134,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
         }
     }
 
-    internal EditOutcome Apply(IReviewHost host)
+    internal EditOutcome Apply(IReviewHost host, Func<bool>? permitted = null)
     {
         if (RequiresCopy)
             return EditOutcome.Unavailable;
@@ -174,24 +176,31 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
         if (!IsCurrent() || (intendedSelection is { } selection && !host.HasSelection(selection.Start, selection.End)))
             return EditOutcome.Stale;
 
+        if (!Allowed())
+            return EditOutcome.Stale;
         if (!host.Select(from, to))
             return EditOutcome.Unavailable;
-        if (!IsCurrent() || host.Read() != current || !host.HasSelection(from, to) || !IsCurrent())
+        if (!IsCurrent() || host.Read() != current || !Allowed() || !host.HasSelection(from, to) || !IsCurrent())
             return EditOutcome.Stale;
 
         string inserted = host is NativeEditHost editor ? editor.EditorText(replacement) : replacement;
         string expected = string.Concat(current.AsSpan(0, from), inserted, current.AsSpan(to));
-        // A timed-out native call may already have been dispatched. Always read back and never retry it.
+        if (!Allowed())
+            return EditOutcome.Stale;
+        // A timed-out call may already have been dispatched. Verify only
+        // while access is still valid and never retry the edit.
         host.Replace(inserted);
         if (host is ComposerEdit { Dispatched: false } or NativeEditHost { ReplaceDispatched: false })
             return EditOutcome.Unavailable;
-        if (host.Read() != expected)
+        if (!Allowed() || host.Read() != expected)
             return EditOutcome.Unconfirmed;
         if (WholeNotepadDocument || snapshot.NotepadCaret is not null)
             NotepadAcceptance = new(expected, start + replacement.Length, WholeNotepadDocument);
         return EditOutcome.Applied;
 
-        bool IsCurrent() => Volatile.Read(ref revoked) == 0 && host.IsCurrent;
+        // Editor calls can block while the review is cancelled or policy changes.
+        bool Allowed() => Volatile.Read(ref revoked) == 0 && permitted?.Invoke() != false;
+        bool IsCurrent() => Allowed() && host.IsCurrent && Allowed();
     }
 }
 

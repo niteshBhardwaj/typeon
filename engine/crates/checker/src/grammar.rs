@@ -1217,6 +1217,18 @@ fn noun_agreement(index: usize, words: &[Word<'_>], text: &str) -> Option<Edit> 
             )
         });
     }
+    // Require both the plural noun and a matching finite verb. "That" can
+    // introduce a subject clause ("That files are missing is a problem").
+    if direct && matches!(words[index - 1].text, "This" | "this") && verb == plural {
+        let subject = &words[index - 1];
+        return Some(Edit::one(
+            subject.range(),
+            "grammar.plural-demonstrative",
+            "grammar",
+            preserve_case(subject.text, "these"),
+            format!("Use ‘these’ before the plural noun ‘{}’.", noun.text),
+        ));
+    }
     if verb != plural && (many || direct && definite) {
         return Some(fix_verb(
             plural,

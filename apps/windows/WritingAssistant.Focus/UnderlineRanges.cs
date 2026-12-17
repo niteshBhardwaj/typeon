@@ -143,11 +143,23 @@ internal static class UnderlineRanges
         string? direct = readPrefix(expected.Length);
         if (direct == expected)
             return expected.Length;
-        if (direct is null || direct.Length <= expected.Length)
+        if (direct is null || direct.Length == expected.Length)
             return -1;
 
         int lower = 0;
         int upper = expected.Length - 1;
+        if (direct.Length < expected.Length)
+        {
+            // Some providers count cursor stops which contribute no text.
+            // Only extend a verified prefix, with a small fixed UIA call budget.
+            // The callback leaves the live range at its last requested endpoint.
+            const int maxExtraStops = 16;
+            if (expected.Length - direct.Length > maxExtraStops ||
+                !expected.StartsWith(direct, StringComparison.Ordinal))
+                return -1;
+            lower = expected.Length + 1;
+            upper = expected.Length + maxExtraStops;
+        }
         while (lower <= upper)
         {
             int units = lower + (upper - lower) / 2;
@@ -157,7 +169,11 @@ internal static class UnderlineRanges
             if (prefix.Length == expected.Length)
                 return prefix == expected ? units : -1;
             if (prefix.Length < expected.Length)
+            {
+                if (!expected.StartsWith(prefix, StringComparison.Ordinal))
+                    return -1;
                 lower = units + 1;
+            }
             else
                 upper = units - 1;
         }

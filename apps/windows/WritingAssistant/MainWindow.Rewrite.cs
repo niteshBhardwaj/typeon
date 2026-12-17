@@ -179,6 +179,7 @@ public sealed partial class MainWindow
             },
             () => generation == accountGeneration && (improve ? CanImprove(target) : CanRewrite(target)) &&
                 (chatGptId is null || chatGptId == ChatGptForCorrection),
+            CaptureRewritePermission(target),
             kind => trace?.Review(kind, snapshot),
             async (voice, token) => account is not null && await voiceClient.Read(account, ReadKey(account), token)
                 is { Enabled: true, Profile: { } saved } && saved.Revision == voice.Revision, account is not null, chatGptId is not null,

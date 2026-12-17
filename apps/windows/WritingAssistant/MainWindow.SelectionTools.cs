@@ -141,6 +141,7 @@ public sealed partial class MainWindow
         }
 
         trace?.Review("SelectionDropdownOpened", snapshot);
-        return new(source, clientId is not null, Permitted, Generate, kind => trace?.Review(kind, snapshot));
+        return new(source, clientId is not null, Permitted, Generate, kind => trace?.Review(kind, snapshot),
+            CaptureRewritePermission(target));
     }
 }

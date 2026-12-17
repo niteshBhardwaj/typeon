@@ -37,6 +37,45 @@ public sealed class UnderlineTests
     }
 
     [TestMethod]
+    public void VirtualStopsPreserveTheExactRepeatedOccurrenceAndLiveRange()
+    {
+        const string text = "We was ready. We was ready.";
+        int second = text.LastIndexOf("was", StringComparison.Ordinal);
+        foreach (int stops in new[] { 1, 2, 7, 16 })
+        {
+            int last = -1;
+            int calls = 0;
+            string Read(int count)
+            {
+                last = count;
+                calls++;
+                return text[..Math.Clamp(count - stops, 0, text.Length)];
+            }
+            foreach (int endpoint in new[] { second, second + 3 })
+            {
+                calls = 0;
+                Assert.AreEqual(endpoint + stops, UnderlineRanges.FindCharacterUnits(text[..endpoint], Read));
+                Assert.AreEqual(endpoint + stops, last);
+                Assert.IsLessThanOrEqualTo(6, calls);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void VirtualStopSearchRejectsTruncationAndChangedTextWithoutUnboundedProbes()
+    {
+        int calls = 0;
+        Assert.AreEqual(-1, UnderlineRanges.FindCharacterUnits("We was ready.", _ => { calls++; return "We"; }));
+        Assert.IsLessThanOrEqualTo(6, calls);
+        calls = 0;
+        Assert.AreEqual(-1, UnderlineRanges.FindCharacterUnits("We was ready.", _ => { calls++; return "It"; }));
+        Assert.AreEqual(1, calls);
+        Assert.AreEqual(-1, UnderlineRanges.FindCharacterUnits("We was ready.", count =>
+            count == 13 ? "We was" : "It was ready."));
+        Assert.AreEqual(-1, UnderlineRanges.FindCharacterUnits("We was ready.", _ => null));
+    }
+
+    [TestMethod]
     public void WrappedRangesKeepBothVisibleRowsAndHideTheScrolledOutRow()
     {
         Rectangle[] glyphs = [new(110, 100, 40, 20), new(115, 125, 30, 20)];

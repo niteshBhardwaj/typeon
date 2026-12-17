@@ -281,6 +281,23 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    public void LongComposerChecksBothEndsOfASelectedPassageWithoutClippingBoundaryWords()
+    {
+        string padding = string.Concat(Enumerable.Repeat("Ready. ", 500));
+        string selected = "We was ready. " + string.Concat(Enumerable.Repeat("A sentence. ", 300)) + "Use teh box.";
+        string draft = padding + selected + " " + padding;
+        var range = (padding.Length + 1, padding.Length + selected.Length - 2);
+        var excerpt = TextExcerpt.Around(draft, range);
+        Assert.IsNotNull(excerpt);
+        Assert.Contains(selected, excerpt.Text);
+        Assert.IsLessThanOrEqualTo(NativeEditHost.MaxLength, excerpt.Text.Length);
+        var source = RewriteSelection.ForComposerRange(Composer(excerpt.Text) with { Excerpt = excerpt }, range);
+        Assert.IsNotNull(source);
+        Assert.AreEqual(selected[1..^2], source.Passage);
+        Assert.AreEqual(range, source.EditorSelection);
+    }
+
+    [TestMethod]
     public void LongComposerBoundsRespectWordsAndUtf16()
     {
         string draft = string.Concat(Enumerable.Repeat("😀 An ordinary sentence. ", 320)) + "Use teh box.";

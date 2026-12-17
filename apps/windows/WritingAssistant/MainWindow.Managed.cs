@@ -38,6 +38,17 @@ public sealed partial class MainWindow
     private bool CanInspectTarget(FocusedTarget target) => CanInspectApps && ManagedTargetAllowed(target) &&
         !LocallyExcluded(target.Executable);
 
+    // Worker threads must not query CheckingToggle or other WinUI controls.
+    // Capture the current policy lifetime so a revoke followed by re-enable
+    // cannot revive an in-flight edit from an earlier preview.
+    private Func<bool> CaptureRewritePermission(FocusedTarget target)
+    {
+        var lifetime = contentRevoked.Token;
+        int generation = accountGeneration;
+        return () => !lifetime.IsCancellationRequested && generation == Volatile.Read(ref accountGeneration) &&
+            ManagedTargetAllowed(target) && AllowsFeature(ManagedFeature.Ai | ManagedFeature.Rewrite);
+    }
+
     // ManagedTargetAllowed already checks the live device and account policy.
     // The selection timer only needs the two local lists after that check.
     private bool LocallyExcluded(string executable) =>
