@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$CheckCorner,
     [switch]$CheckCopy,
+    [string]$AppPath,
     [string]$CustomFixture,
     [switch]$CheckOfflineCustom,
     [ValidateSet('System','Dark','Light')][string]$Theme = 'System')
@@ -18,7 +19,10 @@ if (Get-Process WritingAssistant,WritingAssistant.TestEditor -ErrorAction Silent
 $folder = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
 $trace = Join-Path $folder 'focus.tsv'
 $profilePath = (New-Item -ItemType Directory -Path (Join-Path $folder 'profile')).FullName
-$appPath = "$root/WritingAssistant/$runtime/WritingAssistant.exe"
+if ($AppPath -and $CustomFixture) { throw 'Choose a packaged app or a custom fixture, not both.' }
+$appPath = if ($AppPath) { (Resolve-Path -LiteralPath $AppPath).Path } else {
+    "$root/WritingAssistant/$runtime/WritingAssistant.exe"
+}
 if ($CustomFixture -and $CheckOfflineCustom) { throw 'Run the offline and simulated provider scenarios separately.' }
 if ($CustomFixture) {
     $appPath = (Resolve-Path -LiteralPath $CustomFixture).Path
@@ -47,7 +51,7 @@ try {
     Start-Sleep -Seconds 2
     $fixture = Start-Process -FilePath "$root/WritingAssistant.TestEditor/$runtime/WritingAssistant.TestEditor.exe" -ArgumentList '--review-fixture' -PassThru
     $field = Wait-InlineResult 'Draft A' { Find-OwnedElement $fixture 'Draft A' }
-    $other = Find-OwnedElement $fixture 'Draft B'
+    $other = Wait-InlineResult 'Draft B' { Find-OwnedElement $fixture 'Draft B' }
     $value = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
     $neighbor = $other.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
     $before = $neighbor.Current.Value
@@ -347,27 +351,57 @@ try {
     }
     Write-Output 'Passed sentence underline, both clarity options, alternate replacement and one Undo.'
 
-    # A question with a noun subject should offer the base verb and leave
-    # every other character untouched, including the non-BMP prefix.
-    $question = [char]::ConvertFromUtf32(0x1f4c5) + ' Does the meeting starts at noon?'
-    $offset = $question.IndexOf('starts', [StringComparison]::Ordinal)
-    $value.SetValue($question)
-    $paint = Wait-InlineResult 'the event question underline' {
+    # Identical suggestions must target the hovered occurrence, even after
+    # non-BMP text. Check the entire draft and the adjacent field after Undo.
+    $repeated = [char]::ConvertFromUtf32(0x1f600) + ' Use teh box. Use teh box.'
+    $first = $repeated.IndexOf('teh', [StringComparison]::Ordinal)
+    $second = $repeated.LastIndexOf('teh', [StringComparison]::Ordinal)
+    $value.SetValue($repeated)
+    $paint = Wait-InlineResult 'two repeated spelling underlines' {
         $lines = Get-Content -LiteralPath $trace
-        $analysis = $lines -match "\tAnalysisPublished\t.*\t$offset,$($offset + 6)\t" | Select-Object -Last 1
+        $analysis = $lines -match "\tAnalysisPublished\t.*\t$first,$($first+3);$second,$($second+3)\t" | Select-Object -Last 1
         if ($analysis) {
             $revision = ($analysis -split "\t")[1]
             $lines -match "\t$revision\tUnderlinePainted\t$($fixture.Id)\t" | Select-Object -Last 1
         }
     }
-    $x,$y,$w,$h = [int[]](($paint -split "\t")[6] -split ',')
+    $segments = ($paint -split "\t")[6] -split ';'
+    if ($segments.Count -ne 2) { throw 'Expected a rectangle for each repeated word.' }
+    $x,$y,$w,$h = [int[]]($segments[1] -split ',')
     [InlineProbe]::Move($fixture.Id, $fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $x+$w/2, $y+$h/2, $false)
-    Invoke-TestButton (Wait-InlineResult 'base verb choice' { Find-OwnedElement $assistant 'Replace with start' })
-    Wait-InlineResult 'exact event question correction' { $value.Current.Value -ceq $question.Replace('starts', 'start') } | Out-Null
+    Invoke-TestButton (Wait-InlineResult 'second identical spelling choice' { Find-OwnedElement $assistant 'Replace with the' })
+    $expected = $repeated.Remove($second, 3).Insert($second, 'the')
+    Wait-InlineResult 'only the second spelling corrected' { $value.Current.Value -ceq $expected } | Out-Null
     [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
-    if ($value.Current.Value -cne $question -or $neighbor.Current.Value -cne $before) { throw 'Question Undo or isolation failed.' }
+    if ($value.Current.Value -cne $repeated -or $neighbor.Current.Value -cne $before) { throw 'Repeated-word Undo or isolation failed.' }
+    Write-Output 'Passed second identical spelling correction after emoji and one Undo.'
+
+    # Grammar fixes at a sentence boundary and after a non-BMP prefix.
+    foreach ($sample in @(
+        @{ Text = ([char]::ConvertFromUtf32(0x1f4c5) + ' Does the meeting starts at noon?'); Original = 'starts'; Fix = 'start' }
+        @{ Text = 'This features are not working.'; Original = 'This'; Fix = 'These' }
+    )) {
+        $offset = $sample.Text.IndexOf($sample.Original, [StringComparison]::Ordinal)
+        $end = $offset + $sample.Original.Length
+        $value.SetValue($sample.Text)
+        $paint = Wait-InlineResult "grammar underline for $($sample.Original)" {
+            $lines = Get-Content -LiteralPath $trace
+            $analysis = $lines -match "\tAnalysisPublished\t.*\t$offset,$end\t" | Select-Object -Last 1
+            if ($analysis) {
+                $revision = ($analysis -split "\t")[1]
+                $lines -match "\t$revision\tUnderlinePainted\t$($fixture.Id)\t" | Select-Object -Last 1
+            }
+        }
+        $x,$y,$w,$h = [int[]](($paint -split "\t")[6] -split ',')
+        [InlineProbe]::Move($fixture.Id, $fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $x+$w/2, $y+$h/2, $false)
+        Invoke-TestButton (Wait-InlineResult 'grammar choice' { Find-OwnedElement $assistant "Replace with $($sample.Fix)" })
+        $expected = $sample.Text.Replace($sample.Original, $sample.Fix)
+        Wait-InlineResult 'exact grammar correction' { $value.Current.Value -ceq $expected } | Out-Null
+        [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
+        if ($value.Current.Value -cne $sample.Text -or $neighbor.Current.Value -cne $before) { throw 'Grammar Undo or isolation failed.' }
+        Write-Output "Passed underline, hover, replacement and one Undo for '$($sample.Original)' to '$($sample.Fix)'."
+    }
     $value.SetValue($text)
-    Write-Output 'Passed event question underline, hover, replacement and one Undo.'
 
     # Alternate two drafts faster than the debounce interval. A result for
     # the previous field must never populate the final field's review.
@@ -430,7 +464,7 @@ try {
     Write-Output 'Passed immediate app exclusion with no reads or marks on subsequent editing.'
     $lines = Get-Content -LiteralPath $trace
     $events = @{
-        ReviewKeyboardAccept = 0; ReviewAcceptDispatched = 5; ReviewApplied = 5; ImproveWritingApplied = 1
+        ReviewKeyboardAccept = 0; ReviewAcceptDispatched = 7; ReviewApplied = 7; ImproveWritingApplied = 1
         SelectionImproveApplied = 1; SelectionProofreadApplied = 1; SelectionShortenApplied = 1
     }
     foreach ($eventName in $events.Keys) {
