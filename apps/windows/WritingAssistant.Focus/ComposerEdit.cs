@@ -53,23 +53,24 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         {
             if (!active() || prepare() is not { } range || !active())
                 return false;
-            if (request != 0 && (read() != original || !active()))
+            // Preparing a UIA range can yield to a caret move. Recheck the
+            // saved selection even on the first request, before changing it.
+            if (original is not null && (read() != original || !active()))
                 return false;
             range.Select();
-            bool moved = false;
             for (int attempt = 0; attempt < 8; attempt++)
             {
                 if (!active()) return false;
                 var current = read();
                 if (current == target && range.IsSelected() && active())
                     return true;
-                // An inline correction has no saved caret. Chromium can still
-                // report the previous selection while the request is pending.
-                if (current is not null && current != original && current != target)
-                    moved = true;
+                // A later acknowledgement must not override an intervening
+                // user selection. Inline suggestions have no saved caret.
+                if (original is not null && current != original && current != target)
+                    return false;
                 wait();
             }
-            if (moved || original is not { } caret || caret.Start != caret.End)
+            if (original is not { } caret || caret.Start != caret.End)
                 return false;
         }
         return false;

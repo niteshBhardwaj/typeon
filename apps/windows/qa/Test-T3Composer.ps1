@@ -216,7 +216,10 @@ try {
     # Chromium can publish the restored text before it finishes undoing the
     # last inline edit. Allow reanalysis to settle before each selection so
     # the toolbar cannot depend on a pending text change for its next update.
-    foreach ($action in $actions.Keys) {
+    # First abandon an Improve preview by changing the selection in the
+    # editor. The old replacement must disappear without writing anything.
+    foreach ($scenario in (@('MoveSelection') + @($actions.Keys))) {
+        $action = if ($scenario -eq 'MoveSelection') { 'Improve' } else { $scenario }
         Wait-ComposerLauncher | Out-Null
         Start-Sleep -Milliseconds 650
         $expected = $actions[$action]
@@ -232,6 +235,18 @@ try {
         Assert-Composer $sample
         if (!(Test-Selection $passage)) { throw 'The selection changed.' }
         $accept = Wait-InlineResult 'accept selection' { Find-OwnedElement $assistant 'Copy and replace' }
+        if ($scenario -eq 'MoveSelection') {
+            (Get-SampleRange 'Please utilize the template.').Select()
+            Wait-InlineResult 'changed selection retiring the previous preview' {
+                (Test-Selection 'Please utilize the template.') -and
+                    !(Find-OwnedElement $assistant 'Suggested text' -Edit) -and
+                    !(Find-OwnedElement $assistant 'Copy and replace')
+            } | Out-Null
+            Assert-Composer $sample
+            $saved.CheckUnchanged()
+            Write-Output 'Passed T3 Code selection change with stale preview dismissed and clipboard intact.'
+            continue
+        }
         $saved.CheckUnchanged()
         $clipboardPhrase = $expected
         Invoke-TestButton $accept

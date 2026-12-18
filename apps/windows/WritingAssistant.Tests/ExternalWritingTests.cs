@@ -37,6 +37,32 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    public void ComposerDoesNotClaimASelectionChangedDuringPreparation()
+    {
+        foreach (var original in new[] { (5, 5), (2, 7) })
+        {
+            int requests = 0;
+            bool prepared = false;
+            bool success = ComposerEdit.ConfirmRange(original, (0, 12), () => true,
+                () => requests > 0 ? (0, 12) : prepared ? (9, 9) : original,
+                () => { prepared = true; return new(() => requests++, () => true); }, () => { });
+            Assert.IsFalse(success);
+            Assert.AreEqual(0, requests);
+        }
+    }
+
+    [TestMethod]
+    public void ComposerRejectsDelayedTargetAfterAnUnrelatedSelection()
+    {
+        int requests = 0, ticks = 0;
+        bool success = ComposerEdit.ConfirmRange((5, 5), (0, 12), () => true,
+            () => requests == 0 ? (5, 5) : ticks == 0 ? (8, 10) : (0, 12),
+            () => new(() => requests++, () => true), () => ticks++);
+        Assert.IsFalse(success);
+        Assert.AreEqual(1, requests);
+    }
+
+    [TestMethod]
     public void ComposerNeverReselectsAfterFocusTextOrCaretChanges()
     {
         foreach (string change in new[] { "focus", "text", "caret", "selection", "unknown", "revoked", "timeout" })
@@ -45,7 +71,7 @@ public sealed class ExternalWritingTests
             (int, int)? original = change switch { "selection" => (2, 7), "unknown" => null, _ => (5, 5) };
             bool success = ComposerEdit.ConfirmRange(original, (0, 12),
                 () => requests == 0 || change != "focus",
-                () => change switch { "caret" => (4, 4), "revoked" => null, _ => original },
+                () => requests == 0 ? original : change switch { "caret" => (4, 4), "revoked" => null, _ => original },
                 () => requests > 0 && change == "text" ? null : new(() => requests++, () => false),
                 () => { });
             Assert.IsFalse(success, change);
