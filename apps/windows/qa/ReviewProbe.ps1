@@ -16,6 +16,17 @@ public static class InlineProbe {
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point p);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point point, uint flags);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+    public static uint DestinationDpi(Point point) {
+        IntPtr monitor = MonitorFromPoint(point, 0);
+        uint x, y;
+        if (monitor == IntPtr.Zero || GetDpiForMonitor(monitor, 0, out x, out y) != 0 || x == 0)
+            throw new InvalidOperationException("Cannot determine the destination display DPI.");
+        return x;
+    }
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int id);
@@ -46,6 +57,11 @@ public static class InlineProbe {
             throw new InvalidOperationException("The popup click was not delivered.");
     }
     public static void DragLauncher(int editor, int target, IntPtr launcher, Point p) {
+        DragLauncherTo(editor, target, launcher, p, new Point { X = p.X, Y = p.Y + 26 });
+    }
+    public static void DragLauncherTo(int editor, int target, IntPtr launcher, Point p, Point destination) {
+        if (GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0)
+            throw new InvalidOperationException("Release the mouse before the launcher test.");
         IntPtr hit = WindowFromPoint(p);
         if (GetAncestor(hit, 2) != launcher || !Owned(launcher, target))
             throw new InvalidOperationException("Launcher obscured.");
@@ -61,9 +77,13 @@ public static class InlineProbe {
         try {
             System.Threading.Thread.Sleep(90);
             if (!Owned(GetForegroundWindow(), editor) || GetAncestor(WindowFromPoint(p), 2) != launcher ||
-                !GetCursorPos(out current) || current.X != p.X || current.Y != p.Y || !SetCursorPos(p.X, p.Y + 26))
+                !GetCursorPos(out current) || current.X != p.X || current.Y != p.Y ||
+                !SetCursorPos(destination.X, destination.Y))
                 throw new InvalidOperationException("Drag interrupted.");
             System.Threading.Thread.Sleep(100);
+            if (!GetCursorPos(out current) || current.X != destination.X || current.Y != destination.Y ||
+                !Owned(GetForegroundWindow(), editor))
+                throw new InvalidOperationException("The pointer or editor changed during the drag.");
         } finally {
             mouse[0].Mouse.Flags = 4;
             if (SendInput(1, mouse, Marshal.SizeOf(typeof(Input))) != 1)
@@ -162,6 +182,47 @@ function Invoke-TestButton($button) {
         throw 'The target window is covered.'
     }
     [InlineProbe]::Move($fixture.Id, $assistant.Id, $hit, $point.X, $point.Y, $true)
+}
+
+function Test-LauncherDisplays($launcher, [IntPtr]$window, $field) {
+    $homeDisplay = [Windows.Forms.Screen]::FromHandle($window)
+    $homeDpi = [InlineProbe]::GetDpiForWindow($window)
+    $otherDisplays = @([Windows.Forms.Screen]::AllScreens | Where-Object DeviceName -ne $homeDisplay.DeviceName)
+    $mixed = $false
+    # Revisit the home display even on one monitor, so the live geometry
+    # and focus checks always run without claiming a physical DPI change.
+    foreach ($display in ($otherDisplays + @($homeDisplay))) {
+        $work = $display.WorkingArea
+        $grabBounds = $launcher.Current.BoundingRectangle
+        $grab = New-Object InlineProbe+Point
+        $grab.X = $grabBounds.Left + $grabBounds.Width / 2
+        $grab.Y = $grabBounds.Top + $grabBounds.Height / 2
+        $destination = New-Object InlineProbe+Point
+        $destination.X = $work.Right - 20
+        $destination.Y = $work.Top + $work.Height / 2
+        $expectedDpi = [InlineProbe]::DestinationDpi($destination)
+        $scale = $expectedDpi / 96.0
+        $height = [Math]::Min([double]$work.Height, [Math]::Floor(132 * $scale + 0.5))
+        $width = [Math]::Min([double]$work.Width, [Math]::Floor(52 * $scale + 0.5))
+        $offset = ($grab.Y - $grabBounds.Top) * ($height - 1) / ($grabBounds.Height - 1)
+        [InlineProbe]::DragLauncherTo($fixture.Id, $assistant.Id, $window, $grab, $destination)
+        Wait-InlineResult "launcher placement on $($display.DeviceName)" {
+            $bounds = $launcher.Current.BoundingRectangle
+            [InlineProbe]::GetDpiForWindow($window) -eq $expectedDpi -and $field.Current.HasKeyboardFocus -and
+                [Windows.Forms.Screen]::FromHandle($window).DeviceName -eq $display.DeviceName -and
+                $bounds.Right -eq $work.Right -and $bounds.Width -eq $width -and $bounds.Height -eq $height -and
+                $bounds.Top -ge $work.Top -and $bounds.Bottom -le $work.Bottom -and
+                [Math]::Abs($bounds.Top + $offset - $destination.Y) -le 1
+        } | Out-Null
+        $actualDpi = [InlineProbe]::GetDpiForWindow($window)
+        if ($actualDpi -ne $homeDpi) { $mixed = $true }
+        Write-Output "Passed launcher bounds, grab point and focus on $($display.DeviceName) at $actualDpi DPI."
+    }
+    if ($mixed) {
+        Write-Output 'Passed physical mixed-DPI launcher drag and return.'
+    } else {
+        Write-Output 'SKIP physical mixed-DPI transition. No second scale was observed.'
+    }
 }
 
 function Invoke-TestLauncher($launcher) {

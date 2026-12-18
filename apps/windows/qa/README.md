@@ -309,6 +309,14 @@ The desktop sync integration is separate. After building the Release service, ru
 
 ## Launcher recovery and display changes
 
+Use the full inline review check with `-CheckDisplayDrag` on an unlocked desktop. The test moves the pointer and drags the disposable launcher to the right edge of each additional screen, then back to the original screen. Leave the mouse and keyboard idle. Use a fresh output directory.
+
+```powershell
+powershell.exe -NoProfile -File apps/windows/qa/Test-InlineReview.ps1 -CheckDisplayDrag -OutputDirectory ./evidence/build/display-drag
+```
+
+The check compares the launcher DPI with the destination monitor, checks its size and work area, and verifies the grabbed row stays within one pixel of the pointer while the editor keeps focus. A single screen or matching scale factors produce an explicit skip for the mixed-DPI transition. A successful same-scale run still checks placement and the editor workflow. Physical display disconnection and changes to the taskbar remain separate tests.
+
 Use an isolated profile. With TypeOn running, launch it again with the same preferences directory. Confirm that it raises the current workspace and leaves any unsaved draft intact. A second profile must not change the first profile's foreground page.
 
 Verify keyboard review while the notification area is unavailable. Once the shell is ready, check that a single tray icon appears, its menu and keyboard activation work, and the status no longer says it is unavailable. Check exit with a retry pending. Registration retries stop after six delays unless Windows broadcasts a new taskbar.

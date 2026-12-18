@@ -1,5 +1,6 @@
 param([Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$CheckCorner,
+    [switch]$CheckDisplayDrag,
     [switch]$CheckCopy,
     [switch]$CheckSnippet,
     [switch]$CheckStaleSnippet,
@@ -11,6 +12,9 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
 # Windows PowerShell 5.1. Drive only a disposable TypeOn instance and its native test editor.
 $ErrorActionPreference = 'Stop'
 if ($CheckStaleSnippet) { $CheckSnippet = $true }
+if ($CheckDisplayDrag -and ($CheckCorner -or $CheckSnippet -or $CustomFixture)) {
+    throw 'Run display dragging with the full inline review scenario.'
+}
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 . (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
 
@@ -326,6 +330,7 @@ try {
         $moved.Left -eq $at.Left -and $moved.Top -gt ($at.Top + 10) -and $field.Current.HasKeyboardFocus
     } | Out-Null
     Write-Output 'Passed launcher drag along the screen edge without moving focus.'
+    if ($CheckDisplayDrag) { Test-LauncherDisplays $launcher $window $field }
     Invoke-TestLauncher $launcher
     $originalByCategory = @{ Spelling = 'teh'; Conciseness = 'in order to'; Grammar = 'try' }
     $wording = [Windows.Automation.PropertyCondition]::new(
