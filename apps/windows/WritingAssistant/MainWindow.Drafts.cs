@@ -34,7 +34,7 @@ public sealed partial class MainWindow
     private void QuitTypeOnClick(object sender, RoutedEventArgs args) => RequestQuit();
 
     private Task PendingPreferenceSaves => Task.WhenAll(firstUseSave, appearanceWriter.Pending,
-        reviewWriter.Pending, jumpWriter.Pending, floatingLauncher?.PendingSave ?? Task.CompletedTask);
+        reviewWriter.Pending, jumpWriter.Pending, dotWriter.Pending, floatingLauncher?.PendingSave ?? Task.CompletedTask);
 
     private async void RequestQuit()
     {

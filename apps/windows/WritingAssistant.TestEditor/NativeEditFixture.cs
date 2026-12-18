@@ -41,6 +41,7 @@ internal static class NativeEditFixture
                 await CheckMultiline(form, field, "");
                 await CheckMultiline(form, field, prefix);
                 await CheckLongParagraph(form, field);
+                await CheckBlankWriting(form, field);
                 field.Hide();
                 await CheckFormattedParagraph(form);
                 await CheckUniformFormattedParagraph(form);
@@ -131,6 +132,35 @@ internal static class NativeEditFixture
         public string? GetExecutableName(int processId) => null;
         public void Watch(IFocusField? field, FieldIdentity? identity) { }
         public void Dispose() { }
+    }
+
+    private static async Task CheckBlankWriting(Form form, TextBox field)
+    {
+        var window = new HostWindow(form.Handle, Environment.ProcessId);
+        field.Multiline = true;
+        field.Text = "";
+        field.Focus();
+        var handle = field.Handle;
+        var id = await Task.Run(() => WindowsFocusSource.CreateAutomation().GetFocusedElement().GetRuntimeId());
+        var snapshot = new FocusedParagraph(new(window, string.Join('.', id)), 1, "", handle);
+        for (int i = 0; i < 100; i++)
+        {
+            var target = await DraftInsertion.CaptureAsync(snapshot, () => true)
+                ?? throw new InvalidOperationException($"Blank editor was unavailable on cycle {i}.");
+            string value = $"Draft {i} 📘\r\nمرحبا";
+            Require(await target.ApplyAsync(value) == EditOutcome.Applied && field.Text == value,
+                $"Incorrect draft insertion on cycle {i}.");
+            Require(field.CanUndo, "Draft was not undoable.");
+            field.Undo();
+            Require(field.Text == "", $"One Undo did not clear draft {i}.");
+        }
+        var stale = await DraftInsertion.CaptureAsync(snapshot, () => true);
+        field.Text = "Earlier paragraph.\r\n";
+        field.Select(field.Text.Length, 0);
+        Require(await DraftInsertion.CaptureAsync(snapshot, () => true) is null, "Treated a blank line as an empty document.");
+        Require(stale is not null && await stale.ApplyAsync("unsafe") == EditOutcome.Stale && field.Text == "Earlier paragraph.\r\n",
+            "Stale blank-field draft overwrote a document.");
+        Console.WriteLine("Passed 100 blank multiline insertions and single-step Undo, plus stale and nonempty document checks.");
     }
 
     private static async Task CheckSnippetCapture(Form form, TextBox field)

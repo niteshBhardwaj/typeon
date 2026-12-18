@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus, [string]$AppPath,
-    [switch]$PreserveTextClipboard, [switch]$TestClipboardRestore, [switch]$WrappedDraft)
+    [switch]$PreserveTextClipboard, [switch]$TestClipboardRestore, [switch]$WrappedDraft, [switch]$CheckBlankWriting)
 
 # Run interactively on a blank T3 Code composer with an empty clipboard by default.
 # Never submit, launch an external service, read a different draft or close either application.
@@ -174,6 +174,34 @@ try {
     }
     $saved = [ResponseClipboard]::new($clipboardOwner.Handle, ($PreserveTextClipboard -or $TestClipboardRestore))
     Assert-Composer $blank
+    if ($CheckBlankWriting) {
+        $dot = Wait-InlineResult 'T3 writing dot' { Find-OwnedElement $assistant 'Write with TypeOn' }
+        Assert-Composer $blank
+        $dot.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $starter = Wait-InlineResult 'design prompt starter' { Find-OwnedElement $assistant 'Describe your design idea' }
+        $starter.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $manual = Wait-InlineResult 'manual draft' { Find-OwnedElement $assistant 'Write myself' }
+        $manual.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $preview = Wait-InlineResult 'draft preview' { Find-OwnedElement $assistant 'Editable draft' -Edit }
+        $synthetic = 'Design a quiet reading app with bookmarks.'
+        $known = @($synthetic)
+        $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($synthetic)
+        $paste = Wait-InlineResult 'T3 paste' { Find-OwnedElement $assistant 'Paste into T3 Code' }
+        if (!(Test-ComposerText $blank)) { throw 'The blank composer changed.' }
+        $saved.CheckUnchanged()
+        $clipboardPhrase = $synthetic
+        $paste.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Wait-InlineResult 'the unsent T3 draft and restored focus' { (Test-ComposerFocus) -and (Test-ComposerText $synthetic) } | Out-Null
+        [void]$saved.VerifyAndRestore($synthetic)
+        $clipboardPhrase = $null
+        Assert-Composer $synthetic
+        [ComposerProbe]::Undo($window)
+        Wait-InlineResult 'one Undo restoring the empty T3 composer' { Test-ComposerText $blank } | Out-Null
+        Assert-Composer $blank
+        $saved.CheckUnchanged()
+        Write-Output 'PASS T3 writing dot, design starter, unsent draft, one Undo and clipboard recovery'
+        return
+    }
     [ComposerProbe]::TypeSample($window, $sample)
     Wait-InlineResult 'the exact synthetic draft' { Test-ComposerText $sample } | Out-Null
     if ($WrappedDraft) {

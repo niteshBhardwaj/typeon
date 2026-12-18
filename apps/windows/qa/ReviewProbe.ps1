@@ -56,6 +56,20 @@ public static class InlineProbe {
         if (SendInput(2, pair, Marshal.SizeOf(typeof(Input))) != 2)
             throw new InvalidOperationException("The popup click was not delivered.");
     }
+    // A SetCursorPos warp alone does not reliably deliver a WinUI PointerEntered
+    // to an inactive XAML island. Follow it with a real, button-free mouse move.
+    public static void Hover(int editor, int target, IntPtr control, int x, int y) {
+        Move(editor, target, control, x, y, false);
+        Point p;
+        if (!GetCursorPos(out p) || p.X != x || p.Y != y || WindowFromPoint(p) != control ||
+            !Owned(control, target) || !Owned(GetForegroundWindow(), editor))
+            throw new InvalidOperationException("The hover target changed.");
+        var input = new Input[1];
+        input[0].Mouse.Flags = 0x2001; // MOVE, MOVE_NOCOALESCE
+        input[0].Mouse.Y = 1;
+        if (SendInput(1, input, Marshal.SizeOf(typeof(Input))) != 1)
+            throw new InvalidOperationException("The hover was not delivered.");
+    }
     public static void DragLauncher(int editor, int target, IntPtr launcher, Point p) {
         DragLauncherTo(editor, target, launcher, p, new Point { X = p.X, Y = p.Y + 26 });
     }
@@ -235,7 +249,7 @@ function Invoke-TestLauncher($launcher) {
     $edge.Y = $b.Y+$b.Height/2
     $hit = [InlineProbe]::WindowFromPoint($edge)
     if ([InlineProbe]::GetAncestor($hit,2) -ne $handle) { throw 'Launcher edge is covered.' }
-    [InlineProbe]::Move($fixture.Id, $assistant.Id, $hit, $edge.X, $edge.Y, $false)
+    [InlineProbe]::Hover($fixture.Id, $assistant.Id, $hit, $edge.X, $edge.Y)
     Wait-InlineResult 'the launcher to reveal its center' {
         $rect = $launcher.Current.BoundingRectangle
         $center = New-Object InlineProbe+Point

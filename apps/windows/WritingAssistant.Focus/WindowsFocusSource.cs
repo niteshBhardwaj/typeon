@@ -385,7 +385,11 @@ internal sealed class WindowsFocusSource : IFocusSource
                     ? new PreparedSelection(exact.Select, () => Selection(snapshot) == (span.Start, span.End),
                         () => exact.ScrollIntoView(0)) : null,
                 LocateCaret: snapshot => Selection(snapshot) is { } s && s.Start == s.End ? s.Start : null,
-                SelectionOffsets: Selection);
+                SelectionOffsets: Selection,
+                MatchesBlankComposer: snapshot =>
+                    ComposerEdit.IsBlankSurface(element.CurrentClassName, snapshot) &&
+                    element.GetCurrentPattern(UIA_PatternIds.UIA_ValuePatternId) is IUIAutomationValuePattern { CurrentIsReadOnly: 0 } value &&
+                    value.CurrentValue == snapshot && Read() == snapshot);
         }
 
         public PreparedParagraph? PrepareParagraph()

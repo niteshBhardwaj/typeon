@@ -1,0 +1,177 @@
+using System.Text.Json;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using WritingAssistant.Engine;
+using WritingAssistant.Focus;
+
+namespace WritingAssistant.Tests;
+
+[TestClass]
+public sealed class DraftWritingTests
+{
+    private static readonly FocusedParagraph Blank = new(new(new(1, 2), "field"), 4, "", 3);
+
+    [TestMethod]
+    public void RequiresAWholeUnprotectedEmptyCandidate()
+    {
+        Assert.IsTrue(DraftInsertion.IsCandidate(Blank));
+        foreach (string value in new[] { " ", "\t", "\r\n", "\u200b", "first paragraph" })
+            Assert.IsFalse(DraftInsertion.IsCandidate(Blank with { Text = value }));
+        Assert.IsFalse(DraftInsertion.IsCandidate(Blank with { NativeParagraphStart = 1 }));
+        Assert.IsFalse(DraftInsertion.IsCandidate(Blank with { CopyOnly = true }));
+        Assert.IsFalse(DraftInsertion.IsCandidate(Blank with { NotepadCaret = 12 }));
+        Assert.IsFalse(DraftInsertion.IsCandidate(Blank with { NativeWindow = 0 }));
+    }
+
+    [TestMethod]
+    public void StructuralNewlineIsSpecificToTheT3Composer()
+    {
+        Assert.IsTrue(ComposerEdit.IsBlankSurface("composer-tiptap editor", "\n"));
+        Assert.IsTrue(DraftInsertion.IsCandidate(Blank with { UsesComposerPaste = true, Text = "\n" }));
+        Assert.IsFalse(ComposerEdit.IsBlankSurface("editor", "\n"));
+        Assert.IsFalse(ComposerEdit.IsBlankSurface("composer-tiptap-extra", "\n"));
+        Assert.IsFalse(ComposerEdit.IsBlankSurface("composer-tiptap", "\n\n"));
+        Assert.IsFalse(ComposerEdit.IsBlankSurface("composer-tiptap", " \n"));
+        Assert.IsFalse(DraftInsertion.IsCandidate(Blank with { Text = "\n" }));
+    }
+
+    [TestMethod]
+    public void CannotDispatchTwiceOrAfterRevocation()
+    {
+        int writes = 0;
+        bool Write(string text) { writes++; return true; }
+        var target = new DraftInsertion(Blank, () => true, true, 120);
+        Assert.AreEqual(EditOutcome.Applied, target.Commit("😀\nשלום", () => true, Write, () => "😀\r\nשלום"));
+        Assert.AreEqual(EditOutcome.AlreadyUsed, target.Commit("new", () => true, Write, () => ""));
+        target = new(Blank, () => true, true, 120);
+        Assert.AreEqual(EditOutcome.Stale, target.Commit("text", () => { target.Revoke(); return true; }, Write, () => ""));
+        target = new(Blank, () => true, true, 120);
+        Assert.AreEqual(EditOutcome.Stale, target.Commit("text", () => false, Write, () => ""));
+        Assert.AreEqual(1, writes);
+    }
+
+    [TestMethod]
+    public void NeverRetryUnconfirmedOrTruncateOutput()
+    {
+        var target = new DraftInsertion(Blank, () => true, false, 6);
+        Assert.IsFalse(target.Fits("abcdefg"));
+        Assert.IsFalse(target.Fits("a\nb"));
+        Assert.IsFalse(target.Fits("a\u2028b"));
+        Assert.IsFalse(target.Fits("a\u2029b"));
+        Assert.IsFalse(new DraftInsertion(Blank, () => true, true, 3).Fits("a\nb"));
+        Assert.IsFalse(target.Fits("a\0b"));
+        Assert.IsFalse(target.Fits(" "));
+        Assert.AreEqual(EditOutcome.Unconfirmed, target.Commit("hello", () => true, _ => true, () => "hel"));
+        Assert.AreEqual(EditOutcome.AlreadyUsed, target.Commit("hello", () => true, _ => true, () => "hello"));
+    }
+
+    [TestMethod]
+    public void StartAndIdeasNeverCarryOtherDrafts()
+    {
+        foreach (var context in Enum.GetValues<DraftContext>())
+        {
+            var starters = DraftWriting.Starters(context);
+            Assert.HasCount(3, starters);
+            var start = DraftWriting.Request(DraftAction.Start, context, starters[0].Seed, null, "PRIVATE", "en-US", 1, true, 4096)!;
+            Assert.AreEqual("draft", start.Operation);
+            Assert.AreEqual("", start.Passage);
+            Assert.DoesNotContain("PRIVATE", start.Instruction);
+            var ideas = DraftWriting.Request(DraftAction.Ideas, context, "PRIVATE", "PRIVATE", "PRIVATE", "en-US", 1, true, 4096)!;
+            Assert.DoesNotContain("PRIVATE", ideas.Instruction);
+            Assert.AreEqual("", ideas.Passage);
+            var shorter = DraftWriting.Request(DraftAction.Shorten, context, "PRIVATE", null, "new edit", "en-US", 1, true, 4096)!;
+            Assert.AreEqual("rewrite", shorter.Operation);
+            Assert.AreEqual("new edit", shorter.Passage);
+            Assert.DoesNotContain("PRIVATE", shorter.Instruction);
+        }
+        Assert.IsNull(DraftWriting.Request(DraftAction.Start, DraftContext.General, new string('a', 1024), null, "", "en", 0, true, 4096));
+    }
+
+    [TestMethod]
+    public void SyntheticBriefsReachTheIntendedContextWithoutSurroundingText()
+    {
+        var contexts = Enum.GetValues<DraftContext>().ToDictionary(c => c, _ => 0);
+        var unique = new HashSet<string>();
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "blank-writing.jsonl")))
+        {
+            using var json = JsonDocument.Parse(line);
+            var item = json.RootElement;
+            var context = Enum.Parse<DraftContext>(item.GetProperty("context").GetString()!);
+            string brief = item.GetProperty("brief").GetString()!;
+            string locale = item.GetProperty("locale").GetString()!;
+            string expected = item.GetProperty("expect").GetString()!;
+            Assert.IsTrue(unique.Add(brief));
+            Assert.IsFalse(string.IsNullOrWhiteSpace(expected));
+            var request = DraftWriting.Request(DraftAction.Start, context, brief, null,
+                "DO NOT SHARE", locale, 1, true, 4096);
+            Assert.IsNotNull(request);
+            Assert.AreEqual("draft", request.Operation);
+            Assert.AreEqual(locale, request.Locale);
+            Assert.AreEqual("", request.Passage);
+            StringAssert.EndsWith(request.Instruction, brief);
+            Assert.DoesNotContain("DO NOT SHARE", request.Instruction);
+            Assert.DoesNotContain(expected, request.Instruction);
+            if (context == DraftContext.Title) StringAssert.Contains(request.Instruction, "One line only.");
+            if (context == DraftContext.Prompt) StringAssert.Contains(request.Instruction, "Do not perform the task.");
+            contexts[context]++;
+        }
+        Assert.IsTrue(contexts.Values.All(count => count >= 10));
+    }
+
+    [TestMethod]
+    public void FollowUpUsesOnlyTheReviewedVersionAndTheNewInstruction()
+    {
+        var request = DraftWriting.Request(DraftAction.Revise, DraftContext.Email, "Use a warmer tone", null,
+            "Edited text", "en-US", 3, true, 4096)!;
+        Assert.AreEqual("rewrite", request.Operation);
+        Assert.AreEqual("Edited text", request.Passage);
+        Assert.Contains("Use a warmer tone", request.Instruction);
+        Assert.IsNull(DraftWriting.Request(DraftAction.Revise, DraftContext.Email, " ", null, "Draft", "en", 1, true, 4096));
+        Assert.IsNull(DraftWriting.Request(DraftAction.Revise, DraftContext.Email, "Polish", null, "", "en", 1, true, 4096));
+    }
+
+    [TestMethod]
+    public void StarterSuggestionsAreBoundedPlainText()
+    {
+        const string idea = "{\"label\":\"Plan a trip\",\"seed\":\"List things to pack\"}";
+        static string Payload(string entries) => "{\"version\":1,\"ideas\":[" + entries + "]}";
+        Assert.HasCount(1, DraftWriting.ParseIdeas(Payload(idea)));
+        foreach (string invalid in new[] { "invalid", "null", "[]", Payload(idea + "," + idea), Payload(idea.Replace("trip", "<a>")),
+            Payload(idea.Replace("trip", "https://site")), Payload(idea.Replace("pack", "pack\\n")), Payload(idea.Replace("trip", new string('a', 55))),
+            Payload(idea.Replace("{", "{\"run\":true,")), Payload(idea).Replace("1", "2") })
+            Assert.IsEmpty(DraftWriting.ParseIdeas(invalid));
+    }
+
+    [TestMethod]
+    public void RetainOnlyTwoPriorVersionsIncludingManualEdits()
+    {
+        var history = new DraftVersions();
+        history.Remember("first");
+        history.Remember("edited");
+        history.Remember("edited");
+        history.Remember("third");
+        Assert.AreEqual("third", history.Back());
+        Assert.AreEqual("edited", history.Back());
+        Assert.IsNull(history.Back());
+    }
+}
+
+public sealed partial class InferenceTests
+{
+    [TestMethod]
+    public async Task DraftUsesDedicatedInstructionsWithoutToolsOrAttachedText()
+    {
+        using var http = new HttpClient(new ResponsesHandler(async (message, token) =>
+        {
+            using var body = JsonDocument.Parse(await message.Content!.ReadAsStringAsync(token));
+            var root = body.RootElement;
+            StringAssert.Contains(root.GetProperty("instructions").GetString()!, "Create a new draft");
+            Assert.IsFalse(root.TryGetProperty("tools", out _));
+            using var content = JsonDocument.Parse(root.GetProperty("input")[0].GetProperty("content").GetString()!);
+            Assert.AreEqual("", content.RootElement.GetProperty("passage").GetString());
+            return Response("completed", "output_text", "Design a reading app.");
+        }));
+        var request = DraftWriting.Request(DraftAction.Start, DraftContext.Prompt, "a reading app", null, "", "en", 0, true, 4096)!;
+        var response = await ChatGptConnection.SendPlanResponse(http, "fixture-access-token", "fixture-model", request, CancellationToken.None);
+        Assert.IsTrue(response?.Matches(request));
+    }
+}

@@ -28,7 +28,26 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
     public bool IsCurrent => Current() is not null;
     public string? Read() => Current()?.Read();
     internal (int Start, int End)? Selection() => Current()?.SelectionOffsets?.Invoke(snapshot.ComposerText);
-    public bool HasSelection(int start, int end) => Selection() == (start, end);
+    public bool HasSelection(int start, int end) =>
+        selected == (0, 0) && start == 0 && end == 0 ? BlankStillFocused() : Selection() == (start, end);
+
+    // TipTap exposes a single structural LF in an untouched T3 composer.
+    // Never trim actual whitespace or apply this convention to other fields.
+    internal static bool IsBlankSurface(string? className, string text) =>
+        text is "" or "\n" && className?.Split(' ').Contains("composer-tiptap", StringComparer.Ordinal) == true;
+
+    private bool BlankStillFocused() => Current() is { } field &&
+        field.MatchesBlankComposer?.Invoke(snapshot.ComposerText) == true &&
+        field.SelectionOffsets?.Invoke(snapshot.ComposerText) == (0, 0);
+
+    // A collapsed range has no text to search for. Never move the caret to
+    // prepare a blank insert. Selection() verifies the entire composer too.
+    internal bool PrepareBlank()
+    {
+        if (!BlankStillFocused()) return false;
+        selected = (0, 0);
+        return true;
+    }
 
     public bool Select(int start, int end)
     {

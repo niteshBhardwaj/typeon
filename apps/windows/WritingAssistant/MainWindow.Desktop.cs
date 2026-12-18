@@ -157,6 +157,7 @@ public sealed partial class MainWindow
         // Read the WinUI editor once for this refresh, even on a large draft.
         string text = Sample.Text;
         bool empty = string.IsNullOrWhiteSpace(text);
+        RefreshDeskDot(text);
         bool offerSample = CanUseSample && empty;
         bool ready = CanStartDraftCheck;
         UndoDraft.IsEnabled = CanEditDraft && !draftCommandRunning && Sample.CanUndo;
@@ -207,6 +208,8 @@ public sealed partial class MainWindow
         if (observedDraft == Sample.Text)
             return;
         observedDraft = Sample.Text;
+        if (draftWindow is { IsDesk: true } desk) desk.Detach();
+        RefreshDeskDot(observedDraft);
         revision++;
         bool keep = preserveReview;
         // Only continue a guide review after accepting one of its suggestions.

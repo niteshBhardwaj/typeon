@@ -42,6 +42,11 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
     {
         if (!snapshot.UsesComposerPaste)
             return Task.Run(() => permitted?.Invoke() != false ? ApplyCore(false, permitted) : EditOutcome.Stale);
+        return RunPasteAsync(() => permitted?.Invoke() != false ? CopyAndReplace(permitted) : EditOutcome.Stale);
+    }
+
+    internal static Task<EditOutcome> RunPasteAsync(Func<EditOutcome> paste)
+    {
         // WinRT clipboard calls need an OLE-initialized STA. Keep UIA and
         // editor waits off both the review and the main dispatcher threads.
         var result = new TaskCompletionSource<EditOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -52,7 +57,7 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
                 result.TrySetResult(EditOutcome.Unavailable);
                 return;
             }
-            try { result.TrySetResult(permitted?.Invoke() != false ? CopyAndReplace(permitted) : EditOutcome.Stale); }
+            try { result.TrySetResult(paste()); }
             catch (Exception error) { result.TrySetException(error); }
             finally { OleUninitialize(); }
         }) { IsBackground = true, Name = "TypeOn composer paste" };

@@ -32,7 +32,7 @@ public sealed partial class MainWindow
         var models = writingModels;
         return (request, token) => chatGpt.Preview(clientId, request, policy, token, preferLuna, request.Operation switch
         {
-            "rewrite" or "correct" => models.Rewrite,
+            "rewrite" or "correct" or "draft" => models.Rewrite,
             "translate" => models.Translation,
             _ => null,
         });

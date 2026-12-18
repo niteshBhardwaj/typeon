@@ -98,6 +98,8 @@ public sealed partial class MainWindow
         chatWindow?.SetTheme(dark);
         floatingLauncher?.SetTheme(dark);
         selectionTools?.SetTheme(dark);
+        writingDot?.SetTheme(dark);
+        draftWindow?.SetTheme(dark);
         launcherReview?.SetTheme(dark);
         reviewDispatcher.SetTheme(dark);
         UpdateSampleFilterChips();

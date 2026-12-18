@@ -41,18 +41,24 @@ public sealed partial class MainWindow
     {
         if (rewriteTarget is { } target && !(rewriteWindow?.IsLocalPreview == true ? CanImprove(target) : CanRewrite(target)))
             rewriteWindow?.Close();
-        if (draftTarget is { } blank && !CanRewrite(blank))
+        if (!CanReviewInference || draftTarget is { } blank && !CanImprove(blank))
             draftWindow?.Close();
     }
 
     private void OpenRewriteAtFocus()
     {
+        if (Sample.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused && Sample.Text.Length == 0 &&
+            NativeEditHost.IsReviewForeground(WritingSurfaceHandle))
+        {
+            OpenDeskWriter();
+            return;
+        }
         if (selectionTools?.OpenFromKeyboard() == true)
             return;
         if (currentTarget is { } target && (currentParagraph ?? previousSnippetParagraph) is { } snapshot &&
             target.Field == snapshot.Field)
         {
-            if (snapshot.Text.Length == 0)
+            if (snapshot.Text.Length == 0 || DraftInsertion.IsCandidate(snapshot))
                 _ = OpenDraftAsync(snapshot, target);
             else
                 _ = OpenRewriteAsync(snapshot, target, improve: !CanRewrite(target));
@@ -62,9 +68,9 @@ public sealed partial class MainWindow
     private async void OpenLauncherDraftTool(object sender, RoutedEventArgs args)
     {
         if (activeLauncherPopup is not { } popup || launcherDraftSource is not { } source ||
-            !(source.Draft.Text.Length > 0 ? CanImprove(source.Target) : CanRewrite(source.Target)))
+            !CanImprove(source.Target))
         {
-            GuidedWritingStatus.Text = "Focus a draft and open TypeOn with a connected writing account to use this tool.";
+            GuidedWritingStatus.Text = "Focus a draft and reopen TypeOn to use this tool.";
             return;
         }
         if (!NativeEditHost.TryRestore(source.Draft, WritingSurfaceHandle) ||
@@ -73,7 +79,7 @@ public sealed partial class MainWindow
             GuidedWritingStatus.Text = "Return to the draft and reopen TypeOn to use the current text.";
             return;
         }
-        if (source.Draft.Text.Length == 0)
+        if (source.Draft.Text.Length == 0 || DraftInsertion.IsCandidate(source.Draft))
             await OpenDraftAsync(source.Draft, source.Target, popup);
         else
             await OpenRewriteAsync(source.Draft, source.Target, improve: !CanRewrite(source.Target));
@@ -81,40 +87,6 @@ public sealed partial class MainWindow
         if (rewriteWindow?.LauncherHost is not > 0 && draftWindow?.LauncherHost is not > 0)
             GuidedWritingStatus.Text = "TypeOn couldn’t capture this draft. Return to the editor and try again.";
         ActivateWritingSurface();
-    }
-
-    private async Task OpenDraftAsync(FocusedParagraph snapshot, FocusedTarget target, LauncherPopup? popup = null)
-    {
-        int request = Interlocked.Increment(ref rewriteCapture);
-        if (snapshot.Field != target.Field || !CanRewrite(target) || profiles?.Active is not { } account)
-            return;
-        var permitted = CaptureInsertionPermission(target);
-        var insertion = await SnippetInsertion.CaptureAsync(snapshot, permitted);
-        if (insertion is null || quitting || request != rewriteCapture || !permitted() || !CanRewrite(target) ||
-            (popup is not null && popup != activeLauncherPopup) || !NativeEditHost.IsActive(snapshot))
-            return;
-
-        rewriteWindow?.Close();
-        draftWindow?.Close();
-        int generation = accountGeneration;
-        var prefs = writingSnapshot.Preferences;
-        string locale = prefs.LanguageMode is "auto" or "en" ? prefs.Locale : prefs.LanguageMode;
-        var window = new DraftWindow(insertion, (instruction, token) => inference.Preview(account, ReadKey(account),
-                new InferenceRequest(InferenceRequest.Version, Guid.NewGuid(), Guid.NewGuid(),
-                    (ulong)snapshot.Revision, "draft", locale, "", instruction), token),
-            () => generation == accountGeneration && CanRewrite(target), kind => trace?.Review(kind, snapshot));
-        draftWindow = window;
-        draftTarget = target;
-        window.Closed += (_, _) =>
-        {
-            if (ReferenceEquals(draftWindow, window))
-            {
-                draftWindow = null;
-                draftTarget = null;
-            }
-        };
-        PresentTool(window);
-        trace?.Review("DraftOpened", snapshot);
     }
 
     private async Task OpenRewriteAsync(FocusedParagraph snapshot, FocusedTarget target, bool improve = false)

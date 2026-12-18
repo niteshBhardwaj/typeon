@@ -63,7 +63,7 @@ public sealed partial class MainWindow
             toolHistory.Remove(window);
             if (currentLauncherTool != window)
                 return;
-            var completed = window is RewriteWindow { Applied: true } && toolHistory.Count == 0
+            var completed = window is (RewriteWindow { Applied: true } or DraftWindow { Applied: true }) && toolHistory.Count == 0
                 ? activeLauncherPopup : null;
             ReturnFromHostedTool();
             if (completed is null)

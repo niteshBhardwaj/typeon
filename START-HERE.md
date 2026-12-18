@@ -50,6 +50,18 @@ node --test $nodeTests
 
 Local test reports, recordings, and protected profiles go in the ignored `evidence/` directory.
 
+## Write from an empty field
+
+Focus a blank writing desk, supported multiline Windows editor, Notepad document or T3 Code composer. Hover over the dot beside the start of the field to reveal the pencil. Click it or use **Ctrl+Shift+F9** to open **Ask TypeOn to help me write…**. You can also start typing normally. TypeOn checks your writing as usual.
+
+Choose a writing category, then pick a starter or type your own request. For example, in **AI prompt**, choose **Describe your design idea** and add “a reading app for commuters”. **Write myself** opens an editable draft without a connection. With a connected writing service or ChatGPT, **Suggest with AI** sends the category and language, and **Draft** sends your instruction and selected options to the displayed service. Focusing or hovering does not request AI suggestions.
+
+Review the text before inserting it. Ask for a change, try **Shorter** or **Another version**, or use **Previous** to return to an earlier version. Revisions share the current draft and instructions with the selected service. **Esc** stops a request or closes the card. **Insert** makes one edit in the original blank editor. **Paste into T3 Code** replaces the Windows clipboard and leaves the message unsent. Use **Ctrl+Z** in the editor to undo.
+
+If the field changes, copy your draft instead. For other destinations, open **Writing tools → Write for another app** and use **Copy**. A blank paragraph in a nonempty document does not qualify for the dot. Some verified single-line text boxes support the shortcut only.
+
+The dot starts enabled. Under **Preferences → Appearance and launcher**, turn off **Show the writing dot** for shortcut-only access. **Writing preferences by app** lets you hide the dot or keep new drafts copy-only for individual apps. These settings leave ordinary checking enabled.
+
 ## Check text in another app
 
 Focus a supported text box and hover over a marked word to see the suggested correction. Spelling uses red, grammar blue and clarity purple. With the default shortcuts, **Ctrl+Shift+F7** opens review and **Ctrl+Shift+F9** opens writing tools for the selection or current paragraph. You can also select text and open the arrow beside the selection.

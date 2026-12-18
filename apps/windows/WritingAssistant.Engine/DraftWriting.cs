@@ -1,0 +1,154 @@
+using System.Text.Json;
+using TypeOn.Inference;
+
+namespace WritingAssistant.Engine;
+
+public enum DraftContext { General, Prompt, Document, Email, Message, Title }
+public enum DraftAction { Start, Ideas, Shorten, Alternative, Revise }
+public sealed record DraftStarter(string Label, string Seed);
+
+// These templates are editable instructions. Selecting one never calls a service.
+public static class DraftWriting
+{
+    public static string Name(DraftContext context) => context switch
+    {
+        DraftContext.Prompt => "AI prompt",
+        DraftContext.Document => "Document",
+        DraftContext.Email => "Email",
+        DraftContext.Message => "Message",
+        DraftContext.Title => "Title or subject",
+        _ => "General writing"
+    };
+
+    public static DraftStarter[] Starters(DraftContext context) => context switch
+    {
+        DraftContext.Prompt => [
+            new("Describe your design idea", "Write a design prompt for "),
+            new("List features to include", "Create a build prompt with prioritized features and acceptance tests for "),
+            new("Turn notes into a prompt", "Turn these notes into a clear prompt with a goal and constraints. ")],
+        DraftContext.Document => [
+            new("Outline a proposal", "Outline a proposal for "),
+            new("Write an opening paragraph", "Write an opening paragraph about "),
+            new("Create a meeting agenda", "Create a meeting agenda to discuss ")],
+        DraftContext.Email => [
+            new("Draft a follow-up", "Write a follow-up email about "),
+            new("Ask for feedback", "Ask for feedback on "),
+            new("Write a polite request", "Politely ask for ")],
+        DraftContext.Message => [
+            new("Share an update", "Share this progress update with my team. "),
+            new("Ask for help", "Ask my teammate for help with "),
+            new("Explain a blocker", "Briefly explain what is blocking ")],
+        DraftContext.Title => [
+            new("Suggest a title", "Write a title for "),
+            new("Write a subject line", "Write an email subject for "),
+            new("Make it specific", "Create a short, specific heading for ")],
+        _ => [
+            new("Help me start", "Help me start writing about "),
+            new("Turn notes into a draft", "Turn these notes into a clear draft. "),
+            new("Brainstorm ideas", "Suggest three ideas for ")]
+    };
+
+    public static string[] Options(DraftContext context) => context switch
+    {
+        DraftContext.Prompt => ["Visual design", "Behavior", "Acceptance tests"],
+        DraftContext.Document => ["Project team", "Leadership", "General audience"],
+        DraftContext.Email or DraftContext.Message => ["Warm", "Direct", "Professional"],
+        _ => ["Concise", "Conversational", "Formal"]
+    };
+
+    public static string Question(DraftContext context) => context switch
+    {
+        DraftContext.Prompt => "What should the prompt emphasize?",
+        DraftContext.Document => "Who will read this?",
+        _ => "What style fits?"
+    };
+
+    public static InferenceRequest? Request(DraftAction action, DraftContext context, string brief, string? option,
+        string draft, string locale, ulong revision, bool multiline, int limit)
+    {
+        bool revise = action is DraftAction.Shorten or DraftAction.Alternative or DraftAction.Revise;
+        if (action is DraftAction.Start or DraftAction.Revise && string.IsNullOrWhiteSpace(brief) ||
+            revise && string.IsNullOrWhiteSpace(draft)) return null;
+        string format = context switch
+        {
+            DraftContext.Prompt => "Write a reusable AI prompt. Do not perform the task.",
+            DraftContext.Email => "Write just the email body.",
+            DraftContext.Title => "Write one short title or subject line.",
+            _ => $"Write for this format. {Name(context)}."
+        };
+        string direction = action switch
+        {
+            DraftAction.Shorten => "Shorten the passage while preserving facts, names and intent.",
+            DraftAction.Alternative => "Give a different version of the passage without changing the facts or intent.",
+            DraftAction.Revise => "Revise the draft as requested. Preserve facts and all other details. " + brief.Trim(),
+            _ => brief.Trim()
+        };
+        string style = option is null ? "" : $" {Question(context)} {option}.";
+        string lines = multiline && context != DraftContext.Title ? "" : " One line only.";
+        // Starter requests deliberately never include text from either editor.
+        string instruction = action == DraftAction.Ideas
+            ? "Suggest three distinct writing starters for " + Name(context) +
+              ". Return only JSON in this exact format, with localized labels and editable prompt seeds. " +
+              "{\"version\":1,\"ideas\":[{\"label\":\"up to 48 characters\",\"seed\":\"up to 240 characters\"}]}. " +
+              "Use plain text without links, markup or newlines."
+            : $"{format}{style}{lines} Max {limit} characters. Return only the text. Use [placeholders] for unknown facts.\n{direction}";
+        var request = new InferenceRequest(InferenceRequest.Version, Guid.NewGuid(), Guid.NewGuid(), revision,
+            revise ? "rewrite" : "draft", locale, revise ? draft : "", instruction);
+        return request.IsValid() ? request : null;
+    }
+
+    public static DraftStarter[] ParseIdeas(string text)
+    {
+        if (text.Length > 4096) return [];
+        try
+        {
+            using var json = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 4 });
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 2 ||
+                !root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
+                !version.TryGetInt32(out int number) || number != 1 ||
+                !root.TryGetProperty("ideas", out var ideas) || ideas.ValueKind != JsonValueKind.Array ||
+                ideas.GetArrayLength() is < 1 or > 3) return [];
+            var result = new List<DraftStarter>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var idea in ideas.EnumerateArray())
+            {
+                if (idea.ValueKind != JsonValueKind.Object || idea.EnumerateObject().Count() != 2 ||
+                    Read(idea, "label", 48) is not { } label || Read(idea, "seed", 240) is not { } seed ||
+                    !seen.Add(label) || !seen.Add(seed)) return [];
+                result.Add(new(label, seed));
+            }
+            return [.. result];
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException) { return []; }
+
+        static string? Read(JsonElement idea, string name, int max)
+        {
+            if (!idea.TryGetProperty(name, out var property) || property.ValueKind != JsonValueKind.String ||
+                property.GetString() is not { } value || value.Length > max || string.IsNullOrWhiteSpace(value) ||
+                value.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) ||
+                value.IndexOfAny(['<', '>', '[', ']', '\u0060', '/', '\\', ':']) >= 0 ||
+                value.Contains("www.", StringComparison.OrdinalIgnoreCase)) return null;
+            return value.Trim();
+        }
+    }
+}
+
+public sealed class DraftVersions
+{
+    private readonly List<string> previous = [];
+    public bool HasPrevious => previous.Count > 0;
+    public void Remember(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || previous.LastOrDefault() == text) return;
+        if (previous.Count == 2) previous.RemoveAt(0);
+        previous.Add(text);
+    }
+    public string? Back()
+    {
+        if (previous.Count == 0) return null;
+        string text = previous[^1];
+        previous.RemoveAt(previous.Count - 1);
+        return text;
+    }
+}

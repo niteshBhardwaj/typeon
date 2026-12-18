@@ -125,6 +125,11 @@
                                 <RichTextBlock x:Name="SampleDecorationOverlay" AutomationProperties.AccessibilityView="Raw" IsHitTestVisible="False" IsTextSelectionEnabled="False"
                                                TextWrapping="Wrap" FontSize="17" Padding="18,16" Visibility="Collapsed"
                                                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                <Button x:Name="DeskWritingDot" Visibility="Collapsed" VerticalAlignment="Top"
+                                        HorizontalAlignment="Left" Margin="5,11,0,0" Padding="0" Width="32" Height="32"
+                                        MinWidth="0" CornerRadius="16" Background="Transparent" BorderThickness="0"
+                                        AutomationProperties.Name="Write with TypeOn" ToolTipService.ToolTip="Write with TypeOn"
+                                        Click="OpenDeskWriter" />
                             </Grid>
                             <TextBlock x:Name="DocumentMetrics" FontSize="12" Style="{StaticResource SupportingTextStyle}" />
                             <TextBlock x:Name="DocumentStatus" Style="{StaticResource SupportingTextStyle}" AutomationProperties.LiveSetting="Polite" />
@@ -251,6 +256,7 @@
                             <local:ActionRow>
                                 <Button x:Name="LauncherDraftButton" Content="Draft or rewrite in editor" Visibility="Collapsed"
                                         Click="OpenLauncherDraftTool" Style="{StaticResource PagePrimaryButtonStyle}" />
+                                <Button x:Name="FreeDraftButton" Content="Write for another app" Click="OpenStandaloneWriter" />
                                 <Button x:Name="ChatTool" Content="Open chat" Click="OpenChatButton" />
                             </local:ActionRow>
                         </StackPanel>
@@ -406,6 +412,22 @@
                             <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7F4;" /></toolkit:SettingsCard.HeaderIcon>
                             <ToggleSwitch x:Name="FloatingLauncherToggle" AutomationProperties.Name="Show floating icon" />
                         </toolkit:SettingsCard>
+                        <toolkit:SettingsCard Header="Show the writing dot" Description="Offer Write with TypeOn in supported empty editors. Draft or rewrite remains available by shortcut.">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE70F;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="WritingDotToggle" AutomationProperties.Name="Show the writing dot" />
+                        </toolkit:SettingsCard>
+                        <Expander Header="Writing preferences by app" HorizontalAlignment="Stretch"
+                                  HorizontalContentAlignment="Stretch">
+                            <StackPanel Spacing="8">
+                                <TextBox x:Name="WritingDotApps" Header="Hide the dot in these apps"
+                                         PlaceholderText="For example, Notepad, T3 Code (Beta)" MaxLength="1024" TextWrapping="Wrap" />
+                                <TextBox x:Name="WritingCopyOnlyApps" Header="Only offer Copy for new drafts in these apps"
+                                         PlaceholderText="For example, Notepad" MaxLength="1024" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource SupportingTextStyle}" TextWrapping="Wrap"
+                                           Text="Separate app names with commas. Use Privacy to turn off checking for an app." />
+                                <Button Content="Save app lists" Click="SaveWritingDotApps" />
+                            </StackPanel>
+                        </Expander>
                         <TextBlock x:Name="TrayAvailability" Style="{StaticResource SupportingTextStyle}"
                                    TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <Button x:Name="QuitTypeOn" Content="Quit TypeOn" Click="QuitTypeOnClick" />

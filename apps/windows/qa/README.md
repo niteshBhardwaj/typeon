@@ -174,6 +174,30 @@ The draft review script opens an isolated TypeOn profile with external checking 
 
 Add `-CheckReopen` to open a second test profile, relaunch the first and check that focus returns to its unsaved draft with the suggestions intact. The test reserves the second profile's activation mapping name with a temporary event. The second profile must still open and report that the optional mapping was unavailable.
 
+## Write with TypeOn
+
+Run each check separately with other TypeOn instances closed. Use a new output directory for each run. The regular test restricts capture to the synthetic editor. It hovers and clicks the writing dot, checks that the prompt survives a Connections warning, inserts two lines, verifies focus and undoes once.
+
+| Switch | Path |
+| --- | --- |
+| `-Desk` | Blank private desk |
+| `-Launcher` or `-Standalone` | Floating launcher with a captured editor or an unbound draft |
+| `-Dark` | Dark theme |
+| `-InvokeDot` | UI Automation invocation |
+| `-Stale` | Changed destination with copy recovery |
+| `-CopyOnly` or `-HideApp` | App-specific insertion restriction or dot suppression |
+| `-NoDot -Shortcut` | Keyboard-only access while the dot is disabled |
+
+```powershell
+powershell.exe -NoProfile -File apps/windows/qa/Test-WriteWithTypeOn.ps1 -OutputDirectory evidence/build/check-writing
+pwsh -NoProfile -File apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario Writing -OutputDirectory evidence/build/mock-writing
+powershell.exe -NoProfile -File apps/windows/qa/Test-WriteWithTypeOn.ps1 -SimulatedProvider -AppPath evidence/build/mock-writing/bin/WritingAssistant.exe -OutputDirectory evidence/build/check-provider
+```
+
+The isolated fixture injects a deterministic provider into a separate build. It exercises starters, service errors, late responses, cancellation, edited versions and revisions offline. Keep it out of releases. For real editors, use `Test-WindowsEditorReview.ps1 -Editor Notepad -CheckBlankWriting` with a fresh `-OutputDirectory` and the tested executable’s `-AppPath`, or the authorized, empty T3 composer procedure below with `-CheckBlankWriting`. The T3 check uses the clipboard and leaves its sample unsent.
+
+[Synthetic briefs](../../../fixtures/blank-writing.jsonl) cover ten requests per category. Desktop tests check request construction and separation from any previous draft. To assess a live provider separately, review each output against its `expect` field, requested language and format, factual accuracy, relevance and editability. Count a pass only when at most minor editing is needed. Target at least 54 of 60 with no fabricated critical facts or automatic actions. No test here sends the briefs to a live model.
+
 ## Inline corrections and Improve in the test editor
 
 Close other instances of TypeOn and its test editor. Use Windows PowerShell 5.1 on an unlocked desktop. Supply a new output directory and leave the mouse and keyboard untouched during the run.

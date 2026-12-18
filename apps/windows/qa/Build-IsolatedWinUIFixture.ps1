@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection','SlowTheme')][string]$Scenario)
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection','SlowTheme','Writing')][string]$Scenario)
 
 # Build a disposable WinUI test fixture. Do not install or ship its output.
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,33 @@ foreach ($file in 'TypeOn.Preferences.dll','WritingAssistant.Badge.dll','Writing
     Copy-Item -LiteralPath "$src/$file" -Destination "$folder/obj/ref"
 }
 
-if ($Scenario -eq 'SlowTheme') {
+if ($Scenario -eq 'Writing') {
+    $replace = 'MainWindow.Write.cs'
+    $source = [IO.File]::ReadAllText("$code/$replace")
+    $marker = 'var providers = new List<DraftProvider>();'
+    if (!$source.Contains($marker)) { throw 'Missing draft provider list.' }
+    $fixture = @'
+        if (draftOnlyForQa || testEditorOnly)
+        {
+            providers.Add(new("Offline writing fixture", async (request, token) =>
+            {
+                if (!request.IsValid()) throw new InvalidOperationException();
+                foreach (var failure in new[] { "timeout", "rate_limited", "chatgpt_sign_in", "sensitive_passage" })
+                    if (request.Instruction.EndsWith(failure)) return new(null, failure);
+                if (request.Instruction.EndsWith("stale_result"))
+                    return new(new(1, request.ContextId, Guid.NewGuid(), request.Revision, ["Discard this."]), null);
+                if (request.Instruction.EndsWith("delay")) await Task.Delay(1500);
+                string text = request.Instruction.Contains("Suggest three distinct")
+                    ? """{"version":1,"ideas":[{"label":"Create a brief","seed":"Prepare a short brief for"}]}"""
+                    : request.Operation == "rewrite" && request.Instruction.Contains("warmer") && request.Passage == "My edited text."
+                        ? "Enjoy the book!" : request.Operation == "rewrite" ? "Keep reading." : "Open the book and keep reading.";
+                return new(new(1, request.ContextId, request.RequestId, request.Revision, [text]), null);
+            }));
+            return providers;
+        }
+'@
+    [IO.File]::WriteAllText("$folder/$replace", $source.Replace($marker, $marker + [Environment]::NewLine + $fixture))
+} elseif ($Scenario -eq 'SlowTheme') {
     $replace = 'MainWindow.Appearance.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")
     $save = 'value => PreferenceFiles.Save(setting.Path, value)'

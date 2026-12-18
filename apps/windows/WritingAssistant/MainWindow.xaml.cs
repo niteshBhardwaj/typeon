@@ -63,6 +63,7 @@ public sealed partial class MainWindow : Window
         if (profile.Welcome.Error is { } welcomeError)
             trace?.Policy("FirstUseStateUnavailable", welcomeError);
         InitializeAppearance(profile.Appearance);
+        InitializeWritingDot(profile.Dot);
         InitializeSelectionTabs(profile.Tabs);
         InitializeWritingModels(profile.Models);
         InitializeDesktop(profile.Welcome.Value is { Finished: false });
@@ -139,6 +140,7 @@ public sealed partial class MainWindow : Window
             {
                 candidate = null;
                 currentParagraph = null;
+                HideWritingDot();
                 CancelNotepadUnderlines(keepMarks: keepNotepad);
                 UpdateFloatingLauncher();
                 if (showingAnalysis && !keepNotepad)
@@ -202,6 +204,8 @@ public sealed partial class MainWindow : Window
             showingAnalysis = false;
             floatingLauncher?.Dispose();
             selectionTools?.Dispose();
+            HideWritingDot();
+            writingDot?.Dispose();
             underline?.Dispose();
             tray?.Dispose();
             trace?.Policy("DesktopClosed");
@@ -307,6 +311,8 @@ public sealed partial class MainWindow : Window
         Interlocked.Increment(ref chatCapture);
         Interlocked.Increment(ref rewriteCapture);
         CloseRewriteIfRestricted();
+        HideWritingDot();
+        RefreshDeskDot();
         chatWindow?.RecheckContext();
         if (documentReviewTarget is { } document && !CanInspectTarget(document))
             CloseReview(restoreEditor: true);
@@ -399,6 +405,7 @@ public sealed partial class MainWindow : Window
     private void UpdateTarget(FocusedTarget? target)
     {
         currentTarget = target is { } fieldTarget && CanInspectTarget(fieldTarget) ? target : null;
+        PositionWritingDot();
         UpdateFloatingLauncher();
     }
 
@@ -479,6 +486,7 @@ public sealed partial class MainWindow : Window
             snippetWindow?.CheckDormantDraft(observation);
             rewriteWindow?.Observe(observation);
             draftWindow?.Observe(observation);
+            ScheduleWritingDot(observation);
         }
     }
 

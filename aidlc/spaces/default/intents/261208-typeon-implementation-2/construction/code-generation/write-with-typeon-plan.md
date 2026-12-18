@@ -2,7 +2,7 @@
 
 **Feature proposal · Windows desktop · 18 December 2026**
 
-**Status** Design and delivery plan. No production code or account settings changed. [Try the local interaction example](write-with-typeon-demo.html). It uses prewritten samples and simulated fields. It cannot read other windows, query AI or change a real document.
+**Status** Implemented for the initial Windows desktop hosts. See the [implementation and verification record](winui-migration.md#december-18---write-with-typeon-desktop-implementation) for tested behavior and open release checks. The original plan below describes intended behavior and targets. [Try the local interaction example](write-with-typeon-demo.html) for prewritten samples and simulated fields. That example cannot read other windows, query AI or change a real document.
 
 **Recommended first release.** Support the private TypeOn desk, verified Windows text fields, the T3 Code composer and Notepad, gated separately. Ship prompt creation, useful starter choices, editing, insertion and Undo together. Keep the remaining apps on explicit Copy until their integrations pass the same tests.
 

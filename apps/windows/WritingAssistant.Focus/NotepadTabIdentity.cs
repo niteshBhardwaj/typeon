@@ -5,6 +5,26 @@ namespace WritingAssistant.Focus;
 
 internal static class NotepadTabIdentity
 {
+    // Blank tabs can share the same title. Bind a short-lived edit to the
+    // selected tab's runtime ID, never its label or a file name.
+    internal static string? ActiveTab(IUIAutomation2 automation, HostWindow window)
+    {
+        var root = automation.ElementFromHandle(window.Handle);
+        var tabs = root.FindAll(TreeScope.TreeScope_Descendants, automation.CreatePropertyCondition(
+            UIA_PropertyIds.UIA_ControlTypePropertyId, UIA_ControlTypeIds.UIA_TabItemControlTypeId));
+        string? id = null;
+        for (int i = 0; i < tabs.Length; i++)
+        {
+            var tab = tabs.GetElement(i);
+            if (tab.CurrentProcessId != window.ProcessId ||
+                tab.GetCurrentPattern(UIA_PatternIds.UIA_SelectionItemPatternId) is not IUIAutomationSelectionItemPattern { CurrentIsSelected: not 0 })
+                continue;
+            if (id is not null || tab.GetRuntimeId() is not { Length: > 0 } runtimeId) return null;
+            id = string.Join(".", runtimeId);
+        }
+        return id;
+    }
+
     internal static string? Read(IUIAutomation2 automation, HostWindow window)
     {
         try

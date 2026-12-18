@@ -24,6 +24,7 @@ public sealed partial class MainWindow
         internal ShortcutPreferences Shortcuts { get; }
         internal bool ShortcutsLoaded { get; }
         internal StartupSetting<InlineJumpOption> Jump { get; }
+        internal StartupSetting<WritingDotOptions> Dot { get; }
         internal StartupSetting<DraftOptionsState> Review { get; }
         internal StartupSetting<FloatingLauncher.Settings> Launcher { get; }
         internal PreferenceProfiles? Profiles { get; }
@@ -59,6 +60,7 @@ public sealed partial class MainWindow
             }
             catch (Exception error) when (IsPreferenceError(error)) { ShortcutsLoaded = false; }
             Jump = Read<InlineJumpOption>(ReviewForQa ? "qa-inline-jump.json" : "inline-jump.json");
+            Dot = Read<WritingDotOptions>("writing-dot.json");
             Review = Read<DraftOptionsState>("draft-review.json");
             Launcher = Read<FloatingLauncher.Settings>("floating-launcher.json");
             try { Profiles = new PreferenceProfiles(directory); }

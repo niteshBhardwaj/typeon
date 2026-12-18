@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$AppPath,
     [switch]$CheckDocumentActions,
+    [switch]$CheckBlankWriting,
     [switch]$CheckCopy
 )
 
@@ -12,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
 $wordpad = Join-Path $env:ProgramFiles 'Windows NT/Accessories/wordpad.exe'
 $rich = $Editor -eq 'WordPad'
+if ($CheckBlankWriting -and ($rich -or !$AppPath)) { throw 'Blank writing requires an isolated Notepad check with -AppPath.' }
 if ($rich -and !(Test-Path -LiteralPath $wordpad)) { throw 'WordPad is not installed.' }
 $instances = @(Get-Process WritingAssistant -ErrorAction SilentlyContinue)
 $assistant = $null
@@ -37,7 +39,8 @@ if ($rich) {
     [IO.File]::WriteAllText($path, $rtf, [Text.Encoding]::ASCII)
 } else {
     $path = Join-Path $folder ($name + '.txt')
-    [IO.File]::WriteAllText($path, ($lead, $line, $tail -join [Environment]::NewLine), [Text.Encoding]::ASCII)
+    if ($CheckBlankWriting) { $original = '' }
+    [IO.File]::WriteAllText($path, ($original -replace "\r",[Environment]::NewLine), [Text.Encoding]::ASCII)
 }
 
 function Wait-EditorCount([int]$count) {
@@ -188,7 +191,7 @@ try {
         # The launch process can hand off to an existing Notepad window.
         $fixture = Wait-InlineResult 'the new Notepad document' {
             Get-Process Notepad -ErrorAction SilentlyContinue | Where-Object {
-                $_.MainWindowTitle -like "*$name*" -and $_.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow()
+                $_.MainWindowTitle -like "*$name*" -and ($CheckBlankWriting -or $_.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow())
             } | Select-Object -First 1
         }
         $root = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
@@ -198,6 +201,7 @@ try {
                 Where-Object { $_.Current.Name -like "*$name*" -and $_.Current.ProcessId -eq $fixture.Id } | Select-Object -First 1
         }
         if (!(Test-SampleActive)) { throw 'The new tab is not selected.' }
+        if ($CheckBlankWriting) { [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle) }
         $documents = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'RichEditD2DPT')
         $field = Wait-InlineResult 'the Notepad text field' {
             $root.FindAll([Windows.Automation.TreeScope]::Descendants, $documents) |
@@ -249,6 +253,26 @@ try {
         Assert-EditorDraft $line
     }
     $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
+    if ($CheckBlankWriting) {
+        $dot = Wait-InlineResult 'Notepad writing dot' { Find-OwnedElement $assistant 'Write with TypeOn' }
+        Assert-EditorDraft $line
+        $dot.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $manual = Wait-InlineResult 'manual draft' { Find-OwnedElement $assistant 'Write myself' }
+        $manual.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $draft = Wait-InlineResult 'editable draft' { Find-OwnedElement $assistant 'Editable draft' -Edit }
+        $value = "First paragraph.`rSecond paragraph."
+        $draft.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value)
+        $insert = Wait-InlineResult 'Notepad insert' { Find-OwnedElement $assistant 'Insert into Notepad' }
+        Assert-EditorDraft $line
+        $insert.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Wait-InlineResult 'verified Notepad draft' {
+            (Test-SampleActive) -and $field.Current.HasKeyboardFocus -and $pattern.DocumentRange.GetText(100) -ceq $value
+        } | Out-Null
+        [InlineProbe]::Undo($fixture.Id, $handle)
+        Assert-EditorDraft $line
+        Write-Output 'PASS Notepad blank document, two paragraphs, exact readback and one Undo'
+        return
+    }
     [InlineProbe]::Select($fixture.Id, $handle, $start+2, $start+2)
     Wait-EditorCount 3 | Out-Null
     $cases = [ordered]@{ was = 'were'; teh = 'the'; 'in order to' = 'to' }

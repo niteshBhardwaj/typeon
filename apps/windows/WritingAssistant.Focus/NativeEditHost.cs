@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace WritingAssistant.Focus;
 
-public sealed class NativeEditHost : IReviewHost
+public sealed partial class NativeEditHost : IReviewHost
 {
     private const uint GetText = 0x000d;
     private const uint GetTextLength = 0x000e;

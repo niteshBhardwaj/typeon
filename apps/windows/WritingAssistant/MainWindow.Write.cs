@@ -1,0 +1,290 @@
+using Microsoft.UI.Xaml;
+using TypeOn.Inference;
+using TypeOn.Preferences;
+using WritingAssistant.Engine;
+using WritingAssistant.Focus;
+using Rectangle = System.Drawing.Rectangle;
+
+namespace WritingAssistant;
+
+public sealed partial class MainWindow
+{
+    internal sealed record WritingDotOptions(bool Show, string[]? HiddenApps = null, string[]? CopyOnlyApps = null);
+    private string[] dotExclusions = [];
+    private string[] copyOnlyApps = [];
+    private bool writingOptionsUnreadable;
+    private PreferenceWriter<WritingDotOptions> dotWriter = null!;
+    private WritingDot? writingDot;
+    private DraftInsertion? dotTarget;
+    private int dotRequest;
+    private bool updatingDot;
+    private FieldIdentity? dismissedDot;
+
+    private void SetWritingApps(WritingDotOptions options)
+    {
+        dotExclusions = AppExclusions.Normalize((options.HiddenApps ?? []).OfType<string>());
+        copyOnlyApps = AppExclusions.Normalize((options.CopyOnlyApps ?? []).OfType<string>());
+        WritingDotApps.Text = string.Join(", ", dotExclusions);
+        WritingCopyOnlyApps.Text = string.Join(", ", copyOnlyApps);
+        if (draftTarget is { } target && CopyOnlyIn(target))
+            draftWindow?.Detach("This app is set to Copy only.");
+    }
+
+    private void InitializeWritingDot(StartupSetting<WritingDotOptions> setting)
+    {
+        var current = setting.Value ?? new WritingDotOptions(setting.Error is null);
+        writingOptionsUnreadable = setting.Error is not null;
+        SetWritingApps(current);
+        dotWriter = new(current, value => PreferenceFiles.Save(setting.Path, value), (previous, _) =>
+        {
+            updatingDot = true;
+            writingOptionsUnreadable = setting.Error is not null && ReferenceEquals(previous, current);
+            SetWritingApps(previous);
+            WritingDotToggle.IsOn = previous.Show;
+            updatingDot = false;
+            HideWritingDot();
+            focusMonitor.Invalidate();
+            ShowAppearanceStatus("TypeOn couldn’t save the writing dot preference.");
+        });
+        WritingDot.Decorate(DeskWritingDot);
+        WritingDotToggle.IsOn = current.Show;
+        WritingDotToggle.Toggled += (_, _) =>
+        {
+            if (!updatingDot && !writingOptionsUnreadable)
+                dotWriter.Queue(new(WritingDotToggle.IsOn, dotExclusions, copyOnlyApps));
+            HideWritingDot();
+            RefreshDeskDot();
+            if (WritingDotToggle.IsOn) focusMonitor.Invalidate();
+        };
+        if (writingOptionsUnreadable)
+            ShowAppearanceStatus("Writing preferences couldn’t be read. Save the app lists to restore insertion.");
+    }
+
+    private void SaveWritingDotApps(object sender, RoutedEventArgs args)
+    {
+        SetWritingApps(new(WritingDotToggle.IsOn, WritingDotApps.Text.Split(','), WritingCopyOnlyApps.Text.Split(',')));
+        writingOptionsUnreadable = false;
+        dotWriter.Queue(new(WritingDotToggle.IsOn, dotExclusions, copyOnlyApps));
+        HideWritingDot();
+        focusMonitor.Invalidate();
+        ShowAppearanceStatus("Writing dot preferences updated.");
+    }
+
+    private bool ShowDotIn(FocusedTarget target) => WritingDotToggle.IsOn &&
+        !AppExclusions.ContainsExecutable(dotExclusions, target.Executable);
+
+    private bool CopyOnlyIn(FocusedTarget target) => writingOptionsUnreadable ||
+        AppExclusions.ContainsExecutable(copyOnlyApps, target.Executable);
+
+    private void HideWritingDot()
+    {
+        dotRequest++;
+        dotTarget?.Revoke();
+        dotTarget = null;
+        writingDot?.Hide();
+    }
+
+    private async void ScheduleWritingDot(FocusObservation observation)
+    {
+        HideWritingDot();
+        if (observation.Paragraph is { } changed && (changed.Field != dismissedDot || !DraftInsertion.IsCandidate(changed)) ||
+            observation.State is Focus.FocusState.Excluded or Focus.FocusState.Protected or Focus.FocusState.NoEditableField)
+            dismissedDot = null;
+        if (!WritingDotToggle.IsOn || draftWindow is not null || quitting ||
+            observation.Paragraph is not { } snapshot || !DraftInsertion.IsCandidate(snapshot) ||
+            snapshot.Field == dismissedDot || currentTarget is not { } target || target.Field != snapshot.Field ||
+            !CanImprove(target) || !ShowDotIn(target)) return;
+
+        int request = dotRequest;
+        bool Current() => !quitting && request == dotRequest && draftWindow is null &&
+            focusMonitor.IsCurrent(snapshot.Revision) && CanImprove(target) && NativeEditHost.IsActive(snapshot);
+        await Task.Delay(240);
+        if (!Current()) return;
+        var capability = await DraftInsertion.CaptureAsync(snapshot, CaptureInsertionPermission(target));
+        // A generic single-line EDIT may be a search, code or payment field.
+        // Keep explicit shortcut access, but don't advertise it automatically.
+        if (capability is not { Multiline: true } || !Current()) return;
+        dotTarget = capability;
+        PositionWritingDot();
+    }
+
+    private void PositionWritingDot()
+    {
+        if (dotTarget is not { } destination) return;
+        var snapshot = destination.Snapshot;
+        if (currentTarget is not { } target || target.Field != snapshot.Field || !CanImprove(target) ||
+            !focusMonitor.IsCurrent(snapshot.Revision) || !NativeEditHost.IsActive(snapshot) ||
+            !ShowDotIn(target) || draftWindow is not null || reviewRequested)
+        {
+            writingDot?.Hide();
+            return;
+        }
+        var bounds = WritingDot.Placement(target.Bounds, snapshot.Field.Window.Handle, destination.RightToLeft);
+        if (bounds.IsEmpty) { writingDot?.Hide(); return; }
+        writingDot ??= new();
+        writingDot.ShowAt(bounds, DarkAppearance, () =>
+        {
+            trace?.Policy("WritingDotClicked");
+            // The global mouse hook invalidates the observation on pointer down.
+            // Re-capture the same field, complete contents and caret on click.
+            if (ShowDotIn(target) && draftWindow is null)
+                _ = OpenDraftAsync(snapshot, target, requireBlank: true);
+        });
+        trace?.Review("WritingDotShown", snapshot);
+    }
+
+    private void RefreshDeskDot(string? text = null)
+    {
+        bool visible = WritingDotToggle.IsOn && CanReviewInference && (text ?? Sample.Text).Length == 0 &&
+            !draftCommandRunning && draftWindow is null;
+        DeskWritingDot.Visibility = FloatingSurface.Display(visible);
+        var padding = new Thickness(visible ? 40 : 18, 16, 18, 16);
+        if (Sample.Padding.Left != padding.Left) Sample.Padding = padding;
+    }
+
+    private void OpenDeskWriter(object sender, RoutedEventArgs args) => OpenDeskWriter();
+
+    private void OpenStandaloneWriter(object sender, RoutedEventArgs args)
+    {
+        if (!CanReviewInference)
+        {
+            GuidedWritingStatus.Text = "Writing assistance is unavailable while checking is paused or restricted.";
+            return;
+        }
+        int generation = accountGeneration;
+        ShowWriter(new("another app", DraftContext.General, WritingLocale(), 0,
+            () => !quitting && generation == accountGeneration && CanReviewInference,
+            kind => trace?.Policy(kind)), null, Rectangle.Empty, true);
+    }
+
+    private void OpenDeskWriter()
+    {
+        if (Sample.Text.Length != 0 || !CanReviewInference || draftCommandRunning || !Sample.IsLoaded) return;
+        ulong version = revision;
+        int generation = accountGeneration;
+        var saved = savedDraft;
+        var originalSurface = WritingSurfaceHandle;
+        bool Permitted() => !quitting && generation == accountGeneration && CanReviewInference;
+        bool Current() => Permitted() && version == revision && saved == savedDraft && !draftCommandRunning &&
+            Sample.IsLoaded && Sample.Text.Length == 0 && WritingSurfaceHandle == originalSurface;
+        async Task<EditOutcome> Apply(string text)
+        {
+            if (!Current() || !SetForegroundWindow(originalSurface)) return EditOutcome.Stale;
+            if (!Current() || !NativeEditHost.IsReviewForeground(originalSurface)) return EditOutcome.Stale;
+            Sample.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+            if (!Current()) return EditOutcome.Stale;
+            Sample.Select(0, 0);
+            Sample.SelectedText = text;
+            await ObserveDraftChange();
+            return Sample.Text.ReplaceLineEndings() == text.ReplaceLineEndings() ? EditOutcome.Applied : EditOutcome.Unconfirmed;
+        }
+
+        var display = System.Windows.Forms.Screen.FromHandle(originalSurface).WorkingArea;
+        var anchor = new Rectangle(display.Left + display.Width / 2 - 205, display.Top + display.Height / 2, 1, 1);
+        ShowWriter(new("writing desk", DraftContext.Document, WritingLocale(), version, Permitted,
+            kind => trace?.Policy(kind), Desk: Apply), null, anchor, false);
+    }
+
+    private string WritingLocale()
+    {
+        var prefs = writingSnapshot.Preferences;
+        return prefs.LanguageMode is "auto" or "en" ? prefs.Locale : prefs.LanguageMode;
+    }
+
+    private async Task OpenDraftAsync(FocusedParagraph snapshot, FocusedTarget target, LauncherPopup? popup = null,
+        bool requireBlank = false)
+    {
+        if (snapshot.Field != target.Field || !CanImprove(target) ||
+            snapshot.Text.Length != 0 && !DraftInsertion.IsCandidate(snapshot)) return;
+        int request = Interlocked.Increment(ref rewriteCapture);
+        int generation = accountGeneration;
+        var allowed = CaptureInsertionPermission(target);
+        bool Permitted() => !quitting && generation == accountGeneration && CanImprove(target);
+        if (requireBlank)
+        {
+            // UI Automation Invoke can briefly activate the island even though
+            // physical clicks never do. Let that invocation finish before
+            // checking the editor. Never take focus back from an unrelated app.
+            await Task.Delay(40);
+            if (request != rewriteCapture || !allowed() || !Permitted() || !ShowDotIn(target) ||
+                writingDot is not { IsDisposed: false } marker) return;
+            if (NativeEditHost.IsReviewForeground(marker.Handle) &&
+                !NativeEditHost.TryRestore(snapshot, marker.Handle)) return;
+            if (!await Task.Run(() => NativeEditHost.WaitForEditorFocus(snapshot)) ||
+                request != rewriteCapture || !allowed() || !Permitted()) return;
+        }
+        var capability = await DraftInsertion.CaptureAsync(snapshot, allowed);
+        trace?.Review(capability is null ? "DraftCaptureUnavailable" : "DraftCaptureReady", snapshot);
+        if (requireBlank && capability is null || request != rewriteCapture || !allowed() || !Permitted() ||
+            (popup is not null && popup != activeLauncherPopup) || !NativeEditHost.IsActive(snapshot)) return;
+
+        if (CopyOnlyIn(target))
+        {
+            capability?.Revoke();
+            capability = null;
+        }
+        var anchor = writingDot is { Visible: true } dot && dotTarget?.Snapshot.Field == snapshot.Field ? dot.Bounds :
+            new Rectangle(target.Bounds.X, target.Bounds.Y, 1, 1);
+        var context = snapshot.UsesComposerPaste ? DraftContext.Prompt :
+            snapshot.NotepadCaret is not null ? DraftContext.Document :
+            snapshot.OutlookSurface is not null ? DraftContext.Email : DraftContext.General;
+        dismissedDot = snapshot.Field;
+        ShowWriter(new(snapshot.NotepadCaret is not null ? "Notepad" : "editor", context,
+            WritingLocale(), (ulong)snapshot.Revision, Permitted, kind => trace?.Review(kind, snapshot), capability),
+            target, anchor, popup is not null);
+    }
+
+    private void ShowWriter(DraftDestination destination, FocusedTarget? target, Rectangle anchor, bool hosted)
+    {
+        HideWritingDot();
+        rewriteWindow?.Close();
+        draftWindow?.Close();
+        var window = new DraftWindow(destination, DraftProviders(), () => OpenLauncherHome(LauncherDestination.Connections));
+        draftTarget = target;
+        draftWindow = window;
+        RefreshDeskDot();
+        window.Closed += (_, _) =>
+        {
+            if (!ReferenceEquals(draftWindow, window)) return;
+            draftWindow = null;
+            draftTarget = null;
+            if (!quitting) RefreshDeskDot();
+        };
+        if (hosted) PresentTool(window);
+        else
+        {
+            window.ShowNear(anchor, DarkAppearance);
+            SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
+        }
+        destination.Trace("DraftOpened");
+    }
+
+    private List<DraftProvider> DraftProviders()
+    {
+        var providers = new List<DraftProvider>();
+        var policy = GetInferencePolicy();
+        int generation = accountGeneration;
+        bool Current() => policy.IsCurrent() && generation == Volatile.Read(ref accountGeneration) &&
+            AllowsFeature(ManagedFeature.Ai | ManagedFeature.Rewrite);
+        if (profiles?.Active is { } account)
+        {
+            providers.Add(new("TypeOn writing service", async (input, token) =>
+            {
+                if (!Current() || profiles?.Active != account) return new(null, "policy_changed");
+                if (ContentRedaction.Apply(input.Passage, policy.Redact).Ranges.Length != 0 ||
+                    ContentRedaction.Apply(input.Instruction, policy.Redact).Ranges.Length != 0)
+                    return new(null, "sensitive_passage");
+                string key = await Task.Run(() => ReadKey(account), token);
+                if (!Current() || profiles?.Active != account) return new(null, "policy_changed");
+                return await inference.Preview(account, key, input, token);
+            }));
+        }
+        if (ChatGptForCorrection is { } id)
+        {
+            var send = ChatGptSender(id);
+            providers.Add(new("ChatGPT", (input, token) => Current() && ChatGptForCorrection == id
+                ? send(input, token) : Task.FromResult(new InferenceAttempt(null, "policy_changed"))));
+        }
+        return providers;
+    }
+}

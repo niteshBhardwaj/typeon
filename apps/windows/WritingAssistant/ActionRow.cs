@@ -26,10 +26,12 @@ public sealed class ActionRow : Panel
 
         foreach (UIElement child in Children)
         {
-            if (child.Visibility == Visibility.Collapsed)
-                continue;
             if (!arrange)
                 child.Measure(new Size(availableWidth, double.PositiveInfinity));
+            // A child first measured while collapsed must participate in the
+            // measure pass so expanding it later invalidates its parent.
+            if (child.Visibility == Visibility.Collapsed)
+                continue;
             var item = child.DesiredSize;
             double itemWidth = Math.Min(item.Width, availableWidth);
             if (x > 0 && x + Gap + itemWidth > availableWidth)
