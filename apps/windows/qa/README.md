@@ -28,7 +28,9 @@ foreach ($theme in 'Light','Dark','System') {
 }
 ```
 
-With `-CheckNavigation`, the desk test opens all eight pages and uses the search box to select each of the six settings sections. It checks the compact and expanded layouts where available, then exercises local Snippets, personal voice, Workspace, guided writing while disconnected and keyboard focus on return. Use `-CheckReopen` to also test two independent desks, unsaved text, repeat activation and saving before exit.
+The draft-only test checks that the welcome screen explains why the Notepad sample is unavailable and that the built-in sample still works. It verifies that TypeOn saves welcome completion before exit. Use `-CheckReopen` to also test two independent desks, unsaved text, repeat activation, saving before exit and returning directly to the editor after a full restart.
+
+With `-CheckNavigation`, the desk test opens all eight pages and uses the search box to select each of the six settings sections. It checks the compact and expanded layouts where available, then exercises local Snippets, personal voice, Workspace, guided writing while disconnected and keyboard focus on return.
 
 Chat navigation checks all four quick actions for overlap, keyboard access to the feedback, connection and return buttons, and guidance when no service is connected. To stress the layout without changing Windows settings, build the normal Release app first. Then run the following with a new output directory.
 

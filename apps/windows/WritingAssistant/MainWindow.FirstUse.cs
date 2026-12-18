@@ -10,6 +10,7 @@ public sealed partial class MainWindow
 {
     private const string PracticeDraft = "Please attach teh invoice. The files is ready.";
     private string firstUseStatePath = "";
+    private Task firstUseSave = Task.CompletedTask;
 
     private bool InitializeFirstUse(string preferencesDirectory)
     {
@@ -45,38 +46,66 @@ public sealed partial class MainWindow
 
     private void FinishFirstUse(object sender, RoutedEventArgs args)
     {
+        if (welcomePending)
+            firstUseSave = SaveFirstUseCompletion();
+        welcomePending = false;
+        ShowDesktopPage(LauncherDestination.Proofread);
+        WorkspaceLayout.FocusAfterLayout(Sample, () => ProofreadPage.Visibility == Visibility.Visible);
+    }
+
+    private async Task SaveFirstUseCompletion()
+    {
         try
         {
-            PreferenceFiles.Save(firstUseStatePath, new FirstUseState(true));
+            await Task.Run(() => PreferenceFiles.Save(firstUseStatePath, new FirstUseState(true)));
             trace?.Policy("FirstUseFinished", "saved");
         }
         catch (Exception error) when (IsPreferenceError(error))
         {
             trace?.Policy("FirstUseStateUnavailable", error.GetType().Name);
         }
-        welcomePending = false;
-        ShowDesktopPage(LauncherDestination.Proofread);
-        WorkspaceLayout.FocusAfterLayout(Sample, () => ProofreadPage.Visibility == Visibility.Visible);
     }
 
-    private void OpenFirstUseNotepad(object sender, RoutedEventArgs args)
+    private async void OpenFirstUseNotepad(object sender, RoutedEventArgs args)
     {
-        if (!CanInspectApps || !ManagedAppAllowed("notepad") || LocallyExcluded("notepad"))
+        if (quitting || !FirstUseNotepadButton.IsEnabled)
+            return;
+        bool Allowed() => CanInspectApps && ManagedAppAllowed("notepad") && !LocallyExcluded("notepad");
+        const string restricted = "Review checking and app exclusions under Privacy and apps to use TypeOn in Notepad.";
+        if (!Allowed())
         {
-            ShowNotepadStatus("Review checking and app exclusions under Privacy and apps to use TypeOn in Notepad.");
+            ShowNotepadStatus(restricted);
             return;
         }
 
+        FirstUseNotepadButton.IsEnabled = false;
+        ShowNotepadStatus("Opening the Notepad sample…");
         try
         {
-            string folder = Path.Combine(Path.GetTempPath(), "TypeOn", Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(folder);
-            string file = Path.Combine(folder, "TypeOn practice sample.txt");
-            File.WriteAllText(file, PracticeDraft + "\r\nKeep this sentence unchanged.");
-            var launch = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe")) { UseShellExecute = true };
-            launch.ArgumentList.Add(file);
-            using var editor = Process.Start(launch);
-            if (editor is null)
+            string file = await Task.Run(() =>
+            {
+                string folder = Path.Combine(Path.GetTempPath(), "TypeOn", Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(folder);
+                string path = Path.Combine(folder, "TypeOn practice sample.txt");
+                File.WriteAllText(path, PracticeDraft + "\r\nKeep this sentence unchanged.");
+                return path;
+            });
+            if (quitting || FirstUsePage.Visibility != Visibility.Visible || !Allowed())
+            {
+                if (!quitting)
+                    ShowNotepadStatus(Allowed() ? "Sample canceled." : restricted);
+                await Task.Run(() => File.Delete(file));
+                return;
+            }
+            bool opened = await Task.Run(() =>
+            {
+                var launch = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe")) { UseShellExecute = false };
+                launch.ArgumentList.Add(file);
+                using var editor = Process.Start(launch);
+                return editor is not null;
+            });
+            if (quitting) return;
+            if (!opened)
             {
                 ShowNotepadStatus("TypeOn couldn’t open Notepad. Open it and type the sample to try review.");
                 return;
@@ -86,8 +115,13 @@ public sealed partial class MainWindow
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
         {
+            if (quitting) return;
             ShowNotepadStatus("TypeOn couldn’t open Notepad. Open it and type the sample to try review.");
             trace?.Policy("FirstUseNotepadUnavailable", error.GetType().Name);
+        }
+        finally
+        {
+            if (!quitting) FirstUseNotepadButton.IsEnabled = true;
         }
     }
 

@@ -35,6 +35,7 @@ public sealed partial class MainWindow
 
     private async void RequestQuit()
     {
+        await firstUseSave;
         if (quitting)
             return;
         if (draftCommandRunning)

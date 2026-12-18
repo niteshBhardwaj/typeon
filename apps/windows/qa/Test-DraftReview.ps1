@@ -350,6 +350,8 @@ try {
         }
     }
 
+    Invoke-ReviewControl FirstUseNotepadButton
+    Find-ReviewControl FirstUseNotepadStatus 'Review checking and app exclusions' | Out-Null
     Invoke-ReviewControl FirstUseSampleButton
     Find-ReviewControl CheckingStatus 'Checking the built-in draft only' | Out-Null
     Find-ReviewControl Result '2 suggestions' | Out-Null
@@ -1047,6 +1049,8 @@ public static class TypeOnReviewFocus {
         Invoke-ReviewControl SecondaryButton
     }
     if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Settings Quit failed to exit cleanly.' }
+    $welcomeState = Get-Content -LiteralPath (Join-Path $profilePath 'first-use.json') -Raw | ConvertFrom-Json
+    if ($welcomeState.finished -ne $true) { throw 'Welcome completion was not persisted before exit.' }
     if ($CheckReopen) {
         $files = @(Get-ChildItem -LiteralPath (Join-Path $profilePath 'drafts') -Filter '*.json')
         if ($files.Count -ne 1) { throw 'Expected exactly one saved draft.' }
@@ -1055,6 +1059,12 @@ public static class TypeOnReviewFocus {
             throw 'Save before Quit did not preserve the draft.'
         }
         Write-Output 'Passed Settings Quit, cancel with the draft intact, and saving the exact draft before exit.'
+        $app = Start-Process -FilePath (Resolve-Path -LiteralPath $AppPath).Path -WindowStyle Hidden -PassThru -ArgumentList $arguments
+        $desk = Wait-DraftDesk $app
+        Find-ReviewControl Sample | Out-Null
+        Request-SettingsQuit
+        if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Relaunched profile did not quit cleanly.' }
+        Write-Output 'Passed returning directly to the editor after completing welcome and restarting.'
     } else {
         Write-Output 'Passed Settings Quit, cancel with the draft intact, and confirmed discard in the test profile.'
     }

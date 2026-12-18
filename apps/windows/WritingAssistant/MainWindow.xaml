@@ -43,7 +43,7 @@
                         </Grid>
                         <TextBlock x:Name="FirstUseNotepadHint" Style="{StaticResource SupportingTextStyle}"
                                    Text="Try a correction in a separate practice draft." />
-                        <Button Content="Open Notepad sample" Click="OpenFirstUseNotepad" />
+                        <Button x:Name="FirstUseNotepadButton" Content="Open Notepad sample" Click="OpenFirstUseNotepad" />
                         <TextBlock x:Name="FirstUseNotepadStatus" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                     </StackPanel>
                 </Border>
