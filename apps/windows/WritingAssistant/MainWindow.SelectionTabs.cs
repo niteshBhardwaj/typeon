@@ -10,11 +10,11 @@ public sealed partial class MainWindow
     private string selectionTabsPath = "";
     private bool rebuildingSelectionTabList;
 
-    private void InitializeSelectionTabs(string directory)
+    private void InitializeSelectionTabs(StartupSetting<SelectionTab[]> setting)
     {
-        selectionTabsPath = Path.Combine(directory, "selection-tabs.json");
-        try { selectionTabs = SelectionTabs.Load(selectionTabsPath); }
-        catch (Exception error) when (IsPreferenceError(error))
+        selectionTabsPath = setting.Path;
+        if (setting.Value is { } saved) selectionTabs = saved;
+        if (setting.Error is not null)
         {
             SelectionTabStatus.Text = "TypeOn couldn’t load your selection tabs. Default tabs are shown.";
         }

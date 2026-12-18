@@ -20,19 +20,17 @@ public sealed partial class MainWindow
     private bool syncRequested;
     private bool connecting;
 
-    private void InitializePreferences(string directory)
+    private void InitializePreferences(PreferenceProfiles? saved)
     {
         Dialect.ItemsSource = PreferenceState.Dialects.Select(dialect => dialect.Label).ToArray();
         ProofreadingLanguage.ItemsSource = PreferenceState.Languages.Select(language => language.Label).ToArray();
         Dialect.SelectionChanged += (_, _) => UpdateEnglishControls();
         ProofreadingLanguage.SelectionChanged += (_, _) => UpdateEnglishControls();
         SavedAccounts.SelectionChanged += (_, _) => UpdateAccountControls();
-        try
-        {
-            profiles = new PreferenceProfiles(directory);
-            PublishPreferences(profileChanged: true, initializing: true);
-        }
-        catch (Exception error) when (IsPreferenceError(error))
+        profiles = saved;
+        try { PublishPreferences(profileChanged: true, initializing: true); }
+        catch (Exception error) when (IsPreferenceError(error)) { profiles = null; }
+        if (profiles is null)
         {
             UpdateAccountControls();
             WritingStatus.Text = "TypeOn couldn’t load your saved preferences.";

@@ -12,29 +12,6 @@ public sealed partial class MainWindow
     private string firstUseStatePath = "";
     private Task firstUseSave = Task.CompletedTask;
 
-    private bool InitializeFirstUse(string preferencesDirectory)
-    {
-        firstUseStatePath = Path.Combine(preferencesDirectory, "first-use.json");
-        try
-        {
-            var state = PreferenceFiles.Read<FirstUseState>(firstUseStatePath);
-            if (state is null)
-            {
-                // Reuse the familiar workspace for profiles already running TypeOn.
-                bool established = Directory.Exists(preferencesDirectory) &&
-                    Directory.EnumerateFileSystemEntries(preferencesDirectory).Any();
-                state = new(established);
-                PreferenceFiles.Save(firstUseStatePath, state);
-            }
-            return !state.Finished;
-        }
-        catch (Exception error) when (IsPreferenceError(error))
-        {
-            trace?.Policy("FirstUseStateUnavailable", error.GetType().Name);
-            return false;
-        }
-    }
-
     private async void TryFirstUseSample(object sender, RoutedEventArgs args)
     {
         FinishFirstUse(sender, args);
@@ -131,5 +108,5 @@ public sealed partial class MainWindow
         FirstUseNotepadStatus.Visibility = Visibility.Visible;
     }
 
-    private sealed record FirstUseState(bool Finished);
+    internal sealed record FirstUseState(bool Finished);
 }

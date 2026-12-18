@@ -41,31 +41,34 @@ public sealed partial class MainWindow : Window
     private bool showingAnalysis;
     private ulong revision;
 
-    internal MainWindow(AppExclusions exclusionStore, string[] sessionExclusions, FocusTrace? trace,
-        string preferencesPath, bool checkingEnabled, DomainExclusions sessionDomains, SensitiveData sessionRedaction,
-        bool reviewTaskbarForQa, bool draftOnlyForQa, bool testEditorOnly)
+    internal MainWindow(StartupProfile profile, string[] sessionExclusions, FocusTrace? trace,
+        bool checkingEnabled, DomainExclusions sessionDomains, SensitiveData sessionRedaction,
+        bool draftOnlyForQa, bool testEditorOnly)
     {
         this.trace = trace;
-        this.reviewTaskbarForQa = reviewTaskbarForQa;
+        string preferencesPath = profile.Directory;
+        reviewTaskbarForQa = profile.ReviewForQa;
         this.draftOnlyForQa = draftOnlyForQa;
         this.testEditorOnly = testEditorOnly;
-        this.exclusionStore = exclusionStore;
+        exclusionStore = profile.ExclusionStore;
         this.sessionExclusions = sessionExclusions;
         this.sessionDomains = sessionDomains;
         this.sessionRedaction = sessionRedaction;
         inference = new(GetInferencePolicy);
         chatGpt = new(Path.Combine(preferencesPath, "chatgpt"), trace is null ? null : message => trace.Policy("ChatGptResponse", message));
-        exclusionsLoaded = exclusionStore.TryLoad(out exclusions);
+        exclusionsLoaded = profile.ExclusionsLoaded;
+        exclusions = profile.Exclusions;
         InitializeComponent();
-        bool firstUse = InitializeFirstUse(preferencesPath);
-        InitializeAppearance(preferencesPath);
-        InitializeSelectionTabs(preferencesPath);
-        InitializeWritingModels(preferencesPath);
-        InitializeDesktop(firstUse);
-        shortcutPreferences = new(Path.Combine(preferencesPath,
-            reviewTaskbarForQa ? "qa-keyboard-shortcuts.json" : "keyboard-shortcuts.json"), reviewTaskbarForQa);
-        InitializeShortcuts();
-        InitializeInlineJumpOption(preferencesPath);
+        firstUseStatePath = profile.Welcome.Path;
+        if (profile.Welcome.Error is { } welcomeError)
+            trace?.Policy("FirstUseStateUnavailable", welcomeError);
+        InitializeAppearance(profile.Appearance);
+        InitializeSelectionTabs(profile.Tabs);
+        InitializeWritingModels(profile.Models);
+        InitializeDesktop(profile.Welcome.Value is { Finished: false });
+        shortcutPreferences = profile.Shortcuts;
+        InitializeShortcuts(profile.ShortcutsLoaded);
+        InitializeInlineJumpOption(profile.Jump);
         CheckingToggle.IsOn = checkingEnabled;
         pauseTimer = DispatcherQueue.CreateTimer();
         pauseTimer.IsRepeating = false;
@@ -153,15 +156,15 @@ public sealed partial class MainWindow : Window
         };
         Sample.TextChanged += OnDraftChanged;
         InitializeDraftLibrary(preferencesPath);
-        InitializeReviewOptions(preferencesPath);
+        InitializeReviewOptions(profile.Review);
         dismissedDocument = new(Path.Combine(preferencesPath,
             reviewTaskbarForQa ? "qa-notepad-dismissals.json" : "notepad-dismissals.json"));
-        InitializePreferences(preferencesPath);
+        InitializePreferences(profile.Profiles);
         snippetLibrary = new(preferencesPath);
         InitializeManagedPolicy();
         _ = LoadChatGptAccounts(preferenceLifetime.Token);
         InitializeWorkspace(preferencesPath);
-        InitializeFloatingLauncher(preferencesPath);
+        InitializeFloatingLauncher(profile.Launcher);
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemAppearanceChanged;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
         systemAppearance.ColorValuesChanged += SystemColorsChanged;

@@ -19,17 +19,13 @@ internal sealed partial class FloatingLauncher : IDisposable
     private bool dragging;
     private Rectangle? editorBounds;
 
-    internal FloatingLauncher(string path, Action<Rectangle> openPopup,
+    internal FloatingLauncher(string path, Settings initial, Action<Rectangle> openPopup,
         Action<string, string?>? trace, bool taskbarForQa)
     {
         this.path = path;
         this.openPopup = openPopup;
         this.trace = trace;
-        try { settings = PreferenceFiles.Read<Settings>(path) ?? new(); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            settings = new();
-        }
+        settings = initial;
         icon = new(taskbarForQa);
         icon.OnInvoke(() => openPopup(icon.Bounds));
         var tile = icon.Tile;
@@ -216,7 +212,7 @@ internal sealed partial class FloatingLauncher : IDisposable
 
     private static string Describe(Rectangle bounds) => $"{bounds.X},{bounds.Y},{bounds.Width},{bounds.Height}";
 
-    private sealed record Settings(bool Enabled = true, FloatingPosition? Position = null);
+    internal sealed record Settings(bool Enabled = true, FloatingPosition? Position = null);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint GetForegroundWindow();

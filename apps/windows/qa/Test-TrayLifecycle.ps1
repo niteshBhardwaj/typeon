@@ -111,6 +111,7 @@ try {
         if ($lock) { $lock.Dispose() }
         if ($signal) { $signal.Dispose() }
     }
+    $startup = [Diagnostics.Stopwatch]::StartNew()
     $app = Start-Process -FilePath $exe -ArgumentList $options -WindowStyle Hidden -PassThru
     if ($CheckOutage) {
         Wait-TrayCondition 'launcher during registration failure' {
@@ -134,6 +135,8 @@ try {
         (Get-EventCount TrayRegistered) -ge 1 -and
             [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Floating Launcher', $true) -ne [IntPtr]::Zero
     }
+    $startup.Stop()
+    Write-Output "Observed registered tray and visible launcher after $($startup.ElapsedMilliseconds) ms."
     $appDirectory = Split-Path -Parent $exe
     $config = Get-Content -LiteralPath (Join-Path $appDirectory 'WritingAssistant.runtimeconfig.json') -Raw | ConvertFrom-Json
     if ($config.runtimeOptions.includedFrameworks) {
@@ -184,6 +187,7 @@ try {
         $app.Refresh()
         [pscustomobject]@{
             Cycle = $cycle
+            StartupMs = $startup.ElapsedMilliseconds
             ReopenMs = $timer.ElapsedMilliseconds
             Handles = $app.HandleCount
             Threads = $app.Threads.Count

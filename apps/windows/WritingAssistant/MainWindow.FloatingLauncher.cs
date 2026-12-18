@@ -16,11 +16,11 @@ public sealed partial class MainWindow
     private (FocusedParagraph Origin, LauncherPopup Popup, long Request, long Started)? floatingReviewRefresh;
     private bool FloatingLauncherActive => floatingLauncher is { Enabled: true };
 
-    private void InitializeFloatingLauncher(string preferencesPath)
+    private void InitializeFloatingLauncher(StartupSetting<FloatingLauncher.Settings> setting)
     {
         try
         {
-            floatingLauncher = new(Path.Combine(preferencesPath, "floating-launcher.json"), OpenFloatingReview,
+            floatingLauncher = new(setting.Path, setting.Value ?? new(), OpenFloatingReview,
                 trace is null ? null : (kind, detail) => trace.Policy(kind, detail), reviewTaskbarForQa);
         }
         catch (Win32Exception error)

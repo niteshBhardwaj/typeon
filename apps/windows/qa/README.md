@@ -2,15 +2,24 @@
 
 For repeated tray testing, append `-Cycles 25 -ResourceLog ./reopen.csv` to the
 `Test-TrayLifecycle.ps1` command below. Choose a new CSV path for each run.
-Each sample times the repeat process launch through its exit and detection of
-the original process's visible writing desk and reopen event. This includes
-polling overhead. It does not measure cold startup or time to first frame.
+`StartupMs` measures process launch through observed tray registration and
+launcher visibility. The same value appears on every row for that process.
+For startup comparisons, use one row per process and alternate build order.
+`ReopenMs` measures repeat process launch through its exit and detection of
+the original process's visible writing desk and reopen event. Both include
+polling overhead. Neither measures time to first frame or controls OS caches.
 After one second the test samples the original process's handles, threads,
 private bytes and working set. Taskbar messages simulate registration recovery
 without restarting Explorer.
 Add `-IdleSeconds 60` to hide the desk after the final cycle and print process
 CPU time, private bytes, handles and threads every 30 seconds for a minute.
 This isolated draft-only profile excludes global editor monitoring.
+
+The startup profile test holds an exclusions read open in a disposable local
+pipe. It checks that the main thread answers a window message before releasing
+the read and that a second launch still opens the original desk. It checks valid
+and malformed rules with monitoring restricted to the synthetic editor. Both
+profiles also include unreadable preferences to exercise their fallback values.
 
 ## Local review checks
 
@@ -20,6 +29,8 @@ After a Release x64 build, run the following in PowerShell from the repository r
 $release = 'bin/Release/net10.0-windows10.0.19041.0/win-x64'
 dotnet "apps/windows/WritingAssistant.TestEditor/$release/WritingAssistant.TestEditor.dll" --verify-native-edit
 if ($LASTEXITCODE) { throw 'Native edit verification failed.' }
+powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-StartupProfile.ps1 -AppPath "apps/windows/WritingAssistant/$release/WritingAssistant.exe"
+if ($LASTEXITCODE) { throw 'Startup profile verification failed.' }
 powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-TrayLifecycle.ps1 -AppPath "apps/windows/WritingAssistant/$release/WritingAssistant.exe"
 if ($LASTEXITCODE) { throw 'Tray lifecycle verification failed.' }
 foreach ($theme in 'Light','Dark','System') {

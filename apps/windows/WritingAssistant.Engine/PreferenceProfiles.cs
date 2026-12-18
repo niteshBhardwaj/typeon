@@ -14,7 +14,20 @@ public sealed class PreferenceProfiles
     {
         this.directory = Path.GetFullPath(directory);
         index = PreferenceFiles.Read<ProfileIndex>(IndexPath) ?? new(Guid.NewGuid().ToString("N"), null, []);
+        if (!Guid.TryParseExact(index.Device, "N", out _) || index.Accounts is null ||
+            index.Accounts.Any(account => !ValidAccount(account)) ||
+            (index.Active is not null && !index.Accounts.Contains(index.Active)))
+            throw new InvalidDataException("Invalid saved preference profile index.");
         state = Load(index.Active);
+    }
+
+    private static bool ValidAccount(PreferenceAccount? account)
+    {
+        if (account?.Endpoint is null) return false;
+        // Persisted accounts must match the canonical identity used for the
+        // local state file and credential lookup. Never rewrite a damaged ID.
+        try { return PreferenceAccount.Create(account.Endpoint, account.Id) == account; }
+        catch (ArgumentException) { return false; }
     }
 
     private string IndexPath => Path.Combine(directory, "profiles.json");

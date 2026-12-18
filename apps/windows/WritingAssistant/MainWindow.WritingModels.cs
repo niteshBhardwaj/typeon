@@ -6,7 +6,7 @@ namespace WritingAssistant;
 
 public sealed partial class MainWindow
 {
-    private sealed record WritingModelDefaults(string? Rewrite = null, string? Translation = null, string? Chat = null);
+    internal sealed record WritingModelDefaults(string? Rewrite = null, string? Translation = null, string? Chat = null);
     private sealed record ModelChoice(string? Id, string Label, bool Available = true);
 
     private WritingModelDefaults writingModels = new();
@@ -14,11 +14,11 @@ public sealed partial class MainWindow
     private string? catalogClient;
     private int modelRefresh;
 
-    private void InitializeWritingModels(string directory)
+    private void InitializeWritingModels(StartupSetting<WritingModelDefaults> setting)
     {
-        writingModelsPath = Path.Combine(directory, "writing-models.json");
-        try { writingModels = PreferenceFiles.Read<WritingModelDefaults>(writingModelsPath) ?? new(); }
-        catch (Exception error) when (IsPreferenceError(error))
+        writingModelsPath = setting.Path;
+        writingModels = setting.Value ?? new();
+        if (setting.Error is not null)
         {
             WritingModelsStatus.Text = "TypeOn couldn’t read the saved model preferences.";
         }

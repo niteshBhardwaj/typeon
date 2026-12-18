@@ -9,22 +9,18 @@ namespace WritingAssistant;
 
 public sealed partial class MainWindow
 {
-    private sealed record DraftOptionsState(bool Live);
+    internal sealed record DraftOptionsState(bool Live);
     private DispatcherQueueTimer? liveTimer;
     private bool preserveReview;
     private bool welcomePending;
     private readonly DraftReview draftReview = new();
 
-    private void InitializeReviewOptions(string directory)
+    private void InitializeReviewOptions(StartupSetting<DraftOptionsState> setting)
     {
-        var path = Path.Combine(directory, "draft-review.json");
-        try
+        var path = setting.Path;
+        LiveChecking.IsChecked = setting.Error is null && (setting.Value?.Live ?? true);
+        if (setting.Error is not null)
         {
-            LiveChecking.IsChecked = PreferenceFiles.Read<DraftOptionsState>(path)?.Live ?? true;
-        }
-        catch (Exception error) when (IsPreferenceError(error))
-        {
-            LiveChecking.IsChecked = false;
             DocumentStatus.Text = "Couldn’t read automatic review settings. Use Check now or enable live checks.";
         }
         liveTimer = DispatcherQueue.CreateTimer();

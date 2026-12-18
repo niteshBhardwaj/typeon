@@ -14,6 +14,29 @@ public sealed class PreferenceTests
     private static readonly string Word = PreferenceState.DictionaryKey("Writng")!;
 
     [TestMethod]
+    public void InvalidProfileIndexIsRejectedWithoutOverwritingAccountData()
+    {
+        using var sandbox = new ProfileDirectory();
+        Directory.CreateDirectory(sandbox.Path);
+        string path = Path.Combine(sandbox.Path, "profiles.json");
+        foreach (var index in new object[]
+        {
+            new { },
+            new { device = "broken", accounts = new object[0] },
+            new { device = DeviceA, accounts = new object?[] { null } },
+            new { device = DeviceA, accounts = new[] { new { id = "missing-endpoint" } } },
+            new { device = DeviceA, accounts = new[] { new PreferenceAccount("http://sync.example.test/", "first") } },
+            new { device = DeviceA, accounts = new[] { First }, active = Second }
+        })
+        {
+            string original = System.Text.Json.JsonSerializer.Serialize(index);
+            File.WriteAllText(path, original);
+            Assert.ThrowsExactly<InvalidDataException>(() => new PreferenceProfiles(sandbox.Path));
+            Assert.AreEqual(original, File.ReadAllText(path));
+        }
+    }
+
+    [TestMethod]
     public void InvalidConnectionShowsTheFieldToFixAndNeverReturnsAnAccount()
     {
         string validKey = new('x', 43);

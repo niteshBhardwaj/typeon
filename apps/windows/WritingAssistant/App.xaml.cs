@@ -9,7 +9,7 @@ public partial class App : Application
 {
     private MainWindow? window;
     private bool released;
-    private readonly string preferencesPath;
+    private Task<MainWindow.StartupProfile>? startup;
     private readonly string ownerName;
     private MemoryMappedFile? profileOwner;
     private readonly EventWaitHandle reopen;
@@ -27,21 +27,18 @@ public partial class App : Application
     internal App(EventWaitHandle reopen, string preferencesPath, string ownerName)
     {
         this.reopen = reopen;
-        this.preferencesPath = preferencesPath;
+        startup = Task.Run(() => new MainWindow.StartupProfile(preferencesPath, Environment.GetCommandLineArgs()));
         this.ownerName = ownerName;
         InitializeComponent();
     }
 
-    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         string[] arguments = Environment.GetCommandLineArgs();
         string[] excludedApps = AppExclusions.Normalize(arguments
             .Where(argument => argument.StartsWith("--exclude-app=", StringComparison.Ordinal))
             .SelectMany(argument => argument["--exclude-app=".Length..].Split(',')));
         string? traceArgument = arguments.FirstOrDefault(argument => argument.StartsWith("--focus-trace=", StringComparison.Ordinal));
-        string? exclusionsArgument = arguments.FirstOrDefault(argument => argument.StartsWith("--exclusions-file=", StringComparison.Ordinal));
-        string exclusionsPath = exclusionsArgument is null ? Path.Combine(Program.Storage, "app-exclusions.json") :
-            exclusionsArgument["--exclusions-file=".Length..];
         var trace = traceArgument is null ? null : new FocusTrace(traceArgument["--focus-trace=".Length..]);
         try
         {
@@ -56,9 +53,10 @@ public partial class App : Application
                     throw new ArgumentException("Invalid redaction categories.");
                 redact |= categories;
             }
-            window = new MainWindow(new AppExclusions(exclusionsPath), excludedApps, trace, preferencesPath,
+            var profile = await startup!;
+            startup = null;
+            window = new MainWindow(profile, excludedApps, trace,
                 checkingEnabled: !arguments.Contains("--checking-off", StringComparer.Ordinal), domains, redact,
-                reviewTaskbarForQa: arguments.Contains("--qa-review-window", StringComparer.Ordinal),
                 draftOnlyForQa: arguments.Contains("--qa-draft-only", StringComparer.Ordinal),
                 testEditorOnly: arguments.Contains("--qa-test-editor-only", StringComparer.Ordinal));
             window.Closed += (_, _) => ReleaseInstance();

@@ -21,14 +21,11 @@ public sealed partial class MainWindow
     private string inlineJumpOptionPath = "";
     private InlineJumpOption inlineJumpOption = new(false);
 
-    private void InitializeInlineJumpOption(string preferencesPath)
+    private void InitializeInlineJumpOption(StartupSetting<InlineJumpOption> setting)
     {
-        inlineJumpOptionPath = Path.Combine(preferencesPath, reviewTaskbarForQa ? "qa-inline-jump.json" : "inline-jump.json");
-        try
-        {
-            inlineJumpOption = PreferenceFiles.Read<InlineJumpOption>(inlineJumpOptionPath) ?? inlineJumpOption;
-        }
-        catch (Exception error) when (IsPreferenceError(error))
+        inlineJumpOptionPath = setting.Path;
+        inlineJumpOption = setting.Value ?? inlineJumpOption;
+        if (setting.Error is not null)
         {
             ShortcutStatus.Text = "TypeOn couldn’t load the Notepad review options.";
         }
@@ -57,12 +54,11 @@ public sealed partial class MainWindow
         ContinueAfterAccept.IsChecked = inlineJumpOption.ContinueAfterAccept;
     }
 
-    private sealed record InlineJumpOption(bool OpenReplacements, bool ContinueAfterAccept = false);
+    internal sealed record InlineJumpOption(bool OpenReplacements, bool ContinueAfterAccept = false);
 
-    private void InitializeShortcuts()
+    private void InitializeShortcuts(bool loaded)
     {
-        try { shortcutPreferences.Load(); }
-        catch (Exception error) when (IsPreferenceError(error))
+        if (!loaded)
         {
             shortcutLoadStatus = "TypeOn couldn’t load saved shortcuts. Defaults are selected.";
         }

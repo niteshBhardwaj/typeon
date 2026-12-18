@@ -11,7 +11,7 @@ internal enum AppearanceMode { System, Light, Dark }
 
 public sealed partial class MainWindow
 {
-    private sealed record AppearancePreferences(AppearanceMode? Mode,
+    internal sealed record AppearancePreferences(AppearanceMode? Mode,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Dark = null);
 
     private readonly SolidColorBrush appearanceCanvas = new();
@@ -21,20 +21,19 @@ public sealed partial class MainWindow
     private ElementTheme appearanceTheme = ElementTheme.Light;
     private bool DarkAppearance => appearanceTheme == ElementTheme.Dark;
 
-    private void InitializeAppearance(string directory)
+    private void InitializeAppearance(StartupSetting<AppearancePreferences> setting)
     {
-        appearancePath = Path.Combine(directory, "appearance.json");
-        try
+        appearancePath = setting.Path;
+        if (setting.Value is { } saved)
         {
-            if (PreferenceFiles.Read<AppearancePreferences>(appearancePath) is { } saved)
-                appearanceMode = saved.Mode is { } mode && Enum.IsDefined(mode) ? mode : saved.Dark switch
-                {
-                    true => AppearanceMode.Dark,
-                    false => AppearanceMode.Light,
-                    null => AppearanceMode.System,
-                };
+            appearanceMode = saved.Mode is { } mode && Enum.IsDefined(mode) ? mode : saved.Dark switch
+            {
+                true => AppearanceMode.Dark,
+                false => AppearanceMode.Light,
+                null => AppearanceMode.System,
+            };
         }
-        catch (Exception error) when (IsPreferenceError(error))
+        if (setting.Error is not null)
         {
             ShowAppearanceStatus("TypeOn couldn’t load your saved theme.");
         }
