@@ -911,6 +911,39 @@ public sealed class FocusMonitorTests
     }
 
     [TestMethod]
+    public async Task DelayedIdlePollRefreshesVisibleUnderlinesBeforeSkippingAgain()
+    {
+        var draft = new Field(200, "draft", "We was ready.")
+        {
+            Bounds = new(0, 0, 200, 100),
+            Measure = (_, spans) => [new(spans[0], new(30, 12, 20, 6))],
+        };
+        int frames = 0;
+        int idleCalls = 0;
+        var source = new Source(draft, "editor", 201)
+        {
+            Idle = () =>
+            {
+                if (frames > 0 && ++idleCalls == 1)
+                    Thread.Sleep(310); // Model a worker descheduled during a poll.
+                return true;
+            }
+        };
+        var events = Channel.CreateUnbounded<FocusObservation>();
+        var second = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var monitor = Open(source, events, showUnderlines: geometry =>
+        {
+            if (geometry is not null && ++frames == 2)
+                second.TrySetResult(idleCalls);
+        });
+        monitor.Configure(true, []);
+        var captured = await Expect(events, FocusState.Captured);
+        monitor.TrackUnderlines(captured.Revision, "draft", [new(3, 6, "was")]);
+        Assert.AreEqual(1, await second.Task.WaitAsync(WaitLimit));
+        Assert.AreEqual(1, draft.ReadCalls);
+    }
+
+    [TestMethod]
     public async Task MovingFieldUsesOneViewportForTheTargetAndUnderlinesPerRefresh()
     {
         int left = 0;

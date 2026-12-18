@@ -18,13 +18,18 @@ function Measure-UnderlineGaps([string[]]$Rows, [int]$EditorId, [long]$StartTick
     $hiddenAt = $null
     $painted = $false
     $gaps = 0
+    $expirations = 0
     $longest = $total = 0L
     foreach ($row in $Rows) {
         $columns = $row -split "\t"
-        if ($columns[2] -notin 'UnderlineHidden','UnderlinePainted' -or $columns[3] -ne "$EditorId") { continue }
+        if ($columns[2] -notin 'UnderlineHidden','UnderlinePainted','UnderlineExpired' -or $columns[3] -ne "$EditorId") { continue }
         if ($columns[-1] -notmatch '^qpc=(\d+)$') { throw 'Missing underline timestamp.' }
         $tick = [long]$Matches[1]
         if ($tick -gt $EndTick) { continue }
+        if ($columns[2] -eq 'UnderlineExpired') {
+            if ($tick -ge $StartTick) { $expirations++ }
+            continue
+        }
         if ($columns[2] -eq 'UnderlineHidden') {
             if ($painted) { $hiddenAt = [Math]::Max($StartTick, $tick) }
             $painted = $false
@@ -40,7 +45,7 @@ function Measure-UnderlineGaps([string[]]$Rows, [int]$EditorId, [long]$StartTick
     }
     if (!$painted) { throw 'The test underline was no longer painted at the end of the measurement.' }
     $scale = 1000.0 / [Diagnostics.Stopwatch]::Frequency
-    [pscustomobject]@{ Count = $gaps; TotalMs = [Math]::Round($total * $scale, 2)
+    [pscustomobject]@{ Count = $gaps; Expirations = $expirations; TotalMs = [Math]::Round($total * $scale, 2)
         LongestMs = [Math]::Round($longest * $scale, 2) }
 }
 

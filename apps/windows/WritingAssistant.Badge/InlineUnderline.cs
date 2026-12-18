@@ -300,6 +300,8 @@ public sealed partial class InlineUnderline : IDisposable
         if (Stopwatch.GetElapsedTime(measuredAt).TotalMilliseconds > 500 && !CanKeepFrame())
         {
             // Measurements can lag during a scroll. Remove the stale paint but retain the scroll position.
+            if (visible is { } expired)
+                trace?.Invoke(new("UnderlineExpired", expired.Field, expired.Revision, []));
             Hide();
             return;
         }

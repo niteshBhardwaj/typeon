@@ -48,6 +48,7 @@ internal enum FocusChange { Reset, Focus, Selection, Text }
 public sealed class FocusMonitor : IDisposable
 {
     private const int BoundsRefreshMilliseconds = 100;
+    private const int IdleRefreshMilliseconds = 300;
     // Use the paragraph checker's quiet period for capture too. An earlier
     // UIA read can block the editor just as the next character arrives.
     private const int EditQuietMilliseconds = 100;
@@ -225,7 +226,7 @@ public sealed class FocusMonitor : IDisposable
         {
             using IFocusSource source = openSource(Invalidate);
             long refreshedRevision = -1;
-            int idleSkips = 0;
+            long lastBoundsRefresh = Stopwatch.GetTimestamp();
             while (true)
             {
                 bool signaled = pending.WaitOne(tracked is null && !retryCapture ? Timeout.Infinite : BoundsRefreshMilliseconds);
@@ -256,8 +257,8 @@ public sealed class FocusMonitor : IDisposable
                     signaled = true;
                 }
 
-                if (signaled)
-                    idleSkips = 0;
+                if (currentRevision != refreshedRevision || retryCapture)
+                    lastBoundsRefresh = Stopwatch.GetTimestamp();
                 if (currentRevision != refreshedRevision)
                 {
                     refreshedRevision = currentRevision;
@@ -270,7 +271,7 @@ public sealed class FocusMonitor : IDisposable
                     Refresh(source, currentPolicy, currentRevision, allowRetry: false);
                 }
                 else
-                    RefreshBounds(source, currentRevision, signaled, ref idleSkips);
+                    RefreshBounds(source, currentRevision, signaled, ref lastBoundsRefresh);
             }
         }
         catch (Exception error) when (IsProviderFailure(error))
@@ -582,7 +583,7 @@ public sealed class FocusMonitor : IDisposable
         }
     }
 
-    private void RefreshBounds(IFocusSource source, long currentRevision, bool signaled, ref int idleSkips)
+    private void RefreshBounds(IFocusSource source, long currentRevision, bool signaled, ref long lastBoundsRefresh)
     {
         if (tracked is not { } active || !IsCurrent(currentRevision) || canAccess?.Invoke(active.Executable) == false)
             return;
@@ -593,15 +594,14 @@ public sealed class FocusMonitor : IDisposable
             var foreground = source.Foreground;
             if (foreground is { } host && IsNotepadPointerHandoff(host))
                 return;
-            // Keep the foreground and permission checks at 100 ms. During input
-            // inactivity, bound UI Automation work to one pass per 300 ms, below
-            // the overlay's 500 ms expiry. Explicit requests always run immediately.
-            if (foreground == window && !signaled && idleSkips < 2 && source.IsSessionIdle)
-            {
-                idleSkips++;
+            // Keep foreground and permission checks on every tick. Choose the tick
+            // nearest 300 ms using elapsed time after the idle query, so a stalled
+            // worker doesn't skip again as the overlay approaches its 500 ms expiry.
+            if (foreground == window && !signaled && source.IsSessionIdle &&
+                Stopwatch.GetElapsedTime(lastBoundsRefresh).TotalMilliseconds <
+                    IdleRefreshMilliseconds - BoundsRefreshMilliseconds / 2)
                 return;
-            }
-            idleSkips = 0;
+            lastBoundsRefresh = Stopwatch.GetTimestamp();
             if (foreground == window && source.FocusedField is { } field &&
                 field.ProcessId == window.ProcessId && field.GetIdentity(window) == active.Field && field.IsProtected is false &&
                 DocumentCurrent(source, window, field, active.Executable, active.DocumentHosts) &&
