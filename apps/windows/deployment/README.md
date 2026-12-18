@@ -82,6 +82,27 @@ powershell.exe -NoProfile -File .\Test-TypeOnSmokeKit.ps1
 
 Each probe gets a disposable profile, a Windows-only search path and no inherited .NET runtime overrides. The checks cover tray registration and reopening, loaded .NET, WinUI and Rust module locations, offline correction and Undo in both themes, and draft recovery in the light theme. A local run still has access to installed system components. Record the machine and application hash with the result. Use the separate deployment test for signed upgrade and rollback.
 
+### Optional screen reader and display checks
+
+For a standalone hardware test, publish the test editor from the same checkout and include it in a new kit. Keep it separate from the release payload. These examples use the cached .NET runtime packs and the local package source created above.
+
+```powershell
+$editor = './apps/windows/WritingAssistant.TestEditor/WritingAssistant.TestEditor.csproj'
+dotnet restore $editor --artifacts-path ./evidence/build/editor-artifacts -r win-x64 -p:SelfContained=true -p:NuGetAudit=false --source ./evidence/build/offline-source
+dotnet publish $editor --no-restore --artifacts-path ./evidence/build/editor-artifacts -c Release -r win-x64 --self-contained true -o ./evidence/build/editor-publish
+./apps/windows/deployment/New-TypeOnSmokeKit.ps1 -PublishedPayload ./payload -PublishedTestEditor ./evidence/build/editor-publish -OutputDirectory ./hardware-check
+```
+
+Copy the generated Kit folder to the Windows test PC. Close TypeOn, leave the desktop unlocked, start the intended screen reader alone and run the corresponding command from Kit. The tests use a synthetic editor and move the pointer or send keys to the test windows. Leave the keyboard and mouse idle during each run. Choose a fresh output directory outside the kit.
+
+```powershell
+powershell.exe -NoProfile -File .\Test-TypeOnHardware.ps1 -Check JAWS -OutputDirectory "$env:TEMP\TypeOn-JAWS"
+powershell.exe -NoProfile -File .\Test-TypeOnHardware.ps1 -Check NVDA -OutputDirectory "$env:TEMP\TypeOn-NVDA"
+powershell.exe -NoProfile -File .\Test-TypeOnHardware.ps1 -Check Displays -OutputDirectory "$env:TEMP\TypeOn-Displays"
+```
+
+The screen reader checks require one confirmation from the selected reader for both shortcut and launcher acceptance. Listen for the entire phrase “Suggestion applied” on each run. The script checks delivery and timing without recording audio. The display test reports a skip if Windows exposes only one scale. These tests run only when requested and are excluded from Sandbox startup.
+
 ### Local upgrade and rollback
 
 For an interactive local check of the published application, use a fresh, trusted, unsigned publish directory. The following command runs from the repository root in PowerShell 7. It inspects both the new payload and any previous payload supplied for recovery testing.

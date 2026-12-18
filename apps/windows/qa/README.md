@@ -235,7 +235,9 @@ pwsh -File ./apps/windows/qa/Test-ReviewKeyboard.ps1 -OpenWith Shortcut -OutputD
 
 The tests exercise the floating launcher and Ctrl+Shift+F7 separately. They navigate to the spelling suggestion and its alternatives, dismiss with Escape, reopen review, accept the grammar correction and use native Undo. The launcher check also samples the wording in both rows before and after moving the selection. Both must show text and change their selected style. The launcher refreshes the remaining suggestions after acceptance. The fixture dismisses that refreshed list before Undo. It checks the exact text in both fields and the focus trace. Spoken announcements need a separate screen reader check.
 
-With NVDA or JAWS running, add `-RequireSpokenConfirmation` to either keyboard command. The test requires exactly one confirmation after focus returns. For the launcher it must follow the refreshed issue list and precede Escape. The reported interval measures controller acceptance after focus. Audible wording and interruptions require listening separately.
+With NVDA or JAWS running, add `-ExpectedReader NVDA` or `-ExpectedReader JAWS` to either keyboard command. The test requires exactly one confirmation from the named reader after focus returns. For the launcher it must follow the refreshed issue list and precede Escape. TypeOn tries NVDA first, so run JAWS alone when checking that path. The reported interval measures controller acceptance after focus. Audible wording and interruptions require listening separately.
+
+Use `-RequireSpokenConfirmation` for a reader-independent check. Older traces without a reader name still work in this mode. They cannot establish which reader accepted the message.
 
 To recheck a saved trace on the same PC, run `./apps/windows/qa/Test-ReviewConfirmation.ps1 -Trace ./evidence/build/launcher-keys/focus.tsv -OpenWith Launcher`. For traces from another PC, supply its performance counter frequency in ticks per second with `-Frequency`.
 

@@ -7,7 +7,8 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
     [string]$AppPath,
     [string]$CustomFixture,
     [switch]$CheckOfflineCustom,
-    [ValidateSet('System','Dark','Light')][string]$Theme = 'System')
+    [ValidateSet('System','Dark','Light')][string]$Theme = 'System',
+    [string]$EditorPath)
 
 # Windows PowerShell 5.1. Drive only a disposable TypeOn instance and its native test editor.
 $ErrorActionPreference = 'Stop'
@@ -20,6 +21,7 @@ if ($CheckDisplayDrag -and ($CheckCorner -or $CheckSnippet -or $CustomFixture)) 
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = 'bin/Release/net10.0-windows10.0.19041.0/win-x64'
+if (!$EditorPath) { $EditorPath = "$root/WritingAssistant.TestEditor/$runtime/WritingAssistant.TestEditor.exe" }
 if (Get-Process WritingAssistant,WritingAssistant.TestEditor -ErrorAction SilentlyContinue) {
     throw 'Close other TypeOn instances and test editors before the inline check.'
 }
@@ -65,7 +67,7 @@ try {
         if ($assistant.HasExited -or $ready.Elapsed.TotalSeconds -gt 20) { throw 'The test launcher did not start.' }
         Start-Sleep -Milliseconds 100
     }
-    $fixture = Start-Process -FilePath "$root/WritingAssistant.TestEditor/$runtime/WritingAssistant.TestEditor.exe" -ArgumentList '--review-fixture' -PassThru
+    $fixture = Start-Process -FilePath $EditorPath -ArgumentList '--review-fixture' -PassThru
     $field = Wait-InlineResult 'Draft A' { Find-OwnedElement $fixture 'Draft A' }
     $other = Wait-InlineResult 'Draft B' { Find-OwnedElement $fixture 'Draft B' }
     $value = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)

@@ -5,6 +5,47 @@ namespace WritingAssistant.Tests;
 [TestClass]
 public sealed class ReviewAnnouncementTests
 {
+    public sealed class SimulatedJaws
+    {
+        public bool SayString(string message, bool interrupt) =>
+            Thread.CurrentThread.GetApartmentState() == ApartmentState.STA &&
+            message == "Suggestions applied." && !interrupt;
+    }
+
+    [TestMethod]
+    public async Task SuccessfulNvdaDoesNotTryJaws()
+    {
+        int lookups = 0;
+        var result = await new ReviewAnnouncement().Deliver(false, () => true,
+            message => message == "Suggestion applied.", () => { lookups++; return typeof(SimulatedJaws); });
+        Assert.AreEqual(ReviewReader.Nvda, result);
+        Assert.AreEqual(0, lookups);
+    }
+
+    [TestMethod]
+    public async Task OnlyAcceptedFallbackIsReportedAsJaws()
+    {
+        var reader = new ReviewAnnouncement();
+        Assert.AreEqual(ReviewReader.Jaws, await reader.Deliver(true, () => true, _ => false, () => typeof(SimulatedJaws)));
+        Assert.AreEqual(ReviewReader.Jaws, await reader.Deliver(true, () => true, null, () => typeof(SimulatedJaws)));
+        Assert.AreEqual(ReviewReader.None, await reader.Deliver(false, () => true, null, () => typeof(SimulatedJaws)));
+        Assert.AreEqual(ReviewReader.None, await reader.Deliver(true, () => true, null, () => typeof(object)));
+        Assert.AreEqual(ReviewReader.None, await reader.Deliver(true, () => true, null, () => null));
+    }
+
+    [TestMethod]
+    public async Task LosingFocusDuringReaderLookupCancelsSpeech()
+    {
+        bool active = true;
+        var result = await new ReviewAnnouncement().Deliver(true, () => active, null, () =>
+        {
+            active = false;
+            return typeof(SimulatedJaws);
+        });
+        Assert.IsFalse(active);
+        Assert.AreEqual(ReviewReader.None, result);
+    }
+
     [TestMethod]
     public async Task AlreadyFocusedLauncherStillGetsConfirmation()
     {

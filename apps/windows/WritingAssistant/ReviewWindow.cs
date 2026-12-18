@@ -616,10 +616,10 @@ internal sealed partial class ReviewWindow : Form
                 refreshLauncher();
             else if (action.NotepadAcceptance is { } accepted)
                 advance?.Invoke(accepted);
-            bool spoken = await ReviewSpeech.AnnounceApplied(confirmed, multiple: batchCount > 1,
+            var reader = await ReviewSpeech.AnnounceApplied(confirmed, multiple: batchCount > 1,
                 returningLauncher: refreshLauncher is null ? 0 : Handle);
-            if (spoken)
-                report?.Invoke("ReviewSpokenConfirmation");
+            if (reader != ReviewReader.None)
+                report?.Invoke($"ReviewSpokenConfirmation.{reader}");
             return;
         }
 

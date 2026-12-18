@@ -1,24 +1,23 @@
 using System.Runtime.InteropServices;
 using System.Diagnostics;
-using System.Reflection;
 using WritingAssistant.Focus;
 
 namespace WritingAssistant;
 
 internal static class ReviewSpeech
 {
-    private static readonly ReviewAnnouncement Jaws = new();
+    private static readonly ReviewAnnouncement Reader = new();
 
-    public static Task<bool> AnnounceApplied(FocusedParagraph snapshot, bool multiple = false, nint returningLauncher = 0) =>
+    public static Task<ReviewReader> AnnounceApplied(FocusedParagraph snapshot, bool multiple = false, nint returningLauncher = 0) =>
         AnnounceApplied(snapshot.Field.Window, snapshot.NativeWindow, multiple, returningLauncher);
 
-    private static Task<bool> AnnounceApplied(HostWindow window, nint editor, bool multiple, nint returningLauncher) => Task.Run(async () =>
+    private static Task<ReviewReader> AnnounceApplied(HostWindow window, nint editor, bool multiple, nint returningLauncher) => Task.Run(async () =>
     {
         bool EditorActive() => NativeEditHost.IsEditorActive(window, editor);
         bool LauncherActive() => NativeEditHost.IsReviewForeground(returningLauncher);
         bool Active() => EditorActive() || LauncherActive();
         if (!Active())
-            return false;
+            return ReviewReader.None;
 
         // Both readers need the same settling interval after focus returns.
         // Only fixed status strings are passed to the reader.
@@ -26,21 +25,18 @@ internal static class ReviewSpeech
         try { nvda = TestNvda() == 0; }
         catch (Exception error) when (ControllerUnavailable(error)) { }
         if (!nvda && !JawsIsRunning())
-            return false;
+            return ReviewReader.None;
         if (!await ReviewAnnouncement.WaitForFocus(EditorActive,
             returningLauncher == 0 ? null : LauncherActive, Task.Delay).ConfigureAwait(false))
-            return false;
+            return ReviewReader.None;
 
-        string confirmation = multiple ? "Suggestions applied." : "Suggestion applied.";
-        if (nvda)
+        bool SendNvda(string confirmation)
         {
-            try { if (SpeakConfirmation(confirmation)) return true; }
-            catch (Exception error) when (ControllerUnavailable(error)) { }
-            if (!JawsIsRunning())
-                return false;
+            try { return SpeakConfirmation(confirmation); }
+            catch (Exception error) when (ControllerUnavailable(error)) { return false; }
         }
-        return await Jaws.TrySpeak(current => SpeakWithJaws(() => current() && Active(), confirmation),
-            TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        return await Reader.Deliver(multiple, Active, nvda ? SendNvda : null,
+            () => JawsIsRunning() ? Type.GetTypeFromProgID("FreedomSci.JawsApi") : null).ConfigureAwait(false);
     });
 
     private static bool ControllerUnavailable(Exception error) =>
@@ -80,25 +76,6 @@ internal static class ReviewSpeech
         {
             foreach (Process process in processes)
                 process.Dispose();
-        }
-    }
-
-    private static bool SpeakWithJaws(Func<bool> active, string confirmation)
-    {
-        object? client = null;
-        try
-        {
-            if (!active() || Type.GetTypeFromProgID("FreedomSci.JawsApi") is not { } api)
-                return false;
-            client = Activator.CreateInstance(api);
-            if (client is null || !active())
-                return false;
-            return api.InvokeMember("SayString", BindingFlags.InvokeMethod, null, client, [confirmation, false]) is true;
-        }
-        finally
-        {
-            if (client is not null && Marshal.IsComObject(client))
-                Marshal.ReleaseComObject(client);
         }
     }
 

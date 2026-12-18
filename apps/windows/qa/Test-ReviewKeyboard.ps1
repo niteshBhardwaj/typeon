@@ -2,7 +2,9 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$AppPath,
     [switch]$RequireSpokenConfirmation,
-    [ValidateSet('Launcher','Shortcut')][string]$OpenWith = 'Launcher'
+    [ValidateSet('Launcher','Shortcut')][string]$OpenWith = 'Launcher',
+    [ValidateSet('Any','NVDA','JAWS')][string]$ExpectedReader = 'Any',
+    [string]$EditorPath
 )
 
 # Only a clean profile and the foreground synthetic editor participate in this test.
@@ -13,7 +15,9 @@ $runtime = 'bin/Release/net10.0-windows10.0.19041.0/win-x64'
 $app = if ($AppPath) { (Resolve-Path -LiteralPath $AppPath).Path } else {
     (Resolve-Path (Join-Path $root "WritingAssistant/$runtime/WritingAssistant.exe")).Path
 }
-$editor = (Resolve-Path (Join-Path $root "WritingAssistant.TestEditor/$runtime/WritingAssistant.TestEditor.exe")).Path
+$editor = if ($EditorPath) { (Resolve-Path -LiteralPath $EditorPath).Path } else {
+    (Resolve-Path (Join-Path $root "WritingAssistant.TestEditor/$runtime/WritingAssistant.TestEditor.exe")).Path
+}
 if (Get-Process WritingAssistant -ErrorAction SilentlyContinue) {
     throw 'Close other TypeOn instances before testing the review shortcut.'
 }
@@ -49,8 +53,8 @@ try {
         $columns[2]
     }
     $initialFocus = if ($OpenWith -eq 'Launcher') { 'ReviewFocusDocumentOccurrences' } else { 'ReviewFocusOccurrences' }
-    if ($RequireSpokenConfirmation) {
-        & (Join-Path $PSScriptRoot 'Test-ReviewConfirmation.ps1') -Trace $trace -OpenWith $OpenWith
+    if ($RequireSpokenConfirmation -or $ExpectedReader -ne 'Any') {
+        & (Join-Path $PSScriptRoot 'Test-ReviewConfirmation.ps1') -Trace $trace -OpenWith $OpenWith -ExpectedReader $ExpectedReader
     }
     foreach ($expected in 'ReadAttempt',$initialFocus,'ReviewSuggestionSelected','ReviewFocusAlternatives',
         'ReviewAlternativesOpened','ReviewAlternativesClosed','ReviewEscape',

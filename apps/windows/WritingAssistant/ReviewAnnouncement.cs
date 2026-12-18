@@ -1,10 +1,42 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+
 namespace WritingAssistant;
+
+internal enum ReviewReader { None, Nvda, Jaws }
 
 // Only the editor that accepted the change or its own returning launcher can
 // receive the confirmation. Do not hold a draft while a reader is stalled.
 internal sealed class ReviewAnnouncement
 {
     private int busy;
+
+    internal async Task<ReviewReader> Deliver(bool multiple, Func<bool> active, Func<string, bool>? nvda,
+        Func<Type?> jawsApi)
+    {
+        if (!active()) return ReviewReader.None;
+        string message = multiple ? "Suggestions applied." : "Suggestion applied.";
+        if (nvda?.Invoke(message) == true) return ReviewReader.Nvda;
+        if (!active()) return ReviewReader.None;
+
+        bool accepted = await TrySpeak(current =>
+        {
+            if (!active() || jawsApi() is not { } api || !current() || !active())
+                return false;
+            object? client = Activator.CreateInstance(api);
+            try
+            {
+                if (client is null || !current() || !active()) return false;
+                return api.InvokeMember("SayString", BindingFlags.InvokeMethod, null, client, [message, false]) is true;
+            }
+            finally
+            {
+                if (client is not null && Marshal.IsComObject(client))
+                    Marshal.ReleaseComObject(client);
+            }
+        }, TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        return accepted ? ReviewReader.Jaws : ReviewReader.None;
+    }
 
     internal static async Task<bool> WaitForFocus(Func<bool> editor, Func<bool>? launcher, Func<int, Task> delay)
     {
