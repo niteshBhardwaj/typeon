@@ -33,9 +33,15 @@ public sealed partial class MainWindow
 
     private void QuitTypeOnClick(object sender, RoutedEventArgs args) => RequestQuit();
 
+    private Task PendingPreferenceSaves => Task.WhenAll(firstUseSave, appearanceWriter.Pending,
+        reviewWriter.Pending, jumpWriter.Pending, floatingLauncher?.PendingSave ?? Task.CompletedTask);
+
     private async void RequestQuit()
     {
-        await firstUseSave;
+        // The desk remains interactive while storage is busy. A second setting
+        // may start saving while a different file is being flushed.
+        while (PendingPreferenceSaves is { IsCompletedSuccessfully: false } saves)
+            await saves;
         if (quitting)
             return;
         if (draftCommandRunning)

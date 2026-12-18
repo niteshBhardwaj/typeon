@@ -18,13 +18,18 @@ public sealed partial class MainWindow
 
     private readonly ShortcutPreferences shortcutPreferences;
     private string shortcutLoadStatus = "";
-    private string inlineJumpOptionPath = "";
+    private PreferenceWriter<InlineJumpOption> jumpWriter = null!;
     private InlineJumpOption inlineJumpOption = new(false);
 
     private void InitializeInlineJumpOption(StartupSetting<InlineJumpOption> setting)
     {
-        inlineJumpOptionPath = setting.Path;
         inlineJumpOption = setting.Value ?? inlineJumpOption;
+        jumpWriter = new(inlineJumpOption, value => PreferenceFiles.Save(setting.Path, value), (previous, _) =>
+        {
+            inlineJumpOption = previous;
+            ShowInlineJumpOptions();
+            ShortcutStatus.Text = "TypeOn couldn’t save the Notepad review options.";
+        });
         if (setting.Error is not null)
         {
             ShortcutStatus.Text = "TypeOn couldn’t load the Notepad review options.";
@@ -34,18 +39,9 @@ public sealed partial class MainWindow
 
     private void SaveInlineJumpOption(object sender, RoutedEventArgs args)
     {
-        var next = new InlineJumpOption(OpenInlineAfterJump.IsChecked == true, ContinueAfterAccept.IsChecked == true);
-        try
-        {
-            PreferenceFiles.Save(inlineJumpOptionPath, next);
-            inlineJumpOption = next;
-            ShortcutStatus.Text = "";
-        }
-        catch (Exception error) when (IsPreferenceError(error))
-        {
-            ShowInlineJumpOptions();
-            ShortcutStatus.Text = "TypeOn couldn’t save the Notepad review options.";
-        }
+        inlineJumpOption = new(OpenInlineAfterJump.IsChecked == true, ContinueAfterAccept.IsChecked == true);
+        ShortcutStatus.Text = "";
+        jumpWriter.Queue(inlineJumpOption);
     }
 
     private void ShowInlineJumpOptions()

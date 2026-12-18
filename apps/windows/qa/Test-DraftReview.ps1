@@ -628,8 +628,18 @@ public static class TypeOnFilePicker {
                 if ($watch.Elapsed.TotalSeconds -ge 5) { throw "Theme did not change to $mode." }
                 Start-Sleep -Milliseconds 100
             }
-            $saved = Get-Content -Raw -LiteralPath (Join-Path $profilePath 'appearance.json') | ConvertFrom-Json
-            if ($saved.mode -ne $mode) { throw "Theme $mode did not persist." }
+            $path = Join-Path $profilePath 'appearance.json'
+            do {
+                # Do not hold a deny-delete handle across the atomic replace.
+                $stream = [IO.File]::Open($path, 'Open', 'Read', [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+                try {
+                    $reader = [IO.StreamReader]::new($stream)
+                    try { $saved = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+                } finally { $stream.Dispose() }
+                if ($saved.mode -eq $mode) { break }
+                if ($watch.Elapsed.TotalSeconds -ge 5) { throw "Theme $mode did not persist." }
+                Start-Sleep -Milliseconds 50
+            } while ($true)
         }
         Write-Output "Passed live theme change to $alternate and back to $Theme with local persistence."
         Test-DeskNavigation

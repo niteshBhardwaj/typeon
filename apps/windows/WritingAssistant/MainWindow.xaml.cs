@@ -846,7 +846,7 @@ public sealed partial class MainWindow : Window
             UpdateFloatingLauncherVisibility();
             trace?.Policy("DesktopHidden");
         }
-        else if (HasUnsavedDraft || draftCommandRunning)
+        else if (HasUnsavedDraft || draftCommandRunning || !PendingPreferenceSaves.IsCompletedSuccessfully)
         {
             args.Cancel = true;
             DispatcherQueue.TryEnqueue(RequestQuit);

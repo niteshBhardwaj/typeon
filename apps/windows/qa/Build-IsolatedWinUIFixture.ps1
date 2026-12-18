@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection')][string]$Scenario)
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection','SlowTheme')][string]$Scenario)
 
 # Build a disposable WinUI test fixture. Do not install or ship its output.
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,25 @@ foreach ($file in 'TypeOn.Preferences.dll','WritingAssistant.Badge.dll','Writing
     Copy-Item -LiteralPath "$src/$file" -Destination "$folder/obj/ref"
 }
 
-if ($Scenario -eq 'CustomSelection') {
+if ($Scenario -eq 'SlowTheme') {
+    $replace = 'MainWindow.Appearance.cs'
+    $source = [IO.File]::ReadAllText("$code/$replace")
+    $save = 'value => PreferenceFiles.Save(setting.Path, value)'
+    if (!$source.Contains($save)) { throw 'Missing theme persistence callback.' }
+    $delayed = @'
+value =>
+            {
+                if (Environment.GetCommandLineArgs().Contains("--qa-draft-only"))
+                {
+                    File.WriteAllText(setting.Path + ".entered", "waiting");
+                    if (!SpinWait.SpinUntil(() => File.Exists(setting.Path + ".release"), TimeSpan.FromSeconds(25)))
+                        throw new IOException("Timed out waiting for theme test.");
+                }
+                PreferenceFiles.Save(setting.Path, value);
+            }
+'@
+    [IO.File]::WriteAllText("$folder/$replace", $source.Replace($save, $delayed))
+} elseif ($Scenario -eq 'CustomSelection') {
     $replace = 'MainWindow.SelectionTools.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")
     $start = $source.IndexOf('if (clientId is not null)', $source.IndexOf('async Task<WritingPreview> Generate'))

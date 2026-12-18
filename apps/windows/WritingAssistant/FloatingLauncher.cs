@@ -3,12 +3,14 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using TypeOn.Preferences;
 using WritingAssistant.Badge;
+using WritingAssistant.Engine;
 
 namespace WritingAssistant;
 
 internal sealed partial class FloatingLauncher : IDisposable
 {
-    private readonly string path;
+    private readonly PreferenceWriter<Settings> writer;
+    internal Task PendingSave => writer.Pending;
     private readonly LauncherIcon icon;
     private readonly Action<Rectangle> openPopup;
     private readonly Action<string, string?>? trace;
@@ -22,7 +24,8 @@ internal sealed partial class FloatingLauncher : IDisposable
     internal FloatingLauncher(string path, Settings initial, Action<Rectangle> openPopup,
         Action<string, string?>? trace, bool taskbarForQa)
     {
-        this.path = path;
+        writer = new(initial, value => PreferenceFiles.Save(path, value),
+            (_, error) => trace?.Invoke("FloatingLauncherPreferenceUnavailable", error.GetType().Name));
         this.openPopup = openPopup;
         this.trace = trace;
         settings = initial;
@@ -84,7 +87,7 @@ internal sealed partial class FloatingLauncher : IDisposable
     internal void SetEnabled(bool enabled)
     {
         settings = settings with { Enabled = enabled };
-        Save();
+        writer.Queue(settings);
     }
 
     internal void SetVisible(bool visible)
@@ -186,7 +189,7 @@ internal sealed partial class FloatingLauncher : IDisposable
             var display = Screen.FromRectangle(icon.Bounds);
             settings = settings with { Position = FloatingPlacement.Remember(display.DeviceName, display.WorkingArea,
                 icon.Bounds, icon.ScaleDip(14)) };
-            Save();
+            writer.Queue(settings);
             trace?.Invoke("FloatingLauncherMoved", Describe(icon.Bounds));
         }
         bool inside = icon.ContainsScreenPoint(Cursor.Position);
@@ -195,15 +198,6 @@ internal sealed partial class FloatingLauncher : IDisposable
     }
 
     internal static bool IsForeground(nint window) => GetForegroundWindow() == window;
-
-    private void Save()
-    {
-        try { PreferenceFiles.Save(path, settings); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            trace?.Invoke("FloatingLauncherPreferenceUnavailable", error.GetType().Name);
-        }
-    }
 
     public void Dispose()
     {

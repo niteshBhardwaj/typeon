@@ -41,7 +41,10 @@ public sealed partial class MainWindow
     private void RefreshLauncherMode()
     {
         UpdateShortcutHints();
-        if (!FloatingLauncherActive && activeLauncherPopup is { } popup)
+        // The desk and the launcher's settings page share the popup window.
+        // Hiding the icon must not dismiss the page that owns this toggle.
+        if (!FloatingLauncherActive && launcherWorkspaceRoot is null &&
+            activeLauncherPopup is { WritingDesk: false } popup)
             CancelLauncherPopup(popup);
         UpdateFloatingLauncherVisibility();
         UpdateFloatingLauncher();

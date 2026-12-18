@@ -11,6 +11,39 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# A final painted frame can conceal earlier interruptions. Count only the
+# portion of each hidden interval that overlaps the measured session.
+function Measure-UnderlineGaps([string[]]$Rows, [int]$EditorId, [long]$StartTick, [long]$EndTick) {
+    $hiddenAt = $null
+    $painted = $false
+    $gaps = 0
+    $longest = $total = 0L
+    foreach ($row in $Rows) {
+        $columns = $row -split "\t"
+        if ($columns[2] -notin 'UnderlineHidden','UnderlinePainted' -or $columns[3] -ne "$EditorId") { continue }
+        if ($columns[-1] -notmatch '^qpc=(\d+)$') { throw 'Missing underline timestamp.' }
+        $tick = [long]$Matches[1]
+        if ($tick -gt $EndTick) { continue }
+        if ($columns[2] -eq 'UnderlineHidden') {
+            if ($painted) { $hiddenAt = [Math]::Max($StartTick, $tick) }
+            $painted = $false
+        } else {
+            if ($null -ne $hiddenAt -and $tick -gt $hiddenAt) {
+                $gaps++
+                $total += $tick - $hiddenAt
+                $longest = [Math]::Max($longest, ($tick - $hiddenAt))
+            }
+            $hiddenAt = $null
+            $painted = $true
+        }
+    }
+    if (!$painted) { throw 'The test underline was no longer painted at the end of the measurement.' }
+    $scale = 1000.0 / [Diagnostics.Stopwatch]::Frequency
+    [pscustomobject]@{ Count = $gaps; TotalMs = [Math]::Round($total * $scale, 2)
+        LongestMs = [Math]::Round($longest * $scale, 2) }
+}
+
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 $root = Split-Path -Parent $PSScriptRoot
 $runtime = 'bin/Release/net10.0-windows10.0.19041.0/win-x64'
@@ -103,17 +136,30 @@ internal static class StartupHook
 $assistant = Start-Process -FilePath $app -WindowStyle Hidden -ArgumentList $options -PassThru @launch
 $fixture = $null
 try {
-    Start-Sleep -Seconds 2
-    if ($assistant.HasExited) { throw 'TypeOn exited during startup.' }
+    # A fresh self-contained publish can take longer than editor warm-up.
+    # Require real readiness before launching the foreground fixture.
+    $startup = [Diagnostics.Stopwatch]::StartNew()
+    while (!(Test-Path -LiteralPath $trace) -or
+        !(Select-String -LiteralPath $trace -Pattern '\tFloatingLauncherShown\t' -Quiet)) {
+        if ($assistant.HasExited -or $startup.Elapsed.TotalSeconds -gt 30) {
+            throw 'TypeOn did not show the launcher during startup.'
+        }
+        Start-Sleep -Milliseconds 100
+    }
     $fixture = Start-Process -FilePath $editor -ArgumentList '--review-fixture' -PassThru
+    $expected = if ($Paused) { 'Disabled' } elseif ($ExcludeEditor) { "Excluded\t$($fixture.Id)" } else { "UnderlinePainted\t$($fixture.Id)" }
+    $warmup = [Diagnostics.Stopwatch]::StartNew()
+    while (!(Select-String -LiteralPath $trace -Pattern "\t$expected\t" -Quiet)) {
+        if ($assistant.HasExited -or $fixture.HasExited -or $warmup.Elapsed.TotalSeconds -gt 15) {
+            throw "The trace did not confirm $expected before idle measurement."
+        }
+        Start-Sleep -Milliseconds 100
+    }
     Start-Sleep -Seconds 5
+    $fixture.Refresh()
     $window = $fixture.MainWindowHandle
     if (!$window.ToInt64() -or [TypeOnIdleFocus]::GetForegroundWindow() -ne $window) {
         throw 'The test editor must be in front.'
-    }
-    $expected = if ($Paused) { 'Disabled' } elseif ($ExcludeEditor) { "Excluded\t$($fixture.Id)" } else { "UnderlinePainted\t$($fixture.Id)" }
-    if (!(Select-String -LiteralPath $trace -Pattern "\t$expected\t" -Quiet)) {
-        throw "The trace did not confirm $expected before idle measurement."
     }
     function Get-IdleSample([double]$elapsed) {
         $assistant.Refresh()
@@ -148,18 +194,20 @@ try {
         }
     }
     $samples.Add((Get-IdleSample $timer.Elapsed.TotalSeconds))
+    $endTick = [Diagnostics.Stopwatch]::GetTimestamp()
     $uninterrupted = $uninterrupted -and [TypeOnIdleFocus]::Uninterrupted($false)
     $cpuSeconds = ($assistant.TotalProcessorTime - $startCpu).TotalSeconds
     $elapsed = $timer.Elapsed.TotalSeconds
     $endMemory = $assistant.WorkingSet64
     $peakMemory = $assistant.PeakWorkingSet64
     $lines = Get-Content -LiteralPath $trace
-    $lastUnderline = $lines | Where-Object { $_ -match "\tUnderline(Painted|Hidden)\t$($fixture.Id)\t" } | Select-Object -Last 1
-    if (($Paused -or $ExcludeEditor) -and $lastUnderline) {
-        throw 'An inactive editor produced underline events.'
-    }
-    if (!$Paused -and !$ExcludeEditor -and (!$lastUnderline -or $lastUnderline -notmatch '\tUnderlinePainted\t')) {
-        throw 'The test underline was no longer painted at the end of the measurement.'
+    $gaps = $null
+    if ($Paused -or $ExcludeEditor) {
+        if ($lines -match "\tUnderline(Painted|Hidden)\t$($fixture.Id)\t") {
+            throw 'An inactive editor produced underline events.'
+        }
+    } else {
+        $gaps = Measure-UnderlineGaps $lines $fixture.Id $startTick $endTick
     }
     if ($lines -match '\tTraceDropped\t') { throw 'Trace events were lost.' }
     $reads = @($lines -match '\tReadAttempt\t')
@@ -169,11 +217,17 @@ try {
     if ([bool]$reads.Count -ne (!$Paused -and !$ExcludeEditor)) {
         throw 'The read count did not match the requested checking mode.'
     }
-    $measuredReads = @($reads | Where-Object { $_ -match '\tqpc=(\d+)$' -and [long]$Matches[1] -ge $startTick })
+    $measuredReads = @($reads | Where-Object {
+        $_ -match '\tqpc=(\d+)$' -and [long]$Matches[1] -ge $startTick -and [long]$Matches[1] -le $endTick
+    })
     if ($reads | Where-Object { $_ -notmatch '\tqpc=\d+$' }) {
         throw 'A read timestamp was missing. Idle reads cannot be verified.'
     }
     $report = [pscustomobject]@{
+        UnderlineGaps = $gaps
+        StartTick = $startTick
+        EndTick = $endTick
+        TickFrequency = [Diagnostics.Stopwatch]::Frequency
         DesktopSHA256 = (Get-FileHash -LiteralPath (Join-Path (Split-Path $app) 'WritingAssistant.dll')).Hash
         EditorSHA256 = (Get-FileHash -LiteralPath (Join-Path (Split-Path $editor) 'WritingAssistant.TestEditor.dll')).Hash
         StartHandles = $samples[0].Handles

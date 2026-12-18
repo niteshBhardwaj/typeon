@@ -254,6 +254,18 @@ Use `-RequireSpokenConfirmation` for a reader-independent check. Older traces wi
 
 To recheck a saved trace on the same PC, run `./apps/windows/qa/Test-ReviewConfirmation.ps1 -Trace ./evidence/build/launcher-keys/focus.tsv -OpenWith Launcher`. For traces from another PC, supply its performance counter frequency in ticks per second with `-Frequency`.
 
+## Theme persistence
+
+Run these checks separately in a desktop session with the Release build available. The first test holds the disposable profile's theme file open to deny replacement. It checks the warning, the restored Light theme and the unchanged file. The second uses an isolated build that delays the write until after a Quit request. It verifies immediate Dark theme feedback, navigation while saving and a successful flush before exit. Use a new fixture directory each time and keep this build out of releases.
+
+```powershell
+$app = 'apps/windows/WritingAssistant/bin/Release/net10.0-windows10.0.19041.0/win-x64/WritingAssistant.exe'
+powershell.exe -NoProfile -File apps/windows/qa/Test-ThemePersistence.ps1 -AppPath $app
+$slow = './evidence/build/slow-theme'
+./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario SlowTheme -OutputDirectory $slow
+powershell.exe -NoProfile -File apps/windows/qa/Test-ThemePersistence.ps1 -AppPath "$slow/bin/WritingAssistant.exe" -SlowTheme
+```
+
 ## Idle resource checks
 
 Close other TypeOn instances and leave the synthetic editor focused and untouched for the full run. Each command uses an isolated profile and a new output directory. The default measurement window is five minutes after warm-up. Use `-Seconds` for a shorter smoke test.
@@ -266,7 +278,9 @@ pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -PassiveMemory -Seconds 420 -Outpu
 pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -ManagedMemory -Seconds 72 -OutputDirectory ./evidence/build/idle-managed
 ```
 
-Each run records CPU time, working set, private memory, handles, threads, GDI objects and USER objects every 15 seconds in resources.csv. The summary identifies the app and editor assemblies by SHA-256. Use -AppPath and -EditorPath to measure published executables instead of the default Release outputs. The excluded-editor case keeps checking enabled and verifies that the saved exclusion blocked reads of the foreground fixture.
+Each run records CPU time, working set, private memory, handles, threads, GDI objects and USER objects every 15 seconds in `resources.csv`. The summary identifies the app and editor assemblies by SHA-256. Use `-AppPath` and `-EditorPath` to measure published executables instead of the default Release outputs. The excluded-editor case keeps checking enabled and verifies that the saved exclusion blocked reads of the foreground fixture.
+
+For an enabled editor, `UnderlineGaps` reports how often TypeOn hid and repainted the mark during measurement, the total time hidden and the longest interruption in milliseconds. The timestamps come from the app's trace. A final missing repaint fails the run. Paused and excluded editors should have no underline events.
 
 Use `-PassiveMemory` to sample cumulative managed allocations, memory estimates and collection counts every 30 seconds without requesting garbage collection. Use `-ManagedMemory` for a separate retention test with forced collections. Both require PowerShell on .NET 10. The passive estimate includes uncollected objects. The allocation rate includes the diagnostic itself. Measure normal timing without either switch.
 

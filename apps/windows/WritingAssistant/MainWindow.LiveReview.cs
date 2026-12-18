@@ -10,6 +10,7 @@ namespace WritingAssistant;
 public sealed partial class MainWindow
 {
     internal sealed record DraftOptionsState(bool Live);
+    private PreferenceWriter<DraftOptionsState> reviewWriter = null!;
     private DispatcherQueueTimer? liveTimer;
     private bool preserveReview;
     private bool welcomePending;
@@ -34,19 +35,14 @@ public sealed partial class MainWindow
             else
                 await CheckDraft(includeGuide: false);
         };
+        reviewWriter = new(new(LiveChecking.IsChecked == true), value => PreferenceFiles.Save(path, value),
+            (_, _) => DocumentStatus.Text = "This change applies until you close TypeOn. The setting couldn’t be saved.");
         LiveChecking.Click += (_, _) =>
         {
             bool enabled = LiveChecking.IsChecked == true;
-            try
-            {
-                PreferenceFiles.Save(path, new DraftOptionsState(enabled));
-                DocumentStatus.Text = enabled ? "Live checks run on this device." : "Use Check now when you’re ready.";
-            }
-            catch (Exception error) when (IsPreferenceError(error))
-            {
-                DocumentStatus.Text = "This change applies until you close TypeOn. The setting couldn’t be saved.";
-            }
+            DocumentStatus.Text = enabled ? "Live checks run on this device." : "Use Check now when you’re ready.";
             ScheduleLiveCheck();
+            reviewWriter.Queue(new(enabled));
         };
         SettingsSection.SelectionChanged += (_, _) =>
         {

@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using TypeOn.Preferences;
+using WritingAssistant.Engine;
 using Windows.UI.ViewManagement;
 
 namespace WritingAssistant;
@@ -16,14 +17,13 @@ public sealed partial class MainWindow
 
     private readonly SolidColorBrush appearanceCanvas = new();
     private readonly UISettings systemAppearance = new();
-    private string appearancePath = "";
+    private PreferenceWriter<AppearancePreferences> appearanceWriter = null!;
     private AppearanceMode appearanceMode;
     private ElementTheme appearanceTheme = ElementTheme.Light;
     private bool DarkAppearance => appearanceTheme == ElementTheme.Dark;
 
     private void InitializeAppearance(StartupSetting<AppearancePreferences> setting)
     {
-        appearancePath = setting.Path;
         if (setting.Value is { } saved)
         {
             appearanceMode = saved.Mode is { } mode && Enum.IsDefined(mode) ? mode : saved.Dark switch
@@ -37,6 +37,12 @@ public sealed partial class MainWindow
         {
             ShowAppearanceStatus("TypeOn couldn’t load your saved theme.");
         }
+        appearanceWriter = new(new(appearanceMode), value => PreferenceFiles.Save(setting.Path, value),
+            (previous, _) =>
+            {
+                SetAppearance(previous.Mode ?? AppearanceMode.System);
+                ShowAppearanceStatus("TypeOn couldn’t save your theme.");
+            });
         WorkspaceRoot.RequestedTheme = appearanceTheme = ResolveAppearance();
         appearanceCanvas.Color = InlineCardPalette.ToXamlColor(InlineCardPalette.For(DarkAppearance).Canvas);
         AppearanceTheme.SelectedIndex = (int)appearanceMode;
@@ -62,16 +68,12 @@ public sealed partial class MainWindow
     {
         if (mode == appearanceMode)
             return;
-        try
-        {
-            PreferenceFiles.Save(appearancePath, new AppearancePreferences(mode));
-        }
-        catch (Exception error) when (IsPreferenceError(error))
-        {
-            AppearanceTheme.SelectedIndex = (int)appearanceMode;
-            ShowAppearanceStatus("TypeOn couldn’t save your theme.");
-            return;
-        }
+        SetAppearance(mode);
+        appearanceWriter.Queue(new(mode));
+    }
+
+    private void SetAppearance(AppearanceMode mode)
+    {
         appearanceMode = mode;
         AppearanceTheme.SelectedIndex = (int)mode;
         AppearanceStatus.Visibility = Visibility.Collapsed;
