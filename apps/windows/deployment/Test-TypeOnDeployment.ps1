@@ -64,20 +64,29 @@ function Get-TreeSnapshot([string] $Path) {
 
 $continuity = Join-Path $outputPath 'continuity'
 $sessions = [Collections.Generic.List[object]]::new()
+function Get-ProductHashes([string] $Root) {
+    $hashes = [ordered]@{}
+    foreach ($file in 'WritingAssistant.exe','WritingAssistant.dll','WritingAssistant.Focus.dll',
+        'WritingAssistant.Badge.dll','WritingAssistant.Engine.dll','TypeOn.Preferences.dll','writing_engine.dll') {
+        $hashes[$file] = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $Root $file)).Hash
+    }
+    return $hashes
+}
+
 function Invoke-DraftContinuity([string] $Stage) {
     if (!$PreviousPublishedPayload) { return }
     $probe = Join-Path $PSScriptRoot '../qa/Test-DraftContinuity.ps1'
     $assembly = Join-Path $install 'WritingAssistant.dll'
-    $hash = (Get-FileHash -LiteralPath $assembly).Hash
-    $engineHash = (Get-FileHash -LiteralPath (Join-Path $install 'writing_engine.dll')).Hash
-    $expectedEngine = if ($Stage -eq 'Upgrade') { $currentEngine } else { $previousEngine }
-    if ($engineHash -ne $expectedEngine) { throw "Unexpected native checker for $Stage." }
-    $expectedHash = if ($Stage -eq 'Upgrade') { $currentHash } else { $previousHash }
-    if ($hash -ne $expectedHash) { throw "Unexpected installed build for $Stage." }
+    $installed = Get-ProductHashes $install
+    $expected = if ($Stage -eq 'Upgrade') { $currentHashes } else { $previousHashes }
+    foreach ($file in $expected.Keys) {
+        if ($installed[$file] -ne $expected[$file]) { throw "Unexpected installed $file for $Stage." }
+    }
     & powershell.exe -NoProfile -NonInteractive -File $probe -AppPath $exe -TestDirectory $continuity -Stage $Stage
     if ($LASTEXITCODE) { throw "Draft continuity failed during $Stage." }
     $script:continuityBaseline = Get-TreeSnapshot $continuity
-    $sessions.Add([ordered]@{ Stage=$Stage; Build=(Get-Item -LiteralPath $assembly).VersionInfo.ProductVersion; SHA256=$hash; EngineSHA256=$engineHash })
+    $sessions.Add([ordered]@{ Stage=$Stage; Build=(Get-Item -LiteralPath $assembly).VersionInfo.ProductVersion
+        SHA256=$installed['WritingAssistant.dll']; EngineSHA256=$installed['writing_engine.dll']; ProductSHA256=$installed })
 }
 
 function Invoke-Check([string] $Name, [string] $Action, [string] $Version, [string] $Payload,
@@ -123,11 +132,9 @@ try {
             Assert-NoLinks $PreviousPublishedPayload
             Assert-TypeOnPayload $PreviousPublishedPayload
             & (Join-Path $PSScriptRoot 'Test-TypeOnEngine.ps1') -Payload $PreviousPublishedPayload
-            $previousHash = (Get-FileHash -LiteralPath (Join-Path $PreviousPublishedPayload 'WritingAssistant.dll')).Hash
-            $currentHash = (Get-FileHash -LiteralPath (Join-Path $PublishedPayload 'WritingAssistant.dll')).Hash
-            $previousEngine = (Get-FileHash -LiteralPath (Join-Path $PreviousPublishedPayload 'writing_engine.dll')).Hash
-            $currentEngine = (Get-FileHash -LiteralPath (Join-Path $PublishedPayload 'writing_engine.dll')).Hash
-            if ($previousHash -eq $currentHash -and $previousEngine -eq $currentEngine) {
+            $previousHashes = Get-ProductHashes $PreviousPublishedPayload
+            $currentHashes = Get-ProductHashes $PublishedPayload
+            if (!($currentHashes.Keys | Where-Object { $previousHashes[$_] -ne $currentHashes[$_] })) {
                 throw 'Continuity testing requires distinct TypeOn builds.'
             }
             $priorSource = $PreviousPublishedPayload
