@@ -39,3 +39,9 @@ The revised parser accepts short, balanced placeholders in editable text. It rej
 | Revise the new row 11 draft | Exactly two sentences preserved the reading screen and usability test. | 3.90 s |
 
 The follow-up used a newly generated, shorter source for the revision. The original long source was not retested. The five follow-ups do not change the first-run score. The revised templates still need a full independent evaluation. The separate TypeOn service account path has no live score from this exercise.
+
+## Local verification of the revised requests
+
+The packaged engine passed all 480 request checks across the 60 synthetic briefs, six categories and nine locales. Each brief ran with the default direction and three optional directions in both multiline and single-line modes. The checks covered exact brief and locale preservation, formatting instructions, available character budget, and exclusion of prior draft text and evaluation criteria. Local evidence is in `evidence/build/qa-write-next/verify-local-revised.log`.
+
+No provider was contacted and no additional quota was used. The user chose local verification only. This check produced no new drafts or quality score.
