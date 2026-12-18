@@ -135,12 +135,13 @@ public sealed partial class MainWindow : Window
         }, trace is null ? null : trace.Reading,
             target => queue.TryEnqueue(() => UpdateTarget(target)), invalidated: keepNotepad =>
         {
+            long notified = trace is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
             paragraphChecks.Invalidate();
             queue.TryEnqueue(() =>
             {
                 candidate = null;
                 currentParagraph = null;
-                HideWritingDot();
+                HideWritingDot(notified);
                 CancelNotepadUnderlines(keepMarks: keepNotepad);
                 UpdateFloatingLauncher();
                 if (showingAnalysis && !keepNotepad)
@@ -192,6 +193,7 @@ public sealed partial class MainWindow : Window
             rewriteWindow?.Close();
             draftWindow?.EndSession();
             floatingWriter?.Close();
+            hostedWriter?.Close();
             voiceWindow?.Close();
             chatWindow?.Dispose();
             guidedWriting?.Close();

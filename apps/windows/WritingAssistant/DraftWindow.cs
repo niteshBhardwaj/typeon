@@ -27,7 +27,7 @@ internal sealed class DraftWindow : LauncherToolWindow
     private IReadOnlyList<DraftProvider> providers = [];
     private IDisposable? watch;
     private DraftVersions history = new();
-    private readonly bool reusable;
+    private bool waitingForFrame;
     private readonly Action<DraftWindow> ended;
     private readonly Grid followUp = new() { ColumnSpacing = 8 };
     private readonly StackPanel body = new() { Spacing = 12, Padding = new Thickness(18, 12, 18, 16) };
@@ -83,9 +83,9 @@ internal sealed class DraftWindow : LauncherToolWindow
     internal bool IsDesk => target?.Desk is not null;
     internal string? PlanAccountId => providers.FirstOrDefault(p => p.PlanAccountId is not null)?.PlanAccountId;
 
-    internal DraftWindow(bool reusable, Action connections, Action<DraftWindow> ended)
+    internal DraftWindow(Action connections, Action<DraftWindow> ended)
     {
-        (this.reusable, this.ended) = (reusable, ended);
+        this.ended = ended;
         Title = "Write with TypeOn";
         var title = new Grid();
         title.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
@@ -205,8 +205,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         Closed += (_, _) => ReleaseSession();
     }
 
-    // Keep the expensive native window for floating sessions. A launcher page
-    // belongs to its host and still follows the host's normal Close lifecycle.
+    // Each host keeps one view. Only the active session owns a destination.
     internal void BeginSession(DraftDestination destination, IReadOnlyList<DraftProvider> services)
     {
         if (!closed) throw new InvalidOperationException("The previous writing session is still active.");
@@ -234,15 +233,36 @@ internal sealed class DraftWindow : LauncherToolWindow
     internal void EndSession()
     {
         if (closed) return;
-        if (!reusable) { Close(); return; }
-        AppWindow.Hide();
+        if (LauncherHost == 0) AppWindow.Hide();
         ReleaseSession();
+    }
+
+    internal void TraceFirstFrame()
+    {
+        if (closed || waitingForFrame) return;
+        waitingForFrame = true;
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendered += OnFrame;
+    }
+
+    private void OnFrame(object? sender, object args)
+    {
+        if (!body.IsLoaded || prompt.ActualWidth <= 0 || prompt.ActualHeight <= 0) return;
+        StopTracingFrame();
+        target?.Trace("DraftFrameRendered");
+    }
+
+    private void StopTracingFrame()
+    {
+        if (!waitingForFrame) return;
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendered -= OnFrame;
+        waitingForFrame = false;
     }
 
     private void ReleaseSession()
     {
         if (target is not { } destination) return;
         target = null;
+        StopTracingFrame();
         CancelRequest();
         destination.Insertion?.Revoke();
         watch?.Dispose();
@@ -250,18 +270,15 @@ internal sealed class DraftWindow : LauncherToolWindow
         providers = [];
         history = new();
         starter = null;
-        if (reusable)
+        ResetLeave();
+        provider.ItemsSource = null;
+        foreach (Button button in suggestions.Children)
         {
-            ResetLeave();
-            provider.ItemsSource = null;
-            foreach (Button button in suggestions.Children)
-            {
-                button.Tag = null;
-                ((TextBlock)button.Content).Text = "";
-                AutomationProperties.SetName(button, "");
-            }
-            prompt.Text = preview.Text = changes.Text = status.Text = budget.Text = "";
+            button.Tag = null;
+            ((TextBlock)button.Content).Text = "";
+            AutomationProperties.SetName(button, "");
         }
+        prompt.Text = preview.Text = changes.Text = status.Text = budget.Text = "";
         ended(this);
     }
 

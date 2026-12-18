@@ -2,10 +2,15 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [switch]$Stale, [switch]$Dark, [switch]$NoDot, [switch]$HideApp, [switch]$Desk, [switch]$SimulatedProvider,
     [switch]$Shortcut, [switch]$CopyOnly, [switch]$InvokeDot, [switch]$Launcher, [switch]$Standalone,
     [ValidateRange(0,1000)][int]$DeskCycles = 0,
+    [ValidateRange(0,1000)][int]$LauncherCycles = 0,
+    [ValidateRange(0,100)][int]$DotCycles = 0,
+    [switch]$CheckLiveRegion,
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
 if ($DeskCycles -and !$Desk) { throw 'Use -Desk for repeated focus checks.' }
+if ($LauncherCycles -and (!$Standalone -or $Desk)) { throw 'Use -Standalone for repeated launcher checks.' }
+if ($DotCycles -and ($Desk -or $NoDot -or $HideApp -or $Standalone -or $Launcher)) { throw 'Use -DotCycles with the native editor.' }
 if ($DeskInsertCycles -gt 1 -and (!$Desk -or $DeskCycles -or $Stale -or $CopyOnly -or $Standalone -or $SimulatedProvider)) {
     throw 'Use -Desk alone for repeated insertion checks.'
 }
@@ -41,6 +46,7 @@ if ($SimulatedProvider) {
     }
 }
 $assistant = $fixture = $null
+$listener = $null
 $dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $cursor = New-Object InlineProbe+Point
 $restore = [InlineProbe]::GetCursorPos([ref]$cursor)
@@ -138,6 +144,22 @@ try {
         [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
         $field.SetFocus()
         if ((Get-Value $field) -ne '') { throw 'Expected a blank starting field.' }
+        if ($DotCycles) {
+            for ($cycle = 1; $cycle -le $DotCycles; $cycle++) {
+                Get-WritingControl 'ExternalWritingDot' | Out-Null
+                if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -ne '') { throw 'Expected the same focused blank field.' }
+                Set-Value $field 'Sample'
+                Wait-InlineResult 'marker hidden after input' {
+                    (Get-Value $field) -ceq 'Sample' -and !(Find-WritingControl 'ExternalWritingDot')
+                } | Out-Null
+                if (!$field.Current.HasKeyboardFocus) { throw 'Typing lost focus.' }
+                Set-Value $field ''
+            }
+            Get-WritingControl 'ExternalWritingDot' | Out-Null
+            if (Select-String -LiteralPath $trace -Pattern 'DraftRequested|DraftOpened' -Quiet) { throw 'Unexpected writing session.' }
+            Write-Output "PASS $DotCycles typing, hide and reappear cycles"
+            return
+        }
         if ($NoDot -or $HideApp) {
             Start-Sleep -Seconds 2
             if ((Find-WritingControl 'ExternalWritingDot') -or (Select-String -LiteralPath $trace -SimpleMatch 'WritingDotShown' -Quiet)) {
@@ -156,6 +178,31 @@ try {
             }
             Invoke-TestLauncher $badge
             Invoke-WritingControl 'OpenWritingTools'
+            if ($LauncherCycles) {
+                for ($cycle = 1; $cycle -le $LauncherCycles; $cycle++) {
+                    Invoke-WritingControl 'FreeDraftButton'
+                    $prompt = Get-WritingControl 'WritingPrompt'
+                    if ((Get-Value $prompt) -ne '') { throw 'Launcher retained a prior prompt.' }
+                    Set-Value $prompt "Synthetic launcher session $cycle"
+                    if ($cycle % 2) { Invoke-WritingControl 'ReturnFromTool' }
+                    else { Invoke-WritingControl 'WritingClose' }
+                    Wait-InlineResult 'keyboard focus returned to Write for another app' {
+                        $focused = [Windows.Automation.AutomationElement]::FocusedElement
+                        $focused -and $focused.Current.ProcessId -eq $assistant.Id -and $focused.Current.AutomationId -eq 'FreeDraftButton'
+                    } | Out-Null
+                    if ($cycle -eq 1 -or $cycle % 10 -eq 0 -or $cycle -eq $LauncherCycles) {
+                        $assistant.Refresh()
+                        [pscustomobject]@{ Cycle = $cycle; Handles = $assistant.HandleCount
+                            PrivateMiB = [Math]::Round($assistant.PrivateMemorySize64/1MB,2) } |
+                            Export-Csv -NoTypeInformation -Append -Path "$folder/resources.csv"
+                    }
+                }
+                if ((Get-Value $field) -ne '' -or (Select-String -LiteralPath $trace -Pattern 'DraftRequested|Synthetic launcher' -Quiet)) {
+                    throw 'Unwanted edit, request or prompt in trace.'
+                }
+                Write-Output "PASS $LauncherCycles launcher sessions with Back and Close"
+                return
+            }
             if ($Standalone) { Invoke-WritingControl 'FreeDraftButton' }
             else { Invoke-WritingControl 'LauncherDraftButton' }
         } elseif ($Shortcut) {
@@ -188,7 +235,49 @@ try {
     }
     $prompt = Get-WritingControl 'WritingPrompt'
     if ($prompt.Current.Name -ne 'Ask TypeOn to help me write') { throw 'Missing accessible prompt label.' }
+    if ($CheckLiveRegion) {
+        $interop = (Resolve-Path (Join-Path (Split-Path $AppPath) 'Interop.UIAutomationClient.dll')).Path
+        Add-Type -Path $interop
+        Add-Type -ReferencedAssemblies $interop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Interop.UIAutomationClient;
+[ComVisible(true)]
+public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposable {
+    private readonly IUIAutomation uia = new CUIAutomation();
+    private readonly IUIAutomationElement owner;
+    private readonly int process;
+    private int heard;
+    private const int Change = UIA_EventIds.UIA_LiveRegionChangedEventId;
+    public WritingStatusListener(IntPtr window, int pid) {
+        owner = uia.ElementFromHandle(window);
+        process = pid;
+        if (owner.CurrentProcessId != pid) throw new InvalidOperationException("Writer changed.");
+        uia.AddAutomationEventHandler(Change, owner, TreeScope.TreeScope_Subtree, null, this);
+    }
+    public void HandleAutomationEvent(IUIAutomationElement sender, int id) {
+        try {
+            if (id == Change && sender.CurrentProcessId == process &&
+                sender.CurrentAutomationId == "WritingStatus" &&
+                sender.CurrentName == "Add the details you want to include." &&
+                Convert.ToInt32(sender.GetCurrentPropertyValue(UIA_PropertyIds.UIA_LiveSettingPropertyId)) == 1)
+                Interlocked.Exchange(ref heard, 1);
+        } catch (COMException) { }
+    }
+    public bool Heard { get { return Volatile.Read(ref heard) != 0; } }
+    public void Dispose() { uia.RemoveAutomationEventHandler(Change, owner, this); }
+}
+'@
+        $listener = [WritingStatusListener]::new([InlineProbe]::GetForegroundWindow(), $assistant.Id)
+    }
     Invoke-WritingControl 'WritingStarter0'
+    if ($listener) {
+        Wait-InlineResult 'polite live-region event with the starter instruction' { $listener.Heard } | Out-Null
+        $listener.Dispose()
+        $listener = $null
+        Write-Output 'PASS UI Automation received the starter instruction as a polite live-region event'
+    }
     Invoke-WritingControl 'WritingBackToStarters'
     Wait-InlineResult 'returned to unedited starters' { (Get-Value $prompt) -eq '' } | Out-Null
     if ($SimulatedProvider) {
@@ -314,6 +403,7 @@ try {
     }
     throw
 } finally {
+    if ($listener) { try { $listener.Dispose() } catch { Write-Warning 'Listener detached with the writer.' } }
     if ($restore) { [void][InlineProbe]::SetCursorPos($cursor.X, $cursor.Y) }
     foreach ($proc in $fixture,$assistant) {
         if ($proc -and !$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }

@@ -664,3 +664,28 @@ The prompt shows its actual remaining request budget, including format and direc
 | Idle | `idleOff5` and `idleOn5` ran for 60.67 and 60.64 uninterrupted seconds on a nonempty editor. Each had zero idle reads and no underline gaps or expirations. With the marker disabled, CPU averaged 0.876% of one core and private memory changed from 63.21 to 70.23 MiB. Enabled, CPU averaged 0.979% and private memory changed from 62.83 to 69.72 MiB. These short samples do not establish long-run memory behavior or a significant CPU difference. |
 
 **Open release checks.** Repeat T3 paste and one-step Undo with a supported clipboard and complete its 100-cycle host check. Run a 30-minute uninterrupted idle check, instrument first paint and marker removal after input, and check the launcher-hosted page over repeated use. Validate the new live region with screen readers and verify physical touch, pen, IME, RTL placement, large text, system high contrast and mixed-DPI displays. Evaluate the full revised brief set independently and verify a separate TypeOn service account. The signed-in test runners were removed after the authorized run. Additional hosts remain subject to the earlier per-host support limits.
+
+## December 18 - Launcher sessions and desktop timing
+
+**Changes.** The launcher now reuses one writer view, separate from the floating one. Back, Close and leaving the page end the session, cancel work, revoke the old destination and clear the draft. Keyboard focus returns to the initiating button. Optional diagnostics pair focus invalidation with hiding the dot and record the first WinUI Rendered event after a visible prompt is laid out. The [QA guide](../../../../../../../apps/windows/qa/README.md#write-with-typeon) describes the new switches and [timing report](../../../../../../../apps/windows/qa/Measure-WritingLatency.ps1).
+
+**Desktop results.** Local evidence remains under `evidence/build/qa-write-next`. The developer build had zero errors or warnings, all 402 desktop tests passed and the self-contained x64 package passed import inspection for 69 native images (`build8`, `suite8`, `publish-pkg8`, `pkg8-imports`).
+
+- Before reuse, `hostbase7` grew from 1,202 to 1,301 handles and 68.14 to 96.24 MiB of private memory over 20 sessions. On the revised build, `host8` grew from 1,205 to 1,213 handles and 68.32 to 77.93 MiB at cycle 20. At cycle 100 it had 1,212 handles and 82.07 MiB. All 100 alternating Back and Close checks restored focus, returned an empty prompt on reopen and left the external editor unchanged. A short run cannot rule out slow memory growth.
+- The launcher probe encountered an unrevealed center in `hostbase6` and a covered center in `launcher8`. It now requires stable hit testing, permits one extra hover on the verified launcher edge and never retries a click. The subsequent captured editor and standalone checks passed (`launcher9`, `standalone9`).
+- Both `liveRegion8` and `regionNative8` received the exact starter instruction through UI Automation with a polite live setting. This verifies the accessibility event. Actual speech remains unverified.
+
+| Trace and interval | Samples | First | Warm p95 |
+| --- | ---: | ---: | ---: |
+| Launcher writer opening to WinUI frame, host8 | 100 | 128.59 ms | 30.78 ms |
+| Desk writer opening to WinUI frame, desk8 | 100 | 246.93 ms | 53.45 ms |
+| Native empty capture to visible marker, dot8 | 41 | 260.95 ms | 234.01 ms |
+| Native field invalidation to hide call completion, dot8 | 40 | 2.28 ms | 2.30 ms |
+| T3 empty capture to visible marker, t3final8 | 100 | 586.47 ms | 230.69 ms |
+| T3 writer opening to WinUI frame, t3final8 | 100 | 530.66 ms | 64.20 ms |
+
+The warm measurements omit the first sample. The writer interval starts after target verification and includes creation or reuse. Rendered and hide completion are software events. Physical display latency was not measured.
+
+**Live T3 verification.** The authorized clipboard reset removed the existing content and empty OLE wrappers. The previous package (`t3cycles7`) and the new package (`t3final8`) each passed 100 distinct synthetic pastes in the authorized empty composer. The test waited for exact text, focus and confirmed completion on every cycle, restored the empty clipboard and verified a single Undo. The final trace contained 100 applied edits and no stale, unconfirmed or AI requests. No message was sent. The clipboard and composer ended empty. The root launcher check passed, and the regular rebuilt Release process was relaunched with its floating launcher visible.
+
+**Remaining checks.** The first T3 activation was substantially slower than subsequent sessions. Repeat cold-start profiling separately. The 30-minute idle run remains deferred at the user's request. Real screen-reader speech, touch and pen, IME, RTL placement, large system text, system contrast and mixed-DPI monitors still need live verification. The separate TypeOn service account and an independent evaluation of all 60 revised briefs remain open. No additional provider requests were made in this pass.

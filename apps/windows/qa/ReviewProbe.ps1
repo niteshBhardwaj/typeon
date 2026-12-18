@@ -253,12 +253,25 @@ function Invoke-TestLauncher($launcher) {
     $hit = [InlineProbe]::WindowFromPoint($edge)
     if ([InlineProbe]::GetAncestor($hit,2) -ne $handle) { throw 'Launcher edge is covered.' }
     [InlineProbe]::Hover($fixture.Id, $assistant.Id, $hit, $edge.X, $edge.Y)
+    $reveal = @{ stable = 0; probes = 0 }
     Wait-InlineResult 'the launcher to reveal its center' {
         $rect = $launcher.Current.BoundingRectangle
         $center = New-Object InlineProbe+Point
         $center.X = $rect.X + $rect.Width/2
         $center.Y = $rect.Y + $rect.Height/2
-        [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($center),2) -eq $handle
+        if ([InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($center),2) -eq $handle) {
+            $reveal.stable++
+        } else {
+            $reveal.stable = 0
+            # A pointer move during initial layout can precede the island's
+            # input handler. Recheck ownership before one more hover, never a click.
+            if (++$reveal.probes -eq 6) {
+                $retry = [InlineProbe]::WindowFromPoint($edge)
+                if ([InlineProbe]::GetAncestor($retry,2) -ne $handle) { throw 'Launcher moved or was covered.' }
+                [InlineProbe]::Hover($fixture.Id, $assistant.Id, $retry, $edge.X, $edge.Y)
+            }
+        }
+        $reveal.stable -ge 2
     } | Out-Null
     Invoke-TestButton $launcher
 }

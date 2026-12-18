@@ -1,10 +1,16 @@
 param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus, [string]$AppPath,
     [switch]$PreserveTextClipboard, [switch]$TestClipboardRestore, [switch]$WrappedDraft, [switch]$CheckBlankWriting,
-    [switch]$DismissOnly)
+    [switch]$DismissOnly, [ValidateRange(1,100)][int]$WritingCycles = 1, [string]$WritingTrace)
 
 # Run interactively on a blank T3 Code composer with an empty clipboard by default.
 # Never submit, launch an external service, read a different draft or close either application.
 $ErrorActionPreference = 'Stop'
+if ($WritingCycles -gt 1 -and (!$CheckBlankWriting -or $DismissOnly -or !$WritingTrace)) {
+    throw 'Repeated writing requires -CheckBlankWriting and a fresh -WritingTrace.'
+}
+if ($WritingTrace -and (Select-String -LiteralPath $WritingTrace -Pattern '\tDraft(Applied|Stale|Unconfirmed)\t' -Quiet)) {
+    throw 'Use a trace without previous draft edits.'
+}
 if ($DismissOnly -and (!$CheckBlankWriting -or $PreserveTextClipboard -or $TestClipboardRestore)) {
     throw 'Use -DismissOnly with -CheckBlankWriting and no clipboard switches.'
 }
@@ -181,39 +187,51 @@ try {
     }
     Assert-Composer $blank
     if ($CheckBlankWriting) {
-        $dot = Wait-InlineResult 'T3 writing dot' { Find-OwnedElement $assistant 'Write with TypeOn' }
-        Assert-Composer $blank
-        $dot.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $starter = Wait-InlineResult 'design prompt starter' { Find-OwnedElement $assistant 'Describe your design idea' }
-        $starter.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $manual = Wait-InlineResult 'manual draft' { Find-OwnedElement $assistant 'Write myself' }
-        $manual.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $preview = Wait-InlineResult 'draft preview' { Find-OwnedElement $assistant 'Editable draft' -Edit }
-        $synthetic = 'Design a quiet reading app with bookmarks.'
-        $known = @($synthetic)
-        $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($synthetic)
-        $paste = Wait-InlineResult 'T3 paste' { Find-OwnedElement $assistant 'Paste into T3 Code' }
-        if (!(Test-ComposerText $blank)) { throw 'The blank composer changed.' }
-        if ($DismissOnly) {
-            if (!$paste.Current.IsEnabled) { throw 'Paste was unavailable.' }
-            $close = Wait-InlineResult 'close writing prompt' { Find-OwnedElement $assistant 'Close writing prompt' }
-            $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-            Wait-InlineResult 'unchanged blank composer with focus' { (Test-ComposerFocus) -and (Test-ComposerText $blank) } | Out-Null
+        for ($cycle = 1; $cycle -le $WritingCycles; $cycle++) {
+            $dot = Wait-InlineResult 'T3 writing dot' { Find-OwnedElement $assistant 'Write with TypeOn' }
             Assert-Composer $blank
-            Write-Output 'PASS T3 dot, design starter, editable preview, paste availability, dismissal and focus return without clipboard access'
-            return
+            $dot.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $starter = Wait-InlineResult 'design prompt starter' { Find-OwnedElement $assistant 'Describe your design idea' }
+            $starter.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $manual = Wait-InlineResult 'manual draft' { Find-OwnedElement $assistant 'Write myself' }
+            $manual.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $preview = Wait-InlineResult 'draft preview' { Find-OwnedElement $assistant 'Editable draft' -Edit }
+            $synthetic = "Design a quiet reading app with bookmarks. Sample $cycle."
+            $known = @($synthetic)
+            $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($synthetic)
+            $paste = Wait-InlineResult 'T3 paste' { Find-OwnedElement $assistant 'Paste into T3 Code' }
+            if (!(Test-ComposerText $blank)) { throw 'The blank composer changed.' }
+            if ($DismissOnly) {
+                if (!$paste.Current.IsEnabled) { throw 'Paste was unavailable.' }
+                $close = Wait-InlineResult 'close writing prompt' { Find-OwnedElement $assistant 'Close writing prompt' }
+                $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                Wait-InlineResult 'unchanged blank composer with focus' { (Test-ComposerFocus) -and (Test-ComposerText $blank) } | Out-Null
+                Assert-Composer $blank
+                Write-Output 'PASS T3 dot, design starter, editable preview, paste availability, dismissal and focus return without clipboard access'
+                return
+            }
+            $saved.CheckUnchanged()
+            $clipboardPhrase = $synthetic
+            $paste.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Wait-InlineResult 'the unsent T3 draft and restored focus' { (Test-ComposerFocus) -and (Test-ComposerText $synthetic) } | Out-Null
+            if ($WritingTrace) {
+                Wait-InlineResult "TypeOn confirmed edit $cycle" {
+                    $events = @(Select-String -LiteralPath $WritingTrace -Pattern '\tDraft(Applied|Stale|Unconfirmed)\t')
+                    if ($events.Count -gt $cycle -or $events.Line -match '\tDraft(Stale|Unconfirmed)\t') {
+                        throw 'Unexpected T3 edit result. No retry.'
+                    }
+                    $events.Count -eq $cycle
+                } | Out-Null
+            }
+            [void]$saved.VerifyAndRestore($synthetic)
+            $clipboardPhrase = $null
+            Assert-Composer $synthetic
+            [ComposerProbe]::Undo($window)
+            Wait-InlineResult 'one Undo restoring the empty T3 composer' { Test-ComposerText $blank } | Out-Null
+            Assert-Composer $blank
+            $saved.CheckUnchanged()
+            if ($cycle % 10 -eq 0) { Write-Output "Verified $cycle T3 edits and single Undos." }
         }
-        $saved.CheckUnchanged()
-        $clipboardPhrase = $synthetic
-        $paste.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        Wait-InlineResult 'the unsent T3 draft and restored focus' { (Test-ComposerFocus) -and (Test-ComposerText $synthetic) } | Out-Null
-        [void]$saved.VerifyAndRestore($synthetic)
-        $clipboardPhrase = $null
-        Assert-Composer $synthetic
-        [ComposerProbe]::Undo($window)
-        Wait-InlineResult 'one Undo restoring the empty T3 composer' { Test-ComposerText $blank } | Out-Null
-        Assert-Composer $blank
-        $saved.CheckUnchanged()
         Write-Output 'PASS T3 writing dot, design starter, unsent draft, one Undo and clipboard recovery'
         return
     }

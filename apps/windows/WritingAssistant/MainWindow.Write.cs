@@ -76,12 +76,18 @@ public sealed partial class MainWindow
     private bool CopyOnlyIn(FocusedTarget target) => writingOptionsUnreadable ||
         AppExclusions.ContainsExecutable(copyOnlyApps, target.Executable);
 
-    private void HideWritingDot()
+    private void HideWritingDot(long notified = 0)
     {
+        var measured = notified != 0 && writingDot is { Visible: true } ? dotTarget?.Snapshot : null;
         dotRequest++;
         dotTarget?.Revoke();
         dotTarget = null;
         writingDot?.Hide();
+        if (measured is not null)
+        {
+            trace?.Review("WritingDotInvalidated", measured, notified);
+            trace?.Review("WritingDotHidden", measured);
+        }
     }
 
     private async void ScheduleWritingDot(FocusObservation observation)
@@ -237,6 +243,7 @@ public sealed partial class MainWindow
     }
 
     private DraftWindow? floatingWriter;
+    private DraftWindow? hostedWriter;
 
     private void WriterEnded(DraftWindow window)
     {
@@ -244,15 +251,21 @@ public sealed partial class MainWindow
         // An immediate Undo can coalesce with the insertion before the focus
         // monitor observes the nonempty paragraph. Only dismissals stay muted.
         if (window.Applied && draftTarget?.Field == dismissedDot) dismissedDot = null;
+        bool standalone = draftTarget is null;
         draftWindow = null;
         draftTarget = null;
+        if (window.LauncherHost != 0) FinishHostedTool(window, standalone);
         if (!quitting) RefreshDeskDot();
     }
 
-    private DraftWindow CreateWriter(bool reusable)
+    private DraftWindow CreateWriter()
     {
-        var window = new DraftWindow(reusable, () => OpenLauncherHome(LauncherDestination.Connections), WriterEnded);
-        if (reusable) window.Closed += (_, _) => floatingWriter = null;
+        var window = new DraftWindow(() => OpenLauncherHome(LauncherDestination.Connections), WriterEnded);
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(floatingWriter, window)) floatingWriter = null;
+            if (ReferenceEquals(hostedWriter, window)) hostedWriter = null;
+        };
         return window;
     }
 
@@ -261,7 +274,8 @@ public sealed partial class MainWindow
         HideWritingDot();
         rewriteWindow?.Close();
         draftWindow?.EndSession();
-        var window = hosted ? CreateWriter(false) : floatingWriter ??= CreateWriter(true);
+        if (trace is not null) destination.Trace("DraftOpening");
+        var window = hosted ? hostedWriter ??= CreateWriter() : floatingWriter ??= CreateWriter();
         window.BeginSession(destination, DraftProviders());
         draftTarget = target;
         draftWindow = window;
@@ -273,6 +287,7 @@ public sealed partial class MainWindow
             SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
         }
         destination.Trace("DraftOpened");
+        if (trace is not null) window.TraceFirstFrame();
     }
 
     private List<DraftProvider> DraftProviders()

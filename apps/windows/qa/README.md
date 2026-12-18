@@ -184,6 +184,9 @@ Run each check separately with other TypeOn instances closed. Use a new output d
 | `-Desk -DeskCycles 1000` | Repeated open, focus and close. Checks discarded prompt and preview Undo isolation and records handles, memory and observed focus latency. |
 | `-Desk -DeskInsertCycles 100` | Distinct two-line drafts with exact readback, focus return and a single Undo per insertion. |
 | `-Launcher` or `-Standalone` | Floating launcher with a captured editor or an unbound draft |
+| `-Standalone -LauncherCycles 100` | Alternate Back and Close. Verify empty prompts, focus return to Write for another app and no unintended requests. Record handles and private memory. |
+| `-DotCycles 40` | Fill and empty the synthetic native field. Require the marker to disappear and return without launching a writer. |
+| `-CheckLiveRegion` | Receive the exact starter instruction and polite live setting via an app-scoped UI Automation listener. Use alone or with `-Desk`. Actual reader speech needs a separate listening check. |
 | `-Dark` | Dark theme |
 | `-InvokeDot` | UI Automation invocation |
 | `-Stale` | Changed destination with copy recovery |
@@ -203,6 +206,10 @@ For Notepad, use `Test-WindowsEditorReview.ps1 -Editor Notepad -CheckBlankWritin
 Use `Test-InlineReview.ps1 -ClarityCycles 18` with a separate output directory to switch between two visible spelling and clarity marks, accept a specific alternative and undo it. Compare `Measure-Idle.ps1` with and without `-NoWritingDot` on the same build and sample duration. Only compare uninterrupted runs. The desk’s `open-ms.txt` includes UI Automation polling and measures time to observed prompt focus. First-frame rendering needs separate instrumentation.
 
 For a T3 preview check without clipboard access, use `Test-T3Composer.ps1 -CheckBlankWriting -DismissOnly` with the authorized blank composer and process ID. This exercises the dot, design starter, preview and focus recovery. A separate paste and Undo run still requires the supported clipboard state described below.
+
+To verify repeated T3 edits, start the tested build with a fresh `--focus-trace` file, then use `-CheckBlankWriting -WritingCycles 100 -WritingTrace <same-file>` on the authorized empty composer. Use an empty clipboard. Keep the same composer focused. The probe checks each unique unsent sample, waits for a confirmed edit before Undo, and stops if the active editor, content or clipboard changes. It never presses Enter.
+
+Run `Measure-WritingLatency.ps1 -Trace <focus.tsv>` against one completed synthetic test at a time. It pairs timestamps by revision and field and reports the first sample separately from the remaining nearest-rank p95 and maximum. Compare the sample count to the expected number of cycles. Capture-to-dot begins at the focus monitor’s verified capture. Notification-to-hide begins when the monitor invalidates the field and ends after the window hide call. Open-to-frame starts after destination verification, before window creation or reuse, and ends at the first WinUI Rendered event with a loaded prompt of nonzero size. These measurements exclude physical display latency and clipboard operations.
 
 [Synthetic briefs](../../../fixtures/blank-writing.jsonl) cover ten requests per category. Desktop tests check request construction and separation from any previous draft. To assess a live provider separately, review each output against its `expect` field, requested language and format, factual accuracy, relevance and editability. Count a pass only when at most minor editing is needed. Target at least 54 of 60 with no fabricated critical facts or automatic actions. No test here sends the briefs to a live model.
 

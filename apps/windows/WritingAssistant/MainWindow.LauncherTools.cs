@@ -29,7 +29,10 @@ public sealed partial class MainWindow
             SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
             return;
         }
-        if (popup.DeferUntilLauncherEntranceEnds(() => PresentTool(window)))
+        if (popup.DeferUntilLauncherEntranceEnds(() =>
+        {
+            if (window is not DraftWindow || ReferenceEquals(window, draftWindow)) PresentTool(window);
+        }))
             return;
 
         if (popup.Destination != LauncherDestination.WritingTools || launcherWorkspaceRoot is null)
@@ -60,25 +63,30 @@ public sealed partial class MainWindow
         {
             if (hostedTools.Remove(window, out var closed))
                 closed.Unsubscribe();
-            toolHistory.Remove(window);
-            if (currentLauncherTool != window)
-                return;
-            var completed = window is (RewriteWindow { Applied: true } or DraftWindow { Applied: true }) && toolHistory.Count == 0
-                ? activeLauncherPopup : null;
-            ReturnFromHostedTool();
-            if (completed is null)
-                return;
-
-            // The editor has focus again. Leaving the empty Writing tools page
-            // open hides the launcher and can cover the text just corrected.
-            // Release the XAML island after the tool's Closed handlers finish.
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                if (ReferenceEquals(activeLauncherPopup, completed) && currentLauncherTool is null &&
-                    launcherReview is { Destination: LauncherDestination.WritingTools })
-                    CancelLauncherPopup(completed);
-            });
+            FinishHostedTool(window);
         }
+    }
+
+    private void FinishHostedTool(LauncherToolWindow window, bool standalone = false)
+    {
+        toolHistory.Remove(window);
+        if (currentLauncherTool != window)
+            return;
+        var completed = window is (RewriteWindow { Applied: true } or DraftWindow { Applied: true }) && toolHistory.Count == 0
+            ? activeLauncherPopup : null;
+        ReturnFromHostedTool(standalone);
+        if (completed is null)
+            return;
+
+        // The editor has focus again. Leaving the empty Writing tools page
+        // open hides the launcher and can cover the text just corrected.
+        // Release the XAML island after the tool's Closed handlers finish.
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (ReferenceEquals(activeLauncherPopup, completed) && currentLauncherTool is null &&
+                launcherReview is { Destination: LauncherDestination.WritingTools })
+                CancelLauncherPopup(completed);
+        });
     }
 
     private void ShowHostedTool(LauncherToolWindow window, UIElement view)
@@ -135,8 +143,15 @@ public sealed partial class MainWindow
         window.FocusHostedTool();
     }
 
-    private void ReturnFromHostedTool()
+    private void ReturnFromHostedTool(bool standalone = false)
     {
+        // Back ends the active draft just like Close. WriterEnded clears the
+        // session before asking the host to navigate back.
+        if (currentLauncherTool is DraftWindow writer && ReferenceEquals(writer, draftWindow))
+        {
+            writer.EndSession();
+            return;
+        }
         if (toolHistory.Count > 0)
         {
             var previous = toolHistory[^1];
@@ -147,6 +162,7 @@ public sealed partial class MainWindow
         {
             var source = currentLauncherTool switch
             {
+                DraftWindow when standalone => FreeDraftButton,
                 SnippetWindow => SnippetTool,
                 PersonalVoiceWindow => VoiceTool,
                 WorkspaceWindow => WorkspaceTool,
@@ -163,6 +179,7 @@ public sealed partial class MainWindow
     {
         toolHistory.Clear();
         currentLauncherTool = null;
+        if (draftWindow is { LauncherHost: > 0 } writer) writer.EndSession();
         if (launcherToolContent is { } body)
             body.Content = null;
         if (launcherToolPage is { } page)
