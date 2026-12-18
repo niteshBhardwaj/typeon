@@ -153,6 +153,9 @@ internal sealed partial class ReviewWindow
     {
         // WinUI commits all changes from this dispatcher turn in one frame.
         update();
+        // Retargeting can change the width, height and number of alternatives.
+        // Finish arranging them before exposing the card at its new bounds.
+        if (inlineSurface.IsLoaded) inlineSurface.UpdateLayout();
         SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0008 | 0x0010 | 0x0200);
     }
 
@@ -186,7 +189,13 @@ internal sealed partial class ReviewWindow
             option.Content = new TextBlock { Text = replacement, TextWrapping = TextWrapping.Wrap };
             option.AllowFocusOnInteraction = false;
             AutomationProperties.SetName(option, InlineChoiceName(replacement));
-            option.Click += (_, _) => ApplyInlineChoice(replacementIndex);
+            option.Click += (sender, _) =>
+            {
+                // A queued invocation from an old card must never apply the
+                // same numbered replacement on a different underline.
+                if (inlineOptions.Any(item => ReferenceEquals(item.Button, sender)))
+                    ApplyInlineChoice(replacementIndex);
+            };
             inlineOptions.Add((option, index));
             inlineAlternatives.Children.Add(option);
         }

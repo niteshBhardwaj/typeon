@@ -4,6 +4,7 @@ param(
     [string]$AppPath,
     [switch]$CheckDocumentActions,
     [switch]$CheckBlankWriting,
+    [ValidateRange(1,100)][int]$WritingCycles = 1,
     [switch]$CheckCopy
 )
 
@@ -14,6 +15,7 @@ $ErrorActionPreference = 'Stop'
 $wordpad = Join-Path $env:ProgramFiles 'Windows NT/Accessories/wordpad.exe'
 $rich = $Editor -eq 'WordPad'
 if ($CheckBlankWriting -and ($rich -or !$AppPath)) { throw 'Blank writing requires an isolated Notepad check with -AppPath.' }
+if ($WritingCycles -gt 1 -and !$CheckBlankWriting) { throw 'Repeated writing requires -CheckBlankWriting.' }
 if ($rich -and !(Test-Path -LiteralPath $wordpad)) { throw 'WordPad is not installed.' }
 $instances = @(Get-Process WritingAssistant -ErrorAction SilentlyContinue)
 $assistant = $null
@@ -254,23 +256,41 @@ try {
     }
     $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
     if ($CheckBlankWriting) {
-        $dot = Wait-InlineResult 'Notepad writing dot' { Find-OwnedElement $assistant 'Write with TypeOn' }
-        Assert-EditorDraft $line
-        $dot.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $manual = Wait-InlineResult 'manual draft' { Find-OwnedElement $assistant 'Write myself' }
-        $manual.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $draft = Wait-InlineResult 'editable draft' { Find-OwnedElement $assistant 'Editable draft' -Edit }
-        $value = "First paragraph.`rSecond paragraph."
-        $draft.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value)
-        $insert = Wait-InlineResult 'Notepad insert' { Find-OwnedElement $assistant 'Insert into Notepad' }
-        Assert-EditorDraft $line
-        $insert.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        Wait-InlineResult 'verified Notepad draft' {
-            (Test-SampleActive) -and $field.Current.HasKeyboardFocus -and $pattern.DocumentRange.GetText(100) -ceq $value
-        } | Out-Null
-        [InlineProbe]::Undo($fixture.Id, $handle)
-        Assert-EditorDraft $line
-        Write-Output 'PASS Notepad blank document, two paragraphs, exact readback and one Undo'
+        for ($cycle = 1; $cycle -le $WritingCycles; $cycle++) {
+            $dot = Wait-InlineResult "Notepad writing dot $cycle" { Find-OwnedElement $assistant 'Write with TypeOn' }
+            Assert-EditorDraft $line
+            if (!$field.Current.HasKeyboardFocus) { throw 'The sample field lost focus.' }
+            $dot.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $manual = Wait-InlineResult 'manual draft' { Find-OwnedElement $assistant 'Write myself' }
+            $manual.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $draft = Wait-InlineResult 'editable draft' { Find-OwnedElement $assistant 'Editable draft' -Edit }
+            $inputPattern = $draft.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+            if ($inputPattern.Current.Value -ne '') { throw 'Previous preview was retained.' }
+            $value = "First paragraph.`rSecond paragraph, sample $cycle."
+            $inputPattern.SetValue($value)
+            $insert = Wait-InlineResult 'Notepad insert' { Find-OwnedElement $assistant 'Insert into Notepad' }
+            Assert-EditorDraft $line
+            $insert.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Wait-InlineResult 'verified Notepad draft' {
+                (Test-SampleActive) -and $field.Current.HasKeyboardFocus -and $pattern.DocumentRange.GetText(100) -ceq $value
+            } | Out-Null
+            # The editor can paint before the asynchronous readback finishes.
+            # Undoing during that interval intentionally invalidates the edit.
+            Wait-InlineResult "confirmed Notepad edit $cycle" {
+                $events = @(Select-String -LiteralPath "$folder/focus.tsv" -Pattern '\tDraft(Applied|Unconfirmed|Stale)\t')
+                if ($events.Count -gt $cycle -or $events.Line -match '\tDraft(Unconfirmed|Stale)\t') {
+                    throw 'Unexpected or unconfirmed draft dispatch.'
+                }
+                $events.Count -eq $cycle
+            } | Out-Null
+            if (!(Test-SampleActive) -or !$field.Current.HasKeyboardFocus -or $pattern.DocumentRange.GetText(100) -cne $value) {
+                throw 'Notepad changed before Undo.'
+            }
+            [InlineProbe]::Undo($fixture.Id, $handle)
+            Assert-EditorDraft $line
+            if ($cycle % 10 -eq 0) { Write-Output "Verified $cycle insertions and single Undos." }
+        }
+        Write-Output "PASS $WritingCycles Notepad blank document cycles, two paragraphs, exact readback and one Undo"
         return
     }
     [InlineProbe]::Select($fixture.Id, $handle, $start+2, $start+2)

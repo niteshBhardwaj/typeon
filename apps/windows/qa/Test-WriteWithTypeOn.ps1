@@ -1,8 +1,14 @@
 param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]$EditorPath,
     [switch]$Stale, [switch]$Dark, [switch]$NoDot, [switch]$HideApp, [switch]$Desk, [switch]$SimulatedProvider,
-    [switch]$Shortcut, [switch]$CopyOnly, [switch]$InvokeDot, [switch]$Launcher, [switch]$Standalone)
+    [switch]$Shortcut, [switch]$CopyOnly, [switch]$InvokeDot, [switch]$Launcher, [switch]$Standalone,
+    [ValidateRange(0,1000)][int]$DeskCycles = 0,
+    [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
+if ($DeskCycles -and !$Desk) { throw 'Use -Desk for repeated focus checks.' }
+if ($DeskInsertCycles -gt 1 -and (!$Desk -or $DeskCycles -or $Stale -or $CopyOnly -or $Standalone -or $SimulatedProvider)) {
+    throw 'Use -Desk alone for repeated insertion checks.'
+}
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 . (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
 $root = Split-Path -Parent $PSScriptRoot
@@ -55,6 +61,15 @@ function Invoke-WritingControl([string]$id) {
 }
 function Get-Value($el) { $el.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
 function Set-Value($el,[string]$value) { $el.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value) }
+function Send-WritingKey($control, [string]$keys) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $control.SetFocus()
+    Wait-InlineResult 'keyboard focus in the requested writing control' {
+        $current = [Windows.Automation.AutomationElement]::FocusedElement
+        $current.Current.ProcessId -eq $assistant.Id -and $control.Current.HasKeyboardFocus
+    } | Out-Null
+    [System.Windows.Forms.SendKeys]::SendWait($keys)
+}
 try {
     $assistant = Start-Process -FilePath $AppPath -WindowStyle Hidden -ArgumentList $options -PassThru
     if ($Desk) {
@@ -62,6 +77,54 @@ try {
         . (Join-Path $PSScriptRoot 'DraftProbe.ps1')
         Wait-DraftDesk $assistant | Out-Null
         $field = Get-WritingControl 'Sample'
+        if ($DeskCycles) {
+            $dot = Get-WritingControl 'DeskWritingDot'
+            $activate = $dot.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+            $dismiss = $null
+            $timings = for ($i = 1; $i -le $DeskCycles; $i++) {
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+                $activate.Invoke()
+                $entry = Wait-InlineResult 'focused empty writing prompt' {
+                    $focus = [Windows.Automation.AutomationElement]::FocusedElement
+                    if ($focus -and $focus.Current.ProcessId -eq $assistant.Id -and $focus.Current.AutomationId -eq 'WritingPrompt') { $focus }
+                }
+                $elapsed = $clock.Elapsed.TotalMilliseconds
+                if ((Get-Value $entry) -ne '') { throw 'New session unexpectedly retained a prompt.' }
+                if ($i % 20 -eq 2) {
+                    Send-WritingKey $entry '^z'
+                    if ((Get-Value $entry) -ne '') { throw 'Undo restored a discarded prompt.' }
+                }
+                if ($i % 20 -eq 1) {
+                    Set-Value $entry 'Synthetic prompt to discard'
+                    Invoke-WritingControl 'WritingManual'
+                    $draft = Get-WritingControl 'WritingPreview'
+                    Set-Value $draft 'Synthetic preview to discard'
+                } elseif ($i % 20 -eq 2) {
+                    Invoke-WritingControl 'WritingManual'
+                    $draft = Get-WritingControl 'WritingPreview'
+                    Send-WritingKey $draft '^z'
+                    if ((Get-Value $draft) -ne '') { throw 'Undo restored a discarded preview.' }
+                }
+                if (!$dismiss) { $dismiss = (Get-WritingControl 'WritingClose').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern) }
+                $dismiss.Invoke()
+                Wait-InlineResult 'restored empty desk' { !$dot.Current.IsOffscreen -and $dot.Current.IsEnabled } | Out-Null
+                if ($i -eq 1 -or $i % 10 -eq 0 -or $i -eq $DeskCycles) {
+                    $assistant.Refresh()
+                    [pscustomobject]@{ Cycle = $i; Handles = $assistant.HandleCount; Threads = $assistant.Threads.Count
+                        PrivateMiB = [Math]::Round($assistant.PrivateMemorySize64/1MB,2)
+                        WorkingSetMiB = [Math]::Round($assistant.WorkingSet64/1MB,2) } |
+                        Export-Csv -NoTypeInformation -Append -Path "$folder/resources.csv"
+                }
+                $elapsed
+            }
+            if ((Get-Value $field) -ne '' -or (Select-String -LiteralPath $trace -Pattern 'DraftRequested|Synthetic prompt|Synthetic preview' -Quiet)) {
+                throw 'Dismissal changed the desk, requested generation or leaked test text.'
+            }
+            $timings | Set-Content -Path "$folder/open-ms.txt"
+            $p95 = ($timings | Sort-Object)[[Math]::Ceiling(.95 * $timings.Count) - 1]
+            Write-Output ("PASS {0} desk focus and close cycles, p95 to observed prompt focus {1:N0} ms" -f $DeskCycles, $p95)
+            return
+        }
         Invoke-WritingControl 'DeskWritingDot'
     } else {
         $startup = [Diagnostics.Stopwatch]::StartNew()
@@ -124,9 +187,39 @@ try {
         }
     }
     $prompt = Get-WritingControl 'WritingPrompt'
+    if ($prompt.Current.Name -ne 'Ask TypeOn to help me write') { throw 'Missing accessible prompt label.' }
+    Invoke-WritingControl 'WritingStarter0'
+    Invoke-WritingControl 'WritingBackToStarters'
+    Wait-InlineResult 'returned to unedited starters' { (Get-Value $prompt) -eq '' } | Out-Null
     if ($SimulatedProvider) {
         Invoke-WritingControl 'WritingIdeas'
         Wait-InlineResult 'AI starter' { (Get-WritingControl 'WritingStarter0').Current.Name -eq 'Create a brief' } | Out-Null
+        Invoke-WritingControl 'WritingStarter0'
+        Wait-InlineResult 'editable AI placeholder' {
+            $prompt.Current.HasKeyboardFocus -and (Get-Value $prompt) -ceq 'Prepare a brief for [audience].'
+        } | Out-Null
+        if (Find-WritingControl 'WritingGenerate') { throw 'Unedited starter enabled generation.' }
+        Send-WritingKey $prompt 'friends'
+        Wait-InlineResult 'replaced AI placeholder' { (Get-Value $prompt) -ceq 'Prepare a brief for friends.' } | Out-Null
+        if (Find-WritingControl 'WritingBackToStarters') { throw 'Discarding the starter would lose an edit.' }
+        if ($Desk) {
+            Set-Value $prompt 'delay'
+            Invoke-WritingControl 'WritingGenerate'
+            Get-WritingControl 'WritingStop' | Out-Null
+            Invoke-WritingControl 'WritingClose'
+            Invoke-WritingControl 'DeskWritingDot'
+            $prompt = Get-WritingControl 'WritingPrompt'
+            Start-Sleep -Milliseconds 1700
+            if ((Get-Value $prompt) -ne '' -or (Find-WritingControl 'WritingPreview') -or
+                (Get-WritingControl 'WritingStarter0').Current.Name -eq 'Create a brief') {
+                throw 'Discarded session content appeared in the new writing prompt.'
+            }
+            Write-Output 'PASS late response, starter reset and empty new session'
+        }
+        $longBrief = 'x' * 1040
+        Set-Value $prompt $longBrief
+        Wait-InlineResult 'length warning' { (Get-WritingControl 'WritingBudget').Current.Name -like 'Shorten by*' } | Out-Null
+        if ((Get-Value $prompt) -cne $longBrief -or (Find-WritingControl 'WritingGenerate')) { throw 'Long brief was changed or allowed to submit.' }
         $failures = [ordered]@{timeout='timed out';rate_limited='limit was reached';chatgpt_sign_in='Check your account'
             sensitive_passage='sensitive details';stale_result='get a draft'}
         foreach ($key in $failures.Keys) {
@@ -140,7 +233,7 @@ try {
         Invoke-WritingControl 'WritingGenerate'
         Invoke-WritingControl 'WritingStop'
         Set-Value $prompt 'a reading app'
-        Invoke-WritingControl 'WritingGenerate'
+        Send-WritingKey $prompt '^{ENTER}'
         $preview = Get-WritingControl 'WritingPreview'
         Wait-InlineResult 'initial generated text' { (Get-Value $preview) -eq 'Open the book and keep reading.' } | Out-Null
         Set-Value $preview 'My edited text.'
@@ -149,10 +242,11 @@ try {
         Invoke-WritingControl 'WritingPrevious'
         Start-Sleep -Milliseconds 1700
         if ((Get-Value $preview) -ne 'My edited text.') { throw 'A late request or revision lost a manual edit.' }
-        Set-Value (Get-WritingControl 'WritingChanges') 'Make this warmer'
-        Invoke-WritingControl 'WritingRevise'
+        $changes = Get-WritingControl 'WritingChanges'
+        Set-Value $changes 'Make this warmer'
+        Send-WritingKey $changes '^{ENTER}'
         Wait-InlineResult 'custom revision from edited text' { (Get-Value $preview) -eq 'Enjoy the book!' } | Out-Null
-        Write-Output 'PASS simulated AI starters, cancellation, generating, custom revisions and restoring edits'
+        Write-Output 'PASS prompt budget, simulated AI starters, cancellation, Ctrl+Enter generation, custom revisions and restoring edits'
     } else {
         Invoke-WritingControl 'WritingStarter0'
         Wait-InlineResult 'editable starter' { (Get-Value $prompt).Length -gt 0 } | Out-Null
@@ -186,6 +280,21 @@ try {
         if ($Desk) { Invoke-WritingControl 'UndoDraft' }
         else { [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle) }
         Wait-InlineResult 'one-step Undo' { (Get-Value $field) -eq '' } | Out-Null
+        for ($cycle = 2; $cycle -le $DeskInsertCycles; $cycle++) {
+            Invoke-WritingControl 'DeskWritingDot'
+            Invoke-WritingControl 'WritingManual'
+            $preview = Get-WritingControl 'WritingPreview'
+            if ((Get-Value $preview) -ne '') { throw 'A previous preview was retained.' }
+            $next = "Synthetic cycle $cycle." + [Environment]::NewLine + "An edited second line."
+            Set-Value $preview $next
+            Invoke-WritingControl 'WritingInsert'
+            Wait-InlineResult "exact draft and focus $cycle" {
+                $field.Current.HasKeyboardFocus -and ((Get-Value $field) -replace '\r\n?', "`n") -ceq ($next -replace '\r\n?', "`n")
+            } | Out-Null
+            Invoke-WritingControl 'UndoDraft'
+            Wait-InlineResult "single Undo $cycle" { (Get-Value $field) -eq '' } | Out-Null
+            if ($cycle % 10 -eq 0) { Write-Output "Verified $cycle insertions and single Undos." }
+        }
         Write-Output 'PASS exact multiline insertion, focus return and single-step Undo'
     }
     if ((!$SimulatedProvider -and (Select-String -LiteralPath $trace -Pattern 'DraftRequested' -Quiet)) -or

@@ -63,35 +63,44 @@ public static class DraftWriting
         _ => "What style fits?"
     };
 
+    private static string Prefix(DraftContext context, string? option, bool multiline, int limit)
+    {
+        string format = context switch
+        {
+            DraftContext.Prompt => "Write a reusable AI prompt. Do not perform the task. Default to 60–100 words. For product design, specify the main screen and a testable outcome.",
+            DraftContext.Email => "Write just the email body. Keep requests focused. Leave missing identifiers as placeholders.",
+            DraftContext.Title => "Write one short title or subject line.",
+            _ => $"Write for this format. {Name(context)}."
+        };
+        string style = option is null ? "" : $" {Question(context)} {option}.";
+        string lines = multiline && context != DraftContext.Title ? "" : " One line only.";
+        return $"{format}{style}{lines} Max {limit} characters. Return only the text. Default to concise plain text. Use [placeholders] for essential unknowns.\n";
+    }
+
+    public static int BriefLimit(DraftContext context, string? option, bool multiline, int limit) =>
+        InferenceRequest.MaxInstructionLength - Prefix(context, option, multiline, limit).Length;
+
     public static InferenceRequest? Request(DraftAction action, DraftContext context, string brief, string? option,
         string draft, string locale, ulong revision, bool multiline, int limit)
     {
         bool revise = action is DraftAction.Shorten or DraftAction.Alternative or DraftAction.Revise;
         if (action is DraftAction.Start or DraftAction.Revise && string.IsNullOrWhiteSpace(brief) ||
             revise && string.IsNullOrWhiteSpace(draft)) return null;
-        string format = context switch
-        {
-            DraftContext.Prompt => "Write a reusable AI prompt. Do not perform the task.",
-            DraftContext.Email => "Write just the email body.",
-            DraftContext.Title => "Write one short title or subject line.",
-            _ => $"Write for this format. {Name(context)}."
-        };
         string direction = action switch
         {
             DraftAction.Shorten => "Shorten the passage while preserving facts, names and intent.",
             DraftAction.Alternative => "Give a different version of the passage without changing the facts or intent.",
-            DraftAction.Revise => "Revise the draft as requested. Preserve facts and all other details. " + brief.Trim(),
+            DraftAction.Revise => "Edit the supplied draft. Prioritize the requested length and format. Cut secondary details as needed, preserving core facts. " + brief.Trim(),
             _ => brief.Trim()
         };
-        string style = option is null ? "" : $" {Question(context)} {option}.";
-        string lines = multiline && context != DraftContext.Title ? "" : " One line only.";
         // Starter requests deliberately never include text from either editor.
         string instruction = action == DraftAction.Ideas
             ? "Suggest three distinct writing starters for " + Name(context) +
-              ". Return only JSON in this exact format, with localized labels and editable prompt seeds. " +
+              ". " + (context == DraftContext.Prompt ? "Help write prompts for design, features and acceptance tests. " : "") +
+              "Return only JSON in this exact format, with localized labels and editable prompt seeds. " +
               "{\"version\":1,\"ideas\":[{\"label\":\"up to 48 characters\",\"seed\":\"up to 240 characters\"}]}. " +
-              "Use plain text without links, markup or newlines."
-            : $"{format}{style}{lines} Max {limit} characters. Return only the text. Use [placeholders] for unknown facts.\n{direction}";
+              "Use one short [placeholder] per seed. Use plain text without links, markup or newlines."
+            : Prefix(context, option, multiline, limit) + direction;
         var request = new InferenceRequest(InferenceRequest.Version, Guid.NewGuid(), Guid.NewGuid(), revision,
             revise ? "rewrite" : "draft", locale, revise ? draft : "", instruction);
         return request.IsValid() ? request : null;
@@ -127,10 +136,36 @@ public static class DraftWriting
             if (!idea.TryGetProperty(name, out var property) || property.ValueKind != JsonValueKind.String ||
                 property.GetString() is not { } value || value.Length > max || string.IsNullOrWhiteSpace(value) ||
                 value.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) ||
-                value.IndexOfAny(['<', '>', '[', ']', '\u0060', '/', '\\', ':']) >= 0 ||
+                value.IndexOfAny(['<', '>', '\u0060', '/', '\\', ':', '\u2028', '\u2029']) >= 0 ||
+                !PlainPlaceholders(value, name == "seed") ||
                 value.Contains("www.", StringComparison.OrdinalIgnoreCase)) return null;
             return value.Trim();
         }
+    }
+
+    // Seeds are displayed in a plain TextBox. Allow short editable fields,
+    // but reject bracketed links, markup and incomplete or nested fields.
+    private static bool PlainPlaceholders(string text, bool seed)
+    {
+        int start = -1;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '[')
+            {
+                if (!seed || start >= 0 || (i > 0 && text[i - 1] == '!')) return false;
+                start = i + 1;
+            }
+            else if (text[i] == ']')
+            {
+                if (start < 0 || i - start > 60 || text.AsSpan(start, i - start).Trim().IsEmpty ||
+                    (i + 1 < text.Length && text[i + 1] is '(' or '[')) return false;
+                start = -1;
+            }
+            else if (start >= 0 && !char.IsLetterOrDigit(text[i]) && text[i] is not (' ' or '-' or '\'' or '’') &&
+                char.GetUnicodeCategory(text[i]) is not (System.Globalization.UnicodeCategory.NonSpacingMark or
+                    System.Globalization.UnicodeCategory.SpacingCombiningMark)) return false;
+        }
+        return start < 0;
     }
 }
 

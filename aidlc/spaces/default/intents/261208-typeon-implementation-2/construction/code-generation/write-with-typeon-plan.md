@@ -8,6 +8,8 @@
 
 [Interaction](#1-interaction-contract) · [AI behavior](#2-context-and-useful-ai-behavior) · [Host coverage](#3-where-typeon-can-offer-this-safely) · [Privacy and recovery](#4-policy-controls-and-failures) · [Delivery and tests](#5-delivery-order)
 
+See the [first live ChatGPT evaluation](write-quality-261218.md) for the synthetic brief scores, failure cases and results of the five follow-up requests.
+
 ## The experience to aim for
 
 A writer focuses an empty T3 Code composer. A quiet dot appears beside the first character position. On hover it becomes a pencil. Clicking opens **Ask TypeOn to help me write…** with three useful starting points. The writer chooses **Describe your design idea**, types “a calm reading app for commuters”, chooses **Visual design**, and selects **Draft**.

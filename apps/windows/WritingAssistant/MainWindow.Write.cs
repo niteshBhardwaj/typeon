@@ -98,7 +98,9 @@ public sealed partial class MainWindow
         int request = dotRequest;
         bool Current() => !quitting && request == dotRequest && draftWindow is null &&
             focusMonitor.IsCurrent(snapshot.Revision) && CanImprove(target) && NativeEditHost.IsActive(snapshot);
-        await Task.Delay(240);
+        // Notepad also verifies the full document and active tab off-thread.
+        // Start that longer check earlier, without relaxing any eligibility gate.
+        await Task.Delay(snapshot.NotepadCaret is not null ? 80 : 180);
         if (!Current()) return;
         var capability = await DraftInsertion.CaptureAsync(snapshot, CaptureInsertionPermission(target));
         // A generic single-line EDIT may be a search, code or payment field.
@@ -234,22 +236,36 @@ public sealed partial class MainWindow
             target, anchor, popup is not null);
     }
 
+    private DraftWindow? floatingWriter;
+
+    private void WriterEnded(DraftWindow window)
+    {
+        if (!ReferenceEquals(draftWindow, window)) return;
+        // An immediate Undo can coalesce with the insertion before the focus
+        // monitor observes the nonempty paragraph. Only dismissals stay muted.
+        if (window.Applied && draftTarget?.Field == dismissedDot) dismissedDot = null;
+        draftWindow = null;
+        draftTarget = null;
+        if (!quitting) RefreshDeskDot();
+    }
+
+    private DraftWindow CreateWriter(bool reusable)
+    {
+        var window = new DraftWindow(reusable, () => OpenLauncherHome(LauncherDestination.Connections), WriterEnded);
+        if (reusable) window.Closed += (_, _) => floatingWriter = null;
+        return window;
+    }
+
     private void ShowWriter(DraftDestination destination, FocusedTarget? target, Rectangle anchor, bool hosted)
     {
         HideWritingDot();
         rewriteWindow?.Close();
-        draftWindow?.Close();
-        var window = new DraftWindow(destination, DraftProviders(), () => OpenLauncherHome(LauncherDestination.Connections));
+        draftWindow?.EndSession();
+        var window = hosted ? CreateWriter(false) : floatingWriter ??= CreateWriter(true);
+        window.BeginSession(destination, DraftProviders());
         draftTarget = target;
         draftWindow = window;
         RefreshDeskDot();
-        window.Closed += (_, _) =>
-        {
-            if (!ReferenceEquals(draftWindow, window)) return;
-            draftWindow = null;
-            draftTarget = null;
-            if (!quitting) RefreshDeskDot();
-        };
         if (hosted) PresentTool(window);
         else
         {
@@ -283,7 +299,7 @@ public sealed partial class MainWindow
         {
             var send = ChatGptSender(id);
             providers.Add(new("ChatGPT", (input, token) => Current() && ChatGptForCorrection == id
-                ? send(input, token) : Task.FromResult(new InferenceAttempt(null, "policy_changed"))));
+                ? send(input, token) : Task.FromResult(new InferenceAttempt(null, "policy_changed")), id));
         }
         return providers;
     }

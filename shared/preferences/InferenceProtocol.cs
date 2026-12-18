@@ -11,12 +11,13 @@ public sealed record InferenceRequest(int SchemaVersion, Guid ContextId, Guid Re
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TargetLocale = null)
 {
     public const int Version = 1;
+    public const int MaxInstructionLength = 1024;
     [JsonIgnore]
     public string? Channel => Operation switch { "correct" or "draft" or "rewrite" or "translate" => "generation", "chat" => "chat", _ => null };
 
     public bool IsValid() => SchemaVersion == Version && ContextId != Guid.Empty && RequestId != Guid.Empty && Channel is not null &&
         Locale is { Length: > 0 and <= 35 } && Regex.IsMatch(Locale, @"\A[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*\z") &&
-        ValidText(Passage, 4096) && ValidText(Instruction, 1024) &&
+        ValidText(Passage, 4096) && ValidText(Instruction, MaxInstructionLength) &&
         (Voice is null || Operation == "rewrite" && Voice.Revision != Guid.Empty && Enum.IsDefined(Voice.Audience)) &&
         (Operation switch
         {

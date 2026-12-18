@@ -1,9 +1,13 @@
 param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus, [string]$AppPath,
-    [switch]$PreserveTextClipboard, [switch]$TestClipboardRestore, [switch]$WrappedDraft, [switch]$CheckBlankWriting)
+    [switch]$PreserveTextClipboard, [switch]$TestClipboardRestore, [switch]$WrappedDraft, [switch]$CheckBlankWriting,
+    [switch]$DismissOnly)
 
 # Run interactively on a blank T3 Code composer with an empty clipboard by default.
 # Never submit, launch an external service, read a different draft or close either application.
 $ErrorActionPreference = 'Stop'
+if ($DismissOnly -and (!$CheckBlankWriting -or $PreserveTextClipboard -or $TestClipboardRestore)) {
+    throw 'Use -DismissOnly with -CheckBlankWriting and no clipboard switches.'
+}
 . (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
 . (Join-Path $PSScriptRoot 'ClipboardProbe.ps1')
 # Use the same COM range array as the app. The legacy managed selection
@@ -172,7 +176,9 @@ try {
         $empty.SeedEmpty($seed)
         $seeded = $true
     }
-    $saved = [ResponseClipboard]::new($clipboardOwner.Handle, ($PreserveTextClipboard -or $TestClipboardRestore))
+    if (!$DismissOnly) {
+        $saved = [ResponseClipboard]::new($clipboardOwner.Handle, ($PreserveTextClipboard -or $TestClipboardRestore))
+    }
     Assert-Composer $blank
     if ($CheckBlankWriting) {
         $dot = Wait-InlineResult 'T3 writing dot' { Find-OwnedElement $assistant 'Write with TypeOn' }
@@ -188,6 +194,15 @@ try {
         $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($synthetic)
         $paste = Wait-InlineResult 'T3 paste' { Find-OwnedElement $assistant 'Paste into T3 Code' }
         if (!(Test-ComposerText $blank)) { throw 'The blank composer changed.' }
+        if ($DismissOnly) {
+            if (!$paste.Current.IsEnabled) { throw 'Paste was unavailable.' }
+            $close = Wait-InlineResult 'close writing prompt' { Find-OwnedElement $assistant 'Close writing prompt' }
+            $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Wait-InlineResult 'unchanged blank composer with focus' { (Test-ComposerFocus) -and (Test-ComposerText $blank) } | Out-Null
+            Assert-Composer $blank
+            Write-Output 'PASS T3 dot, design starter, editable preview, paste availability, dismissal and focus return without clipboard access'
+            return
+        }
         $saved.CheckUnchanged()
         $clipboardPhrase = $synthetic
         $paste.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -324,7 +339,7 @@ try {
             Write-Warning 'Could not confirm the synthetic clipboard. No further clipboard writes will be attempted.'
         } finally { $clipboardOwner.Dispose() }
     }
-    if (Test-ComposerFocus) {
+    if (!$DismissOnly -and (Test-ComposerFocus)) {
         foreach ($phrase in $known) {
             if (!(Test-ComposerText $phrase)) { continue }
             (Get-SampleRange $phrase).Select()

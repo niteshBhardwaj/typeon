@@ -15,17 +15,21 @@ using EditorFocus = WritingAssistant.Focus.FocusState;
 
 namespace WritingAssistant;
 
-internal sealed record DraftProvider(string Name, Func<InferenceRequest, CancellationToken, Task<InferenceAttempt>> Send);
+internal sealed record DraftProvider(string Name, Func<InferenceRequest, CancellationToken, Task<InferenceAttempt>> Send,
+    string? PlanAccountId = null);
 
 internal sealed record DraftDestination(string Name, DraftContext Context, string Locale, ulong Revision,
     Func<bool> Permitted, Action<string> Trace, DraftInsertion? Insertion = null, Func<string, Task<EditOutcome>>? Desk = null);
 
 internal sealed class DraftWindow : LauncherToolWindow
 {
-    private readonly DraftDestination target;
-    private readonly IReadOnlyList<DraftProvider> providers;
-    private readonly IDisposable? watch;
-    private readonly DraftVersions history = new();
+    private DraftDestination? target;
+    private IReadOnlyList<DraftProvider> providers = [];
+    private IDisposable? watch;
+    private DraftVersions history = new();
+    private readonly bool reusable;
+    private readonly Action<DraftWindow> ended;
+    private readonly Grid followUp = new() { ColumnSpacing = 8 };
     private readonly StackPanel body = new() { Spacing = 12, Padding = new Thickness(18, 12, 18, 16) };
     private readonly StackPanel input = new() { Spacing = 10 };
     private readonly StackPanel suggestions = new() { Spacing = 4 };
@@ -37,7 +41,7 @@ internal sealed class DraftWindow : LauncherToolWindow
     private readonly ComboBox options = Identify(new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch },
         "WritingOptions", "Optional direction");
     private readonly TextBox prompt = Identify(new TextBox {
-        PlaceholderText = "Ask TypeOn to help me write…", MaxLength = 1024, AcceptsReturn = true,
+        PlaceholderText = "Ask TypeOn to help me write…", AcceptsReturn = true,
         TextWrapping = TextWrapping.Wrap, MinHeight = 84, MaxHeight = 150, CornerRadius = new(10)
     }, "WritingPrompt", "Ask TypeOn to help me write");
     private readonly TextBox preview = Identify(new TextBox {
@@ -45,6 +49,8 @@ internal sealed class DraftWindow : LauncherToolWindow
         MinHeight = 140, MaxHeight = 235, CornerRadius = new(10)
     }, "WritingPreview", "Editable draft");
     private readonly TextBlock status = Label("WritingStatus");
+    private readonly TextBlock budget = Label("WritingBudget");
+    private readonly Button starters = ActionButton("WritingBackToStarters", "Choose another starter");
     private readonly TextBox changes = Identify(new TextBox {
         PlaceholderText = "Ask for a change…", MaxLength = 500, TextWrapping = TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Center, MaxHeight = 96, CornerRadius = new(8)
@@ -66,15 +72,20 @@ internal sealed class DraftWindow : LauncherToolWindow
     private readonly Button close = ActionButton("WritingClose", "Close");
     private CancellationTokenSource? pending;
     private DraftContext Context => (DraftContext)Math.Max(0, context.SelectedIndex);
-    private DraftProvider? Service => provider.SelectedIndex >= 0 ? providers[provider.SelectedIndex] : null;
-    private bool detached, closed, applying, reviewing, confirmLeave;
+    private string? Direction => options.SelectedIndex > 0 ? options.SelectedItem as string : null;
+    private int briefLimit;
+    private DraftProvider? Service => providers.ElementAtOrDefault(provider.SelectedIndex);
+    private bool detached, applying, reviewing, confirmLeave;
+    [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, nameof(target))]
+    private bool closed => target is null;
     private string? starter;
     internal bool Applied { get; private set; }
-    internal bool IsDesk => target.Desk is not null;
+    internal bool IsDesk => target?.Desk is not null;
+    internal string? PlanAccountId => providers.FirstOrDefault(p => p.PlanAccountId is not null)?.PlanAccountId;
 
-    internal DraftWindow(DraftDestination target, IReadOnlyList<DraftProvider> providers, Action connections)
+    internal DraftWindow(bool reusable, Action connections, Action<DraftWindow> ended)
     {
-        (this.target, this.providers) = (target, providers);
+        (this.reusable, this.ended) = (reusable, ended);
         Title = "Write with TypeOn";
         var title = new Grid();
         title.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
@@ -90,29 +101,44 @@ internal sealed class DraftWindow : LauncherToolWindow
         title.Children.Add(close);
         body.Children.Add(title);
         context.ItemsSource = Enum.GetValues<DraftContext>().Select(DraftWriting.Name).ToArray();
-        context.SelectedIndex = (int)target.Context;
-        provider.ItemsSource = providers.Select(p => p.Name).ToArray();
-        if (providers.Count > 0) provider.SelectedIndex = 0;
-        provider.Visibility = Display(providers.Count > 1);
         body.Children.Add(provider);
         input.Children.Add(context);
         input.Children.Add(prompt);
+        input.Children.Add(budget);
         input.Children.Add(suggestions);
-        input.Children.Add(options);
-        output.Children.Add(preview);
-        if (providers.Count > 0)
+        for (int i = 0; i < 3; i++)
         {
-            var followUp = new Grid { ColumnSpacing = 8 };
-            followUp.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-            followUp.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-            followUp.Children.Add(changes);
-            Grid.SetColumn(revise, 1);
-            followUp.Children.Add(revise);
-            output.Children.Add(followUp);
-            changes.TextChanged += (_, _) => Refresh();
-            revise.Command = new CommunityToolkit.Mvvm.Input.AsyncRelayCommand(() => Generate(DraftAction.Revise),
-                CommunityToolkit.Mvvm.Input.AsyncRelayCommandOptions.AllowConcurrentExecutions);
+            var button = ActionButton("WritingStarter" + i, "");
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            button.Content = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            button.Click += ChooseStarter;
+            suggestions.Children.Add(button);
         }
+        input.Children.Add(starters);
+        input.Children.Add(options);
+        starters.Click += (_, _) =>
+        {
+            // A starter can be dismissed until the writer edits it.
+            if (pending is not null || starter is null || prompt.Text != starter) return;
+            prompt.Text = "";
+            status.Text = "";
+            FocusHostedTool();
+        };
+        ToolTipService.SetToolTip(submit, "Draft (Ctrl+Enter)");
+        ToolTipService.SetToolTip(revise, "Revise (Ctrl+Enter)");
+        AutomationProperties.SetAcceleratorKey(submit, "Ctrl+Enter");
+        AutomationProperties.SetAcceleratorKey(revise, "Ctrl+Enter");
+        output.Children.Add(preview);
+        followUp.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        followUp.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        followUp.Children.Add(changes);
+        Grid.SetColumn(revise, 1);
+        followUp.Children.Add(revise);
+        output.Children.Add(followUp);
+        changes.TextChanged += (_, _) => Refresh();
+        revise.Command = new CommunityToolkit.Mvvm.Input.AsyncRelayCommand(() => Generate(DraftAction.Revise),
+            CommunityToolkit.Mvvm.Input.AsyncRelayCommandOptions.AllowConcurrentExecutions);
         output.Children.Add(WorkspaceLayout.Actions(shorter, another, previous, edit));
         output.Children.Add(hint);
         body.Children.Add(input);
@@ -120,11 +146,17 @@ internal sealed class DraftWindow : LauncherToolWindow
         body.Children.Add(disclosure);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         WorkspaceLayout.CollapseWhenEmpty(status);
+        status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+        {
+            if (!closed && status.IsLoaded && status.Text.Length != 0 &&
+                AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+                FrameworkElementAutomationPeer.CreatePeerForElement(status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        });
         body.Children.Add(status);
         body.Children.Add(WorkspaceLayout.Actions(submit, manual, ideas, connect, insert, copy, stop));
         Content = WorkspaceLayout.Scroll(body);
         body.Loaded += (_, _) => { WorkspaceLayout.Reveal(body); FocusHostedTool(); };
-        body.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKey), true);
+        body.PreviewKeyDown += OnKey;
         context.SelectionChanged += (_, _) => { starter = null; LoadStarters(); Refresh(); };
         provider.SelectionChanged += (_, _) => { LoadStarters(); Refresh(); };
         prompt.TextChanged += (_, _) =>
@@ -134,17 +166,25 @@ internal sealed class DraftWindow : LauncherToolWindow
             Refresh();
         };
         preview.TextChanged += (_, _) => Refresh();
-        options.SelectionChanged += (_, _) => Refresh();
+        options.SelectionChanged += (_, _) => { UpdateBudget(); Refresh(); };
         submit.Click += async (_, _) => await Generate(DraftAction.Start);
         ideas.Click += async (_, _) => await Generate(DraftAction.Ideas);
         shorter.Click += async (_, _) => await Generate(DraftAction.Shorten);
         another.Click += async (_, _) => await Generate(DraftAction.Alternative);
         previous.Click += (_, _) => { if (history.Back() is { } prior) ShowDraft(prior, false); };
         edit.Click += (_, _) => { reviewing = false; status.Text = ""; Refresh(); FocusHostedTool(); };
-        manual.Click += (_, _) => ShowDraft(preview.Text.Length > 0 ? preview.Text : prompt.Text, false);
+        manual.Click += (_, _) =>
+        {
+            if (preview.Text.Length == 0 && prompt.Text.Length > preview.MaxLength)
+            {
+                status.Text = $"Shorten the text to {preview.MaxLength:N0} characters to open the editor.";
+                return;
+            }
+            ShowDraft(preview.Text.Length > 0 ? preview.Text : prompt.Text, false);
+        };
         copy.Click += (_, _) =>
         {
-            if (target.Permitted() && !applying)
+            if (!closed && target.Permitted() && !applying)
                 status.Text = WritingClipboard.TryCopy(preview.Text, true) ? "Draft copied." : "Couldn’t copy. Try again.";
         };
         connect.Click += (_, _) =>
@@ -156,26 +196,73 @@ internal sealed class DraftWindow : LauncherToolWindow
                 connect.Content = "Discard and open Connections";
                 return;
             }
-            Close();
+            EndSession();
             connections();
         };
         stop.Click += (_, _) => Cancel();
         insert.Click += async (_, _) => await Insert();
         close.Click += (_, _) => Dismiss();
-        Closed += (_, _) =>
+        Closed += (_, _) => ReleaseSession();
+    }
+
+    // Keep the expensive native window for floating sessions. A launcher page
+    // belongs to its host and still follows the host's normal Close lifecycle.
+    internal void BeginSession(DraftDestination destination, IReadOnlyList<DraftProvider> services)
+    {
+        if (!closed) throw new InvalidOperationException("The previous writing session is still active.");
+        Applied = detached = applying = reviewing = false;
+        context.SelectedIndex = (int)destination.Context;
+        providers = services;
+        provider.ItemsSource = services.Select(p => p.Name).ToArray();
+        provider.SelectedIndex = services.Count > 0 ? 0 : -1;
+        provider.Visibility = Display(services.Count > 1);
+        followUp.Visibility = Display(services.Count > 0);
+        target = destination;
+        if (destination.Insertion is { } insertion)
         {
-            closed = true;
-            CancelRequest();
-            target.Insertion?.Revoke();
-            watch?.Dispose();
-        };
-        if (target.Insertion is { } insertion)
-        {
-            watch = insertion.Watch(() => DispatcherQueue.TryEnqueue(() => Detach()));
+            watch = insertion.Watch(() => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (ReferenceEquals(destination, target)) Detach();
+            }));
             if (watch is null) Detach("TypeOn couldn’t watch this field. Copy the draft instead.");
         }
         LoadStarters();
         Refresh();
+        if (Content is ScrollViewer view) view.ChangeView(null, 0, null, true);
+    }
+
+    internal void EndSession()
+    {
+        if (closed) return;
+        if (!reusable) { Close(); return; }
+        AppWindow.Hide();
+        ReleaseSession();
+    }
+
+    private void ReleaseSession()
+    {
+        if (target is not { } destination) return;
+        target = null;
+        CancelRequest();
+        destination.Insertion?.Revoke();
+        watch?.Dispose();
+        watch = null;
+        providers = [];
+        history = new();
+        starter = null;
+        if (reusable)
+        {
+            ResetLeave();
+            provider.ItemsSource = null;
+            foreach (Button button in suggestions.Children)
+            {
+                button.Tag = null;
+                ((TextBlock)button.Content).Text = "";
+                AutomationProperties.SetName(button, "");
+            }
+            prompt.Text = preview.Text = changes.Text = status.Text = budget.Text = "";
+        }
+        ended(this);
     }
 
     internal void ShowNear(Rectangle anchor, bool dark)
@@ -191,6 +278,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         var bounds = FloatingPlacement.Panel(display.WorkingArea, anchor,
             new((int)(420 * scale), (int)(550 * scale)), (int)(10 * scale));
         AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+        if (body.IsLoaded) WorkspaceLayout.Reveal(body);
         Activate();
         FocusHostedTool();
     }
@@ -204,13 +292,18 @@ internal sealed class DraftWindow : LauncherToolWindow
         }
     }
 
-    internal override void FocusHostedTool() =>
-        WorkspaceLayout.FocusAfterLayout(reviewing ? preview : prompt, () => !closed && !applying);
+    internal override void FocusHostedTool()
+    {
+        if (target is not { } destination) return;
+        WorkspaceLayout.FocusAfterLayout(reviewing ? preview : prompt,
+            () => ReferenceEquals(destination, target) && !applying);
+    }
 
     private async void OnKey(object sender, KeyRoutedEventArgs args)
     {
         if (applying || closed) return;
-        if (args.Key == Windows.System.VirtualKey.Escape && !context.IsDropDownOpen && !options.IsDropDownOpen && !provider.IsDropDownOpen)
+        if (context.IsDropDownOpen || options.IsDropDownOpen || provider.IsDropDownOpen) return;
+        if (args.Key == Windows.System.VirtualKey.Escape)
         {
             args.Handled = true;
             if (pending is not null) Cancel();
@@ -220,7 +313,8 @@ internal sealed class DraftWindow : LauncherToolWindow
             Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
                 .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
         {
-            if (!reviewing && submit.IsEnabled || reviewing && revise.IsEnabled && changes.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused)
+            if (!reviewing && submit.IsEnabled && prompt.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused ||
+                reviewing && revise.IsEnabled && changes.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused)
             {
                 args.Handled = true;
                 await Generate(reviewing ? DraftAction.Revise : DraftAction.Start);
@@ -236,40 +330,62 @@ internal sealed class DraftWindow : LauncherToolWindow
         status.Text = "";
     }
 
+    private void ChooseStarter(object sender, RoutedEventArgs args)
+    {
+        if (closed || pending is not null || prompt.Text.Length != 0 || sender is not Button { Tag: DraftStarter choice }) return;
+        prompt.Text = starter = choice.Seed;
+        prompt.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+        int start = starter.IndexOf('[');
+        int end = starter.IndexOf(']');
+        if (start >= 0 && end > start)
+        {
+            prompt.Select(start, end - start + 1);
+            status.Text = "Replace the highlighted text with your details.";
+        }
+        else
+        {
+            prompt.Select(starter.Length, 0);
+            status.Text = "Add the details you want to include.";
+        }
+    }
+
     private void LoadStarters(DraftStarter[]? choices = null)
     {
-        suggestions.Children.Clear();
-        foreach (var choice in choices ?? DraftWriting.Starters(Context))
+        if (closed) return;
+        choices ??= DraftWriting.Starters(Context);
+        int index = 0;
+        foreach (Button button in suggestions.Children)
         {
-            var button = ActionButton("WritingStarter" + suggestions.Children.Count, choice.Label);
-            button.HorizontalAlignment = HorizontalAlignment.Stretch;
-            button.HorizontalContentAlignment = HorizontalAlignment.Left;
-            button.Content = new TextBlock { Text = choice.Label, TextWrapping = TextWrapping.Wrap };
-            AutomationProperties.SetName(button, choice.Label);
-            button.Click += (_, _) =>
-            {
-                if (pending is not null || prompt.Text.Length != 0) return;
-                starter = choice.Seed;
-                prompt.Text = starter;
-                prompt.SelectionStart = prompt.Text.Length;
-                prompt.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
-                status.Text = "Add the details you want to include.";
-            };
-            suggestions.Children.Add(button);
+            var choice = choices.ElementAtOrDefault(index++);
+            button.Tag = choice;
+            button.Visibility = Display(choice is not null);
+            ((TextBlock)button.Content).Text = choice?.Label ?? "";
+            AutomationProperties.SetName(button, choice?.Label ?? "");
         }
         options.ItemsSource = new[] { DraftWriting.Question(Context) + " (optional)" }.Concat(DraftWriting.Options(Context)).ToArray();
         options.SelectedIndex = 0;
+        UpdateBudget();
     }
 
-    private InferenceRequest? Build(DraftAction action) => DraftWriting.Request(action, Context,
+    private void UpdateBudget()
+    {
+        if (!closed) briefLimit = DraftWriting.BriefLimit(Context, Direction,
+            target.Insertion?.Multiline != false, target.Insertion?.Limit ?? 4096);
+    }
+
+    private InferenceRequest? Build(DraftAction action) => closed ? null : DraftWriting.Request(action, Context,
         action == DraftAction.Revise ? changes.Text : prompt.Text,
-        options.SelectedIndex > 0 ? options.SelectedItem as string : null, preview.Text, target.Locale, target.Revision,
+        Direction, preview.Text, target.Locale, target.Revision,
         target.Insertion?.Multiline != false, target.Insertion?.Limit ?? 4096);
 
     private async Task Generate(DraftAction action)
     {
-        if (closed || pending is not null || applying || Service is not { } service || !target.Permitted() ||
-            Build(action) is not { } request) return;
+        if (closed || pending is not null || applying || Service is not { } service || !target.Permitted()) return;
+        if (Build(action) is not { } request)
+        {
+            status.Text = "Check the length and remove any unsupported control characters.";
+            return;
+        }
         using var run = new CancellationTokenSource();
         pending = run;
         status.Text = action == DraftAction.Ideas ? "Finding starting points…" : "Writing a draft…";
@@ -319,6 +435,7 @@ internal sealed class DraftWindow : LauncherToolWindow
 
     private void ShowDraft(string value, bool remember)
     {
+        if (closed) return;
         ResetLeave();
         if (remember) history.Remember(preview.Text);
         reviewing = true;
@@ -333,7 +450,7 @@ internal sealed class DraftWindow : LauncherToolWindow
 
     internal void Observe(FocusObservation observation)
     {
-        if (target.Insertion is not { } insertion || observation.State is EditorFocus.SelfOwned or EditorFocus.Changed) return;
+        if (target?.Insertion is not { } insertion || observation.State is EditorFocus.SelfOwned or EditorFocus.Changed) return;
         if (observation.Paragraph is not { } p || p.Field != insertion.Snapshot.Field || p.Text != insertion.Snapshot.Text)
             Detach();
     }
@@ -351,25 +468,26 @@ internal sealed class DraftWindow : LauncherToolWindow
 
     private async Task Insert()
     {
-        if (!insert.IsEnabled || applying || detached || !target.Permitted() || !NativeEditHost.IsReviewForeground(SurfaceHandle)) return;
+        if (target is not { } destination || !insert.IsEnabled || applying || detached ||
+            !destination.Permitted() || !NativeEditHost.IsReviewForeground(SurfaceHandle)) return;
         applying = true;
         Refresh();
         string text = preview.Text;
         var outcome = EditOutcome.Stale;
         try
         {
-            if (target.Insertion is { } insertion && NativeEditHost.TryRestore(insertion.Snapshot, SurfaceHandle))
+            if (destination.Insertion is { } insertion && NativeEditHost.TryRestore(insertion.Snapshot, SurfaceHandle))
                 outcome = await insertion.ApplyAsync(text);
-            else if (target.Desk is { } desk)
+            else if (destination.Desk is { } desk)
                 outcome = await desk(text);
         }
-        finally { applying = false; }
-        if (closed) return;
-        target.Trace("Draft" + outcome);
+        finally { if (ReferenceEquals(destination, target)) applying = false; }
+        if (!ReferenceEquals(destination, target)) return;
+        destination.Trace("Draft" + outcome);
         if (outcome == EditOutcome.Applied)
         {
             Applied = true;
-            Close();
+            EndSession();
         }
         else Detach(outcome == EditOutcome.Unconfirmed ? "Check the field before trying again. TypeOn couldn’t confirm the edit." :
             "The field is no longer available. Copy the draft instead.");
@@ -395,7 +513,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         if (applying || closed) return;
         if (!detached && target.Permitted() && target.Insertion is { } insertion)
             NativeEditHost.TryRestore(insertion.Snapshot, SurfaceHandle);
-        Close();
+        EndSession();
     }
 
     private void Refresh()
@@ -419,8 +537,13 @@ internal sealed class DraftWindow : LauncherToolWindow
         foreach (Button button in suggestions.Children) button.IsEnabled = idle;
         submit.Visibility = Display(!reviewing && connected && idle);
         bool typed = !string.IsNullOrWhiteSpace(prompt.Text);
-        bool requestFits = connected && !reviewing && typed && Build(DraftAction.Start) is not null;
-        submit.IsEnabled = idle && requestFits && prompt.Text.Trim() != starter?.Trim();
+        int remaining = briefLimit - prompt.Text.AsSpan().Trim().Length;
+        budget.Visibility = Display(connected && !empty && remaining <= 120);
+        if (budget.Visibility == Visibility.Visible)
+            budget.Text = remaining < 0 ? $"Shorten by {-remaining} characters." : $"{remaining} characters left";
+        bool seeded = starter is not null && prompt.Text == starter;
+        starters.Visibility = Display(seeded && idle);
+        submit.IsEnabled = idle && connected && !reviewing && typed && remaining >= 0 && prompt.Text.Trim() != starter?.Trim();
         manual.Visibility = Display(!reviewing && idle);
         manual.Content = preview.Text.Length > 0 ? "Return to draft" : "Write myself";
         ideas.Visibility = Display(empty && connected && idle && !reviewing);
@@ -444,7 +567,6 @@ internal sealed class DraftWindow : LauncherToolWindow
         disclosure.Text = Service is { } current
             ? reviewing ? $"Revising shares your draft and change request with {current.Name}." :
                 empty ? $"AI suggestions share only the writing category and language with {current.Name}." :
-                !requestFits && typed ? "Shorten the instruction to fit the request limit." :
                 $"Draft shares your prompt and choices with {current.Name}."
             : "Write manually, or connect a writing service for AI drafts.";
     }

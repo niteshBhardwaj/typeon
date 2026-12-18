@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$CheckCorner,
     [switch]$CheckDisplayDrag,
+    [ValidateRange(0,100)][int]$ClarityCycles = 0,
     [switch]$CheckCopy,
     [switch]$CheckSnippet,
     [switch]$CheckStaleSnippet,
@@ -67,7 +68,9 @@ try {
         if ($assistant.HasExited -or $ready.Elapsed.TotalSeconds -gt 20) { throw 'The test launcher did not start.' }
         Start-Sleep -Milliseconds 100
     }
-    $fixture = Start-Process -FilePath $EditorPath -ArgumentList '--review-fixture' -PassThru
+    $editorArgs = @('--review-fixture')
+    if ($ClarityCycles) { $editorArgs += '--wide-fields' }
+    $fixture = Start-Process -FilePath $EditorPath -ArgumentList $editorArgs -PassThru
     $field = Wait-InlineResult 'Draft A' { Find-OwnedElement $fixture 'Draft A' }
     $other = Wait-InlineResult 'Draft B' { Find-OwnedElement $fixture 'Draft B' }
     $value = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
@@ -81,6 +84,49 @@ try {
     Wait-InlineResult 'the test editor owning keyboard focus' {
         $fixture.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow() -and $field.Current.HasKeyboardFocus
     } | Out-Null
+    if ($ClarityCycles) {
+        $sentence = 'The lab is located in Paris and is also referred to as HQ.'
+        $lead = 'Use teh box. '
+        $alternate = 'The lab is in Paris and is also referred to as HQ.'
+        $minimum = -1
+        $value.SetValue($lead + $sentence)
+        for ($cycle=1; $cycle -le $ClarityCycles; $cycle++) {
+            $paint = Wait-InlineResult "two marks in cycle $cycle" {
+                $lines = Get-Content -LiteralPath $trace -Tail 70
+                $entry = $lines -match "\tAnalysisPublished\t.*\t4,7;$($lead.Length),$($lead.Length + $sentence.Length)\t" | Select-Object -Last 1
+                if ($entry) {
+                    $rev = [long]($entry -split "\t")[1]
+                    if ($rev -gt $minimum) {
+                        $painted = $lines -match "\t$rev\tUnderlinePainted\t$($fixture.Id)\t" | Select-Object -Last 1
+                        if ($painted -and ($painted -split "\t")[6] -match ';') { $painted }
+                    }
+                }
+            }
+            $minimum = [long]($paint -split "\t")[1]
+            $marks = ($paint -split "\t")[6] -split ';'
+            if ($marks.Count -ne 2) { throw 'Expected two distinct visible marks.' }
+            foreach ($i in 0,1) {
+                $x,$y,$width,$height = [int[]]($marks[$i] -split ',')
+                [InlineProbe]::Move($fixture.Id, $fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $x+$width/2, $y+$height/2, $false)
+                $choice = if ($i) { $alternate } else { 'the' }
+                $button = Wait-InlineResult "suggestion in cycle $cycle" { Find-OwnedElement $assistant "Replace with $choice" }
+            }
+            if (!$field.Current.HasKeyboardFocus) { throw 'Hover took focus.' }
+            Invoke-TestButton $button
+            Wait-InlineResult 'only the clarity sentence was edited' { $value.Current.Value -ceq ($lead + $alternate) } | Out-Null
+            Wait-InlineResult 'confirmed edit before Undo' {
+                @(Select-String -LiteralPath $trace -SimpleMatch 'ReviewApplied').Count -eq $cycle
+            } | Out-Null
+            [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
+            Wait-InlineResult 'restored both issues' { $value.Current.Value -ceq ($lead + $sentence) } | Out-Null
+            [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, 0, 0)
+            if ($neighbor.Current.Value -cne $before) { throw 'A neighboring field changed.' }
+        }
+        $retargets = @(Select-String -LiteralPath $trace -SimpleMatch 'ReviewPointerRetargeted').Count
+        if (!$retargets) { throw 'No retarget was tested.' }
+        Write-Output "PASS $ClarityCycles spelling-to-clarity hover changes, alternate inserts and Undo, $retargets in-place card changes"
+        return
+    }
     if ($CheckSnippet) {
         $handle = [IntPtr]$field.Current.NativeWindowHandle
         $baseline = @(Select-String -LiteralPath $trace -Pattern "\tCaptured\t$($fixture.Id)\t").Count

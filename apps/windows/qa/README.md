@@ -181,6 +181,8 @@ Run each check separately with other TypeOn instances closed. Use a new output d
 | Switch | Path |
 | --- | --- |
 | `-Desk` | Blank private desk |
+| `-Desk -DeskCycles 1000` | Repeated open, focus and close. Checks discarded prompt and preview Undo isolation and records handles, memory and observed focus latency. |
+| `-Desk -DeskInsertCycles 100` | Distinct two-line drafts with exact readback, focus return and a single Undo per insertion. |
 | `-Launcher` or `-Standalone` | Floating launcher with a captured editor or an unbound draft |
 | `-Dark` | Dark theme |
 | `-InvokeDot` | UI Automation invocation |
@@ -194,7 +196,13 @@ pwsh -NoProfile -File apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario W
 powershell.exe -NoProfile -File apps/windows/qa/Test-WriteWithTypeOn.ps1 -SimulatedProvider -AppPath evidence/build/mock-writing/bin/WritingAssistant.exe -OutputDirectory evidence/build/check-provider
 ```
 
-The isolated fixture injects a deterministic provider into a separate build. It exercises starters, service errors, late responses, cancellation, edited versions and revisions offline. Keep it out of releases. For real editors, use `Test-WindowsEditorReview.ps1 -Editor Notepad -CheckBlankWriting` with a fresh `-OutputDirectory` and the tested executable’s `-AppPath`, or the authorized, empty T3 composer procedure below with `-CheckBlankWriting`. The T3 check uses the clipboard and leaves its sample unsent.
+The isolated fixture injects a deterministic provider into a separate build. It exercises editable starter placeholders, service errors, late responses, cancellation, edited versions, Ctrl+Enter and revisions offline. Add `-Desk` to check that closing during generation and reopening discards the old response and suggestions. Keep the fixture out of releases.
+
+For Notepad, use `Test-WindowsEditorReview.ps1 -Editor Notepad -CheckBlankWriting -WritingCycles 100` with a fresh `-OutputDirectory` and the tested executable’s `-AppPath`. The default is one cycle. The test verifies the active scratch tab, exact text and the app’s completed readback before Undo. Leave the editor focused. For T3 Code, use the authorized empty composer procedure with `-CheckBlankWriting`. That check uses the clipboard and leaves its sample unsent.
+
+Use `Test-InlineReview.ps1 -ClarityCycles 18` with a separate output directory to switch between two visible spelling and clarity marks, accept a specific alternative and undo it. Compare `Measure-Idle.ps1` with and without `-NoWritingDot` on the same build and sample duration. Only compare uninterrupted runs. The desk’s `open-ms.txt` includes UI Automation polling and measures time to observed prompt focus. First-frame rendering needs separate instrumentation.
+
+For a T3 preview check without clipboard access, use `Test-T3Composer.ps1 -CheckBlankWriting -DismissOnly` with the authorized blank composer and process ID. This exercises the dot, design starter, preview and focus recovery. A separate paste and Undo run still requires the supported clipboard state described below.
 
 [Synthetic briefs](../../../fixtures/blank-writing.jsonl) cover ten requests per category. Desktop tests check request construction and separation from any previous draft. To assess a live provider separately, review each output against its `expect` field, requested language and format, factual accuracy, relevance and editability. Count a pass only when at most minor editing is needed. Target at least 54 of 60 with no fabricated critical facts or automatic actions. No test here sends the briefs to a live model.
 

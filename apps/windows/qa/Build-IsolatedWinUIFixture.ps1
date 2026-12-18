@@ -31,7 +31,7 @@ if ($Scenario -eq 'Writing') {
                     return new(new(1, request.ContextId, Guid.NewGuid(), request.Revision, ["Discard this."]), null);
                 if (request.Instruction.EndsWith("delay")) await Task.Delay(1500);
                 string text = request.Instruction.Contains("Suggest three distinct")
-                    ? """{"version":1,"ideas":[{"label":"Create a brief","seed":"Prepare a short brief for"}]}"""
+                    ? """{"version":1,"ideas":[{"label":"Create a brief","seed":"Prepare a brief for [audience]."}]}"""
                     : request.Operation == "rewrite" && request.Instruction.Contains("warmer") && request.Passage == "My edited text."
                         ? "Enjoy the book!" : request.Operation == "rewrite" ? "Keep reading." : "Open the book and keep reading.";
                 return new(new(1, request.ContextId, request.RequestId, request.Revision, [text]), null);

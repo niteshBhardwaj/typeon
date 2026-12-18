@@ -94,6 +94,8 @@ public sealed partial class MainWindow
             CloseChat();
         if (guidedWriting is { PlanAccountId: { } planId } tool && (chatGptBusy || planId != ChatGptForChat))
             tool.Close();
+        if (draftWindow?.PlanAccountId is { } writerId && (chatGptBusy || writerId != ChatGptForCorrection))
+            draftWindow.Close();
         bool saved = chatGptAccounts.Length > 0;
         ChatGptAccounts.Visibility = AddChatGpt.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
         ChatGptAccounts.IsEnabled = !chatGptBusy;

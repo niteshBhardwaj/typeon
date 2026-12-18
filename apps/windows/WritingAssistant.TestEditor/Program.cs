@@ -43,7 +43,7 @@ internal static class Program
         string text = fixture.RootElement.GetProperty("request").GetProperty("text").GetString()!;
         if (args.Contains("--review-fixture"))
         {
-            using var reviewEditor = CreateReviewFixture(text);
+            using var reviewEditor = CreateReviewFixture(text, args.Contains("--wide-fields"));
             Application.Run(reviewEditor);
             return;
         }
@@ -79,7 +79,7 @@ internal static class Program
         Application.Run(editor);
     }
 
-    private static Form CreateReviewFixture(string text)
+    private static Form CreateReviewFixture(string text, bool wideFields)
     {
         var editor = new Form
         {
@@ -101,7 +101,7 @@ internal static class Program
         editor.Load += (_, _) =>
         {
             editor.ClientSize = editor.LogicalToDeviceUnits(new Size(700, 310));
-            layout.Size = editor.LogicalToDeviceUnits(new Size(300, 115));
+            layout.Size = editor.LogicalToDeviceUnits(new Size(wideFields ? 655 : 300, 115));
         };
         return editor;
     }

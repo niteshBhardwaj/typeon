@@ -190,7 +190,8 @@ public sealed partial class MainWindow : Window
             chatGptSignIn?.Cancel();
             snippetWindow?.Close();
             rewriteWindow?.Close();
-            draftWindow?.Close();
+            draftWindow?.EndSession();
+            floatingWriter?.Close();
             voiceWindow?.Close();
             chatWindow?.Dispose();
             guidedWriting?.Close();

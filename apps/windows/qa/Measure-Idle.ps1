@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [ValidateRange(5,3600)][int]$Seconds = 300,
     [switch]$Paused,
+    [switch]$NoWritingDot,
     [switch]$ExcludeEditor,
     [switch]$ManagedMemory,
     [switch]$PassiveMemory,
@@ -80,6 +81,10 @@ public static class TypeOnIdleFocus {
 '@
 $folder = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
 $trace = Join-Path $folder 'focus.tsv'
+if ($NoWritingDot) {
+    $profiles = New-Item -ItemType Directory -Path (Join-Path $folder 'profiles')
+    '{"show":false,"hiddenApps":[],"copyOnlyApps":[]}' | Set-Content (Join-Path $profiles.FullName 'writing-dot.json') -Encoding ascii
+}
 $options = @(
     '--qa-test-editor-only'
     '"--preferences-dir={0}/profiles"' -f $folder
@@ -240,6 +245,7 @@ try {
         StartPrivateMiB = $samples[0].PrivateMiB
         EndPrivateMiB = $samples[-1].PrivateMiB
         Paused = $Paused.IsPresent
+        WritingDotDisabled = $NoWritingDot.IsPresent
         Excluded = $ExcludeEditor.IsPresent
         Seconds = [Math]::Round($elapsed, 3)
         CpuSeconds = [Math]::Round($cpuSeconds, 3)

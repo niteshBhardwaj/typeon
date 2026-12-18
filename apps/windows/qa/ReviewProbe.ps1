@@ -191,7 +191,10 @@ function Invoke-TestButton($button) {
                 ![Windows.Automation.Automation]::Compare($element,$button)) {
             $element = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($element)
         }
-        if (!$element -or ![Windows.Automation.Automation]::Compare($element,$button)) { throw 'The WinUI action is covered.' }
+        if (!$element -or ![Windows.Automation.Automation]::Compare($element,$button)) {
+            $now = $button.Current.BoundingRectangle
+            throw "The WinUI action is covered. Expected $($button.Current.AutomationId) at $b, current bounds $now."
+        }
     } elseif ($native -ne $hit -and [InlineProbe]::GetAncestor($hit,2) -ne $native) {
         throw 'The target window is covered.'
     }

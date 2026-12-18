@@ -118,6 +118,23 @@ public sealed class DraftWritingTests
     }
 
     [TestMethod]
+    public void BriefBudgetIncludesTheSelectedFormatAndQuestionWithoutTruncation()
+    {
+        foreach (var context in Enum.GetValues<DraftContext>())
+        foreach (string? option in DraftWriting.Options(context).Append(null))
+        foreach (bool multiline in new[] { true, false })
+        {
+            int count = DraftWriting.BriefLimit(context, option, multiline, 500);
+            string brief = new string('x', count - 2) + "📝";
+            var request = DraftWriting.Request(DraftAction.Start, context, brief, option, "", "en-US", 1, multiline, 500);
+            Assert.IsNotNull(request);
+            Assert.AreEqual(TypeOn.Inference.InferenceRequest.MaxInstructionLength, request.Instruction.Length);
+            StringAssert.EndsWith(request.Instruction, brief);
+            Assert.IsNull(DraftWriting.Request(DraftAction.Start, context, brief + "x", option, "", "en-US", 1, multiline, 500));
+        }
+    }
+
+    [TestMethod]
     public void FollowUpUsesOnlyTheReviewedVersionAndTheNewInstruction()
     {
         var request = DraftWriting.Request(DraftAction.Revise, DraftContext.Email, "Use a warmer tone", null,
@@ -127,6 +144,20 @@ public sealed class DraftWritingTests
         Assert.Contains("Use a warmer tone", request.Instruction);
         Assert.IsNull(DraftWriting.Request(DraftAction.Revise, DraftContext.Email, " ", null, "Draft", "en", 1, true, 4096));
         Assert.IsNull(DraftWriting.Request(DraftAction.Revise, DraftContext.Email, "Polish", null, "", "en", 1, true, 4096));
+    }
+
+    [TestMethod]
+    public void EditableStarterFieldsAreAllowedOnlyInPlainSeeds()
+    {
+        static string Payload(string seed, string label = "Create a brief") =>
+            JsonSerializer.Serialize(new { version = 1, ideas = new[] { new { label, seed } } });
+        foreach (string seed in new[] { "Write to [recipient] about [previous conversation].",
+            "Explain [topic] to [audience].", "Décris [l’idée].", "लेख [विषय] के बारे में लिखें।" })
+            Assert.AreEqual(seed, DraftWriting.ParseIdeas(Payload(seed)).Single().Seed);
+        Assert.IsEmpty(DraftWriting.ParseIdeas(Payload("Use this", "[label]")));
+        foreach (string seed in new[] { "[unfinished", "[a[b]]", "x]", "[]", "[ ]", "[text](link)", "![img]",
+            "[ref][url]", "[a.b]", "text\u2028line", "text\u2029line", "[" + new string('a', 61) + "]" })
+            Assert.IsEmpty(DraftWriting.ParseIdeas(Payload(seed)), seed);
     }
 
     [TestMethod]
