@@ -82,7 +82,9 @@ powershell.exe -NoProfile -File .\Test-TypeOnSmokeKit.ps1
 
 Each probe gets a disposable profile, a Windows-only search path and no inherited .NET runtime overrides. The checks cover tray registration and reopening, loaded .NET, WinUI and Rust module locations, offline correction and Undo in both themes, and draft recovery in the light theme. A local run still has access to installed system components. Record the machine and application hash with the result. Use the separate deployment test for signed upgrade and rollback.
 
-### Optional screen reader and display checks
+The smoke test also checks that the main thread responds while exclusions are loading, a second launch reopens the desk and corrupt settings leave external checking disabled when app exclusions cannot be read.
+
+### Optional screen reader, display and idle checks
 
 For a standalone hardware test, publish the test editor from the same checkout and include it in a new kit. Keep it separate from the release payload. These examples use the cached .NET runtime packs and the local package source created above.
 
@@ -93,15 +95,18 @@ dotnet publish $editor --no-restore --artifacts-path ./evidence/build/editor-art
 ./apps/windows/deployment/New-TypeOnSmokeKit.ps1 -PublishedPayload ./payload -PublishedTestEditor ./evidence/build/editor-publish -OutputDirectory ./hardware-check
 ```
 
-Copy the generated Kit folder to the Windows test PC. Close TypeOn, leave the desktop unlocked, start the intended screen reader alone and run the corresponding command from Kit. The tests use a synthetic editor and move the pointer or send keys to the test windows. Leave the keyboard and mouse idle during each run. Choose a fresh output directory outside the kit.
+Copy the generated Kit folder to the Windows test PC. Close TypeOn and leave the desktop unlocked. For a reader check, start only the intended reader. Run the corresponding command from Kit. The tests use a synthetic editor and may move the pointer or send keys to the test windows. Leave the keyboard and mouse idle during each run. Choose a fresh output directory outside the kit.
 
 ```powershell
 powershell.exe -NoProfile -File .\Test-TypeOnHardware.ps1 -Check JAWS -OutputDirectory "$env:TEMP\TypeOn-JAWS"
 powershell.exe -NoProfile -File .\Test-TypeOnHardware.ps1 -Check NVDA -OutputDirectory "$env:TEMP\TypeOn-NVDA"
 powershell.exe -NoProfile -File .\Test-TypeOnHardware.ps1 -Check Displays -OutputDirectory "$env:TEMP\TypeOn-Displays"
+powershell.exe -NoProfile -File .\Test-TypeOnHardware.ps1 -Check Idle -Seconds 300 -OutputDirectory "$env:TEMP\TypeOn-Idle"
 ```
 
 The screen reader checks require one confirmation from the selected reader for both shortcut and launcher acceptance. Listen for the entire phrase “Suggestion applied” on each run. The script checks delivery and timing without recording audio. The display test reports a skip if Windows exposes only one scale. These tests run only when requested and are excluded from Sandbox startup.
+
+The idle test runs three disposable sessions with checking enabled, paused and excluded for the test editor. The duration applies to each session. With checking enabled the test requires a painted underline before measurement and checks the final paint state. All three sessions must have zero editor reads during idle measurement. Paused and excluded sessions also require zero reads during startup. Each folder contains a summary with assembly hashes and a resource timeline. Input or a foreground change invalidates the run.
 
 ### Local upgrade and rollback
 

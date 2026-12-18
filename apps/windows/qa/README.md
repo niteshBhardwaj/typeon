@@ -266,7 +266,7 @@ pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -PassiveMemory -Seconds 420 -Outpu
 pwsh -File ./apps/windows/qa/Measure-Idle.ps1 -ManagedMemory -Seconds 72 -OutputDirectory ./evidence/build/idle-managed
 ```
 
-Each run writes `resources.csv` with CPU time, working set, private memory and handle count every 15 seconds. The excluded-editor case keeps checking enabled and verifies that the saved exclusion blocked reads of the foreground fixture.
+Each run records CPU time, working set, private memory, handles, threads, GDI objects and USER objects every 15 seconds in resources.csv. The summary identifies the app and editor assemblies by SHA-256. Use -AppPath and -EditorPath to measure published executables instead of the default Release outputs. The excluded-editor case keeps checking enabled and verifies that the saved exclusion blocked reads of the foreground fixture.
 
 Use `-PassiveMemory` to sample cumulative managed allocations, memory estimates and collection counts every 30 seconds without requesting garbage collection. Use `-ManagedMemory` for a separate retention test with forced collections. Both require PowerShell on .NET 10. The passive estimate includes uncollected objects. The allocation rate includes the diagnostic itself. Measure normal timing without either switch.
 

@@ -1,7 +1,8 @@
 #Requires -Version 5.1
 param(
-    [Parameter(Mandatory)][ValidateSet('NVDA','JAWS','Displays')][string]$Check,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][ValidateSet('NVDA','JAWS','Displays','Idle')][string]$Check,
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [ValidateRange(5,3600)][int]$Seconds = 300
 )
 
 # Interactive, opt-in checks. Never run automatically on Sandbox startup.
@@ -14,7 +15,7 @@ $editor = (Resolve-Path -LiteralPath "$PSScriptRoot/Editor/WritingAssistant.Test
 if (Get-Process WritingAssistant,WritingAssistant.TestEditor -ErrorAction SilentlyContinue) {
     throw 'Close the app and any previous editor fixture before testing.'
 }
-if ($Check -ne 'Displays') {
+if ($Check -in 'NVDA','JAWS') {
     $reader = if ($Check -eq 'JAWS') { 'jfw' } else { 'nvda' }
     $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
     if (!(Get-Process $reader -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session)) {
@@ -27,7 +28,19 @@ $shell = Join-Path $PSHOME 'powershell.exe'
 $previous = $env:TYPEON_QA_SELF_CONTAINED
 try {
     $env:TYPEON_QA_SELF_CONTAINED = '1'
-    if ($Check -eq 'Displays') {
+    if ($Check -eq 'Idle') {
+        foreach ($mode in 'Enabled','Paused','Excluded') {
+            $options = @()
+            if ($mode -eq 'Paused') { $options += '-Paused' }
+            if ($mode -eq 'Excluded') { $options += '-ExcludeEditor' }
+            & $shell -NoProfile -NonInteractive -File "$PSScriptRoot/Measure-Idle.ps1" -AppPath $app -EditorPath $editor -Seconds $Seconds -OutputDirectory "$folder/$mode" @options |
+                Tee-Object -FilePath "$folder/$mode.log"
+            if ($LASTEXITCODE) { throw "$mode idle check failed." }
+            $result = Get-Content -Raw -LiteralPath "$folder/$mode/summary.json" | ConvertFrom-Json
+            if (!$result.Uninterrupted) { throw "Input interrupted the $mode idle check. Repeat in a quiet session." }
+            if ($result.IdleReads -ne 0) { throw "Unexpected editor reads during $mode idle measurement." }
+        }
+    } elseif ($Check -eq 'Displays') {
         & $shell -NoProfile -NonInteractive -File "$PSScriptRoot/Test-InlineReview.ps1" -AppPath $app -EditorPath $editor -CheckDisplayDrag -OutputDirectory "$folder/Displays" |
             Tee-Object -FilePath "$folder/Displays.log"
         if ($LASTEXITCODE) { throw 'Display check failed.' }

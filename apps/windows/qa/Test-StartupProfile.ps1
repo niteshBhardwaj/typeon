@@ -18,6 +18,34 @@ public static class StartupDispatcherProbe {
     static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp,
         uint flags, uint timeout, out IntPtr result);
 
+    public static int OriginalThread(System.Diagnostics.Process app) {
+        // ThreadPool workers may exit after enumeration. Snapshot each time
+        // once, and verify the chosen thread against the real desk after launch.
+        DateTime first = DateTime.MaxValue;
+        int thread = 0;
+        app.Refresh();
+        foreach (System.Diagnostics.ProcessThread candidate in app.Threads) {
+            DateTime started;
+            try { started = candidate.StartTime; }
+            catch (InvalidOperationException) { continue; }
+            catch (System.ComponentModel.Win32Exception error) {
+                if (error.NativeErrorCode != 87) throw;
+                continue;
+            }
+            if (started < first) {
+                first = started;
+                thread = candidate.Id;
+            }
+        }
+        if (thread == 0) throw new InvalidOperationException("No live startup thread.");
+        return thread;
+    }
+
+    public static bool OwnsDesk(IntPtr desk, int pid, int thread) {
+        int owner;
+        return GetWindowThreadProcessId(desk, out owner) == thread && owner == pid;
+    }
+
     public static bool Responds(int pid, int thread) {
         // WinUI creates message-only windows before constructing the desk.
         // Send WM_NULL only to this fixture's original STA thread.
@@ -53,10 +81,9 @@ foreach ($invalid in $false,$true) {
         $connection = $pipe.WaitForConnectionAsync()
         $app = Start-Process -FilePath $exe -ArgumentList $options -WindowStyle Hidden -PassThru
         if (!$connection.Wait(10000)) { throw 'Startup did not request exclusions.' }
-        $app.Refresh()
-        $thread = $app.Threads | Sort-Object StartTime | Select-Object -First 1
+        $thread = [StartupDispatcherProbe]::OriginalThread($app)
         $watch = [Diagnostics.Stopwatch]::StartNew()
-        while (![StartupDispatcherProbe]::Responds($app.Id, $thread.Id)) {
+        while (![StartupDispatcherProbe]::Responds($app.Id, $thread)) {
             if ($watch.Elapsed.TotalSeconds -gt 5) { throw 'The main dispatcher did not respond during the delayed read.' }
             Start-Sleep -Milliseconds 100
         }
@@ -67,6 +94,9 @@ foreach ($invalid in $false,$true) {
         $pipe.Write($bytes, 0, $bytes.Length)
         $pipe.Dispose()
         $desk = Wait-DraftDesk $app
+        if (![StartupDispatcherProbe]::OwnsDesk([IntPtr]$desk.Current.NativeWindowHandle, $app.Id, $thread)) {
+            throw 'The thread that answered the startup probe does not own the writing desk.'
+        }
         $expected = if ($invalid) { 'Review app exclusions' } else { 'Checking the test editor only' }
         Find-ReviewControl CheckingStatus $expected | Out-Null
         $live = Find-ReviewControl LiveChecking

@@ -30,13 +30,13 @@ if ($PublishedTestEditor) {
 }
 $kit = [IO.Directory]::CreateDirectory((Join-Path $output 'Kit')).FullName
 Copy-Item -LiteralPath $source -Destination (Join-Path $kit 'App') -Recurse -Force
-foreach ($script in 'Test-TrayLifecycle.ps1','Test-DraftReview.ps1','DraftProbe.ps1','Use-DesktopRuntime.ps1') {
+foreach ($script in 'Test-TrayLifecycle.ps1','Test-StartupProfile.ps1','Test-DraftReview.ps1','DraftProbe.ps1','Use-DesktopRuntime.ps1') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../qa/$script") -Destination $kit
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Test-TypeOnSmokeKit.ps1') -Destination $kit
 if ($PublishedTestEditor) {
     Copy-Item -LiteralPath $editor -Destination (Join-Path $kit 'Editor') -Recurse -Force
-    foreach ($script in 'Test-ReviewKeyboard.ps1','Test-ReviewConfirmation.ps1','Test-InlineReview.ps1','ReviewProbe.ps1') {
+    foreach ($script in 'Test-ReviewKeyboard.ps1','Test-ReviewConfirmation.ps1','Test-InlineReview.ps1','ReviewProbe.ps1','Measure-Idle.ps1') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../qa/$script") -Destination $kit
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Test-TypeOnHardware.ps1') -Destination $kit

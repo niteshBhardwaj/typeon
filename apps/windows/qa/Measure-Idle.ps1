@@ -5,15 +5,21 @@ param(
     [switch]$ExcludeEditor,
     [switch]$ManagedMemory,
     [switch]$PassiveMemory,
-    [switch]$CollectAtEnd
+    [switch]$CollectAtEnd,
+    [string]$AppPath,
+    [string]$EditorPath
 )
 
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
-$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$root = Split-Path -Parent $PSScriptRoot
 $runtime = 'bin/Release/net10.0-windows10.0.19041.0/win-x64'
-$app = (Resolve-Path (Join-Path $root "WritingAssistant/$runtime/WritingAssistant.exe")).Path
-$editor = (Resolve-Path (Join-Path $root "WritingAssistant.TestEditor/$runtime/WritingAssistant.TestEditor.exe")).Path
+if (!$AppPath) { $AppPath = Join-Path $root "WritingAssistant/$runtime/WritingAssistant.exe" }
+$app = (Resolve-Path -LiteralPath $AppPath).Path
+if ([IO.Path]::GetFileName($app) -ne 'WritingAssistant.exe') { throw 'Expected WritingAssistant.exe.' }
+if (!$EditorPath) { $EditorPath = Join-Path $root "WritingAssistant.TestEditor/$runtime/WritingAssistant.TestEditor.exe" }
+$editor = (Resolve-Path -LiteralPath $EditorPath).Path
+if ([IO.Path]::GetFileName($editor) -ne 'WritingAssistant.TestEditor.exe') { throw 'Expected WritingAssistant.TestEditor.exe.' }
 if (Get-Process WritingAssistant,WritingAssistant.TestEditor -ErrorAction SilentlyContinue) {
     throw 'Close TypeOn and its test editor before measuring idle CPU.'
 }
@@ -21,6 +27,7 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class TypeOnIdleFocus {
+    [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process, uint type);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [StructLayout(LayoutKind.Sequential)] private struct LastInput { public uint Size, Time; }
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput info);
@@ -104,7 +111,7 @@ try {
     if (!$window.ToInt64() -or [TypeOnIdleFocus]::GetForegroundWindow() -ne $window) {
         throw 'The test editor must be in front.'
     }
-    $expected = if ($Paused) { 'Disabled' } elseif ($ExcludeEditor) { "Excluded\t$($fixture.Id)" } else { 'UnderlinePainted' }
+    $expected = if ($Paused) { 'Disabled' } elseif ($ExcludeEditor) { "Excluded\t$($fixture.Id)" } else { "UnderlinePainted\t$($fixture.Id)" }
     if (!(Select-String -LiteralPath $trace -Pattern "\t$expected\t" -Quiet)) {
         throw "The trace did not confirm $expected before idle measurement."
     }
@@ -116,6 +123,9 @@ try {
             WorkingSetMiB = [Math]::Round($assistant.WorkingSet64 / 1MB, 2)
             PrivateMiB = [Math]::Round($assistant.PrivateMemorySize64 / 1MB, 2)
             Handles = $assistant.HandleCount
+            Threads = $assistant.Threads.Count
+            GdiObjects = [TypeOnIdleFocus]::GetGuiResources($assistant.Handle, 0)
+            UserObjects = [TypeOnIdleFocus]::GetGuiResources($assistant.Handle, 1)
         }
     }
     $assistant.Refresh()
@@ -144,6 +154,13 @@ try {
     $endMemory = $assistant.WorkingSet64
     $peakMemory = $assistant.PeakWorkingSet64
     $lines = Get-Content -LiteralPath $trace
+    $lastUnderline = $lines | Where-Object { $_ -match "\tUnderline(Painted|Hidden)\t$($fixture.Id)\t" } | Select-Object -Last 1
+    if (($Paused -or $ExcludeEditor) -and $lastUnderline) {
+        throw 'An inactive editor produced underline events.'
+    }
+    if (!$Paused -and !$ExcludeEditor -and (!$lastUnderline -or $lastUnderline -notmatch '\tUnderlinePainted\t')) {
+        throw 'The test underline was no longer painted at the end of the measurement.'
+    }
     if ($lines -match '\tTraceDropped\t') { throw 'Trace events were lost.' }
     $reads = @($lines -match '\tReadAttempt\t')
     if ($reads | Where-Object { ($_ -split '\t')[3] -ne $fixture.Id }) {
@@ -153,7 +170,16 @@ try {
         throw 'The read count did not match the requested checking mode.'
     }
     $measuredReads = @($reads | Where-Object { $_ -match '\tqpc=(\d+)$' -and [long]$Matches[1] -ge $startTick })
+    if ($reads | Where-Object { $_ -notmatch '\tqpc=\d+$' }) {
+        throw 'A read timestamp was missing. Idle reads cannot be verified.'
+    }
     $report = [pscustomobject]@{
+        DesktopSHA256 = (Get-FileHash -LiteralPath (Join-Path (Split-Path $app) 'WritingAssistant.dll')).Hash
+        EditorSHA256 = (Get-FileHash -LiteralPath (Join-Path (Split-Path $editor) 'WritingAssistant.TestEditor.dll')).Hash
+        StartHandles = $samples[0].Handles
+        EndHandles = $samples[-1].Handles
+        StartPrivateMiB = $samples[0].PrivateMiB
+        EndPrivateMiB = $samples[-1].PrivateMiB
         Paused = $Paused.IsPresent
         Excluded = $ExcludeEditor.IsPresent
         Seconds = [Math]::Round($elapsed, 3)
