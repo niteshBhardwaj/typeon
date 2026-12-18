@@ -65,7 +65,8 @@ internal sealed class ReviewAnnouncement
 
         var finished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        bool Current() => System.Diagnostics.Stopwatch.GetElapsedTime(started) < timeout;
+        int expired = 0;
+        bool Current() => Volatile.Read(ref expired) == 0 && System.Diagnostics.Stopwatch.GetElapsedTime(started) < timeout;
         try
         {
             var thread = new Thread(() =>
@@ -93,6 +94,12 @@ internal sealed class ReviewAnnouncement
         }
 
         try { return await finished.Task.WaitAsync(timeout).ConfigureAwait(false); }
-        catch (TimeoutException) { return false; }
+        catch (TimeoutException)
+        {
+            // The wait timer and Stopwatch can disagree by a clock tick.
+            // Revoke before returning even when COM activation is still pending.
+            Volatile.Write(ref expired, 1);
+            return false;
+        }
     }
 }
