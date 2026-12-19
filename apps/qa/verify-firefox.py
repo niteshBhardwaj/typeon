@@ -30,6 +30,9 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html")
         self.end_headers()
         text = CASES.get(self.path, ("", ""))[0]
+        body = escape(text)
+        if self.path == "/repeated":
+            body = "\U0001f600 <em>Use teh box.</em> <strong>Use teh box.</strong>"
         self.wfile.write(f"""<!doctype html><html lang="en"><meta charset="utf-8">
             <title>TypeOn local test</title>
             <style>
@@ -40,7 +43,7 @@ class Fixture(BaseHTTPRequestHandler):
             button {{ font: inherit; margin: .5rem .5rem 0 0 }}
             </style>
             <main><h1>TypeOn local test</h1>
-            <div id="test" aria-label="Sample sentence" contenteditable="true">{escape(text)}</div>
+            <div id="test" aria-label="Sample sentence" contenteditable="true">{body}</div>
             </main></html>""".encode())
 
     def log_message(self, *args):
@@ -298,6 +301,33 @@ def run(browser, folder, site):
         field.send_keys(Keys.CONTROL, "z")
         wait.until(lambda d: field.text == original)
         print("PASS", category, name, "highlight, correction and native Undo")
+
+    browser.get(site + "/repeated")
+    field = browser.find_element("id", "test")
+    field.click()
+    field.send_keys(Keys.CONTROL, Keys.HOME)
+    wait.until(lambda d: d.execute_script("return CSS.highlights.get('typeon-spelling')?.size === 2"))
+    shortcut("r")
+    shortcut(Keys.ARROW_RIGHT)
+    shortcut(Keys.RETURN)
+    wait.until(lambda d: field.text == "\U0001f600 Use teh box. Use the box.")
+    if field.find_element("tag name", "em").text != "Use teh box." or field.find_element(
+            "tag name", "strong").text != "Use the box.":
+        raise RuntimeError("Second correction changed emphasis")
+    if not browser.execute_script("""
+        const selection = document.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(arguments[0]);
+        range.setEnd(selection.focusNode, selection.focusOffset);
+        return document.activeElement === arguments[0] && selection.isCollapsed &&
+            range.toString() === '\\u{1f600} Use teh box. Use the';
+    """, field):
+        raise RuntimeError("Unexpected caret after second correction")
+    field.send_keys(Keys.CONTROL, "z")
+    wait.until(lambda d: field.text == "\U0001f600 Use teh box. Use teh box.")
+    if field.find_element("tag name", "strong").text != "Use teh box.":
+        raise RuntimeError("Undo lost emphasis")
+    print("PASS Second typo after emoji, emphasis, caret and native Undo")
 
     def trigger(action, expected):
         browser.get(site + "/#" + action)

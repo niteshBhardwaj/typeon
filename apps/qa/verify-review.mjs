@@ -79,6 +79,26 @@ async function checkReview(browser, origin, settings) {
     await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
       value: { async writeText(text) { window.fixtureCopy = text; } },
     }));
+    // A word spanning an entire formatting run must stay copy-only.
+    await editor.evaluate(field => {
+      const bold = document.createElement("strong");
+      bold.textContent = "teh";
+      field.replaceChildren("Use ", bold, " box.");
+      document.getSelection().collapse(bold.firstChild, 1);
+      field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    });
+    await page.waitForFunction(() => window.reviewFixture?.host.isConnected &&
+      window.reviewFixture.querySelector("button[aria-expanded=false]") &&
+      CSS.highlights.get("typeon-spelling")?.size === 1 && !CSS.highlights.has("typeon-grammar"));
+    await page.keyboard.press("Alt+Shift+KeyR");
+    await page.waitForFunction(() => window.reviewFixture.querySelector("button[aria-expanded=true]"));
+    assert.ok(await page.evaluate(() =>
+      window.reviewFixture.querySelector("[data-testid=typeon-accept-suggestion]").hidden));
+    await page.keyboard.press("Alt+Shift+KeyC");
+    await page.waitForFunction(() => window.fixtureCopy === "the");
+    assert.equal(await editor.innerHTML(), "Use <strong>teh</strong> box.");
+    console.log("PASS Formatting boundary offers Copy only and preserves markup");
+
     const original = await textarea.inputValue();
     await textarea.click();
     assert.ok(await page.evaluate(names => names.every(name => !CSS.highlights.has(name)), marks));

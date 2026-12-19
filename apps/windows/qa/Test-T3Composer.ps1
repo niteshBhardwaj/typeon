@@ -1,6 +1,6 @@
 param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus, [string]$AppPath,
     [switch]$PreserveTextClipboard, [switch]$TestClipboardRestore, [switch]$WrappedDraft, [switch]$CheckBlankWriting,
-    [switch]$DismissOnly, [ValidateRange(1,100)][int]$WritingCycles = 1, [string]$WritingTrace)
+    [switch]$DismissOnly, [switch]$ResumeConnections, [ValidateRange(1,100)][int]$WritingCycles = 1, [string]$WritingTrace)
 
 # Run interactively on a blank T3 Code composer with an empty clipboard by default.
 # Never submit, launch an external service, read a different draft or close either application.
@@ -11,10 +11,12 @@ if ($WritingCycles -gt 1 -and (!$CheckBlankWriting -or $DismissOnly -or !$Writin
 if ($WritingTrace -and (Select-String -LiteralPath $WritingTrace -Pattern '\tDraft(Applied|Stale|Unconfirmed)\t' -Quiet)) {
     throw 'Use a trace without previous draft edits.'
 }
+if ($ResumeConnections -and !$DismissOnly) { throw 'Use -ResumeConnections with -CheckBlankWriting -DismissOnly.' }
 if ($DismissOnly -and (!$CheckBlankWriting -or $PreserveTextClipboard -or $TestClipboardRestore)) {
     throw 'Use -DismissOnly with -CheckBlankWriting and no clipboard switches.'
 }
 . (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
+. (Join-Path $PSScriptRoot 'WritingProbe.ps1')
 . (Join-Path $PSScriptRoot 'ClipboardProbe.ps1')
 # Use the same COM range array as the app. The legacy managed selection
 # wrapper in Windows PowerShell can crash when Chromium changes its selection.
@@ -203,6 +205,26 @@ try {
             if (!(Test-ComposerText $blank)) { throw 'The blank composer changed.' }
             if ($DismissOnly) {
                 if (!$paste.Current.IsEnabled) { throw 'Paste was unavailable.' }
+                if ($ResumeConnections) {
+                    Invoke-WritingControl WritingEdit
+                    $brief = 'Create a quiet reading app.'
+                    Set-Value (Get-WritingControl WritingPrompt) $brief
+                    Invoke-WritingControl WritingConnect
+                    Wait-InlineResult 'keep draft confirmation' {
+                        (Get-WritingControl WritingConnect).Current.Name -eq 'Keep draft and continue'
+                    } | Out-Null
+                    Invoke-WritingControl WritingConnect
+                    Invoke-WritingControl ResumeWriting
+                    Wait-InlineResult 'restored T3 brief' { (Get-Value (Get-WritingControl WritingPrompt)) -ceq $brief } | Out-Null
+                    Invoke-WritingControl WritingManual
+                    Get-WritingControl WritingCopy | Out-Null
+                    if ((Get-Value (Get-WritingControl WritingPreview)) -cne $synthetic -or
+                        (Find-WritingControl WritingInsert) -or !(Test-ComposerText $blank)) {
+                        throw 'Resuming lost work, retained insertion permission or edited the composer.'
+                    }
+                    Write-Output 'PASS T3 Connections restored the brief and preview, with Copy only and the composer unchanged'
+                    return
+                }
                 $close = Wait-InlineResult 'close writing prompt' { Find-OwnedElement $assistant 'Close writing prompt' }
                 $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
                 Wait-InlineResult 'unchanged blank composer with focus' { (Test-ComposerFocus) -and (Test-ComposerText $blank) } | Out-Null

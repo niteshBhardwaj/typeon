@@ -74,23 +74,7 @@ $listener = $null
 $dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $cursor = New-Object InlineProbe+Point
 $restore = [InlineProbe]::GetCursorPos([ref]$cursor)
-function Find-WritingControl([string]$id) {
-    $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
-    $key = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
-    foreach ($window in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner)) {
-        $el = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $key)
-        if ($el -and $el.Current.IsEnabled -and !$el.Current.IsOffscreen) { return $el }
-    }
-}
-function Get-WritingControl([string]$id) {
-    Wait-InlineResult $id { Find-WritingControl $id }
-}
-function Invoke-WritingControl([string]$id) {
-    $item = Get-WritingControl $id
-    $item.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-}
-function Get-Value($el) { $el.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
-function Set-Value($el,[string]$value) { $el.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value) }
+. (Join-Path $PSScriptRoot 'WritingProbe.ps1')
 function Move-ToFixtureField {
     $bounds = $field.Current.BoundingRectangle
     $center = New-Object InlineProbe+Point

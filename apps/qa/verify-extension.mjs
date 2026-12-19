@@ -222,6 +222,7 @@ async function verifyStaticGrant() {
     await verifyCorrection(page);
     await verifyReload(page, worker);
     console.log("PASS Reconnect restored checking, correction and Undo after lost registration");
+    await verifyRepeatedWord(page);
     const field = page.locator("#test");
     const badge = page.locator("[data-typeon-companion]");
     await page.goto(otherPort);
@@ -292,6 +293,45 @@ async function checkAccess(worker, expected) {
     return reply.result;
   });
   assert.equal(decision, expected);
+}
+
+async function verifyRepeatedWord(page) {
+  const original = "\u{1f600} Use teh box. Use teh box.";
+  const start = original.lastIndexOf("teh");
+  const corrected = original.slice(0, start) + "the" + original.slice(start + 3);
+  await page.route(site + "/", route => route.fulfill({
+    contentType: "text/html",
+    body: '<!doctype html><meta charset="utf-8"><div id="test" contenteditable="true">' +
+      '\u{1f600} <em>Use teh box.</em> <strong>Use teh box.</strong></div><textarea>Keep teh note.</textarea>',
+  }), { times: 1 });
+  await page.reload();
+  const editor = page.locator("#test");
+  await editor.focus();
+  await page.keyboard.press("Control+Home");
+  await page.locator("[data-typeon-companion]").waitFor();
+  await page.keyboard.press("Alt+Shift+KeyR");
+  await page.keyboard.press("Alt+Shift+ArrowRight");
+  await page.keyboard.press("Alt+Shift+Enter");
+  await page.waitForFunction(text => document.querySelector("#test").textContent === text, corrected);
+  const assertFields = async (text, word) => {
+    assert.equal(await editor.textContent(), text);
+    assert.equal(await editor.locator("em").textContent(), "Use teh box.");
+    assert.equal(await editor.locator("strong").textContent(), "Use " + word + " box.");
+    assert.equal(await page.locator("textarea").inputValue(), "Keep teh note.");
+    assert.ok(await editor.evaluate(el => el === document.activeElement));
+  };
+  await assertFields(corrected, "the");
+  assert.equal(await editor.evaluate(el => {
+    const selection = document.getSelection();
+    if (!selection.isCollapsed || !el.contains(selection.focusNode)) return -1;
+    const prefix = document.createRange();
+    prefix.selectNodeContents(el);
+    prefix.setEnd(selection.focusNode, selection.focusOffset);
+    return prefix.toString().length;
+  }), start + 3);
+  await page.keyboard.press("Control+z");
+  await assertFields(original, "teh");
+  console.log("PASS Second typo after emoji, emphasis, caret, adjacent field and one Undo");
 }
 
 async function verifyCorrection(page) {
