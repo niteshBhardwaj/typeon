@@ -189,13 +189,16 @@ Run each check separately with other TypeOn instances closed. Use a new output d
 | `-CheckLiveRegion` | Receive the exact starter instruction and polite live setting via an app-scoped UI Automation listener. Use alone or with `-Desk`. Actual reader speech needs a separate listening check. |
 | `-Dark` | Dark theme |
 | `-InvokeDot` | UI Automation invocation |
-| `-HoverOnly` | Wait for the hidden writer to be prepared, then change the field and verify focus, text, marker dismissal and absence of a writing session or AI request. |
+| `-Rtl` | Use a right-to-left native multiline field. Verify the marker on the right and check the logical order of Arabic, Hebrew, Latin letters and digits through insertion and Undo. |
+| `-AtEdge` | Place the fixture against the screen's left edge, or right edge with `-Rtl`. Verify that the dot moves above the field and stays aligned to the starting side. |
+| `-HoverOnly` | Verify that the writer stays hidden, the pencil shrinks back to a clickable dot on pointer exit, and typing dismisses it without losing focus or starting a session or AI request. |
 | `-Stale` | Changed destination with copy recovery |
 | `-CopyOnly` or `-HideApp` | App-specific insertion restriction or dot suppression |
 | `-NoDot -Shortcut` | Keyboard-only access while the dot is disabled |
 
 ```powershell
 powershell.exe -NoProfile -File apps/windows/qa/Test-WriteWithTypeOn.ps1 -OutputDirectory evidence/build/check-writing
+powershell.exe -NoProfile -File apps/windows/qa/Test-WriteWithTypeOn.ps1 -Rtl -AtEdge -Dark -OutputDirectory evidence/build/check-writing-rtl-edge
 pwsh -NoProfile -File apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario Writing -OutputDirectory evidence/build/mock-writing
 powershell.exe -NoProfile -File apps/windows/qa/Test-WriteWithTypeOn.ps1 -SimulatedProvider -AppPath evidence/build/mock-writing/bin/WritingAssistant.exe -OutputDirectory evidence/build/check-provider
 ```
@@ -208,7 +211,7 @@ Use `Test-InlineReview.ps1 -ClarityCycles 18` with a separate output directory t
 
 For a T3 preview check without clipboard access, use `Test-T3Composer.ps1 -CheckBlankWriting -DismissOnly` with the authorized blank composer and process ID. This exercises the dot, design starter, preview and focus recovery. A separate paste and Undo run still requires the supported clipboard state described below.
 
-To verify repeated T3 edits, start the tested build with a fresh `--focus-trace` file, then use `-CheckBlankWriting -WritingCycles 100 -WritingTrace <same-file>` on the authorized empty composer. Use an empty clipboard. Keep the same composer focused. The probe checks each unique unsent sample, waits for a confirmed edit before Undo, and stops if the active editor, content or clipboard changes. It never presses Enter.
+To verify repeated T3 edits, start the tested build with a fresh `--focus-trace` file, then use `-CheckBlankWriting -WritingCycles 100 -WritingTrace <same-file>` on the authorized empty composer. Use an empty clipboard. Click inside the blank composer and wait for the dot before starting. UI Automation can report keyboard focus while the provider is still unavailable. Keep the same composer focused. The probe checks each unique unsent sample, waits for a confirmed edit before Undo, and stops if the active editor, content or clipboard changes. It never presses Enter.
 
 Run `Measure-WritingLatency.ps1 -Trace <focus.tsv>` against one completed synthetic test at a time. It pairs timestamps by revision and field and reports the first sample separately from the remaining nearest-rank p95 and maximum. Compare the sample count to the expected number of cycles.
 

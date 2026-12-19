@@ -6,9 +6,13 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
     [switch]$HoverOnly,
+    [switch]$Rtl, [switch]$AtEdge,
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
+if (($Rtl -or $AtEdge) -and ($Desk -or $Launcher -or $Standalone -or $Shortcut -or $InvokeDot -or $DotCycles -or $NoDot -or $HideApp)) {
+    throw 'Use -Rtl and -AtEdge only with the native writing marker.'
+}
 if ($HoverOnly -and ($Desk -or $Launcher -or $Standalone -or $Shortcut -or $InvokeDot -or $DotCycles -or $NoDot -or $HideApp)) {
     throw 'Use -HoverOnly with the native writing marker.'
 }
@@ -71,6 +75,13 @@ function Invoke-WritingControl([string]$id) {
 }
 function Get-Value($el) { $el.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
 function Set-Value($el,[string]$value) { $el.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value) }
+function Move-ToFixtureField {
+    $bounds = $field.Current.BoundingRectangle
+    $center = New-Object InlineProbe+Point
+    $center.X = $bounds.X + $bounds.Width / 2
+    $center.Y = $bounds.Y + $bounds.Height / 2
+    [InlineProbe]::Move($fixture.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $false)
+}
 function Send-WritingKey($control, [string]$keys) {
     Add-Type -AssemblyName System.Windows.Forms
     $control.SetFocus()
@@ -142,7 +153,10 @@ try {
             if ($assistant.HasExited -or $startup.Elapsed.TotalSeconds -gt 25) { throw 'TypeOn did not start.' }
             Start-Sleep -Milliseconds 100
         }
-        $fixture = Start-Process -FilePath $EditorPath -ArgumentList ('"--writing-fixture=' + $folder + '\editor.json"') -PassThru
+        $editorArgs = @(('"--writing-fixture=' + $folder + '\editor.json"'))
+        if ($Rtl) { $editorArgs += '--rtl' }
+        if ($AtEdge) { $editorArgs += '--at-edge' }
+        $fixture = Start-Process -FilePath $EditorPath -ArgumentList $editorArgs -PassThru
         $field = Wait-InlineResult 'empty test field' { Find-OwnedElement $fixture 'Copied preview' -Edit }
         $fixture.Refresh()
         [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
@@ -151,11 +165,7 @@ try {
         if ($InvokeDot -or $DotCycles) {
             # A previous mouse test can leave the pointer over the next dot.
             # Keep direct invocation and idle measurements free of hover work.
-            $bounds = $field.Current.BoundingRectangle
-            $center = New-Object InlineProbe+Point
-            $center.X = $bounds.X + $bounds.Width / 2
-            $center.Y = $bounds.Y + $bounds.Height / 2
-            [InlineProbe]::Move($fixture.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $false)
+            Move-ToFixtureField
         }
         if ($DotCycles) {
             for ($cycle = 1; $cycle -le $DotCycles; $cycle++) {
@@ -230,26 +240,36 @@ try {
         } else {
             $dot = Get-WritingControl 'ExternalWritingDot'
             $rect = $dot.Current.BoundingRectangle
+            $bounds = $field.Current.BoundingRectangle
             $p = New-Object InlineProbe+Point
             $p.X = $rect.X + $rect.Width / 2
             $p.Y = $rect.Y + $rect.Height / 2
             $dotHandle = [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($p),2)
+            $scale = [InlineProbe]::GetDpiForWindow($dotHandle) / 96.0
+            $outward = if ($Rtl) { $p.X - $bounds.Right } else { $bounds.Left - $p.X }
+            # Both placements use a 32-DIP circle and a 3-DIP gap.
+            $expectedX = if ($AtEdge) { -16 } else { 19 }
+            $expectedY = if ($AtEdge) { -19 } else { 19 }
+            if ([Math]::Abs($outward - $expectedX * $scale) -gt 2 -or
+                [Math]::Abs($p.Y - $bounds.Top - $expectedY * $scale) -gt 2) {
+                throw "Unexpected marker placement. RTL=$Rtl, edge=$AtEdge, marker=$rect, field=$bounds."
+            }
             [InlineProbe]::Hover($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y)
             Start-Sleep -Milliseconds 300
             $outer = New-Object InlineProbe+Point
             # UIA can return the clipped 12-pixel region. Probe between the
             # resting and expanded radii using the actual window DPI.
-            $outer.X = $p.X + [Math]::Round(10 * [InlineProbe]::GetDpiForWindow($dotHandle) / 96.0)
+            $outer.X = $p.X + [Math]::Round(10 * $scale)
             $outer.Y = $p.Y
             if ([InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($outer),2) -ne $dotHandle) {
                 throw 'The writing dot did not expand to the pencil.'
             }
             if (!$field.Current.HasKeyboardFocus) { throw 'Hover stole focus.' }
             if ($HoverOnly) {
-                $cursor = New-Object InlineProbe+Point
+                $hoverPoint = New-Object InlineProbe+Point
                 Wait-InlineResult 'empty writer prepared on hover' {
-                    if (![InlineProbe]::GetCursorPos([ref]$cursor) -or
-                        [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($cursor),2) -ne $dotHandle) {
+                    if (![InlineProbe]::GetCursorPos([ref]$hoverPoint) -or
+                        [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($hoverPoint),2) -ne $dotHandle) {
                         throw 'The pointer left the marker during hover.'
                     }
                     Select-String -LiteralPath $trace -SimpleMatch 'DraftPrepared' -Quiet
@@ -257,6 +277,11 @@ try {
                 if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -ne '' -or (Find-WritingControl 'WritingPrompt')) {
                     throw 'Preparing the writer changed the field or displayed a prompt.'
                 }
+                Move-ToFixtureField
+                Wait-InlineResult 'pencil collapsed back to a clickable dot' {
+                    [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($p),2) -eq $dotHandle -and
+                        [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($outer),2) -ne $dotHandle
+                } | Out-Null
                 Set-Value $field 'Keep this text.'
                 Wait-InlineResult 'marker disappeared after typing' { !(Find-WritingControl 'ExternalWritingDot') } | Out-Null
                 if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -cne 'Keep this text.' -or
@@ -384,6 +409,11 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
         $preview = Get-WritingControl 'WritingPreview'
     }
     $text = "A synthetic first line." + [Environment]::NewLine + "An edited second line."
+    if ($Rtl) {
+        # Arabic and Hebrew in logical order, independent of PowerShell 5's source encoding.
+        $text = (-join [char[]](0x645,0x631,0x62d,0x628,0x627)) + ' TypeOn 123' + [Environment]::NewLine +
+            (-join [char[]](0x5e9,0x5dc,0x5d5,0x5dd)) + ' 42.'
+    }
     Set-Value $preview $text
     if ($CopyOnly -or $Standalone) {
         if ((Find-WritingControl 'WritingInsert') -or !(Find-WritingControl 'WritingCopy')) { throw 'Expected only Copy.' }
@@ -400,7 +430,9 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
         Write-Output 'PASS stale destination refused, copy remains available'
     } else {
         Invoke-WritingControl 'WritingInsert'
-        Wait-InlineResult 'exact multiline draft' { ((Get-Value $field) -replace '\r\n?', "`n") -eq ($text -replace '\r\n?', "`n") } | Out-Null
+        Wait-InlineResult 'exact multiline draft' {
+            [string]::Equals(((Get-Value $field) -replace '\r\n?', "`n"), ($text -replace '\r\n?', "`n"), [StringComparison]::Ordinal)
+        } | Out-Null
         Wait-InlineResult 'focus restored' { $field.Current.HasKeyboardFocus } | Out-Null
         if ($Desk) { Invoke-WritingControl 'UndoDraft' }
         else { [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle) }

@@ -16,7 +16,8 @@ internal static class Program
         const string writing = "--writing-fixture=";
         if (args.FirstOrDefault(arg => arg.StartsWith(writing, StringComparison.Ordinal)) is { } snapshot)
         {
-            using var writingEditor = new WritingFixture(snapshot[writing.Length..], args.Contains("--multiline-accept"));
+            using var writingEditor = new WritingFixture(snapshot[writing.Length..], args.Contains("--multiline-accept"),
+                args.Contains("--rtl"), args.Contains("--at-edge"));
             Application.Run(writingEditor);
             return;
         }

@@ -24,13 +24,22 @@ internal sealed class WritingFixture : Form
     private string initialRtf = "";
     private string? clipboardTextAtPaste;
 
-    public WritingFixture(string path, bool multilineAccept)
+    public WritingFixture(string path, bool multilineAccept, bool rtl, bool atEdge)
     {
         this.path = path;
         this.multilineAccept = multilineAccept;
+        if (rtl) paste.RightToLeft = RightToLeft.Yes;
         Text = multilineAccept ? "TypeOn Multiline Accept Fixture" : "TypeOn Multilingual Writing Fixture";
         ClientSize = new Size(760, 440);
         StartPosition = FormStartPosition.CenterScreen;
+        if (atEdge)
+        {
+            Load += (_, _) =>
+            {
+                var work = Screen.FromControl(this).WorkingArea;
+                Left = rtl ? work.Right - Width : work.Left;
+            };
+        }
         rich.Text = $"{Heading}\n{Passage}\n\n{Second}\n{Footer}";
         plain.Text = Passage;
         if (multilineAccept)

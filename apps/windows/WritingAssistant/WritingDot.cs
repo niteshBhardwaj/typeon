@@ -40,7 +40,7 @@ internal sealed class WritingDot : Forms.Form
         hoverTimer = pencil.DispatcherQueue.CreateTimer();
         hoverTimer.Interval = TimeSpan.FromMilliseconds(80);
         hoverTimer.IsRepeating = false;
-        bool syntheticHover = false, prepared = false;
+        bool prepared = false;
         var display = Decorate(pencil, value =>
         {
             expanded = value;
@@ -49,22 +49,21 @@ internal sealed class WritingDot : Forms.Form
             if (value) hoverTimer.Start();
             else
             {
-                syntheticHover = false;
                 prepared = false;
                 if (initialChecks == 0) hoverTimer.Stop();
             }
         });
-        // The island can miss the first move while it is being attached.
-        // Reconcile the hit area briefly on show, then rely on pointer events.
+        // The island can miss entry during attachment or exit while the
+        // writer is being prepared. Check briefly on show and during hover.
         hoverTimer.Tick += (_, _) =>
         {
             if (!Visible || IsDisposed) return;
             if (initialChecks > 0) initialChecks--;
-            if (PointerOverMarker())
+            bool over = PointerOverMarker();
+            if (over)
             {
                 if (!expanded)
                 {
-                    syntheticHover = true;
                     display(true);
                     return;
                 }
@@ -72,11 +71,11 @@ internal sealed class WritingDot : Forms.Form
                 prepared = true;
                 initialChecks = 0;
             }
-            else if (syntheticHover)
+            else if (expanded && pencil.FocusState == Microsoft.UI.Xaml.FocusState.Unfocused)
             {
                 display(false);
             }
-            if (initialChecks > 0 || syntheticHover) hoverTimer.Start();
+            if (initialChecks > 0 || over) hoverTimer.Start();
         };
         VisibleChanged += (_, _) =>
         {
