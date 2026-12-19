@@ -3,21 +3,27 @@ param([Parameter(Mandatory)][string]$AppPath,
     [switch]$CheckNavigation,
     [switch]$CheckContrast,
     [switch]$CheckChat,
+    [switch]$CheckChatSizes,
     [switch]$CheckRestrictedChat,
     [switch]$CheckGuided,
     [switch]$CheckGuidedLarge,
     [switch]$CheckCorrection,
     [switch]$CheckSharedSnippets,
     [switch]$CheckCopy,
+    [switch]$CheckRunningApps,
     [switch]$CheckFilePickers,
     [switch]$CheckWorkspaceRecovery,
     [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System')
 
 # Run against a disposable profile. Address only windows owned by the test process.
 $ErrorActionPreference = 'Stop'
+if ($CheckChatSizes) {
+    $CheckChat = $true
+    Add-Type 'using System;using System.Runtime.InteropServices;public class ChatLayoutProbe{[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int w,int h,int flags);}'
+}
 if ($CheckGuidedLarge) { $CheckGuided = $true }
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
-if ($CheckFilePickers -or $CheckWorkspaceRecovery -or $CheckContrast) { $CheckNavigation = $true }
+if ($CheckRunningApps -or $CheckFilePickers -or $CheckWorkspaceRecovery -or $CheckContrast) { $CheckNavigation = $true }
 if ($CheckCopy -and !$CheckChat -and !$CheckGuided -and !$CheckCorrection) { $CheckNavigation = $true }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $testDir = Join-Path ([IO.Path]::GetTempPath()) ("TypeOn-review-" + [guid]::NewGuid().ToString('N'))
@@ -76,7 +82,7 @@ try {
         Invoke-ReviewControl ChatAttach
         Find-ReviewControl ChatStatus 'Passage attached.' | Out-Null
         Invoke-ReviewControl ChatSend
-        Find-ReviewControl ChatStatus 'This account can send messages without attachments.' | Out-Null
+        Find-ReviewControl ChatStatus 'Attachment removed. This account can send messages without attachments.' | Out-Null
         Assert-PassageToolsHidden
         if ($value.Current.Value -cne 'Keep this message') { throw 'Rejected attachment lost the prompt.' }
         Invoke-ReviewControl ChatCheckAccess
@@ -114,10 +120,9 @@ try {
         Find-ReviewControl SnippetStatus 'This snippet changed' | Out-Null
         Assert-SnippetBlocked SaveSnippet
         if ($draft.Current.Value -cne 'Conflicting text') { throw 'Conflict discarded unsaved work.' }
-        Invoke-ReviewControl CancelSnippet
-        Invoke-ReviewControl EditSnippet
-        $draft = Get-SnippetDraft
-        if ($draft.Current.Value -cne 'New team text') { throw 'The new team version did not load.' }
+        if ((Find-ReviewControl LatestSnippet).Current.Name -notlike '*New team text*') { throw 'Missing shared comparison.' }
+        Invoke-ReviewControl MergeSnippet
+        if ($draft.Current.Value -cne 'Conflicting text') { throw 'Merge discarded the working draft.' }
         $draft.SetValue('Disconnected')
         Invoke-ReviewControl SaveSnippet
         Find-ReviewControl SnippetStatus 'Cannot reach' | Out-Null
@@ -323,6 +328,37 @@ try {
             Assert-AccessibleControl ChatPrompt 'Chat message' -Focused
             Assert-AccessibleControl "ChatCopy$number" "Copy response $number"
             if ($value.Current.Value) { throw 'Prompt not cleared after response.' }
+            if ($CheckChatSizes -and $number -in 3,6,9,12,14) {
+                $copyControl = Find-ReviewControl "ChatCopy$number"
+                foreach ($delay in 0,850) {
+                    Start-Sleep -Milliseconds $delay
+                    $rect = $copyControl.Current.BoundingRectangle
+                    if ($number -eq 3 -and $delay -eq 0) { $baseline = $rect.Height }
+                    if ($rect.IsEmpty -or $copyControl.Current.IsOffscreen -or $rect.Height -lt ($baseline - 1) -or
+                        $rect.Bottom -gt $box.Current.BoundingRectangle.Top) {
+                        throw "Clipped Copy for reply $number at $($desk.Current.BoundingRectangle) after $delay ms."
+                    }
+                }
+                Write-Output "Visible Copy for reply $number at $($desk.Current.BoundingRectangle)."
+                if ($number -in 3,6,9) {
+                    $height = switch ($number) { 3 {760} 6 {580} 9 {430} }
+                    if ($desk.Current.ProcessId -ne $app.Id -or
+                        ![ChatLayoutProbe]::SetWindowPos([IntPtr]$desk.Current.NativeWindowHandle,[IntPtr]::Zero,0,0,660,$height,22)) {
+                        throw 'Could not resize the disposable Chat window.'
+                    }
+                    Start-Sleep -Milliseconds 250
+                    if ([Math]::Abs($desk.Current.BoundingRectangle.Height - $height) -gt 1) { throw 'Chat resize did not apply.' }
+                }
+            }
+        }
+        if ($CheckChatSizes) {
+            $history = Find-ReviewItemByName 'Conversation' 'ScrollViewer'
+            $scroll = $history.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+            $scroll.SetScrollPercent(-1, 0)
+            Invoke-ReviewControl ChatLatest
+            Assert-AccessibleControl ChatPrompt 'Chat message' -Focused
+            if ($scroll.Current.VerticalScrollPercent -lt 99) { throw 'Jump to latest missed the end.' }
+            Write-Output 'Passed scrolling back and jumping to latest.'
         }
         $first = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'ChatCopy1')
         if ($desk.FindFirst([Windows.Automation.TreeScope]::Descendants, $first)) { throw 'First response still present.' }
@@ -481,6 +517,22 @@ public static class TypeOnFilePicker {
     }
 
     function Test-ExclusionSettings {
+        if ($CheckRunningApps) {
+            $picker = Find-ReviewItemByName 'Running applications' 'ComboBox'
+            $expand = $picker.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+            $expand.Expand()
+            try {
+                $item = [Windows.Automation.PropertyCondition]::new(
+                    [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+                $watch = [Diagnostics.Stopwatch]::StartNew()
+                do {
+                    Start-Sleep -Milliseconds 100
+                    $entry = $picker.FindFirst([Windows.Automation.TreeScope]::Descendants, $item)
+                } until ($entry -or $watch.Elapsed.TotalSeconds -gt 6)
+                if (!$entry -or $entry.Current.Name -notlike '*.exe') { throw 'No executable in running app picker.' }
+                Write-Output 'Passed running app picker enumeration.'
+            } finally { $expand.Collapse() }
+        }
         $field = (Find-ReviewControl ExcludedApps).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
         $save = (Find-ReviewItemByName 'Save exclusions' 'Button').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
         $field.SetValue('bad/name.exe')
@@ -649,6 +701,17 @@ public static class TypeOnFilePicker {
         Find-ReviewControl SnippetEmpty 'Save a phrase' | Out-Null
         Find-ReviewItemByName 'Import JSON file' 'Button' | Out-Null
         if ($CheckFilePickers) { Test-LocalSnippetImport }
+        Invoke-ReviewControl NewSnippet
+        $builder = Find-ReviewControl SnippetBuilder
+        $builder.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+        (Find-ReviewControl SnippetFieldName).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('Status')
+        (Find-ReviewControl SnippetChoices).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue("A|B`r`nDone")
+        Invoke-ReviewControl InsertSnippetField
+        Find-ReviewControl SnippetExample 'Preview: A|B' | Out-Null
+        $source = (Find-ReviewControl SnippetTemplate).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        if ($source.Current.Value -cne '{{Status|A\|B|Done}}') { throw 'Field escaping did not round trip.' }
+        Invoke-ReviewControl CancelSnippet
+        Write-Output 'Passed visual snippet builder, escaping and preview.'
         foreach ($keyword in 'qa-note','QA-NOTE') {
             Invoke-ReviewControl NewSnippet
             foreach ($entry in @{ SnippetName = 'Follow up'; SnippetKeyword = $keyword; SnippetTemplate = "Follow up $keyword." }.GetEnumerator()) {
@@ -686,7 +749,7 @@ public static class TypeOnFilePicker {
                     & "$PSScriptRoot/Test-ResponseCopy.ps1" CopySnippet SnippetStatus 'Follow up qa-note.' 'The clipboard is unavailable.' 'Snippet copied.'
                 }
             } else {
-                Find-ReviewControl SnippetStatus 'Use a unique keyword' | Out-Null
+                Find-ReviewControl SnippetStatus "Keyword 'QA-NOTE' is already used by 'Follow up'" | Out-Null
                 $draftValue = (Find-ReviewControl SnippetTemplate).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
                 if ($draftValue.Current.Value -cne 'Follow up QA-NOTE.') { throw 'Duplicate rejection lost the unsaved text.' }
                 Invoke-ReviewControl CancelSnippet

@@ -26,7 +26,7 @@ if ($Scenario -eq 'Writing') {
             {
                 if (!request.IsValid()) throw new InvalidOperationException();
                 foreach (var failure in new[] { "timeout", "rate_limited", "chatgpt_sign_in", "sensitive_passage" })
-                    if (request.Instruction.EndsWith(failure)) return new(null, failure);
+                    if (request.Instruction.EndsWith(failure)) return new(null, failure, failure == "rate_limited" ? TimeSpan.FromSeconds(42) : null);
                 if (request.Instruction.EndsWith("stale_result"))
                     return new(new(1, request.ContextId, Guid.NewGuid(), request.Revision, ["Discard this."]), null);
                 if (request.Instruction.EndsWith("delay")) await Task.Delay(1500);
@@ -372,6 +372,9 @@ value =>
 @'
 <Project>
 <Target Name="DesktopFixture" BeforeTargets="CoreCompile" Condition="'$(MSBuildProjectName)' == 'WritingAssistant'">
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);TYPEON_QA</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <Compile Remove="REPLACE_SOURCES" />
     <Compile Include="$(MSBuildThisFileDirectory)*.cs" />

@@ -18,6 +18,17 @@ public sealed class SnippetLibrary(string directory)
 
     public Snippet[] Personal(PreferenceAccount? account) => WithPersonal(account, (_, collection) => collection.Snippets);
 
+    public static string? Conflict(IReadOnlyList<Snippet> saved, Snippet snippet)
+    {
+        var duplicate = saved.FirstOrDefault(item => item.Id != snippet.Id &&
+            item.Keyword.Equals(snippet.Keyword, StringComparison.OrdinalIgnoreCase));
+        if (duplicate is not null)
+            return $"Keyword '{snippet.Keyword}' is already used by '{duplicate.Name}'. Choose another keyword.";
+        return saved.Count >= SnippetCollection.Capacity && !saved.Any(item => item.Id == snippet.Id)
+            ? $"This collection already contains {SnippetCollection.Capacity} snippets. Remove one before adding another."
+            : null;
+    }
+
     public Snippet[] SavePersonal(PreferenceAccount? account, Snippet snippet)
     {
         snippet.Validate();
@@ -25,9 +36,7 @@ public sealed class SnippetLibrary(string directory)
         {
             Snippet[] saved = collection.Snippets;
             int index = Array.FindIndex(saved, item => item.Id == snippet.Id);
-            if ((index < 0 && saved.Length >= SnippetCollection.Capacity) ||
-                saved.Any(item => item.Id != snippet.Id && item.Keyword.Equals(snippet.Keyword, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidDataException("Use a unique keyword and keep up to 100 snippets in a collection.");
+            if (Conflict(saved, snippet) is { } reason) throw new InvalidDataException(reason);
             if (index < 0)
                 saved = [.. saved, snippet];
             else

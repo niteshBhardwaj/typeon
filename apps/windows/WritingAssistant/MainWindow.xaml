@@ -559,7 +559,14 @@
                             <FontIcon Glyph="&#xE711;" Style="{StaticResource SectionGlyphStyle}" />
                             <TextBlock Grid.Column="1" Text="Excluded apps" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
                         </Grid>
-                        <TextBlock Text="Enter executable names separated by commas." Style="{StaticResource SupportingTextStyle}" />
+                        <TextBlock Text="Exclusions stop automatic checks and selection tools in these apps. You can still paste text into the writing desk yourself." Style="{StaticResource SupportingTextStyle}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ComboBox x:Name="RunningAppPicker" PlaceholderText="Choose a running app" Width="212"
+                                      AutomationProperties.Name="Running applications" DropDownOpened="LoadRunningApps" />
+                            <Button Content="Add app" Click="AddRunningApp" />
+                        </StackPanel>
+                        <HyperlinkButton Content="Browse for an application" Click="BrowseExcludedApp" />
+                        <TextBlock Text="Or enter executable names separated by commas. Save to apply changes." Style="{StaticResource SupportingTextStyle}" />
                         <TextBox x:Name="ExcludedApps" PlaceholderText="notepad.exe, another-app.exe"
                                  AutomationProperties.Name="Excluded apps" />
                         <Button Content="Save exclusions" Click="SaveExclusions" Style="{StaticResource PagePrimaryButtonStyle}" />
@@ -571,6 +578,15 @@
         <ScrollViewer x:Name="ConnectionsPage" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
             <StackPanel Style="{StaticResource PageContentStyle}">
                 <TextBlock Text="Connections" Style="{StaticResource PageHeadingStyle}" AutomationProperties.HeadingLevel="Level1" />
+                <StackPanel x:Name="PausedWriterBar" Visibility="Collapsed" Spacing="8">
+                    <TextBlock Text="Your work is held in memory. Copy it before changing TypeOn profiles. Switching profiles, locking Windows or quitting clears it." Style="{StaticResource SupportingTextStyle}" />
+                    <Button x:Name="ResumeWriting" Content="Resume writing" Click="ResumeWriter" Style="{StaticResource PagePrimaryButtonStyle}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Copy work" Click="CopyPausedWriter" ToolTipService.ToolTip="Replace the clipboard with your prompt, draft and revision instructions" />
+                        <Button Content="Discard draft" Click="DiscardPausedWriter" />
+                    </StackPanel>
+                    <TextBlock x:Name="PausedWriterStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
                 <Border Style="{StaticResource WorkspaceCardStyle}">
                     <StackPanel Spacing="12">
                         <Grid ColumnSpacing="10" ColumnDefinitions="Auto,*">

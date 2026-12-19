@@ -356,6 +356,8 @@ public sealed partial class MainWindow : Window
         candidate = null;
         // A hosted writer returns to the launcher. Its old editor
         // must not remain a shortcut to the pre-lock selection.
+        ClearPausedWriter();
+        RunningAppPicker.ItemsSource = null;
         launcherDraftSource = null;
         LauncherDraftButton.Visibility = Visibility.Collapsed;
         draftWindow?.EndSession();
@@ -463,6 +465,82 @@ public sealed partial class MainWindow : Window
             EndPause();
             UpdateCheckingState();
         }
+    }
+
+    private async void LoadRunningApps(object sender, object args)
+    {
+        // Enumerate executable names only. Window titles may contain private text.
+        var session = activeSession;
+        if (session is null) return;
+        var names = await Task.Run(() =>
+        {
+            var apps = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            Process[] running;
+            try { running = Process.GetProcesses(); }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+            {
+                return Array.Empty<string>();
+            }
+            foreach (var process in running)
+            {
+                using (process)
+                {
+                    try
+                    {
+                        if (process.Id != Environment.ProcessId && process.MainWindowHandle != 0 &&
+                            process.ProcessName is { Length: > 0 } name && !name.Contains(','))
+                            apps.Add(name + ".exe");
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException) { }
+                }
+            }
+            return apps.ToArray();
+        });
+        if (quitting || !RunningAppPicker.IsDropDownOpen || !ReferenceEquals(session, activeSession)) return;
+        RunningAppPicker.ItemsSource = names;
+        if (names.Length == 0) ExclusionsStatus.Text = "No apps found. Browse or enter an executable name.";
+    }
+
+    private void AddRunningApp(object sender, RoutedEventArgs args)
+    {
+        if (RunningAppPicker.SelectedItem is not string app)
+        {
+            ExclusionsStatus.Text = "Choose a running app first.";
+            return;
+        }
+        QueueExclusion(app);
+    }
+
+    private async void BrowseExcludedApp(object sender, RoutedEventArgs args)
+    {
+        int generation = accountGeneration;
+        var session = activeSession;
+        if (session is null) return;
+        try
+        {
+            var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(
+                Microsoft.UI.Win32Interop.GetWindowIdFromWindow(WritingSurfaceHandle));
+            picker.FileTypeFilter.Add(".exe");
+            var file = await picker.PickSingleFileAsync();
+            if (file is null || quitting || generation != accountGeneration || !ReferenceEquals(session, activeSession)) return;
+            var app = Path.GetFileName(file.Path);
+            if (!app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || app.Contains(','))
+            {
+                ExclusionsStatus.Text = "Choose an executable without commas in its name.";
+                return;
+            }
+            QueueExclusion(app);
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            ExclusionsStatus.Text = "Could not open the picker. Enter the executable name instead.";
+        }
+    }
+
+    private void QueueExclusion(string app)
+    {
+        ExcludedApps.Text = string.Join(", ", AppExclusions.Normalize(ExcludedApps.Text.Split(',').Append(app).ToArray()));
+        ExclusionsStatus.Text = "Save exclusions to apply your changes.";
     }
 
     private void SaveExclusions(object sender, RoutedEventArgs args)

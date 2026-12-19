@@ -55,6 +55,9 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         FontSize = 20, Background = new SolidColorBrush(Color.FromArgb(0, 255, 255, 255)), BorderThickness = new Thickness(0) };
     private readonly Button send = new();
     private readonly Button cancel = new();
+    private bool readingEarlier;
+    private double lastChatOffset;
+    private readonly Button latest = new() { Content = "Jump to latest", Visibility = Visibility.Collapsed };
     private readonly Button reset = new();
     private readonly Button checkAccess = new() { Content = "Check access" };
     private readonly Button connections = new() { Content = "Open Connections" };
@@ -176,6 +179,7 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
 
     private void ApplyAccess(InferenceCapabilities? settings)
     {
+        bool removed = chat.Attachment is not null && settings?.ChatAttachments != true;
         access = settings;
         if (settings?.ChatAttachments != true)
         {
@@ -190,6 +194,7 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
             { ChatAttachments: false } => "This account can send messages without attachments.",
             _ => "",
         };
+        if (removed) status.Text = "Attachment removed. " + status.Text;
         trace(settings switch
         {
             null => "ChatAccessUnavailable",
@@ -265,6 +270,7 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
                 if (reply.Failure == "chatgpt_sign_in")
                 {
                     access = null;
+                    if (attachment is not null) status.Text = "Attachment removed. " + status.Text;
                     chat.RemoveAttachment();
                     offered = null;
                 }
@@ -306,9 +312,14 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
 
     private void AddExchange(string message, string response)
     {
-        // Retire the prompt, response and Copy action together.
+        // Keep the reading position when a reply arrives while reading older turns.
+        double offset = history.VerticalOffset;
+        bool follow = !readingEarlier;
         if (transcript.Children.Count >= 13)
+        {
+            offset = Math.Max(0, offset - ((FrameworkElement)transcript.Children[0]).ActualHeight - transcript.Spacing);
             transcript.Children.RemoveAt(0);
+        }
         var exchange = new StackPanel { Spacing = 12 };
         responseNumber++;
         AddTurn(exchange, "You", message);
@@ -317,7 +328,8 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         history.Visibility = Visibility.Visible;
         emptyState.Visibility = Visibility.Collapsed;
         panel.UpdateLayout();
-        history.ChangeView(null, history.ScrollableHeight, null);
+        // Position the entire Copy button immediately, including during rapid replies.
+        history.ChangeView(null, follow ? history.ScrollableHeight : offset, null, disableAnimation: true);
     }
 
     private void AddTurn(StackPanel exchange, string speaker, string text)
@@ -373,6 +385,9 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
     {
         Remove("");
         transcript.Children.Clear();
+        readingEarlier = false;
+        lastChatOffset = 0;
+        latest.Visibility = Visibility.Collapsed;
         responseNumber = 0;
         draftAction = null;
         prompt.Text = "";

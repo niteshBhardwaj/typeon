@@ -232,7 +232,7 @@ internal sealed partial class ReviewWindow : Form
         Preview.Visibility = Display(hasSuggestion || (tones.Length == 0 && impact is null));
         Occurrences.Visibility = Display(!UsesSuggestionList && next.Length > 1);
         DocumentOccurrences.Visibility = Display(UsesSuggestionList && hasSuggestion);
-        if (!hasSuggestion) suggestionPosition.Text = suggestionContext.Text = "";
+        if (!hasSuggestion) { suggestionPosition.Text = ""; ClearSuggestionContext(); }
         keyboardHint.Text = (UsesSuggestionList && hasSuggestion) || next.Length > 1
             ? "↑ / ↓ in the list   ·   Tab for actions   ·   Esc to close"
             : "Tab for actions   ·   Esc to close";
@@ -809,7 +809,8 @@ internal sealed partial class ReviewWindow : Form
         occurrencesLabel.Text = "";
         SetExplanationExpanded(false);
         CategoryLabel.Text = Change.Text = Explanation.Text = ToneDetails.Text = ImpactDetails.Text = ReviewStatus.Text = "";
-        popupOriginal.Text = suggestionContext.Text = suggestionPosition.Text = "";
+        ClearSuggestionContext();
+        popupOriginal.Text = suggestionPosition.Text = "";
         SetPreviewHelp("");
     }
 

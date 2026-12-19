@@ -373,6 +373,13 @@ try {
             }
         } | Out-Null
         Assert-EditorDraft $line
+        if ($AppPath) {
+            # The editor can expose the new selection before the worker has
+            # verified it. Moving the caret now would invalidate that check.
+            Wait-InlineResult 'verified document jump before moving the caret' {
+                Select-String -LiteralPath "$folder/focus.tsv" -SimpleMatch 'ReviewDocumentJumped' -Quiet
+            } | Out-Null
+        }
         Write-Output 'Passed Go to text for the filtered spelling suggestion.'
         [InlineProbe]::Select($fixture.Id, $handle, $start+2, $start+2)
         Invoke-TestLauncher (Wait-EditorCount 3)

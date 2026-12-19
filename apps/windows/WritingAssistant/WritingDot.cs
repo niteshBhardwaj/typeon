@@ -27,6 +27,12 @@ internal sealed class WritingDot : Forms.Form
 
     private Action? open;
 
+    internal void SetHint(string hint)
+    {
+        ToolTipService.SetToolTip(pencil, hint);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(pencil, hint);
+    }
+
     internal WritingDot(Action prepare, FocusTrace? trace)
     {
         Text = AccessibleName = "Write with TypeOn";

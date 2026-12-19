@@ -6,6 +6,8 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
     [switch]$HoverOnly,
+    [switch]$ResumeConnections,
+    [switch]$LockWhilePaused,
     [switch]$LiveLock,
     [switch]$WindowLock,
     [ValidateSet('SwitchField','EditAndClear','SessionLock','RapidUnlock')][string]$DuringGeneration,
@@ -14,6 +16,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
+if ($LockWhilePaused -and !($Desk -and $ResumeConnections)) { throw 'Use -LockWhilePaused with -Desk -ResumeConnections.' }
 $sessionTest = $LiveLock -or $WindowLock
 if ($sessionTest -and (!$Desk -or ($LiveLock -and $WindowLock) -or ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'LiveLock','WindowLock','Desk','AppPath','OutputDirectory','Dark'
@@ -173,7 +176,13 @@ try {
         $field = Wait-InlineResult 'empty test field' { Find-OwnedElement $fixture 'Copied preview' -Edit }
         $fixture.Refresh()
         [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
-        $field.SetFocus()
+        # UIA SetFocus on an already focused native Edit can make the child
+        # HWND foreground. TypeOn correctly requires its verified top-level host.
+        if (!$field.Current.HasKeyboardFocus) { $field.SetFocus() }
+        [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
+        Wait-InlineResult 'fixture focus in the top-level editor' {
+            $field.Current.HasKeyboardFocus -and [InlineProbe]::GetForegroundWindow() -eq $fixture.MainWindowHandle
+        } | Out-Null
         if ((Get-Value $field) -ne '') { throw 'Expected a blank starting field.' }
         if ($InvokeDot -or $DotCycles -or $Tap) {
             # A previous mouse test can leave the pointer over the next dot.
@@ -541,10 +550,13 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
         Set-Value $prompt $longBrief
         Wait-InlineResult 'length warning' { (Get-WritingControl 'WritingBudget').Current.Name -like 'Shorten by*' } | Out-Null
         if ((Get-Value $prompt) -cne $longBrief -or (Find-WritingControl 'WritingGenerate')) { throw 'Long brief was changed or allowed to submit.' }
-        $failures = [ordered]@{timeout='timed out';rate_limited='limit was reached';chatgpt_sign_in='Check your account'
+        $failures = [ordered]@{timeout='timed out';rate_limited='Try again in 42 seconds';chatgpt_sign_in='Check your account'
             sensitive_passage='sensitive details';stale_result='get a draft'}
         foreach ($key in $failures.Keys) {
             Set-Value $prompt $key
+            Wait-InlineResult 'previous error cleared on edit' {
+                !$((Find-WritingControl 'WritingStatus').Current.Name)
+            } | Out-Null
             Invoke-WritingControl 'WritingGenerate'
             Wait-InlineResult "handled $key" { (Get-WritingControl 'WritingStatus').Current.Name -like "*$($failures[$key])*" } | Out-Null
             if ((Get-Value $prompt) -ne $key -or (Find-WritingControl 'WritingInsert')) { throw 'Failed request changed the prompt or allowed insertion.' }
@@ -573,8 +585,40 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
         Wait-InlineResult 'editable starter' { (Get-Value $prompt).Length -gt 0 } | Out-Null
         $seed = Get-Value $prompt
         Invoke-WritingControl 'WritingConnect'
-        Wait-InlineResult 'warning before losing draft' { (Get-WritingControl 'WritingStatus').Current.Name -like '*discard*' } | Out-Null
+        Wait-InlineResult 'temporary draft warning' { (Get-WritingControl 'WritingStatus').Current.Name -like 'Resume from Connections*' } | Out-Null
         if ((Get-Value $prompt) -ne $seed) { throw 'Opening Connections discarded the brief.' }
+        if ($ResumeConnections) {
+            Invoke-WritingControl 'WritingManual'
+            Set-Value (Get-WritingControl 'WritingPreview') 'Remember this preview.'
+            Invoke-WritingControl 'WritingEdit'
+            Set-Value (Get-WritingControl 'WritingPrompt') 'Remember this prompt.'
+            Invoke-WritingControl 'WritingConnect'
+            Wait-InlineResult 'keep confirmation' { (Get-WritingControl 'WritingConnect').Current.Name -eq 'Keep draft and continue' } | Out-Null
+            Invoke-WritingControl 'WritingConnect'
+            if ($LockWhilePaused) {
+                Get-WritingControl 'ResumeWriting' | Out-Null
+                [InlineProbe]::SimulateSessionChange($assistant.Id, $true)
+                Wait-InlineResult 'window lock cleanup' {
+                    Select-String -LiteralPath $trace -SimpleMatch 'SessionSuspended' -Quiet
+                } | Out-Null
+                [InlineProbe]::SimulateSessionChange($assistant.Id, $false)
+                Wait-InlineResult 'window unlock recovery' {
+                    Select-String -LiteralPath $trace -SimpleMatch 'SessionResumed' -Quiet
+                } | Out-Null
+                if (Find-WritingControl 'ResumeWriting') { throw 'Paused writing survived session lock.' }
+                Write-Output 'PASS simulated session lock removed the paused writing session'
+                return
+            }
+            Invoke-WritingControl 'ResumeWriting'
+            Wait-InlineResult 'restored prompt' { (Get-Value (Get-WritingControl 'WritingPrompt')) -eq 'Remember this prompt.' } | Out-Null
+            Invoke-WritingControl 'WritingManual'
+            if ((Get-Value (Get-WritingControl 'WritingPreview')) -ne 'Remember this preview.' -or
+                (Find-WritingControl 'WritingInsert') -or !(Find-WritingControl 'WritingCopy')) {
+                throw 'Lost the preview or restored stale write permission.'
+            }
+            Write-Output 'PASS Connections round trip preserved prompt and preview without write permission'
+            return
+        }
         Write-Output 'PASS opening the writing prompt and choosing an editable starter'
         Invoke-WritingControl 'WritingManual'
         $preview = Get-WritingControl 'WritingPreview'

@@ -13,6 +13,20 @@ public sealed class SnippetTests
     private static readonly DateOnly Date = new(2026, 11, 27);
 
     [TestMethod]
+    public void SnippetKeywordConflictsIdentifyTheEntryEvenWhenFull()
+    {
+        var saved = Enumerable.Range(0, 100)
+            .Select(i => new Snippet(Guid.NewGuid(), $"Greeting {i}", $"hello{i}", "Hi", 1)).ToArray();
+        var item = new Snippet(Guid.NewGuid(), "Another", "HELLO99", "Hello", 0);
+        Assert.IsNull(SnippetLibrary.Conflict(saved[..99], item));
+        Assert.AreEqual("Keyword 'HELLO99' is already used by 'Greeting 99'. Choose another keyword.",
+            SnippetLibrary.Conflict(saved, item));
+        Assert.IsNull(SnippetLibrary.Conflict(saved, saved[99] with { Keyword = "HELLO99" }));
+        Assert.AreEqual("This collection already contains 100 snippets. Remove one before adding another.",
+            SnippetLibrary.Conflict(saved, item with { Keyword = "new" }));
+    }
+
+    [TestMethod]
     public void SharedCatalogRejectsAmbiguousOrMissingEntriesWithinEachGroup()
     {
         var item = new Snippet(Guid.NewGuid(), "Greeting", "hello", "Hi", 1);

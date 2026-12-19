@@ -43,6 +43,10 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
     private readonly Button create = new() { Content = "New snippet" };
     private readonly Button edit = new() { Content = "Edit selected" };
     private readonly Button save;
+    private Snippet? incoming;
+    private readonly StackPanel comparison = new() { Spacing = 6, Visibility = Visibility.Collapsed };
+    private readonly TextBlock sharedText = new() { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+    private readonly Button merge = new() { Content = "Continue with my edits" };
     private readonly Button retryCollection = new() { Content = "Retry connection", Visibility = Visibility.Collapsed };
     private readonly TextBox name = new() { Header = "Name", MaxLength = 80 };
     private readonly TextBox keyword = new() { Header = "Keyword", MaxLength = 32 };
@@ -121,9 +125,41 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         AutomationProperties.SetAutomationId(edit, "EditSnippet");
         editor.Children.Add(name);
         editor.Children.Add(keyword);
-        editor.Children.Add(template);
-        editor.Children.Add(new TextBlock { Text = "Fields: {{name}}, {{choice|First|Second}}, {{date}}. Use a backslash to escape a brace, pipe or backslash.",
-            TextWrapping = TextWrapping.Wrap });
+        AutomationProperties.SetAutomationId(merge, "MergeSnippet");
+        AutomationProperties.SetAutomationId(sharedText, "LatestSnippet");
+        comparison.Children.Add(sharedText);
+        comparison.Children.Add(merge);
+        var versions = new Grid { ColumnSpacing = 0, RowSpacing = 8 };
+        versions.ColumnDefinitions.Add(new ColumnDefinition());
+        versions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        versions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        versions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        versions.Children.Add(comparison);
+        versions.Children.Add(template);
+        void ArrangeVersions()
+        {
+            bool wide = versions.ActualWidth >= 580 && comparison.Visibility == Visibility.Visible;
+            versions.ColumnSpacing = wide ? 12 : 0;
+            versions.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+            Grid.SetRow(template, wide ? 0 : 1);
+            Grid.SetColumn(template, wide ? 1 : 0);
+        }
+        versions.SizeChanged += (_, _) => ArrangeVersions();
+        comparison.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => ArrangeVersions());
+        editor.Children.Add(versions);
+        merge.Click += (_, _) =>
+        {
+            if (working || !CanEdit || incoming is not { } latest || editing?.Id != latest.Id ||
+                retryCollection.Visibility == Visibility.Visible ||
+                !groups.Any(g => g.Id == GroupId && g.Snippets.Contains(latest))) return;
+            // Rebase only after an explicit choice. Save still checks the server version.
+            editing = latest;
+            ClearComparison();
+            save.IsEnabled = true;
+            status.Text = "Your edits are based on the latest version. Review them before saving.";
+            template.Focus(FocusState.Programmatic);
+        };
+        AddTemplateBuilder();
         editor.Children.Add(WorkspaceLayout.Actions(save, retryCollection, cancel));
         editor.Visibility = Visibility.Collapsed;
 
@@ -276,9 +312,18 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
                     bool recovered = retryCollection.Visibility == Visibility.Visible;
                     bool restoreFocus = retryCollection.FocusState != FocusState.Unfocused;
                     retryCollection.Visibility = Visibility.Collapsed;
-                    save.IsEnabled = editing is null || groups.Any(group => group.Id == id && group.Snippets.Contains(editing));
+                    var latest = groups.First(group => group.Id == id).Snippets.FirstOrDefault(item => item.Id == editing?.Id);
+                    save.IsEnabled = editing is null || latest == editing;
                     if (!save.IsEnabled)
-                        status.Text = "This snippet changed or was removed. Copy your edits, then cancel and reopen the collection.";
+                    {
+                        incoming = latest;
+                        comparison.Visibility = Visibility.Visible;
+                        merge.Visibility = latest is null ? Visibility.Collapsed : Visibility.Visible;
+                        sharedText.Text = latest is null ? "The shared entry was deleted. Your text is retained below." :
+                            $"Latest shared version {latest.Version} - {latest.Name} ({latest.Keyword})\n{latest.Template}";
+                        status.Text = latest is null ? "This snippet was removed. Saving is disabled." :
+                            "This snippet changed. Compare the latest version with your edits below, then choose how to continue.";
+                    }
                     else if (recovered)
                         status.Text = "Reconnected. Review your edits before saving.";
                     if (restoreFocus)
@@ -393,8 +438,90 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         name.Focus(FocusState.Programmatic);
     }
 
+    private readonly TextBox fieldName = new() { Header = "Field name", MaxLength = 32 };
+    private readonly TextBox fieldOptions = new() { Header = "Choices (optional, one per line)",
+        MaxLength = 1024, AcceptsReturn = true, MaxHeight = 140, TextWrapping = TextWrapping.Wrap };
+
+    private void AddTemplateBuilder()
+    {
+        var example = new TextBlock { TextWrapping = TextWrapping.Wrap, MaxLines = 4 };
+        var add = new Button { Content = "Insert field" };
+        var date = new Button { Content = "Insert date" };
+        var builder = new Expander
+        {
+            Header = "Add a field, choice or date",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel { Spacing = 8, Children =
+            {
+                fieldName, fieldOptions, WorkspaceLayout.Actions(add, date),
+                WorkspaceLayout.Note("Advanced syntax: {{name}}, {{choice|First|Second}}, {{date}}. Escape braces, pipes or backslashes with a backslash.")
+            } }
+        };
+        AutomationProperties.SetAutomationId(builder, "SnippetBuilder");
+        AutomationProperties.SetAutomationId(fieldName, "SnippetFieldName");
+        AutomationProperties.SetAutomationId(fieldOptions, "SnippetChoices");
+        AutomationProperties.SetAutomationId(add, "InsertSnippetField");
+        AutomationProperties.SetAutomationId(date, "InsertSnippetDate");
+        AutomationProperties.SetAutomationId(example, "SnippetExample");
+        editor.Children.Add(builder);
+        editor.Children.Add(example);
+        editor.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) =>
+        {
+            if (editor.Visibility != Visibility.Visible)
+            {
+                fieldName.Text = fieldOptions.Text = example.Text = "";
+                builder.IsExpanded = false;
+            }
+        });
+        template.TextChanged += (_, _) =>
+        {
+            if (template.Text.Length == 0) { example.Text = ""; return; }
+            try
+            {
+                var syntax = SnippetTemplate.Parse(template.Text);
+                var defaults = syntax.Fields.ToDictionary(f => f.Name, f => f.Choices.FirstOrDefault() ?? $"[{f.Name}]");
+                example.Text = "Preview: " + (syntax.Render(defaults, DateOnly.FromDateTime(DateTime.Now), locale)
+                    ?? "This example exceeds the output limit.");
+            }
+            catch (InvalidDataException ex) { example.Text = ex.Message; }
+        };
+        static string Escape(string s) => s.Replace("\\", "\\\\").Replace("|", "\\|").Replace("{", "\\{").Replace("}", "\\}");
+        void Insert(string token)
+        {
+            int at = template.SelectionStart;
+            var next = template.Text.Remove(at, template.SelectionLength).Insert(at, token);
+            try { SnippetTemplate.Parse(next); }
+            catch (InvalidDataException ex) { status.Text = ex.Message; return; }
+            template.SelectedText = token;
+            template.Select(at + token.Length, 0);
+            fieldName.Text = fieldOptions.Text = status.Text = "";
+            builder.IsExpanded = false;
+            template.Focus(FocusState.Programmatic);
+        }
+        add.Click += (_, _) =>
+        {
+            string key = fieldName.Text.Trim();
+            if (key == "date" || key.Length == 0)
+            {
+                status.Text = "Enter a field name other than date.";
+                return;
+            }
+            var entries = fieldOptions.Text.Split(['\r','\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            Insert("{{" + Escape(key) + string.Concat(entries.Select(item => "|" + Escape(item))) + "}}");
+        };
+        date.Click += (_, _) => Insert("{{date}}");
+    }
+
+    private void ClearComparison()
+    {
+        incoming = null;
+        comparison.Visibility = Visibility.Collapsed;
+        sharedText.Text = "";
+    }
+
     private void EndEdit()
     {
+        ClearComparison();
         bool wasEditing = editor.Visibility == Visibility.Visible;
         retryCollection.Visibility = Visibility.Collapsed;
         save.IsEnabled = true;
@@ -433,7 +560,7 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.Conflict)
         {
             if (!closed)
-                status.Text = "The shared collection changed, the keyword is in use, or the collection is full. Copy your edits before reopening the snippet.";
+                status.Text = "Checking the latest shared version. Your edits are still here.";
         }
         catch (Exception error) when (IsLibraryError(error))
         {
@@ -448,6 +575,10 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         if (closed)
             return;
         await RefreshGroups();
+        if (!closed && editor.Visibility == Visibility.Visible && GroupId is { } current && save.IsEnabled &&
+            groups.FirstOrDefault(g => g.Id == current) is { } latest &&
+            SnippetLibrary.Conflict(latest.Snippets, draft) is { } reason)
+            status.Text = reason;
         if (!closed)
             UpdateResults(draft.Id);
     }

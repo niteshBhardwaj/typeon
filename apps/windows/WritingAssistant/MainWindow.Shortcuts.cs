@@ -180,6 +180,10 @@ public sealed partial class MainWindow
             ? $"{chat} offers the focused passage for attachment." : "");
         RewriteShortcutHint.Text = tray?.ActiveShortcut(ShortcutAction.Rewrite) is { } rewrite
             ? $"Press {rewrite} in a supported field to draft or rewrite." : "";
+        string pencilHint = tray?.ActiveShortcut(ShortcutAction.Rewrite) is { } binding
+            ? $"Write with TypeOn ({binding})" : "Write with TypeOn";
+        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(DeskWritingDot, pencilHint);
+        writingDot?.SetHint(pencilHint);
         RewriteShortcutHint.Visibility = RewriteShortcutHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 }

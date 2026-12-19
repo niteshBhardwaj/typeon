@@ -45,6 +45,30 @@ internal sealed partial class ChatWindow
 
         var conversation = new Grid();
         history.Content = transcript;
+        AutomationProperties.SetAutomationId(latest, "ChatLatest");
+        history.ViewChanged += (_, args) =>
+        {
+            // A smaller viewport increases ScrollableHeight without the reader
+            // moving. Only scrolling toward earlier messages opts out of follow.
+            double y = history.VerticalOffset;
+            if (history.ScrollableHeight - y <= 8) readingEarlier = false;
+            else if (y < lastChatOffset - 0.5) readingEarlier = true;
+            lastChatOffset = y;
+            if (!args.IsIntermediate)
+                latest.Visibility = readingEarlier ? Visibility.Visible : Visibility.Collapsed;
+        };
+        history.SizeChanged += (_, _) =>
+        {
+            if (!readingEarlier && transcript.Children.Count > 0)
+                history.ChangeView(null, history.ScrollableHeight, null, true);
+        };
+        latest.Click += (_, _) =>
+        {
+            readingEarlier = false;
+            latest.Visibility = Visibility.Collapsed;
+            history.ChangeView(null, history.ScrollableHeight, null, true);
+            if (prompt.IsEnabled) prompt.Focus(FocusState.Programmatic);
+        };
         AutomationProperties.SetName(history, "Conversation");
         conversation.Children.Add(history);
         emptyState.Content = BuildEmptyState();
@@ -144,7 +168,7 @@ internal sealed partial class ChatWindow
         // Measure each caption with the user's actual font and text scale.
         // Fixed column counts can push the last action past the visible edge.
         connectionLabel.TextWrapping = TextWrapping.Wrap;
-        var heading = WorkspaceLayout.Actions(title, reset, connectionBadge);
+        var heading = WorkspaceLayout.Actions(title, reset, connectionBadge, latest);
         header.Children.Add(heading);
         var quick = WorkspaceLayout.Actions(WritingActions.Take(4)
             .Select(action => CreateActionButton(action, pill: true)).ToArray());

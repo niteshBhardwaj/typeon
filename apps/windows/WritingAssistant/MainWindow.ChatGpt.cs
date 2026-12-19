@@ -90,6 +90,7 @@ public sealed partial class MainWindow
 
     private void UpdateChatGptControls()
     {
+        if (!chatGptBusy && pausedPlan is not null && pausedPlan != ChatGptForCorrection) ClearPausedWriter();
         if (chatWindow is { } window && window.PlanAccountId != ChatGptForChat)
             CloseChat();
         if (guidedWriting is { PlanAccountId: { } planId } tool && (chatGptBusy || planId != ChatGptForChat))

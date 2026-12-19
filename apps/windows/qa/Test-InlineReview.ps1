@@ -407,6 +407,20 @@ try {
             } | Out-Null
         }
     }
+    Invoke-PanelButton 'Show full context'
+    Wait-InlineResult 'original and revised context' {
+        $panel = [Windows.Automation.AutomationElement]::RootElement.FindAll(
+            [Windows.Automation.TreeScope]::Children, $owner) |
+            Where-Object { $_.Current.Name -eq 'TypeOn Floating Popup' } | Select-Object -First 1
+        if ($panel) {
+            $id = [Windows.Automation.PropertyCondition]::new(
+                [Windows.Automation.AutomationElement]::AutomationIdProperty, 'SuggestionContext')
+            $context = $panel.FindFirst([Windows.Automation.TreeScope]::Descendants, $id)
+            $context -and $context.Current.Name.Contains($text) -and $context.Current.Name.Contains('After')
+        }
+    } | Out-Null
+    Invoke-PanelButton 'Show less'
+    Write-Output 'Passed expand and collapse of original and revised context.'
     Invoke-PanelButton 'Explain this fix'
     Invoke-PanelButton 'Hide explanation'
     Invoke-PanelButton 'More actions'

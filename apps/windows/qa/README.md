@@ -111,6 +111,8 @@ Use `-CheckCopy` with `-CheckCorrection` to verify the exact text of each versio
 
 The same optional switch on `Test-InlineReview.ps1` checks Improve, Proofread, Shorten and the paragraph rewrite. On `Test-WindowsEditorReview.ps1 -Editor WordPad` it checks Copy across a formatting boundary. The default runs of both scripts avoid the clipboard.
 
+Use `-CheckChatSizes` with Test-DraftReview.ps1 and the disposable Chat build to check the newest reply's Copy button against the composer at four window sizes and verify Jump to latest. Use `-CheckRunningApps` on a desktop with another window open to test the Privacy picker at both navigation widths. The test does not record process names.
+
 Add `-CheckCopy` to a `Test-DraftReview.ps1` run with `-CheckChat` or `-CheckGuided` on the corresponding disposable build. On a regular Release build, `-CheckCopy` enables navigation and checks the saved test snippet. Without this switch, these tests leave the clipboard alone.
 
 This option temporarily replaces the Windows clipboard with synthetic text. Prefer an empty clipboard and avoid copying anything during the run. The snippet may appear in clipboard history. The probe holds a lock during the first Copy, checks the error message, releases the lock and verifies the exact text after retry. It snapshots supported text formats and Chromium source metadata in memory only, refuses unsupported formats and verifies restored bytes. If the clipboard no longer contains the expected test phrase, the probe leaves it alone and fails. An interrupted run may leave the test phrase on the clipboard.
@@ -198,6 +200,8 @@ Run each check separately with other TypeOn instances closed. Use a new output d
 | `-SimulatedProvider -DuringGeneration EditAndClear` | Populate and clear the original editor during generation. An empty field must not regain insertion permission for the old draft. |
 | `-SimulatedProvider -DuringGeneration SessionLock` | Simulate lock, remote disconnect, reconnect and unlock in the isolated writer. Require cancellation, an empty new session, successful fresh insertion and one Undo. Also supports `-Desk` and `-Launcher`. |
 | `-SimulatedProvider -DuringGeneration RapidUnlock` | Deliver lock and unlock before queued cleanup runs. Check that old and interrupted inference permissions stay invalid after recovery, then insert and undo a fresh draft. Also supports `-Desk` and `-Launcher`. |
+| `-ResumeConnections` | Open Connections from an external field, or add `-Desk` or `-Launcher`. Check prompt and preview restoration with Copy and no stale insertion target. |
+| `-Desk -ResumeConnections -LockWhilePaused` | Simulate lock and unlock while the writer is paused. Resume must disappear. |
 | `-Desk -LiveLock` | Use a regular build and a disposable desk profile. Wait for READY, press Win+L, then unlock privately within five minutes. Leave the writer alone while the test checks Windows session events, empty prompt and preview Undo histories, fresh insertion and one Undo. No provider is needed. |
 | `-Desk -WindowLock` | Send synthetic WM_WTSSESSION_CHANGE messages only to the disposable desk window. Exercise the native handler and the same recovery checks without locking Windows. Only LiveLock tests actual OS delivery. |
 | `-CopyOnly` or `-HideApp` | App-specific insertion restriction or dot suppression |

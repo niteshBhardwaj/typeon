@@ -139,10 +139,35 @@ internal sealed partial class ReviewWindow
 
     private static bool IsSuggestionLineBreak(char value) => value is '\r' or '\n' or '\u2028' or '\u2029';
 
+    private void ClearSuggestionContext()
+    {
+        compactContext = null;
+        contextIssue = null;
+        contextReplacement = suggestionContext.Text = "";
+        expandContext.Visibility = Visibility.Collapsed;
+        expandContext.Content = "Show full context";
+    }
+
+    private void ToggleSuggestionContext()
+    {
+        if (compactContext is not null)
+        {
+            suggestionContext.Text = compactContext;
+            compactContext = null;
+            expandContext.Content = "Show full context";
+            return;
+        }
+        if (contextIssue is not { } issue || launcherContextSource is not { } text ||
+            issue.End > text.Length || !text.AsSpan(issue.Start, issue.End - issue.Start).SequenceEqual(issue.Original)) return;
+        compactContext = suggestionContext.Text;
+        suggestionContext.Text = $"Before\n{text}\n\nAfter\n{text[..issue.Start]}{contextReplacement}{text[issue.End..]}";
+        expandContext.Content = "Show less";
+    }
+
     private void SetSuggestionContext(Suggestion suggestion, string replacement)
     {
         suggestionPosition.Text = SuggestionLocation(suggestion, showLine: true);
-        suggestionContext.Text = "";
+        ClearSuggestionContext();
         if (launcherContextSource is not { } text || suggestion.Start < 0 || suggestion.End <= suggestion.Start ||
             suggestion.End > text.Length || !text.AsSpan(suggestion.Start, suggestion.End - suggestion.Start).SequenceEqual(suggestion.Original))
             return;
@@ -159,6 +184,12 @@ internal sealed partial class ReviewWindow
             end--;
         if (start == suggestion.Start && end == suggestion.End)
             return;
+        if (start > 0 || end < text.Length)
+        {
+            contextIssue = suggestion;
+            contextReplacement = replacement;
+            expandContext.Visibility = Visibility.Visible;
+        }
         string before = text[start..suggestion.Start];
         string after = text[suggestion.End..end];
         if (start > 0 && !IsSuggestionLineBreak(text[start - 1]))

@@ -288,6 +288,7 @@ public sealed partial class MainWindow
         profiles!.Switch(account);
         ConnectionStatus.Visibility = Visibility.Collapsed;
         accountGeneration++;
+        ClearPausedWriter();
         DropSharedDraft("Account changed. Open a shared draft with the current account.");
         guidedWriting?.Close();
         ResetManagedAccount();

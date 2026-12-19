@@ -17,7 +17,7 @@ namespace WritingAssistant;
 
 internal sealed partial class ReviewWindow
 {
-    private readonly StackPanel inlineBody = new() { Padding = new Thickness(16), Spacing = 9 };
+    private readonly StackPanel inlineBody = new() { Padding = new Thickness(12), Spacing = 6 };
     private Border inlineSurface = null!;
     private readonly TextBlock inlineCategory = Identify(new TextBlock { Style = WorkspaceLayout.Style("EyebrowStyle") }, "InlineCategory");
     private readonly TextBlock inlineOriginal = Label("InlineOriginal");
@@ -216,7 +216,9 @@ internal sealed partial class ReviewWindow
         int gap = InlineScale(5);
         int below = Math.Max(0, inlineWorkArea.Bottom - inlineAnchor.Bottom - gap);
         int above = Math.Max(0, inlineAnchor.Top - gap - inlineWorkArea.Top);
-        bool placeBelow = height <= below || below >= above;
+        // Prefer the space above the line so a short form's next field
+        // remains available. Keep the card adjacent for pointer handoff.
+        bool placeBelow = height > above && below > above;
         height = Math.Min(height, placeBelow ? below : above);
         int x = Math.Clamp(inlineAnchor.Left - InlineScale(20), inlineWorkArea.Left, inlineWorkArea.Right - width);
         int y = placeBelow ? inlineAnchor.Bottom + gap : inlineAnchor.Top - gap - height;

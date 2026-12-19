@@ -35,6 +35,10 @@ internal sealed partial class ReviewWindow
         TextDecorations = Windows.UI.Text.TextDecorations.Strikethrough }, "PopupOriginal");
     private readonly TextBlock suggestionPosition = Label("SuggestionPosition");
     private readonly TextBlock suggestionContext = Label("SuggestionContext");
+    private readonly Button expandContext = ActionButton("ExpandSuggestionContext", "Show full context");
+    private string? compactContext;
+    private Suggestion? contextIssue;
+    private string contextReplacement = "";
     private Border Preview = null!;
     private readonly StackPanel ExtraActions = new() { Spacing = 8 };
     private readonly TextBlock Explanation = Label("Explanation");
@@ -97,8 +101,10 @@ internal sealed partial class ReviewWindow
         DocumentFilter.ItemsSource = Enum.GetValues<DocumentSuggestionFilter>()
             .Select(filter => filter == DocumentSuggestionFilter.All ? "All suggestions" : filter.ToString()).ToArray();
         Preview = WorkspaceLayout.Card(null, WorkspaceLayout.Actions(CategoryLabel, suggestionPosition), popupOriginal,
-            Change, suggestionContext, Alternatives, WorkspaceLayout.Actions(Primary, AcceptAll, Dismiss, ExplainFix),
+            Change, suggestionContext, expandContext, Alternatives, WorkspaceLayout.Actions(Primary, AcceptAll, Dismiss, ExplainFix),
             Explanation);
+        expandContext.Visibility = Visibility.Collapsed;
+        expandContext.Click += (_, _) => ToggleSuggestionContext();
         ExtraActions.Children.Add(WorkspaceLayout.Actions(JumpToText, ReviewDocument, DismissAll, AddWord));
         ExtraActions.Children.Add(WorkspaceLayout.Actions(Rewrite, Chat, Pause, ExcludeApp));
         foreach (var element in new FrameworkElement[] { header, WorkspaceLayout.Actions(occurrencesLabel, DocumentScope),

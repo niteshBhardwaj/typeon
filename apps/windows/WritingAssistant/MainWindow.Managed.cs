@@ -156,6 +156,8 @@ public sealed partial class MainWindow
         prior.Dispose();
         guidedWriting?.Close();
         ManagedStatus.Text = next.CanCheck ? "" : "Checking is off. A current work policy and an approved installation are required.";
+        if (contentChanged || !next.CanCheck || !AllowsFeature(ManagedFeature.Ai | ManagedFeature.Rewrite))
+            ClearPausedWriter();
         if (contentChanged || !AllowsFeature(ManagedFeature.Ai))
             CloseChat();
         if (contentChanged)

@@ -143,7 +143,12 @@ internal sealed class LauncherChrome
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
         brand.Children.Add(new Border { Style = WorkspaceLayout.Style("BrandTileStyle"), Width = 32, Height = 32,
             Child = new FontIcon { Glyph = "\uE70F", FontSize = 17, Style = WorkspaceLayout.Style("BrandGlyphStyle") } });
-        brand.Children.Add(new TextBlock { Text = "TypeOn", CharacterSpacing = -20, FontSize = 20,
+#if TYPEON_QA
+        const string product = "TypeOn test";
+#else
+        const string product = "TypeOn";
+#endif
+        brand.Children.Add(new TextBlock { Text = product, CharacterSpacing = -20, FontSize = 20,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         header.Children.Add(brand);
         ConfigureSearch(settings, preferences);

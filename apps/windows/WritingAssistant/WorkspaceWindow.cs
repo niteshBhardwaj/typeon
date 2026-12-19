@@ -59,7 +59,9 @@ internal sealed class WorkspaceWindow : LauncherToolWindow
         Content = WorkspaceLayout.Scroll(page);
         page.Children.Add(WorkspaceLayout.Heading("Writing workspace"));
         WorkspaceLayout.CollapseWhenEmpty(status);
-        page.Children.Add(WorkspaceLayout.Card(null, enabled, status));
+        page.Children.Add(WorkspaceLayout.Card(null,
+            WorkspaceLayout.Note("Tasks and their history are saved in this device's TypeOn profile and can resume after restart. Add only files you want the workspace to use. Review results before approval and clear finished tasks to remove their history."),
+            enabled, status));
         page.Children.Add(body);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(taskStatus, AutomationLiveSetting.Polite);

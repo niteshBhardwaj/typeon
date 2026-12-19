@@ -130,7 +130,11 @@ public sealed partial class MainWindow
         }
         var bounds = WritingDot.Placement(target.Bounds, snapshot.Field.Window.Handle, destination.RightToLeft);
         if (bounds.IsEmpty) { writingDot?.Hide(); return; }
-        writingDot ??= new(PrepareOnPencilHover, trace);
+        if (writingDot is null)
+        {
+            writingDot = new(PrepareOnPencilHover, trace);
+            UpdateShortcutHints();
+        }
         writingDot.ShowAt(bounds, DarkAppearance, () =>
         {
             trace?.Review("WritingDotClicked", snapshot);
@@ -281,9 +285,63 @@ public sealed partial class MainWindow
         if (!quitting) RefreshDeskDot();
     }
 
+    private PausedWriting? pausedWriting;
+    private string? pausedPlan;
+
+    private bool PauseForConnections(PausedWriting? saved)
+    {
+        if (quitting || SessionSuspended || saved is not null && pausedWriting is not null) return false;
+        if (saved is not null)
+        {
+            pausedWriting = saved;
+            pausedPlan = ChatGptForCorrection;
+            PausedWriterBar.Visibility = Visibility.Visible;
+        }
+        draftWindow?.EndSession();
+        OpenLauncherHome(LauncherDestination.Connections);
+        return true;
+    }
+
+    private void ClearPausedWriter()
+    {
+        pausedWriting = null;
+        pausedPlan = null;
+        PausedWriterBar.Visibility = Visibility.Collapsed;
+        PausedWriterStatus.Text = "";
+    }
+
+    private void CopyPausedWriter(object sender, RoutedEventArgs args)
+    {
+        if (pausedWriting is not { } saved || SessionSuspended || !CanReviewInference ||
+            pausedPlan is not null && pausedPlan != ChatGptForCorrection) return;
+        var content = string.Join(Environment.NewLine + Environment.NewLine,
+            new[] { saved.Prompt, saved.Preview, saved.Changes }.Where(value => value.Length != 0));
+        PausedWriterStatus.Text = WritingClipboard.TryCopy(content, privateContent: true)
+            ? "Work copied to the clipboard." : "Could not copy. Your work is still here.";
+    }
+
+    private void DiscardPausedWriter(object sender, RoutedEventArgs args) => ClearPausedWriter();
+
+    private void ResumeWriter(object sender, RoutedEventArgs args)
+    {
+        if (pausedWriting is not { } saved || !CanReviewInference || draftWindow is not null || quitting) return;
+        if (pausedPlan is not null && pausedPlan != ChatGptForCorrection)
+        {
+            ClearPausedWriter();
+            return;
+        }
+        int generation = accountGeneration;
+        ShowWriter(new("another app", saved.Context, WritingLocale(), 0,
+            () => !quitting && generation == accountGeneration && CanReviewInference,
+            kind => trace?.Policy(kind)), null, Rectangle.Empty, true);
+        if (draftWindow is not { } restored) return;
+        restored.Restore(saved);
+        ClearPausedWriter();
+    }
+
     private DraftWindow CreateWriter()
     {
-        var window = new DraftWindow(() => OpenLauncherHome(LauncherDestination.Connections), WriterEnded);
+        var window = new DraftWindow(PauseForConnections, WriterEnded);
         window.Closed += (_, _) =>
         {
             if (ReferenceEquals(floatingWriter, window)) floatingWriter = null;
@@ -297,6 +355,11 @@ public sealed partial class MainWindow
         HideWritingDot();
         rewriteWindow?.Close();
         draftWindow?.EndSession();
+        // Navigation tears down any previously hosted writer. Complete that
+        // step before assigning the reusable view to the new session.
+        if (hosted && launcherReview is { HasLauncherPopup: true } popup &&
+            popup.Destination != LauncherDestination.WritingTools)
+            popup.SelectLauncherPage(LauncherDestination.WritingTools, focus: false);
         if (trace is not null) destination.Trace("DraftOpening");
         var window = hosted ? hostedWriter ??= CreateWriter() : floatingWriter ??= CreateWriter();
         window.BeginSession(destination, DraftProviders());

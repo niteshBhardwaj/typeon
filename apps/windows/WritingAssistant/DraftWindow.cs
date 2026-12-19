@@ -21,6 +21,10 @@ internal sealed record DraftProvider(string Name, Func<InferenceRequest, Cancell
 internal sealed record DraftDestination(string Name, DraftContext Context, string Locale, ulong Revision,
     Func<bool> Permitted, Action<string> Trace, DraftInsertion? Insertion = null, Func<string, Task<EditOutcome>>? Desk = null);
 
+// Navigation retains text only, never an editor handle, credentials or write permission.
+internal sealed record PausedWriting(string Prompt, string Preview, string Changes,
+    DraftContext Context, int Option, bool Reviewing, string? Starter, DraftVersions History);
+
 internal sealed class DraftWindow : LauncherToolWindow
 {
     private DraftDestination? target;
@@ -77,6 +81,7 @@ internal sealed class DraftWindow : LauncherToolWindow
     private string? Direction => options.SelectedIndex > 0 ? options.SelectedItem as string : null;
     private int briefLimit;
     private DraftProvider? Service => providers.ElementAtOrDefault(provider.SelectedIndex);
+    private bool serviceError, needsAccount;
     private bool detached, applying, reviewing, confirmLeave, opening;
     [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, nameof(target))]
     private bool closed => target is null;
@@ -85,7 +90,7 @@ internal sealed class DraftWindow : LauncherToolWindow
     internal bool IsDesk => target?.Desk is not null;
     internal string? PlanAccountId => providers.FirstOrDefault(p => p.PlanAccountId is not null)?.PlanAccountId;
 
-    internal DraftWindow(Action connections, Action<DraftWindow> ended)
+    internal DraftWindow(Func<PausedWriting?, bool> connections, Action<DraftWindow> ended)
     {
         this.ended = ended;
         Title = "Write with TypeOn";
@@ -138,7 +143,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         Grid.SetColumn(revise, 1);
         followUp.Children.Add(revise);
         output.Children.Add(followUp);
-        changes.TextChanged += (_, _) => Refresh();
+        changes.TextChanged += (_, _) => { ClearAttempt(); Refresh(); };
         revise.Command = new CommunityToolkit.Mvvm.Input.AsyncRelayCommand(() => Generate(DraftAction.Revise),
             CommunityToolkit.Mvvm.Input.AsyncRelayCommandOptions.AllowConcurrentExecutions);
         output.Children.Add(WorkspaceLayout.Actions(shorter, another, previous, edit));
@@ -175,16 +180,16 @@ internal sealed class DraftWindow : LauncherToolWindow
             editor.LostFocus += (_, _) => EndComposition(editor);
         }
         layout.PreviewKeyDown += OnKey;
-        context.SelectionChanged += (_, _) => { starter = null; LoadStarters(); Refresh(); };
-        provider.SelectionChanged += (_, _) => { LoadStarters(); Refresh(); };
+        context.SelectionChanged += (_, _) => { ClearAttempt(); starter = null; LoadStarters(); Refresh(); };
+        provider.SelectionChanged += (_, _) => { ClearAttempt(); LoadStarters(); Refresh(); };
         prompt.TextChanged += (_, _) =>
         {
             if (prompt.Text.Length == 0) starter = null;
-            ResetLeave();
+            ClearAttempt();
             Refresh();
         };
-        preview.TextChanged += (_, _) => Refresh();
-        options.SelectionChanged += (_, _) => { UpdateBudget(); Refresh(); };
+        preview.TextChanged += (_, _) => { ClearAttempt(); Refresh(); };
+        options.SelectionChanged += (_, _) => { ClearAttempt(); UpdateBudget(); Refresh(); };
         submit.Click += async (_, _) => await Generate(DraftAction.Start);
         ideas.Click += async (_, _) => await Generate(DraftAction.Ideas);
         shorter.Click += async (_, _) => await Generate(DraftAction.Shorten);
@@ -207,15 +212,19 @@ internal sealed class DraftWindow : LauncherToolWindow
         };
         connect.Click += (_, _) =>
         {
-            if (!confirmLeave && (prompt.Text.Length > 0 || preview.Text.Length > 0))
+            if (closed || pending is not null || applying || !target.Permitted()) return;
+            bool hasWork = prompt.Text.Length + preview.Text.Length + changes.Text.Length > 0;
+            if (!confirmLeave && hasWork)
             {
                 confirmLeave = true;
-                status.Text = "Opening Connections will discard this prompt and draft. You can still write manually.";
-                connect.Content = "Discard and open Connections";
+                status.Text = "Resume from Connections to copy your work. Locking Windows, switching profiles or quitting clears this temporary draft.";
+                connect.Content = "Keep draft and continue";
                 return;
             }
-            EndSession();
-            connections();
+            var paused = hasWork ? new PausedWriting(prompt.Text, preview.Text, changes.Text,
+                Context, options.SelectedIndex, reviewing, starter, history) : null;
+            if (!connections(paused))
+                status.Text = "Another draft is waiting in Connections. Finish or copy your work first.";
         };
         stop.Click += (_, _) => Cancel();
         insert.Click += async (_, _) => await Insert();
@@ -290,7 +299,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         providers = [];
         history = new();
         starter = null;
-        ResetLeave();
+        ClearAttempt();
         provider.ItemsSource = null;
         foreach (Button button in suggestions.Children)
         {
@@ -365,6 +374,27 @@ internal sealed class DraftWindow : LauncherToolWindow
         }
     }
 
+    internal void Restore(PausedWriting saved)
+    {
+        prompt.Text = saved.Prompt;
+        preview.Text = saved.Preview;
+        changes.Text = saved.Changes;
+        options.SelectedIndex = saved.Option;
+        starter = saved.Starter;
+        history = saved.History;
+        reviewing = saved.Reviewing;
+        status.Text = "Draft restored. Copy it to the destination you choose.";
+        Refresh();
+        FocusHostedTool();
+    }
+
+    private void ClearAttempt()
+    {
+        ResetLeave();
+        if (serviceError && pending is null) status.Text = "";
+        serviceError = needsAccount = false;
+    }
+
     private void ResetLeave()
     {
         if (!confirmLeave) return;
@@ -430,6 +460,7 @@ internal sealed class DraftWindow : LauncherToolWindow
             return;
         }
         using var run = new CancellationTokenSource();
+        ClearAttempt();
         pending = run;
         status.Text = action == DraftAction.Ideas ? "Finding starting points…" : "Writing a draft…";
         target.Trace("DraftRequested");
@@ -440,12 +471,17 @@ internal sealed class DraftWindow : LauncherToolWindow
             if (closed || pending != run || !target.Permitted()) return;
             if (result.Preview is not { } response || !response.Matches(request) || result.PassageRedacted)
             {
+                serviceError = true;
+                needsAccount = result.Failure == "chatgpt_sign_in";
                 status.Text = result.Failure switch
                 {
                     "sensitive_passage" => "Remove sensitive details before sharing this text.",
                     "timeout" => "The request timed out. Try again or write manually.",
                     "policy_changed" or "chatgpt_sign_in" => "Check your account and writing permissions.",
-                    "chatgpt_limit" or "rate_limited" or "daily_limit" => "The service limit was reached. Try again later.",
+                    "chatgpt_limit" or "rate_limited" or "daily_limit" or "rate_limit" or "usage_limit"
+                        when result.RetryAfter is { } wait && wait > TimeSpan.Zero =>
+                        $"The service limit was reached. Try again in {Math.Ceiling(wait.TotalSeconds):N0} seconds.",
+                    "chatgpt_limit" or "rate_limited" or "daily_limit" or "rate_limit" or "usage_limit" => "The service limit was reached. Try again later.",
                     _ => "Couldn’t get a draft. Try again or write manually."
                 };
                 return;
@@ -464,7 +500,11 @@ internal sealed class DraftWindow : LauncherToolWindow
         catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or
             InvalidOperationException or HttpRequestException or OperationCanceledException or System.Runtime.InteropServices.COMException)
         {
-            if (!closed && pending == run) status.Text = "Writing service unavailable. Your text is still here.";
+            if (!closed && pending == run)
+            {
+                serviceError = true;
+                status.Text = "Writing service unavailable. Your text is still here.";
+            }
         }
         finally
         {
@@ -601,7 +641,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         manual.Visibility = Display(!reviewing && idle);
         manual.Content = preview.Text.Length > 0 ? "Return to draft" : "Write myself";
         ideas.Visibility = Display(empty && connected && idle && !reviewing);
-        connect.Visibility = Display(!connected && !reviewing);
+        connect.Visibility = Display(idle && (needsAccount || !connected && !reviewing));
         stop.Visibility = Display(pending is not null);
         close.IsEnabled = !applying;
         shorter.Visibility = another.Visibility = Display(connected);
