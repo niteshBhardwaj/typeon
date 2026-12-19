@@ -205,6 +205,8 @@ powershell.exe -NoProfile -File apps/windows/qa/Test-WriteWithTypeOn.ps1 -Simula
 
 The isolated fixture injects a deterministic provider into a separate build. It exercises editable starter placeholders, service errors, late responses, cancellation, edited versions, Ctrl+Enter and revisions offline. Add `-Desk` to check that closing during generation and reopening discards the old response and suggestions. Keep the fixture out of releases.
 
+The Writing fixture also uses F8 and F9 to simulate the start and end of text composition in the prompt. The probe verifies that Ctrl+Enter and Escape do not submit or close the writer while composition is active, then exercises normal shortcuts. These keys exist only in the isolated test build. Verify candidate selection and cancellation separately with a real input method.
+
 For Notepad, use `Test-WindowsEditorReview.ps1 -Editor Notepad -CheckBlankWriting -WritingCycles 100` with a fresh `-OutputDirectory` and the tested executable’s `-AppPath`. The default is one cycle. The test verifies the active scratch tab, exact text and the app’s completed readback before Undo. Leave the editor focused. For T3 Code, use the authorized empty composer procedure with `-CheckBlankWriting`. That check uses the clipboard and leaves its sample unsent.
 
 Use `Test-InlineReview.ps1 -ClarityCycles 18` with a separate output directory to switch between two visible spelling and clarity marks, accept a specific alternative and undo it. Compare `Measure-Idle.ps1` with and without `-NoWritingDot` on the same build and sample duration. Only compare uninterrupted runs. The desk’s `open-ms.txt` includes UI Automation polling and measures time to observed prompt focus. First-frame rendering needs separate instrumentation.

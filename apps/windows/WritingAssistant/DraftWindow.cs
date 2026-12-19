@@ -28,9 +28,11 @@ internal sealed class DraftWindow : LauncherToolWindow
     private IDisposable? watch;
     private DraftVersions history = new();
     private bool waitingForFrame;
+    private TextBox? composing;
     private readonly Action<DraftWindow> ended;
     private readonly Grid followUp = new() { ColumnSpacing = 8 };
-    private readonly StackPanel body = new() { Spacing = 12, Padding = new Thickness(18, 12, 18, 16) };
+    private readonly StackPanel body = new() { Spacing = 12, Padding = new Thickness(18, 12, 18, 8) };
+    private readonly ScrollViewer contentScroll;
     private readonly StackPanel input = new() { Spacing = 10 };
     private readonly StackPanel suggestions = new() { Spacing = 4 };
     private readonly StackPanel output = new() { Spacing = 10 };
@@ -153,10 +155,26 @@ internal sealed class DraftWindow : LauncherToolWindow
                 FrameworkElementAutomationPeer.CreatePeerForElement(status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         });
         body.Children.Add(status);
-        body.Children.Add(WorkspaceLayout.Actions(submit, manual, ideas, connect, insert, copy, stop));
-        Content = WorkspaceLayout.Scroll(body);
+        // Keep the primary actions reachable when large system text pushes
+        // the draft and status beyond the visible height of the writer.
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        contentScroll = WorkspaceLayout.Scroll(body);
+        layout.Children.Add(contentScroll);
+        var actions = WorkspaceLayout.Actions(submit, manual, ideas, connect, insert, copy, stop);
+        actions.Margin = new Thickness(18, 4, 18, 16);
+        Grid.SetRow(actions, 1);
+        layout.Children.Add(actions);
+        Content = layout;
         body.Loaded += (_, _) => { WorkspaceLayout.Reveal(body); FocusHostedTool(); };
-        body.PreviewKeyDown += OnKey;
+        foreach (var editor in new[] { prompt, preview, changes })
+        {
+            editor.TextCompositionStarted += (_, _) => composing = editor;
+            editor.TextCompositionEnded += (_, _) => EndComposition(editor);
+            editor.LostFocus += (_, _) => EndComposition(editor);
+        }
+        layout.PreviewKeyDown += OnKey;
         context.SelectionChanged += (_, _) => { starter = null; LoadStarters(); Refresh(); };
         provider.SelectionChanged += (_, _) => { LoadStarters(); Refresh(); };
         prompt.TextChanged += (_, _) =>
@@ -228,7 +246,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         }
         LoadStarters();
         Refresh();
-        if (Content is ScrollViewer view) view.ChangeView(null, 0, null, true);
+        contentScroll.ChangeView(null, 0, null, true);
     }
 
     internal void EndSession()
@@ -263,6 +281,7 @@ internal sealed class DraftWindow : LauncherToolWindow
     {
         if (target is not { } destination) return;
         target = null;
+        composing = null;
         StopTracingFrame();
         CancelRequest();
         destination.Insertion?.Revoke();
@@ -303,7 +322,7 @@ internal sealed class DraftWindow : LauncherToolWindow
 
     internal void SetTheme(bool dark)
     {
-        if (Content is ScrollViewer view)
+        if (Content is Grid view)
         {
             view.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
             view.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(InlineCardPalette.ToXamlColor(InlineCardPalette.For(dark).Surface));
@@ -317,9 +336,15 @@ internal sealed class DraftWindow : LauncherToolWindow
             () => ReferenceEquals(destination, target) && !applying);
     }
 
+    private void EndComposition(TextBox editor)
+    {
+        if (composing == editor) composing = null;
+    }
+
     private async void OnKey(object sender, KeyRoutedEventArgs args)
     {
-        if (applying || closed) return;
+        // Leave candidate confirmation and cancellation to the input method.
+        if (applying || closed || composing is not null) return;
         if (context.IsDropDownOpen || options.IsDropDownOpen || provider.IsDropDownOpen) return;
         if (args.Key == Windows.System.VirtualKey.Escape)
         {
@@ -593,6 +618,7 @@ internal sealed class DraftWindow : LauncherToolWindow
             "Copy your draft and paste it where you want to write." :
             valid && !fits ? $"Use {(target.Insertion?.Multiline == false ? "one line, " : "")}up to {target.Insertion?.Limit} characters without tabs." :
             paste ? "Paste replaces the clipboard. Your message stays unsent." : "One edit. Undo with Ctrl+Z in the editor.";
+        disclosure.Visibility = Display(connected || !reviewing);
         disclosure.Text = Service is { } current
             ? reviewing ? $"Revising shares your draft and change request with {current.Name}." :
                 empty ? $"AI suggestions share only the writing category and language with {current.Name}." :

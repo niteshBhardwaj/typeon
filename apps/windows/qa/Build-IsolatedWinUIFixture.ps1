@@ -40,6 +40,23 @@ if ($Scenario -eq 'Writing') {
         }
 '@
     [IO.File]::WriteAllText("$folder/$replace", $source.Replace($marker, $marker + [Environment]::NewLine + $fixture))
+    # Only the isolated writer can simulate a pending composition. Exercise
+    # real routed shortcuts without requiring a particular system keyboard.
+    $draft = [IO.File]::ReadAllText("$code/DraftWindow.cs")
+    $hook = 'layout.PreviewKeyDown += OnKey;'
+    if (!$draft.Contains($hook)) { throw 'Missing writer key handling.' }
+    $composition = @'
+        layout.PreviewKeyDown += (_, key) =>
+        {
+            if (key.Key == Windows.System.VirtualKey.F8) composing = prompt;
+            else if (key.Key == Windows.System.VirtualKey.F9) EndComposition(prompt);
+            else return;
+            AutomationProperties.SetItemStatus(prompt, composing is null ? "Ended" : "Composing");
+            key.Handled = true;
+        };
+'@
+    [IO.File]::WriteAllText("$folder/DraftWindow.cs", $draft.Replace($hook, $composition + [Environment]::NewLine + $hook))
+    $replace += ';DraftWindow.cs'
 } elseif ($Scenario -eq 'SlowTheme') {
     $replace = 'MainWindow.Appearance.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")

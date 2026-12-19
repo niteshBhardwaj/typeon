@@ -300,6 +300,7 @@ public sealed class FocusMonitor : IDisposable
     {
         HostWindow? window = null;
         bool isNotepad = false;
+        bool findingComposer = false;
         try
         {
             if (!currentPolicy.Enabled || canAccess?.Invoke(null) == false)
@@ -349,18 +350,21 @@ public sealed class FocusMonitor : IDisposable
                 return;
             }
 
+            findingComposer = ComposerEdit.IsHost(name);
             IFocusField? field = source.FocusedField;
             if (field is null || field.ProcessId != host.ProcessId)
             {
-                Reject(FocusState.Unavailable);
+                Reject(FocusState.Unavailable, diagnoseFields ? field is null ? "MissingFocusedField" : "FocusProcessChanged" : null);
                 return;
             }
             bool? protectedField = field.IsProtected;
             if (protectedField is not false)
             {
-                Reject(protectedField is true ? FocusState.Protected : FocusState.Unavailable);
+                Reject(protectedField is true ? FocusState.Protected : FocusState.Unavailable,
+                    diagnoseFields && protectedField is null ? "MissingProtectionStatus" : null);
                 return;
             }
+            findingComposer = false;
             string[]? documentHosts = null;
             if (IsBrowser(name) && domainExclusions?.Invoke() is { Active: true } domains)
             {
@@ -548,7 +552,7 @@ public sealed class FocusMonitor : IDisposable
         }
         catch (Exception error) when (IsProviderFailure(error))
         {
-            Reject(FocusState.Unavailable);
+            Reject(FocusState.Unavailable, diagnoseFields ? $"ProviderFailure:{error.HResult:X8}" : null);
         }
 
         string? FieldDiagnostic(string reason, IFocusField field)
@@ -572,7 +576,12 @@ public sealed class FocusMonitor : IDisposable
             }
             // Accept or Undo can invalidate the range during a read. Once the watcher is dropped,
             // Notepad may leave the same editor focused without another event to restart capture.
-            retryCapture = allowRetry && isNotepad && reason == FocusState.Changed && IsCurrent(currentRevision);
+            // Chromium can publish the foreground window before its focused
+            // element. Retry discovery once, never a read or an edit. The next
+            // pass checks foreground, policy, identity and protection afresh.
+            retryCapture = allowRetry && IsCurrent(currentRevision) &&
+                ((isNotepad && reason == FocusState.Changed) ||
+                 (findingComposer && reason == FocusState.Unavailable && window == source.Foreground));
             captured = null;
             UseCurrentRevision(currentRevision, ClearUnderlines);
             tracked = null;

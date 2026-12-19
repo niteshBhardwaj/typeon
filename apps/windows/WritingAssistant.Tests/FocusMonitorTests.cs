@@ -14,6 +14,38 @@ public sealed class FocusMonitorTests
     private const int OwnProcess = 100;
 
     [TestMethod]
+    public async Task ComposerDiscoveryRetriesOnceAndRechecksProtection()
+    {
+        foreach (var outcome in new[] { "ready", "protected", "missing", "other-app" })
+        {
+            var field = new Field(200, "draft", "We was ready.") { IsProtected = outcome == "protected" };
+            int attempts = 0;
+            var source = new Source(field, outcome == "other-app" ? "drafts" : "T3 Code (Beta)", 201)
+            {
+                FieldAvailable = () => Interlocked.Increment(ref attempts) > 1 && outcome != "missing"
+            };
+            var events = Channel.CreateUnbounded<FocusObservation>();
+            using var monitor = Open(source, events, (_, _) => { });
+            monitor.Configure(true, []);
+            await Expect(events, FocusState.Unavailable);
+            if (outcome != "other-app")
+                await Expect(events, outcome switch
+                {
+                    "ready" => FocusState.Captured,
+                    "protected" => FocusState.Protected,
+                    _ => FocusState.Unavailable
+                });
+            if (outcome != "ready")
+            {
+                await Task.Delay(350, TestContext.CancellationToken);
+                Assert.AreEqual(outcome == "other-app" ? 1 : 2, Volatile.Read(ref attempts));
+                Assert.AreEqual(0, field.PrepareCalls);
+            }
+            Assert.AreEqual(outcome == "ready" ? 1 : 0, field.ReadCalls);
+        }
+    }
+
+    [TestMethod]
     public async Task InitialFocusRetriesMissingIdentityOnceWithoutReadingAnUnverifiedField()
     {
         foreach (bool recovers in new[] { true, false })
@@ -1288,11 +1320,13 @@ public sealed class FocusMonitorTests
             }
         }
 
-        public IFocusField FocusedField
+        public Func<bool>? FieldAvailable { get; init; }
+        public IFocusField? FocusedField
         {
             get
             {
                 FieldLookups++;
+                if (FieldAvailable?.Invoke() == false) return null;
                 return Volatile.Read(ref target).Field;
             }
         }

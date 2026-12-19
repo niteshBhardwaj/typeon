@@ -342,6 +342,19 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
     Invoke-WritingControl 'WritingBackToStarters'
     Wait-InlineResult 'returned to unedited starters' { (Get-Value $prompt) -eq '' } | Out-Null
     if ($SimulatedProvider) {
+        Set-Value $prompt 'Unfinished composition'
+        Send-WritingKey $prompt '{F8}'
+        Wait-InlineResult 'simulated composition active' { $prompt.Current.ItemStatus -eq 'Composing' } | Out-Null
+        Send-WritingKey $prompt '^{ENTER}'
+        Send-WritingKey $prompt '{ESC}'
+        Send-WritingKey $prompt '{F9}'
+        Wait-InlineResult 'simulated composition ended' { $prompt.Current.ItemStatus -eq 'Ended' } | Out-Null
+        if (!(Find-WritingControl 'WritingPrompt') -or (Find-WritingControl 'WritingPreview') -or
+            (Select-String -LiteralPath $trace -SimpleMatch 'DraftRequested' -Quiet)) {
+            throw 'A writer shortcut intercepted composition.'
+        }
+        Set-Value $prompt ''
+        Write-Output 'PASS Ctrl+Enter and Escape left the writer open without submitting during simulated composition'
         Invoke-WritingControl 'WritingIdeas'
         Wait-InlineResult 'AI starter' { (Get-WritingControl 'WritingStarter0').Current.Name -eq 'Create a brief' } | Out-Null
         Invoke-WritingControl 'WritingStarter0'
