@@ -11,7 +11,7 @@ public static class FloatingPlacement
     public static Point WritingStart(Rectangle field, bool rtl) =>
         new(rtl ? field.Right - 1 : field.Left, field.Top);
 
-    public static Rectangle WritingMarker(Rectangle work, Rectangle field, int dpi, bool rtl)
+    public static Rectangle WritingMarker(Rectangle work, Rectangle field, int dpi, bool rtl, bool blankWebEditor = false)
     {
         if (field.Width <= 0 || field.Height <= 0 || dpi <= 0 ||
             !work.Contains(WritingStart(field, rtl))) return Rectangle.Empty;
@@ -19,12 +19,22 @@ public static class FloatingPlacement
         double scale = dpi / 96d;
         int size = (int)Math.Round(32 * scale);
         int gap = (int)Math.Ceiling(3 * scale);
+        // A web editor's gutter may belong to another compose pane or the
+        // inbox. Leave the first 16 DIPs free for clicking the empty caret.
+        if (blankWebEditor)
+        {
+            int inset = (int)Math.Ceiling(16 * scale);
+            var inside = new Rectangle(rtl ? field.Right - inset - size : field.Left + inset,
+                field.Top + gap, size, size);
+            if (field.Width >= size + 2 * inset && field.Contains(inside) && work.Contains(inside))
+                return inside;
+        }
         var gutter = new Rectangle(rtl ? field.Right + gap : field.Left - size - gap,
             field.Top + (int)(3 * scale), size, size);
         if (work.Contains(gutter)) return gutter;
 
         // A narrow gutter or a low first line can leave too little room.
-        // Never shift the marker into the editor or onto another display.
+        // Keep the fallback outside the editor on the starting display.
         var above = new Rectangle(rtl ? field.Right - size : field.Left,
             field.Top - size - gap, size, size);
         return work.Contains(above) ? above : Rectangle.Empty;

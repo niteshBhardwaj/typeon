@@ -8,6 +8,24 @@ namespace WritingAssistant.Tests;
 public sealed class BadgeTests
 {
     [TestMethod]
+    public void BlankWebMarkerStaysInTheComposePaneAndClearsTheCaret()
+    {
+        var work = new Rectangle(-1920, -120, 1920, 1040);
+        foreach (int dpi in new[] { 96, 120, 144, 192, 288 })
+        foreach (bool rtl in new[] { false, true })
+        {
+            var field = new Rectangle(rtl ? -500 : -1920, -120, 500, 300);
+            var marker = FloatingPlacement.WritingMarker(work, field, dpi, rtl, true);
+            Assert.IsTrue(field.Contains(marker));
+            Assert.AreEqual(dpi / 3, marker.Width);
+            Assert.AreEqual(dpi / 6, rtl ? field.Right - marker.Right : marker.Left - field.Left);
+            field = new Rectangle(-1000, 200, 500, 24);
+            Assert.AreEqual(FloatingPlacement.WritingMarker(work, field, dpi, rtl),
+                FloatingPlacement.WritingMarker(work, field, dpi, rtl, true));
+        }
+    }
+
+    [TestMethod]
     public void WritingMarkerUsesTheStartingMonitorEvenWhenMostOfTheFieldIsElsewhere()
     {
         var left = new Rectangle(-1920, -120, 1920, 1040);

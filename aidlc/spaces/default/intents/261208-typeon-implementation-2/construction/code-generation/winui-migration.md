@@ -845,3 +845,11 @@ Chrome desktop support now recognizes verified multiline web textboxes, text are
 **Verified.** Offline Release build through Build-TypeOn.cmd with zero warnings and errors, Run-TypeOn.cmd --check, 409 passing .NET tests, normal Release restart. Under evidence/build/feature-film, dotdesk6 and dotdesk6Dark checked prompt hit testing across its width, insertion and Undo. dotMouse6 and dotTouch6 covered external synthetic editor activation, insertion and Undo. webdotFinal showed three Chrome sample editor dots and two protected fields. In the existing Chrome Gmail tab, gmailLiveB classified a fresh empty message as nonempty. gmailLiveC logged WritingDotShown twice after the fix. No email text was entered or sent.
 
 **Still to verify.** Visual placement, pointer activation, paste and Undo in actual Gmail, and repeated physical clicks after dismissal in T3 Code on the final build. Chrome sites with custom editors that do not expose a verifiable writable multiline field remain unsupported. Previously listed unrelated verification gaps remain open.
+
+## December 19, 2026 - Gmail visibility follow-up
+
+The user could not see the marker. WritingDotShown recorded a show request only. At follow-up the prior process was absent with no matching Windows crash event found. The reason for its exit and the cause of the missed marker are unconfirmed. Restarted the normal app and focused the second blank Gmail body without entering or sending text.
+
+Moved the marker inside sufficiently large, verified blank Chrome editors with space for the caret. Small fields retain the outside fallback. Increased the external resting dot from 10 to 16 DIPs and its clipped hit region from 12 to 18 DIPs. Added a delayed center hit test with a single nonactivating z-order retry and separate WritingDotHittable / WritingDotObscured trace events. The native QA pointer check now requires a positive hit test and probes the expanded ring at 12 DIPs.
+
+The separate Release build succeeded with zero warnings or errors. All 410 .NET tests passed, including web marker geometry in both writing directions at 100, 125, 150, 200 and 300 percent scale. Evidence under evidence/build/feature-film/gmailInset*. Live Gmail visibility and activation remain unverified.

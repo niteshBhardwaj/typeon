@@ -129,7 +129,8 @@ public sealed partial class MainWindow
             writingDot?.Hide();
             return;
         }
-        var bounds = WritingDot.Placement(target.Bounds, snapshot.Field.Window.Handle, destination.RightToLeft);
+        var bounds = WritingDot.Placement(target.Bounds, snapshot.Field.Window.Handle,
+            destination.RightToLeft, snapshot.IsChromeComposer);
         if (bounds.IsEmpty) { writingDot?.Hide(); return; }
         if (writingDot is null)
         {

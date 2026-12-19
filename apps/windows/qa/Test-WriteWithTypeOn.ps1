@@ -278,6 +278,9 @@ try {
             Invoke-WritingControl 'ExternalWritingDot'
         } else {
             $dot = Get-WritingControl 'ExternalWritingDot'
+            Wait-InlineResult 'writing dot center accepts pointer input' {
+                Select-String -LiteralPath $trace -SimpleMatch 'WritingDotHittable' -Quiet
+            } | Out-Null
             $rect = $dot.Current.BoundingRectangle
             $bounds = $field.Current.BoundingRectangle
             $p = New-Object InlineProbe+Point
@@ -300,9 +303,9 @@ try {
                 [InlineProbe]::Hover($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y)
                 Start-Sleep -Milliseconds 300
                 $outer = New-Object InlineProbe+Point
-                # UIA can return the clipped 12-pixel region. Probe between the
+                # UIA can return the clipped 18-DIP region. Probe between the
                 # resting and expanded radii using the actual window DPI.
-                $outer.X = $p.X + [Math]::Round(10 * $scale)
+                $outer.X = $p.X + [Math]::Round(12 * $scale)
                 $outer.Y = $p.Y
                 if ([InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($outer),2) -ne $dotHandle) {
                     throw 'The writing dot did not expand to the pencil.'

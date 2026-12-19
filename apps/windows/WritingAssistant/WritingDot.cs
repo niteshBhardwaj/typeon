@@ -65,6 +65,14 @@ internal sealed class WritingDot : Forms.Form
         {
             if (!Visible || IsDisposed) return;
             if (initialChecks > 0) initialChecks--;
+            if (initialChecks == 4)
+            {
+                // Showing a tool window doesn't guarantee it won the hit test.
+                var center = new Point(Left + Width / 2, Top + Height / 2);
+                if (!OwnsPoint(center))
+                    SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+                trace?.Policy(OwnsPoint(center) ? "WritingDotHittable" : "WritingDotObscured");
+            }
             bool over = PointerOverMarker();
             if (over)
             {
@@ -112,7 +120,8 @@ internal sealed class WritingDot : Forms.Form
         button.Content = disk;
         var visual = ElementCompositionPreview.GetElementVisual(disk);
         visual.CenterPoint = new Vector3(15, 15, 0);
-        var resting = new Vector3(1f / 3, 1f / 3, 1);
+        float restScale = expand is null ? 1f / 3 : 16f / 30;
+        var resting = new Vector3(restScale, restScale, 1);
         visual.Scale = resting;
         void Theme()
         {
@@ -153,10 +162,11 @@ internal sealed class WritingDot : Forms.Form
 
     internal void SetTheme(bool dark) => surface.SetTheme(dark);
 
-    internal static Rectangle Placement(Rectangle bounds, nint hwnd, bool rtl)
+    internal static Rectangle Placement(Rectangle bounds, nint hwnd, bool rtl, bool blankWebEditor)
     {
         var display = Forms.Screen.FromPoint(FloatingPlacement.WritingStart(bounds, rtl));
-        return FloatingPlacement.WritingMarker(display.WorkingArea, bounds, FloatingSurface.DisplayDpi(display, hwnd), rtl);
+        return FloatingPlacement.WritingMarker(display.WorkingArea, bounds,
+            FloatingSurface.DisplayDpi(display, hwnd), rtl, blankWebEditor);
     }
 
     internal void ShowAt(Rectangle position, bool dark, Action onClick)
@@ -181,7 +191,11 @@ internal sealed class WritingDot : Forms.Form
     {
         if (IsDisposed || !IsHandleCreated) return false;
         var point = Forms.Cursor.Position;
-        if (Region?.IsVisible(PointToClient(point)) != true) return false;
+        return Region?.IsVisible(PointToClient(point)) == true && OwnsPoint(point);
+    }
+
+    private bool OwnsPoint(Point point)
+    {
         var hit = WindowFromPoint(point);
         return hit == Handle || IsChild(Handle, hit);
     }
@@ -189,7 +203,7 @@ internal sealed class WritingDot : Forms.Form
     private void ClipCircle()
     {
         if (size <= 0 || IsDisposed) return;
-        int diameter = (int)Math.Round(size * (expanded ? 30 : 12) / 32d);
+        int diameter = (int)Math.Round(size * (expanded ? 30 : 18) / 32d);
         int inset = (size - diameter) / 2;
         using var path = new GraphicsPath();
         path.AddEllipse(inset, inset, diameter, diameter);
