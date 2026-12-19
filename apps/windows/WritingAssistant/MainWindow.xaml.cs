@@ -295,8 +295,10 @@ public sealed partial class MainWindow : Window
         UpdateShortcutHints();
     }
 
+    private readonly object sessionGate = new();
     private int sessionBlocks;
-    private bool SessionSuspended => Volatile.Read(ref sessionBlocks) != 0;
+    private volatile object? activeSession = new();
+    private bool SessionSuspended => activeSession is null;
 
     private void OnSessionChange(DispatcherQueue queue, SessionReason reason)
     {
@@ -314,33 +316,60 @@ public sealed partial class MainWindow : Window
         if (block == 0) return;
         bool suspend = reason is SessionReason.SessionLock or SessionReason.SessionLogoff or
             SessionReason.ConsoleDisconnect or SessionReason.RemoteDisconnect;
-        if (suspend)
+        lock (sessionGate)
         {
-            if (Interlocked.Or(ref sessionBlocks, block) != 0) return;
-            Interlocked.Increment(ref insertionPolicy);
-            Interlocked.Increment(ref rewriteCapture);
-        }
-        else if (Interlocked.And(ref sessionBlocks, ~block) != block) return;
-        queue.TryEnqueue(DispatcherQueuePriority.High, () =>
-        {
-            if (quitting || preferenceLifetime.IsCancellationRequested) return;
+            int previous = sessionBlocks;
+            sessionBlocks = suspend ? previous | block : previous & ~block;
+            if ((previous == 0) == (sessionBlocks == 0)) return;
             if (suspend)
             {
-                dismissedDot = null;
-                currentParagraph = null;
-                previousSnippetParagraph = null;
-                candidate = null;
-                // A hosted writer returns to the launcher. Its old editor
-                // must not remain a shortcut to the pre-lock selection.
-                launcherDraftSource = null;
-                LauncherDraftButton.Visibility = Visibility.Collapsed;
-                draftWindow?.EndSession();
-                InvalidateInference();
+                activeSession = null;
+                Interlocked.Increment(ref insertionPolicy);
+                Interlocked.Increment(ref rewriteCapture);
             }
-            else UpdateInferenceControls();
-            ConfigureFocus();
-            trace?.Policy(suspend ? "SessionSuspended" : "SessionResumed");
-        });
+            // Only the queued cleanup may reopen access if unlock raced it.
+            if (suspend && !cleanupPending)
+            {
+                cleanupPending = true;
+                queue.TryEnqueue(DispatcherQueuePriority.High, ClearSession);
+            }
+            else if (!suspend && !cleanupPending)
+                queue.TryEnqueue(DispatcherQueuePriority.High, ResumeSession);
+        }
+    }
+
+    private bool cleanupPending;
+
+    private void ClearSession()
+    {
+        if (quitting || preferenceLifetime.IsCancellationRequested) return;
+        dismissedDot = null;
+        currentParagraph = null;
+        previousSnippetParagraph = null;
+        candidate = null;
+        // A hosted writer returns to the launcher. Its old editor
+        // must not remain a shortcut to the pre-lock selection.
+        launcherDraftSource = null;
+        LauncherDraftButton.Visibility = Visibility.Collapsed;
+        draftWindow?.EndSession();
+        InvalidateInference();
+        ConfigureFocus();
+        trace?.Policy("SessionSuspended");
+        lock (sessionGate) cleanupPending = false;
+        ResumeSession();
+    }
+
+    private void ResumeSession()
+    {
+        if (quitting || preferenceLifetime.IsCancellationRequested) return;
+        lock (sessionGate)
+        {
+            if (cleanupPending || sessionBlocks != 0 || !SessionSuspended) return;
+            activeSession = new();
+        }
+        UpdateInferenceControls();
+        ConfigureFocus();
+        trace?.Policy("SessionResumed");
     }
 
     private bool CanCheck => CheckingToggle.IsOn && !pause.IsActive && ManagedCheckingAllowed;

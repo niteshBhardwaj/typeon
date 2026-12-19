@@ -182,7 +182,9 @@ public sealed partial class MainWindow
     {
         var access = Volatile.Read(ref workAccess);
         var redact = access.Redact;
-        return new(redact, contentRevoked.Token, () => ReferenceEquals(Volatile.Read(ref workAccess), access) &&
+        var session = activeSession;
+        return new(redact, contentRevoked.Token, () => session is not null && ReferenceEquals(activeSession, session) &&
+            ReferenceEquals(Volatile.Read(ref workAccess), access) &&
             access.Allows(ManagedFeature.Ai) && access.Redact == redact);
     }
 

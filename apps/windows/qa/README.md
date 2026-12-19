@@ -197,6 +197,7 @@ Run each check separately with other TypeOn instances closed. Use a new output d
 | `-SimulatedProvider -DuringGeneration SwitchField` | Move focus to a second native editor while the provider is waiting. Require cancellation, unchanged fields and retained manual Copy after a late reply. |
 | `-SimulatedProvider -DuringGeneration EditAndClear` | Populate and clear the original editor during generation. An empty field must not regain insertion permission for the old draft. |
 | `-SimulatedProvider -DuringGeneration SessionLock` | Simulate lock, remote disconnect, reconnect and unlock in the isolated writer. Require cancellation, an empty new session, successful fresh insertion and one Undo. Also supports `-Desk` and `-Launcher`. |
+| `-SimulatedProvider -DuringGeneration RapidUnlock` | Deliver lock and unlock before queued cleanup runs. Check that old and interrupted inference permissions stay invalid after recovery, then insert and undo a fresh draft. Also supports `-Desk` and `-Launcher`. |
 | `-CopyOnly` or `-HideApp` | App-specific insertion restriction or dot suppression |
 | `-NoDot -Shortcut` | Keyboard-only access while the dot is disabled |
 

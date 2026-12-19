@@ -30,6 +30,22 @@ if ($Scenario -eq 'Writing') {
                 if (request.Instruction.EndsWith("stale_result"))
                     return new(new(1, request.ContextId, Guid.NewGuid(), request.Revision, ["Discard this."]), null);
                 if (request.Instruction.EndsWith("delay")) await Task.Delay(1500);
+                if (request.Instruction.EndsWith("rapid interruption", StringComparison.Ordinal))
+                {
+                    var before = GetInferencePolicy();
+                    var dispatcher = DispatcherQueue;
+                    if (!dispatcher.HasThreadAccess || !before.IsCurrent()) throw new InvalidOperationException();
+                    // Deliver both transitions before WinUI can run queued cleanup.
+                    OnSessionChange(dispatcher, Microsoft.Win32.SessionSwitchReason.SessionLock);
+                    OnSessionChange(dispatcher, Microsoft.Win32.SessionSwitchReason.SessionUnlock);
+                    var during = GetInferencePolicy();
+                    if (SessionSuspended && !before.IsCurrent() && !during.IsCurrent())
+                        trace?.Policy("FixtureRapidResumeBlocked");
+                    await Task.Delay(250);
+                    if (token.IsCancellationRequested && draftWindow is null && !before.IsCurrent() &&
+                        !during.IsCurrent() && GetInferencePolicy().IsCurrent())
+                        trace?.Policy("FixtureLateSessionReply");
+                }
                 if (request.Instruction.EndsWith("session interruption", StringComparison.Ordinal))
                 {
                     var dispatcher = DispatcherQueue;

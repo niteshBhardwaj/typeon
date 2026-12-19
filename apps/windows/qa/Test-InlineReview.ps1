@@ -446,12 +446,21 @@ try {
     $primary = 'The lab is in Paris and is also called HQ.'
     $alternative = 'The lab is in Paris and is also referred to as HQ.'
     $value.SetValue($sentence + $suffix)
-    $paint = Wait-InlineResult 'sentence clarity underline' {
+    # Undo can trigger another capture of the same sentence after the first
+    # paint. Wait for that revision to settle before acquiring UIA buttons.
+    $settle = @{ revision = $null; timer = [Diagnostics.Stopwatch]::StartNew() }
+    $paint = Wait-InlineResult 'stable sentence clarity underline' {
         $lines = Get-Content -LiteralPath $trace
         $analysis = $lines -match "	AnalysisPublished	.*	0,$($sentence.Length)	" | Select-Object -Last 1
         if ($analysis) {
             $revision = ($analysis -split "	")[1]
-            $lines -match "	$revision	UnderlinePainted	$($fixture.Id)	" | Select-Object -Last 1
+            if ($revision -ne $settle.revision) {
+                $settle.revision = $revision
+                $settle.timer.Restart()
+            }
+            if ($settle.timer.ElapsedMilliseconds -ge 550) {
+                $lines -match "	$revision	UnderlinePainted	$($fixture.Id)	" | Select-Object -Last 1
+            }
         }
     }
     $x,$y,$w,$h = [int[]]((($paint -split "	")[6] -split ';')[0] -split ',')

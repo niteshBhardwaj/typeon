@@ -6,15 +6,15 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
     [switch]$HoverOnly,
-    [ValidateSet('SwitchField','EditAndClear','SessionLock')][string]$DuringGeneration,
+    [ValidateSet('SwitchField','EditAndClear','SessionLock','RapidUnlock')][string]$DuringGeneration,
     [ValidateSet('Touch','Pen')][string]$Tap,
     [switch]$Rtl, [switch]$AtEdge,
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
-if ($DuringGeneration -and (!$SimulatedProvider -or ($Desk -and $DuringGeneration -ne 'SessionLock') -or
+if ($DuringGeneration -and (!$SimulatedProvider -or ($Desk -and $DuringGeneration -notin 'SessionLock','RapidUnlock') -or
     $Standalone -or $CopyOnly -or $Stale -or $HoverOnly -or $DotCycles -or $DeskCycles -or $NoDot -or $HideApp)) {
-    throw 'Use -DuringGeneration with -SimulatedProvider and an editable native field. SessionLock also supports -Desk.'
+    throw 'Use -DuringGeneration with -SimulatedProvider and an editable native field. SessionLock and RapidUnlock also support -Desk.'
 }
 if (($Rtl -or $AtEdge -or $Tap) -and ($Desk -or $Launcher -or $Standalone -or $Shortcut -or $InvokeDot -or $DotCycles -or $NoDot -or $HideApp)) {
     throw 'Use -Rtl, -AtEdge and -Tap only with the native writing marker.'
@@ -364,20 +364,26 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
     }
     Invoke-WritingControl 'WritingBackToStarters'
     Wait-InlineResult 'returned to unedited starters' { (Get-Value $prompt) -eq '' } | Out-Null
-    if ($DuringGeneration -eq 'SessionLock') {
+    if ($DuringGeneration -in 'SessionLock','RapidUnlock') {
         Set-Value $prompt 'Previous session'
         Invoke-WritingControl 'WritingManual'
         Set-Value (Get-WritingControl 'WritingPreview') 'Old preview'
         Invoke-WritingControl 'WritingEdit'
         $prompt = Get-WritingControl 'WritingPrompt'
-        Set-Value $prompt 'session interruption'
+        if ($DuringGeneration -eq 'RapidUnlock') {
+            Set-Value $prompt 'rapid interruption'
+            $expected = 'FixtureRapidResumeBlocked,SessionSuspended,SessionResumed,FixtureLateSessionReply'
+        } else {
+            Set-Value $prompt 'session interruption'
+            $expected = 'SessionSuspended,FixtureLockedAfterReconnect,SessionResumed,FixtureLateSessionReply'
+        }
         Invoke-WritingControl 'WritingGenerate'
         Wait-InlineResult 'fixture reply after unlock' {
             Select-String -LiteralPath $trace -SimpleMatch 'FixtureLateSessionReply' -Quiet
         } | Out-Null
         $events = @(Get-Content -LiteralPath $trace | ForEach-Object { $_.Split([char]9)[2] } |
-            Where-Object { $_ -in 'SessionSuspended','FixtureLockedAfterReconnect','SessionResumed','FixtureLateSessionReply' })
-        if (($events -join ',') -ne 'SessionSuspended,FixtureLockedAfterReconnect,SessionResumed,FixtureLateSessionReply' -or
+            Where-Object { $_ -in 'SessionSuspended','FixtureRapidResumeBlocked','FixtureLockedAfterReconnect','SessionResumed','FixtureLateSessionReply' })
+        if (($events -join ',') -ne $expected -or
             (Find-WritingControl 'WritingPrompt') -or (Find-WritingControl 'WritingPreview') -or (Get-Value $field) -ne '') {
             throw 'Session interruption failed to cancel the request, clear the writer or preserve the editor.'
         }
@@ -415,7 +421,7 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
         if ($Desk) { Invoke-WritingControl 'UndoDraft' }
         else { [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle) }
         Wait-InlineResult 'single Undo of fresh draft' { (Get-Value $field) -eq '' } | Out-Null
-        Write-Output 'PASS simulated lock, reconnect while locked, cancellation, empty writer, fresh insertion and single Undo'
+        Write-Output "PASS simulated $DuringGeneration, cancellation, empty writer, fresh insertion and single Undo"
         return
     }
     if ($DuringGeneration) {
