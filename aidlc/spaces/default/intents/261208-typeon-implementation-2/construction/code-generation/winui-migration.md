@@ -853,3 +853,9 @@ The user could not see the marker. WritingDotShown recorded a show request only.
 Moved the marker inside sufficiently large, verified blank Chrome editors with space for the caret. Small fields retain the outside fallback. Increased the external resting dot from 10 to 16 DIPs and its clipped hit region from 12 to 18 DIPs. Added a delayed center hit test with a single nonactivating z-order retry and separate WritingDotHittable / WritingDotObscured trace events. The native QA pointer check now requires a positive hit test and probes the expanded ring at 12 DIPs.
 
 The separate Release build succeeded with zero warnings or errors. All 410 .NET tests passed, including web marker geometry in both writing directions at 100, 125, 150, 200 and 300 percent scale. Evidence under evidence/build/feature-film/gmailInset*. Live Gmail visibility and activation remain unverified.
+
+### Release retest after the tray app was closed
+
+Build-TypeOn.cmd --offline succeeded with zero warnings or errors. Run-TypeOn.cmd --check passed. All 410 Release tests passed. The synthetic editor logged WritingDotHittable, expansion and a mouse click, then passed editable starter, multiline insertion, focus return and single-step Undo. Evidence is in evidence/build/feature-film/gmailInsetRelease.log, gmailInsetReleaseTests.log and gmailInsetMouse.
+
+In the existing Chrome Gmail tab the second empty message body produced WritingDotShown and WritingDotHittable 81 ms apart in gmailInsetLive. This verifies Windows hit testing at the marker center under a temporary diagnostic profile. It does not confirm visible pixels, hover, click, insertion or Undo in Gmail. No text entered or sent. Stopped only the diagnostic process, relaunched the normal profile through Run-TypeOn.cmd and refocused the blank body. No diagnostic flags on the normal instance.
