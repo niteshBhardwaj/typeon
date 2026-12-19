@@ -204,6 +204,23 @@ try {
         if ($index -eq 0) {
             Invoke-TestButton (Wait-InlineResult 'inline explanation' { Find-OwnedElement $assistant 'Explain this fix' })
             Invoke-TestButton (Wait-InlineResult 'collapse inline explanation' { Find-OwnedElement $assistant 'Hide explanation' })
+            $move = Wait-InlineResult 'move suggestion aside' { Find-OwnedElement $assistant 'Move aside' }
+            $originalPosition = $move.Current.BoundingRectangle
+            Invoke-TestButton $move
+            $back = Wait-InlineResult 'suggestion beside the marked text' {
+                $control = Find-OwnedElement $assistant 'Move back'
+                if ($control -and !$control.Current.IsOffscreen -and
+                    [Math]::Abs($control.Current.BoundingRectangle.Top - $originalPosition.Top) -gt 2) { $control }
+            }
+            if (!$field.Current.HasKeyboardFocus -or $value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) {
+                throw 'Repositioning the card changed focus or text.'
+            }
+            Invoke-TestButton $back
+            Wait-InlineResult 'restore suggestion position' {
+                $control = Find-OwnedElement $assistant 'Move aside'
+                $control -and [Math]::Abs($control.Current.BoundingRectangle.Top - $originalPosition.Top) -le 2
+            } | Out-Null
+            Write-Output 'Passed moving the card aside and back with editor focus and both drafts intact.'
             $button = Wait-InlineResult 'accept after explanation' { Find-OwnedElement $assistant 'Accept replacement' }
             Write-Output 'Passed inline explanation and collapse without moving editor focus.'
         }
@@ -510,9 +527,14 @@ try {
     Invoke-TestButton (Wait-InlineResult 'second identical spelling choice' { Find-OwnedElement $assistant 'Replace with the' })
     $expected = $repeated.Remove($second, 3).Insert($second, 'the')
     Wait-InlineResult 'only the second spelling corrected' { $value.Current.Value -ceq $expected } | Out-Null
+    $edit = [IntPtr]$field.Current.NativeWindowHandle
+    if (!$field.Current.HasKeyboardFocus -or $neighbor.Current.Value -cne $before -or
+        ![InlineProbe]::HasSelection($fixture.Id, $edit, ($second+3), ($second+3))) {
+        throw 'Expected the caret immediately after the corrected occurrence and an unchanged neighbor.'
+    }
     [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
     if ($value.Current.Value -cne $repeated -or $neighbor.Current.Value -cne $before) { throw 'Repeated-word Undo or isolation failed.' }
-    Write-Output 'Passed second identical spelling correction after emoji and one Undo.'
+    Write-Output 'Passed second identical spelling correction after emoji, caret, isolation and one Undo.'
 
     # Grammar fixes at a sentence boundary and after a non-BMP prefix.
     foreach ($sample in @(

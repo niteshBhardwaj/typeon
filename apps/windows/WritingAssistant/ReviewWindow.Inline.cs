@@ -24,6 +24,9 @@ internal sealed partial class ReviewWindow
     private readonly TextBlock inlineWording = new() { FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
         TextWrapping = TextWrapping.Wrap };
     private readonly Button inlineReplacement = ActionButton("InlineReplacement", "");
+    private readonly Button inlineMove = ActionButton("InlineMove", "Move aside");
+    private bool inlineAside;
+    private long inlineMoveTime;
     private readonly Button inlineExplain = ActionButton("InlineExplain", "Explain this fix");
     private readonly TextBlock inlineExplanation = Label("InlineExplanation");
     private readonly TextBlock inlineStatus = Label("InlineStatus");
@@ -60,14 +63,24 @@ internal sealed partial class ReviewWindow
         inlineReplacement.HorizontalContentAlignment = HorizontalAlignment.Left;
         inlineReplacement.Style = WorkspaceLayout.Style("ShellCurrentStyle");
         inlineReplacement.Padding = new Thickness(10, 7, 10, 7);
+        inlineMove.Style = WorkspaceLayout.Style("ToolBackButtonStyle");
+        inlineMove.Click += (_, _) =>
+        {
+            if (!inline || inlineIssue is null || accepting || targetChanged) return;
+            inlineAside = !inlineAside;
+            inlineMove.Content = inlineAside ? "Move back" : "Move aside";
+            inlineMoveTime = Stopwatch.GetTimestamp();
+            LayoutInline();
+            Announce(inlineAside ? "Suggestion moved beside the text." : "Suggestion returned.");
+        };
         inlineExplain.Style = WorkspaceLayout.Style("ToolBackButtonStyle");
         AutomationProperties.SetLiveSetting(inlineStatus, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         var actions = WorkspaceLayout.Actions(inlineDismiss, inlineAccept);
         actions.HorizontalAlignment = HorizontalAlignment.Right;
         foreach (var item in new FrameworkElement[] { inlineCategory, inlineOriginal, inlineReplacement, inlineAlternatives,
-            inlineExplain, inlineExplanation, inlineStatus, actions })
+            WorkspaceLayout.Actions(inlineExplain, inlineMove), inlineExplanation, inlineStatus, actions })
             inlineBody.Children.Add(item);
-        foreach (var button in new[] { inlineReplacement, inlineExplain, inlineDismiss, inlineAccept })
+        foreach (var button in new[] { inlineReplacement, inlineExplain, inlineMove, inlineDismiss, inlineAccept })
             button.AllowFocusOnInteraction = false;
         inlineAccept.Click += (_, _) => ApplyInlineChoice(inlineSelection);
         inlineReplacement.Click += (_, _) => ApplyInlineChoice(inlineSelection);
@@ -163,6 +176,9 @@ internal sealed partial class ReviewWindow
     {
         inlineIssue = issue;
         inlineAnchor = anchor;
+        inlineAside = false;
+        inlineMoveTime = 0;
+        inlineMove.Content = "Move aside";
         var display = Screen.FromRectangle(anchor);
         inlineWorkArea = display.WorkingArea;
         inlineDpi = DisplayDpi(display, snapshot.Field.Window.Handle);
@@ -210,10 +226,22 @@ internal sealed partial class ReviewWindow
     {
         if (!inline || inlineIssue is null) return;
         int width = Math.Min(inlineWorkArea.Width, InlineScale(multilineInline ? 390 : 320));
+        int gap = InlineScale(5);
+        int right = inlineWorkArea.Right - inlineAnchor.Right - gap;
+        int left = inlineAnchor.Left - gap - inlineWorkArea.Left;
+        bool canMove = Math.Max(left, right) >= width;
+        inlineMove.Visibility = Display(canMove);
         double scale = inlineDpi / 96d;
         inlineBody.Measure(new Windows.Foundation.Size(Math.Max(1, width / scale - 8), double.PositiveInfinity));
         int height = Math.Min(InlineScale(450), (int)Math.Ceiling((inlineBody.DesiredSize.Height + 6) * scale));
-        int gap = InlineScale(5);
+        if (inlineAside && canMove)
+        {
+            int side = right >= left ? inlineAnchor.Right + gap : inlineAnchor.Left - gap - width;
+            height = Math.Clamp(height, 1, inlineWorkArea.Height);
+            int top = Math.Clamp(inlineAnchor.Top, inlineWorkArea.Top, inlineWorkArea.Bottom - height);
+            Bounds = new(side, top, width, height);
+            return;
+        }
         int below = Math.Max(0, inlineWorkArea.Bottom - inlineAnchor.Bottom - gap);
         int above = Math.Max(0, inlineAnchor.Top - gap - inlineWorkArea.Top);
         // Prefer the space above the line so a short form's next field
@@ -353,7 +381,10 @@ internal sealed partial class ReviewWindow
             pointerDown = pressed;
             Point cursor = Forms.Cursor.Position;
             // Give the pointer time to cross the gap between the marked text and the card.
-            if (Bounds.Contains(cursor) || Rectangle.Inflate(inlineAnchor, InlineScale(8), InlineScale(8)).Contains(cursor))
+            // Allow travel after a move, without relaxing outside-click or stale-target checks.
+            if (inlineMoveTime != 0 && Stopwatch.GetElapsedTime(inlineMoveTime) < TimeSpan.FromSeconds(2))
+                pointerOutsideSince = 0;
+            else if (Bounds.Contains(cursor) || Rectangle.Inflate(inlineAnchor, InlineScale(8), InlineScale(8)).Contains(cursor))
                 pointerOutsideSince = 0;
             else if (pointerOutsideSince == 0)
                 pointerOutsideSince = Stopwatch.GetTimestamp();
@@ -375,7 +406,7 @@ internal sealed partial class ReviewWindow
 
     private void EnableInlineChoices(bool enabled)
     {
-        inlineAccept.IsEnabled = inlineReplacement.IsEnabled = inlineExplain.IsEnabled = inlineDismiss.IsEnabled = enabled;
+        inlineAccept.IsEnabled = inlineReplacement.IsEnabled = inlineExplain.IsEnabled = inlineMove.IsEnabled = inlineDismiss.IsEnabled = enabled;
         foreach (var (option, _) in inlineOptions)
             option.IsEnabled = enabled;
     }

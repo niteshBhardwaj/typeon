@@ -164,6 +164,8 @@ The HighContrast fixture exercises TypeOn's contrast logic using the current Win
 
 The motion fixture disables the shared TypeOn motion setting for the launcher, workspace, draft progress and review scrolling. Windows settings and built-in control animations remain unchanged. The tray fixture rejects seven registration attempts only for a disposable draft session. Allow about 130 seconds for the launcher check, real retry timers and eventual Windows registration. The test validates the retry intervals before it sends any taskbar messages. Explorer stays running.
 
+The `-CheckFilePickers` navigation run also selects a zero-byte .exe placeholder in the disposable test directory. It confirms that Privacy queues the executable name without the directory. Nothing is executed.
+
 Add `-CheckWorkspaceRecovery -CheckFilePickers` to verify restart recovery and the live Pause and Resume controls. The disposable draft session gives the worker three seconds after processing the first of two sources. The test pauses during that interval, verifies the saved task remains paused beyond the delay, then resumes and checks both results before approval. Normal app sessions have no checkpoint delay.
 
 The test editor runs the local checker and applies a correction to the second repeated word after an emoji. It checks the Windows Undo buffer, stale snapshots, duplicate dispatch and protected fields in its own controls. Starting the fixture with a hidden window can prevent focus and invalidate the check.
@@ -238,6 +240,10 @@ Preparation may overlap capture. Do not add the intervals together. Compare poin
 
 [Synthetic briefs](../../../fixtures/blank-writing.jsonl) cover ten requests per category. Desktop tests check request construction and separation from any previous draft. To assess a live provider separately, review each output against its `expect` field, requested language and format, factual accuracy, relevance and editability. Count a pass only when at most minor editing is needed. Target at least 54 of 60 with no fabricated critical facts or automatic actions. No test here sends the briefs to a live model.
 
+## Native Word ranges and formatting
+
+With Word closed, run `powershell.exe -NoProfile -File apps/windows/qa/Test-WordRevisions.ps1`, then repeat with `-Unicode` to insert an emoji before the repeated word. The packaged checker supplies the ranges. Native Word automation checks the second occurrence, independent formatting, Track Changes on and off and one Undo in an unsaved document. This does not exercise the Office.js task pane.
+
 ## Inline corrections and Improve in the test editor
 
 Close other instances of TypeOn and its test editor. Use Windows PowerShell 5.1 on an unlocked desktop. Supply a new output directory and leave the mouse and keyboard untouched during the run.
@@ -248,7 +254,7 @@ powershell.exe -NoProfile -NonInteractive -File apps/windows/qa/Test-InlineRevie
 
 This test opens an isolated local profile and restricts field reads to the test editor. It waits for three painted underlines on the same revision and uses their screen locations to open the grammar, spelling and clarity popups. It checks the target window before each pointer action. It exercises both the suggested wording and Accept, then checks **Improve**, **Proofread** and **Shorten** on a selection and the launcher's **Improve writing** action without a selection. It compares each preview and replacement with the expected text, sends one native Undo to the test field after each change and checks that a second draft is unchanged. The test uses no clipboard or connected account.
 
-The full run also checks the second identical misspelling after an emoji, a question and plural agreement at the start of a sentence. Add `-AppPath <path-to-WritingAssistant.exe>` to exercise a self-contained package with the locally built test editor.
+On a display with space for a second placement, the run moves the card beside the marked text and back, checking editor focus and both fields before accepting. The full run also checks the caret after correcting the second identical misspelling following an emoji, a question and plural agreement at the start of a sentence. Add `-AppPath <path-to-WritingAssistant.exe>` to exercise a self-contained package with the locally built test editor.
 
 For the top-left edge case, run the same command with a fresh output directory and `-CheckCorner`. After the three hover edits it moves only the test editor, waits 650 ms for text events to settle and selects the first line. It checks that the selection arrow appears below the line and clears the action buttons for Improve, Proofread and Shorten. The corner run ends after verifying those replacements and Undo. Run the standard command separately for the remaining checks.
 

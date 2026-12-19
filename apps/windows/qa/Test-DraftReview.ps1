@@ -442,7 +442,10 @@ public static class TypeOnFilePicker {
 '@
         }
         $fileName = $open = $null
-        $import = Find-ReviewItemByName $command 'Button'
+        $import = if ($command -eq 'Browse for an application') {
+            $desk.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new(
+                [Windows.Automation.AutomationElement]::NameProperty, $command))
+        } else { Find-ReviewItemByName $command 'Button' }
         $import.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
         $descendants = [System.Windows.Automation.TreeScope]::Descendants
         $idProperty = [System.Windows.Automation.AutomationElement]::AutomationIdProperty
@@ -535,6 +538,15 @@ public static class TypeOnFilePicker {
         }
         $field = (Find-ReviewControl ExcludedApps).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
         $save = (Find-ReviewItemByName 'Save exclusions' 'Button').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+        if ($CheckFilePickers) {
+            # A zero-byte placeholder exercises file selection without running anything.
+            $file = Join-Path $testDir 'qa-picked-app.exe'
+            [IO.File]::WriteAllBytes($file, [byte[]]@())
+            Open-FixtureFile 'Browse for an application' $file
+            Find-ReviewControl ExclusionsStatus 'Save exclusions to apply' | Out-Null
+            if ($field.Current.Value -notmatch '(^|, )qa-picked-app(\.exe)?$') { throw 'Picker did not queue the app name.' }
+            Write-Output 'Passed executable browsing without exposing a full path.'
+        }
         $field.SetValue('bad/name.exe')
         $save.Invoke()
         Find-ReviewControl ExclusionsStatus 'Enter executable names' | Out-Null
