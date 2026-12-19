@@ -8,6 +8,50 @@ namespace WritingAssistant.Tests;
 public sealed class BadgeTests
 {
     [TestMethod]
+    public void WritingMarkerUsesTheStartingMonitorEvenWhenMostOfTheFieldIsElsewhere()
+    {
+        var left = new Rectangle(-1920, -120, 1920, 1040);
+        var right = new Rectangle(0, 40, 2560, 1360);
+        var field = new Rectangle(-160, 160, 1400, 180);
+        Assert.IsTrue(left.Contains(FloatingPlacement.WritingStart(field, false)));
+        Assert.IsTrue(right.Contains(FloatingPlacement.WritingStart(field, true)));
+        Assert.AreEqual(new Rectangle(-195, 163, 32, 32), FloatingPlacement.WritingMarker(left, field, 96, false));
+        Assert.AreEqual(new Rectangle(1246, 166, 64, 64), FloatingPlacement.WritingMarker(right, field, 192, true));
+        Assert.AreEqual(Rectangle.Empty, FloatingPlacement.WritingMarker(right, field, 192, false));
+
+        var boundary = new Rectangle(-1000, 200, 1000, 120);
+        Assert.AreEqual(new Point(-1, 200), FloatingPlacement.WritingStart(boundary, true));
+        Assert.AreEqual(new Rectangle(-40, 156, 40, 40), FloatingPlacement.WritingMarker(left, boundary, 120, true));
+    }
+
+    [TestMethod]
+    public void WritingMarkerAvoidsTheFieldAndStaysInsideTheWorkAreaAcrossScales()
+    {
+        var work = new Rectangle(-1600, -900, 1600, 850);
+        foreach (int dpi in new[] { 96, 120, 144, 168, 192, 216, 288 })
+        foreach (bool rtl in new[] { false, true })
+        {
+            int size = dpi / 3;
+            var field = new Rectangle(rtl ? work.Right - 300 : work.Left, work.Top + 200, 300, 100);
+            var marker = FloatingPlacement.WritingMarker(work, field, dpi, rtl);
+            Assert.AreEqual(new Size(size, size), marker.Size);
+            Assert.IsTrue(work.Contains(marker));
+            Assert.IsLessThan(field.Top, marker.Bottom);
+            Assert.AreEqual(rtl ? field.Right : field.Left, rtl ? marker.Right : marker.Left);
+            var panel = FloatingPlacement.Panel(work, marker, new Size(420 * dpi / 96, 550 * dpi / 96), 10);
+            Assert.IsTrue(work.Contains(panel));
+            field.Y = work.Top;
+            Assert.AreEqual(Rectangle.Empty, FloatingPlacement.WritingMarker(work, field, dpi, rtl));
+            field.X = work.Left + 500;
+            field.Y = work.Bottom - 5;
+            marker = FloatingPlacement.WritingMarker(work, field, dpi, rtl);
+            Assert.IsTrue(work.Contains(marker) && marker.Bottom < field.Top);
+            field.Y = work.Top - 1;
+            Assert.AreEqual(Rectangle.Empty, FloatingPlacement.WritingMarker(work, field, dpi, rtl));
+        }
+    }
+
+    [TestMethod]
     public void SelectionPanelClearsArrowWhenFirstLineStartsAtTopLeft()
     {
         var work = new Rectangle(-1440, 40, 1440, 860);

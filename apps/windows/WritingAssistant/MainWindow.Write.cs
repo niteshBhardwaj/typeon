@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using TypeOn.Inference;
 using TypeOn.Preferences;
+using WritingAssistant.Badge;
 using WritingAssistant.Engine;
 using WritingAssistant.Focus;
 using Rectangle = System.Drawing.Rectangle;
@@ -136,7 +137,7 @@ public sealed partial class MainWindow
             // The global mouse hook invalidates the observation on pointer down.
             // Re-capture the same field, complete contents and caret on click.
             if (ShowDotIn(target) && draftWindow is null)
-                _ = OpenDraftAsync(snapshot, target, requireBlank: true);
+                _ = OpenDraftAsync(snapshot, target, markerBounds: bounds);
         });
         trace?.Review("WritingDotShown", snapshot);
     }
@@ -216,8 +217,9 @@ public sealed partial class MainWindow
     }
 
     private async Task OpenDraftAsync(FocusedParagraph snapshot, FocusedTarget target, LauncherPopup? popup = null,
-        bool requireBlank = false)
+        Rectangle? markerBounds = null)
     {
+        bool requireBlank = markerBounds.HasValue;
         if (snapshot.Field != target.Field || !CanImprove(target) ||
             snapshot.Text.Length != 0 && !DraftInsertion.IsCandidate(snapshot)) return;
         int request = Interlocked.Increment(ref rewriteCapture);
@@ -244,13 +246,16 @@ public sealed partial class MainWindow
         if (requireBlank && capability is null || request != rewriteCapture || !allowed() || !Permitted() ||
             (popup is not null && popup != activeLauncherPopup) || !NativeEditHost.IsActive(snapshot)) return;
 
+        // Pointer-down can hide the dot before verification completes.
+        // Retain its click location for placement only, never as edit authority.
+        var anchor = markerBounds ?? (writingDot is { Visible: true } dot && dotTarget?.Snapshot.Field == snapshot.Field
+            ? dot.Bounds
+            : new Rectangle(FloatingPlacement.WritingStart(target.Bounds, capability?.RightToLeft == true), new(1, 1)));
         if (CopyOnlyIn(target))
         {
             capability?.Revoke();
             capability = null;
         }
-        var anchor = writingDot is { Visible: true } dot && dotTarget?.Snapshot.Field == snapshot.Field ? dot.Bounds :
-            new Rectangle(target.Bounds.X, target.Bounds.Y, 1, 1);
         var context = snapshot.UsesComposerPaste ? DraftContext.Prompt :
             snapshot.NotepadCaret is not null ? DraftContext.Document :
             snapshot.OutlookSurface is not null ? DraftContext.Email : DraftContext.General;

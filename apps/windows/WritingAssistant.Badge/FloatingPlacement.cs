@@ -6,6 +6,30 @@ public sealed record FloatingPosition(string Display, double X, double Y);
 
 public static class FloatingPlacement
 {
+    // Right is exclusive. A field ending exactly at a monitor boundary
+    // must use the last pixel of its own display for an RTL caret.
+    public static Point WritingStart(Rectangle field, bool rtl) =>
+        new(rtl ? field.Right - 1 : field.Left, field.Top);
+
+    public static Rectangle WritingMarker(Rectangle work, Rectangle field, int dpi, bool rtl)
+    {
+        if (field.Width <= 0 || field.Height <= 0 || dpi <= 0 ||
+            !work.Contains(WritingStart(field, rtl))) return Rectangle.Empty;
+
+        double scale = dpi / 96d;
+        int size = (int)Math.Round(32 * scale);
+        int gap = (int)Math.Ceiling(3 * scale);
+        var gutter = new Rectangle(rtl ? field.Right + gap : field.Left - size - gap,
+            field.Top + (int)(3 * scale), size, size);
+        if (work.Contains(gutter)) return gutter;
+
+        // A narrow gutter or a low first line can leave too little room.
+        // Never shift the marker into the editor or onto another display.
+        var above = new Rectangle(rtl ? field.Right - size : field.Left,
+            field.Top - size - gap, size, size);
+        return work.Contains(above) ? above : Rectangle.Empty;
+    }
+
     // Keep the grabbed row under the pointer as the launcher changes height.
     // Both endpoints are inclusive so the bottom row stays inside on a smaller display.
     public static int DragTop(int cursorY, int grabbedRow, int originalHeight, int targetHeight)

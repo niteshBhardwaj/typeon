@@ -6,13 +6,15 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
     [switch]$HoverOnly,
+    [ValidateSet('Touch','Pen')][string]$Tap,
     [switch]$Rtl, [switch]$AtEdge,
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
-if (($Rtl -or $AtEdge) -and ($Desk -or $Launcher -or $Standalone -or $Shortcut -or $InvokeDot -or $DotCycles -or $NoDot -or $HideApp)) {
-    throw 'Use -Rtl and -AtEdge only with the native writing marker.'
+if (($Rtl -or $AtEdge -or $Tap) -and ($Desk -or $Launcher -or $Standalone -or $Shortcut -or $InvokeDot -or $DotCycles -or $NoDot -or $HideApp)) {
+    throw 'Use -Rtl, -AtEdge and -Tap only with the native writing marker.'
 }
+if ($Tap -and $HoverOnly) { throw 'A tap opens the writer and cannot be combined with -HoverOnly.' }
 if ($HoverOnly -and ($Desk -or $Launcher -or $Standalone -or $Shortcut -or $InvokeDot -or $DotCycles -or $NoDot -or $HideApp)) {
     throw 'Use -HoverOnly with the native writing marker.'
 }
@@ -162,7 +164,7 @@ try {
         [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
         $field.SetFocus()
         if ((Get-Value $field) -ne '') { throw 'Expected a blank starting field.' }
-        if ($InvokeDot -or $DotCycles) {
+        if ($InvokeDot -or $DotCycles -or $Tap) {
             # A previous mouse test can leave the pointer over the next dot.
             # Keep direct invocation and idle measurements free of hover work.
             Move-ToFixtureField
@@ -254,47 +256,63 @@ try {
                 [Math]::Abs($p.Y - $bounds.Top - $expectedY * $scale) -gt 2) {
                 throw "Unexpected marker placement. RTL=$Rtl, edge=$AtEdge, marker=$rect, field=$bounds."
             }
-            [InlineProbe]::Hover($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y)
-            Start-Sleep -Milliseconds 300
-            $outer = New-Object InlineProbe+Point
-            # UIA can return the clipped 12-pixel region. Probe between the
-            # resting and expanded radii using the actual window DPI.
-            $outer.X = $p.X + [Math]::Round(10 * $scale)
-            $outer.Y = $p.Y
-            if ([InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($outer),2) -ne $dotHandle) {
-                throw 'The writing dot did not expand to the pencil.'
-            }
-            if (!$field.Current.HasKeyboardFocus) { throw 'Hover stole focus.' }
-            if ($HoverOnly) {
-                $hoverPoint = New-Object InlineProbe+Point
-                Wait-InlineResult 'empty writer prepared on hover' {
-                    if (![InlineProbe]::GetCursorPos([ref]$hoverPoint) -or
-                        [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($hoverPoint),2) -ne $dotHandle) {
-                        throw 'The pointer left the marker during hover.'
+            if ($Tap) {
+                if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -ne '') { throw 'Expected the blank editor.' }
+                [InlineProbe]::TapMarker($fixture.Id, $assistant.Id, $dotHandle, $p, $Tap -eq 'Pen')
+            } else {
+                [InlineProbe]::Hover($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y)
+                Start-Sleep -Milliseconds 300
+                $outer = New-Object InlineProbe+Point
+                # UIA can return the clipped 12-pixel region. Probe between the
+                # resting and expanded radii using the actual window DPI.
+                $outer.X = $p.X + [Math]::Round(10 * $scale)
+                $outer.Y = $p.Y
+                if ([InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($outer),2) -ne $dotHandle) {
+                    throw 'The writing dot did not expand to the pencil.'
+                }
+                if (!$field.Current.HasKeyboardFocus) { throw 'Hover stole focus.' }
+                if ($HoverOnly) {
+                    $hoverPoint = New-Object InlineProbe+Point
+                    Wait-InlineResult 'empty writer prepared on hover' {
+                        if (![InlineProbe]::GetCursorPos([ref]$hoverPoint) -or
+                            [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($hoverPoint),2) -ne $dotHandle) {
+                            throw 'The pointer left the marker during hover.'
+                        }
+                        Select-String -LiteralPath $trace -SimpleMatch 'DraftPrepared' -Quiet
+                    } | Out-Null
+                    if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -ne '' -or (Find-WritingControl 'WritingPrompt')) {
+                        throw 'Preparing the writer changed the field or displayed a prompt.'
                     }
-                    Select-String -LiteralPath $trace -SimpleMatch 'DraftPrepared' -Quiet
-                } | Out-Null
-                if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -ne '' -or (Find-WritingControl 'WritingPrompt')) {
-                    throw 'Preparing the writer changed the field or displayed a prompt.'
+                    Move-ToFixtureField
+                    Wait-InlineResult 'pencil collapsed back to a clickable dot' {
+                        [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($p),2) -eq $dotHandle -and
+                            [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($outer),2) -ne $dotHandle
+                    } | Out-Null
+                    Set-Value $field 'Keep this text.'
+                    Wait-InlineResult 'marker disappeared after typing' { !(Find-WritingControl 'ExternalWritingDot') } | Out-Null
+                    if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -cne 'Keep this text.' -or
+                        (Select-String -LiteralPath $trace -Pattern 'DraftOpening|DraftRequested|DraftApplied' -Quiet)) {
+                        throw 'Hovering started a writing session, requested AI or interfered with typing.'
+                    }
+                    Write-Output 'PASS hover preparation stayed hidden, preserved focus and allowed immediate typing'
+                    return
                 }
-                Move-ToFixtureField
-                Wait-InlineResult 'pencil collapsed back to a clickable dot' {
-                    [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($p),2) -eq $dotHandle -and
-                        [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($outer),2) -ne $dotHandle
-                } | Out-Null
-                Set-Value $field 'Keep this text.'
-                Wait-InlineResult 'marker disappeared after typing' { !(Find-WritingControl 'ExternalWritingDot') } | Out-Null
-                if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -cne 'Keep this text.' -or
-                    (Select-String -LiteralPath $trace -Pattern 'DraftOpening|DraftRequested|DraftApplied' -Quiet)) {
-                    throw 'Hovering started a writing session, requested AI or interfered with typing.'
-                }
-                Write-Output 'PASS hover preparation stayed hidden, preserved focus and allowed immediate typing'
-                return
+                [InlineProbe]::Move($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y, $true)
             }
-            [InlineProbe]::Move($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y, $true)
         }
     }
     $prompt = Get-WritingControl 'WritingPrompt'
+    if ($Tap) {
+        Wait-InlineResult 'single tap opening the writer' {
+            Select-String -LiteralPath $trace -SimpleMatch 'DraftOpened' -Quiet
+        } | Out-Null
+        foreach ($event in 'WritingDotClicked','DraftOpened') {
+            if (@(Select-String -LiteralPath $trace -SimpleMatch $event).Count -ne 1) {
+                throw "Expected one $event for one $Tap contact."
+            }
+        }
+        Write-Output "PASS synthetic $Tap contact opened one writer without mouse hover"
+    }
     if ($prompt.Current.Name -ne 'Ask TypeOn to help me write') { throw 'Missing accessible prompt label.' }
     if ($CheckLiveRegion) {
         $interop = (Resolve-Path (Join-Path (Split-Path $AppPath) 'Interop.UIAutomationClient.dll')).Path

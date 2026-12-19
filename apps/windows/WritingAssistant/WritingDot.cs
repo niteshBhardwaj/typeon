@@ -8,7 +8,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using Forms = System.Windows.Forms;
-using WritingAssistant.Focus;
+using WritingAssistant.Badge;
 
 namespace WritingAssistant;
 
@@ -141,22 +141,8 @@ internal sealed class WritingDot : Forms.Form
 
     internal static Rectangle Placement(Rectangle bounds, nint hwnd, bool rtl)
     {
-        var display = Forms.Screen.FromRectangle(bounds);
-        var scale = FloatingSurface.DisplayDpi(display, hwnd) / 96d;
-        int pixels = (int)Math.Round(32 * scale);
-        int gap = (int)Math.Ceiling(3 * scale);
-        var work = display.WorkingArea;
-        int x = rtl ? bounds.Right + gap : bounds.Left - pixels - gap;
-        int y = bounds.Top + (int)(3 * scale);
-        if (x < work.Left || x + pixels > work.Right)
-        {
-            // No writable gutter. Float above the field, never on top of
-            // the first character or the host's placeholder.
-            x = rtl ? bounds.Right - pixels : bounds.Left;
-            y = bounds.Top - pixels - gap;
-        }
-        var result = new Rectangle(x, y, pixels, pixels);
-        return work.Contains(result) && bounds.IntersectsWith(work) ? result : Rectangle.Empty;
+        var display = Forms.Screen.FromPoint(FloatingPlacement.WritingStart(bounds, rtl));
+        return FloatingPlacement.WritingMarker(display.WorkingArea, bounds, FloatingSurface.DisplayDpi(display, hwnd), rtl);
     }
 
     internal void ShowAt(Rectangle position, bool dark, Action onClick)

@@ -6,6 +6,36 @@ using System;
 using System.Runtime.InteropServices;
 public static class InlineProbe {
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
+    // WinUser.h POINTER_TYPE_INFO on x64. Only the common POINTER_INFO
+    // fields below are supplied. All optional pen and touch data stays zero.
+    [StructLayout(LayoutKind.Explicit, Size=152)]
+    struct PointerFrame {
+        [FieldOffset(0)] public uint Type;
+        [FieldOffset(8)] public uint PointerType;
+        [FieldOffset(12)] public uint Id;
+        [FieldOffset(20)] public uint Flags;
+        [FieldOffset(40)] public Point Location;
+    }
+    [DllImport("user32.dll", SetLastError=true)] static extern IntPtr CreateSyntheticPointerDevice(uint type, uint count, uint mode);
+    [DllImport("user32.dll", SetLastError=true)] static extern bool InjectSyntheticPointerInput(IntPtr device, ref PointerFrame frame, uint count);
+    [DllImport("user32.dll")] static extern void DestroySyntheticPointerDevice(IntPtr device);
+    public static void TapMarker(int editor, int assistant, IntPtr marker, Point center, bool pen) {
+        if (IntPtr.Size != 8) throw new PlatformNotSupportedException("Use x64 PowerShell.");
+        uint type = pen ? 3u : 2u; // PT_PEN or PT_TOUCH
+        IntPtr device = CreateSyntheticPointerDevice(type, 1, 3);
+        if (device == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        try {
+            if (!Owned(GetForegroundWindow(), editor) || !Owned(marker, assistant) ||
+                GetAncestor(WindowFromPoint(center), 2) != marker)
+                throw new InvalidOperationException("The editor or writing marker changed.");
+            var frame = new PointerFrame { Type=type, PointerType=type, Id=1, Location=center,
+                Flags=0x10000 | 2 | 4 }; // DOWN, INRANGE, INCONTACT
+            if (!InjectSyntheticPointerInput(device, ref frame, 1)) throw new System.ComponentModel.Win32Exception();
+            System.Threading.Thread.Sleep(35);
+            frame.Flags = 0x40000; // UP at the original contact
+            if (!InjectSyntheticPointerInput(device, ref frame, 1)) throw new System.ComponentModel.Win32Exception();
+        } finally { DestroySyntheticPointerDevice(device); }
+    }
     [StructLayout(LayoutKind.Sequential)] struct Input { public uint Type; public MouseInput Mouse; }
     [StructLayout(LayoutKind.Sequential)] struct MouseInput {
         public int X, Y;

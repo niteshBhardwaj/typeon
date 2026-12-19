@@ -189,6 +189,7 @@ Run each check separately with other TypeOn instances closed. Use a new output d
 | `-CheckLiveRegion` | Receive the exact starter instruction and polite live setting via an app-scoped UI Automation listener. Use alone or with `-Desk`. Actual reader speech needs a separate listening check. |
 | `-Dark` | Dark theme |
 | `-InvokeDot` | UI Automation invocation |
+| `-Tap Touch` or `-Tap Pen` | Use x64 Windows synthetic pointer input on the disposable editor. Park the mouse away from the marker, tap its center once and require one writer before continuing the insertion and Undo checks. Physical digitizer behavior requires a separate test. |
 | `-Rtl` | Use a right-to-left native multiline field. Verify the marker on the right and check the logical order of Arabic, Hebrew, Latin letters and digits through insertion and Undo. |
 | `-AtEdge` | Place the fixture against the screen's left edge, or right edge with `-Rtl`. Verify that the dot moves above the field and stays aligned to the starting side. |
 | `-HoverOnly` | Verify that the writer stays hidden, the pencil shrinks back to a clickable dot on pointer exit, and typing dismisses it without losing focus or starting a session or AI request. |
