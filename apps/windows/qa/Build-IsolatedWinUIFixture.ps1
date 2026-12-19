@@ -30,6 +30,33 @@ if ($Scenario -eq 'Writing') {
                 if (request.Instruction.EndsWith("stale_result"))
                     return new(new(1, request.ContextId, Guid.NewGuid(), request.Revision, ["Discard this."]), null);
                 if (request.Instruction.EndsWith("delay")) await Task.Delay(1500);
+                if (request.Instruction.EndsWith("session interruption", StringComparison.Ordinal))
+                {
+                    var dispatcher = DispatcherQueue;
+                    await Task.Run(() =>
+                    {
+                        OnSessionChange(dispatcher, Microsoft.Win32.SessionSwitchReason.SessionLock);
+                        OnSessionChange(dispatcher, Microsoft.Win32.SessionSwitchReason.RemoteDisconnect);
+                        OnSessionChange(dispatcher, Microsoft.Win32.SessionSwitchReason.RemoteConnect);
+                    });
+                    await Task.Delay(250);
+                    if (SessionSuspended && token.IsCancellationRequested && draftWindow is null)
+                        trace?.Policy("FixtureLockedAfterReconnect");
+                    OnSessionChange(dispatcher, Microsoft.Win32.SessionSwitchReason.SessionUnlock);
+                    await Task.Delay(250);
+                    trace?.Policy("FixtureLateSessionReply");
+                }
+                if (request.Instruction.EndsWith("destination race", StringComparison.Ordinal))
+                {
+                    trace?.Policy("FixtureWaitingForDestinationChange");
+                    try { await Task.Delay(6000, token); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        // Deliberately deliver a valid response after cancellation.
+                        await Task.Delay(100);
+                        trace?.Policy("FixtureReturningAfterCancellation");
+                    }
+                }
                 string text = request.Instruction.Contains("Suggest three distinct")
                     ? """{"version":1,"ideas":[{"label":"Create a brief","seed":"Prepare a brief for [audience]."}]}"""
                     : request.Operation == "rewrite" && request.Instruction.Contains("warmer") && request.Passage == "My edited text."

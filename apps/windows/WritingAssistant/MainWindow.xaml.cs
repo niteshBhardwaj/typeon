@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using SessionReason = Microsoft.Win32.SessionSwitchReason;
 using TypeOn.Preferences;
 using WritingAssistant.Badge;
 using WritingAssistant.Engine;
@@ -170,6 +171,7 @@ public sealed partial class MainWindow : Window
         InitializeFloatingLauncher(profile.Launcher);
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemAppearanceChanged;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
+        Microsoft.Win32.SystemEvents.SessionSwitch += SessionChanged;
         systemAppearance.ColorValuesChanged += SystemColorsChanged;
         systemAppearance.TextScaleFactorChanged += TextScaleChanged;
         AppWindow.Closing += OnClosing;
@@ -178,6 +180,7 @@ public sealed partial class MainWindow : Window
             trace?.Policy("DesktopClosing", quitting ? "Quit" : "WindowClose");
             Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemAppearanceChanged;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
+            Microsoft.Win32.SystemEvents.SessionSwitch -= SessionChanged;
             systemAppearance.ColorValuesChanged -= SystemColorsChanged;
             systemAppearance.TextScaleFactorChanged -= TextScaleChanged;
             pauseTimer.Stop();
@@ -214,6 +217,9 @@ public sealed partial class MainWindow : Window
             trace?.Policy("DesktopClosed");
             trace?.Dispose();
         };
+
+        void SessionChanged(object sender, Microsoft.Win32.SessionSwitchEventArgs args) =>
+            OnSessionChange(queue, args.Reason);
 
         void DisplaySettingsChanged(object? sender, EventArgs args) =>
             queue.TryEnqueue(() =>
@@ -287,6 +293,54 @@ public sealed partial class MainWindow : Window
                 ? "The notification icon is unavailable. Open TypeOn again to return to this panel."
                 : "Waiting for the Windows notification area. Open TypeOn again to return to this panel.";
         UpdateShortcutHints();
+    }
+
+    private int sessionBlocks;
+    private bool SessionSuspended => Volatile.Read(ref sessionBlocks) != 0;
+
+    private void OnSessionChange(DispatcherQueue queue, SessionReason reason)
+    {
+        // SystemEvents can run off the UI thread. Invalidate pending inserts
+        // immediately, even if unlock arrives before the dispatcher runs.
+        // Reconnecting a remote session does not necessarily unlock it.
+        int block = reason switch
+        {
+            SessionReason.SessionLock or SessionReason.SessionLogoff or
+                SessionReason.SessionUnlock or SessionReason.SessionLogon => 1,
+            SessionReason.ConsoleDisconnect or SessionReason.RemoteDisconnect or
+                SessionReason.ConsoleConnect or SessionReason.RemoteConnect => 2,
+            _ => 0
+        };
+        if (block == 0) return;
+        bool suspend = reason is SessionReason.SessionLock or SessionReason.SessionLogoff or
+            SessionReason.ConsoleDisconnect or SessionReason.RemoteDisconnect;
+        if (suspend)
+        {
+            if (Interlocked.Or(ref sessionBlocks, block) != 0) return;
+            Interlocked.Increment(ref insertionPolicy);
+            Interlocked.Increment(ref rewriteCapture);
+        }
+        else if (Interlocked.And(ref sessionBlocks, ~block) != block) return;
+        queue.TryEnqueue(DispatcherQueuePriority.High, () =>
+        {
+            if (quitting || preferenceLifetime.IsCancellationRequested) return;
+            if (suspend)
+            {
+                dismissedDot = null;
+                currentParagraph = null;
+                previousSnippetParagraph = null;
+                candidate = null;
+                // A hosted writer returns to the launcher. Its old editor
+                // must not remain a shortcut to the pre-lock selection.
+                launcherDraftSource = null;
+                LauncherDraftButton.Visibility = Visibility.Collapsed;
+                draftWindow?.EndSession();
+                InvalidateInference();
+            }
+            else UpdateInferenceControls();
+            ConfigureFocus();
+            trace?.Policy(suspend ? "SessionSuspended" : "SessionResumed");
+        });
     }
 
     private bool CanCheck => CheckingToggle.IsOn && !pause.IsActive && ManagedCheckingAllowed;

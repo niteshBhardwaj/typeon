@@ -6,11 +6,16 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
     [switch]$HoverOnly,
+    [ValidateSet('SwitchField','EditAndClear','SessionLock')][string]$DuringGeneration,
     [ValidateSet('Touch','Pen')][string]$Tap,
     [switch]$Rtl, [switch]$AtEdge,
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
+if ($DuringGeneration -and (!$SimulatedProvider -or ($Desk -and $DuringGeneration -ne 'SessionLock') -or
+    $Standalone -or $CopyOnly -or $Stale -or $HoverOnly -or $DotCycles -or $DeskCycles -or $NoDot -or $HideApp)) {
+    throw 'Use -DuringGeneration with -SimulatedProvider and an editable native field. SessionLock also supports -Desk.'
+}
 if (($Rtl -or $AtEdge -or $Tap) -and ($Desk -or $Launcher -or $Standalone -or $Shortcut -or $InvokeDot -or $DotCycles -or $NoDot -or $HideApp)) {
     throw 'Use -Rtl, -AtEdge and -Tap only with the native writing marker.'
 }
@@ -359,6 +364,99 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
     }
     Invoke-WritingControl 'WritingBackToStarters'
     Wait-InlineResult 'returned to unedited starters' { (Get-Value $prompt) -eq '' } | Out-Null
+    if ($DuringGeneration -eq 'SessionLock') {
+        Set-Value $prompt 'Previous session'
+        Invoke-WritingControl 'WritingManual'
+        Set-Value (Get-WritingControl 'WritingPreview') 'Old preview'
+        Invoke-WritingControl 'WritingEdit'
+        $prompt = Get-WritingControl 'WritingPrompt'
+        Set-Value $prompt 'session interruption'
+        Invoke-WritingControl 'WritingGenerate'
+        Wait-InlineResult 'fixture reply after unlock' {
+            Select-String -LiteralPath $trace -SimpleMatch 'FixtureLateSessionReply' -Quiet
+        } | Out-Null
+        $events = @(Get-Content -LiteralPath $trace | ForEach-Object { $_.Split([char]9)[2] } |
+            Where-Object { $_ -in 'SessionSuspended','FixtureLockedAfterReconnect','SessionResumed','FixtureLateSessionReply' })
+        if (($events -join ',') -ne 'SessionSuspended,FixtureLockedAfterReconnect,SessionResumed,FixtureLateSessionReply' -or
+            (Find-WritingControl 'WritingPrompt') -or (Find-WritingControl 'WritingPreview') -or (Get-Value $field) -ne '') {
+            throw 'Session interruption failed to cancel the request, clear the writer or preserve the editor.'
+        }
+        if ($Desk) { Invoke-WritingControl 'DeskWritingDot' }
+        else {
+            if ($Launcher -and (Find-WritingControl 'LauncherDraftButton')) {
+                throw 'The launcher retained its pre-lock editor.'
+            }
+            [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
+            $field.SetFocus()
+            # UIA can promote the EDIT child itself to foreground. Require
+            # the actual editor window before asking TypeOn to recapture.
+            [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
+            Wait-InlineResult 'original editor foreground after unlock' {
+                $field.Current.HasKeyboardFocus -and [InlineProbe]::GetForegroundWindow() -eq $fixture.MainWindowHandle
+            } | Out-Null
+            Invoke-WritingControl 'ExternalWritingDot'
+        }
+        $fresh = Get-WritingControl 'WritingPrompt'
+        Send-WritingKey $fresh '^z'
+        if ((Get-Value $fresh) -ne '' -or (Find-WritingControl 'WritingPreview') -or
+            (Select-String -LiteralPath $trace -Pattern 'DraftPreviewShown|DraftApplied|DraftUnconfirmed' -Quiet)) {
+            throw 'An interrupted session leaked into the next writer.'
+        }
+        Invoke-WritingControl 'WritingManual'
+        $newPreview = Get-WritingControl 'WritingPreview'
+        Send-WritingKey $newPreview '^z'
+        if ((Get-Value $newPreview) -ne '') { throw 'The old draft was restored after unlock.' }
+        Set-Value $newPreview 'Fresh draft after unlock.'
+        Invoke-WritingControl 'WritingInsert'
+        Wait-InlineResult 'new destination permission after unlock' {
+            $field.Current.HasKeyboardFocus -and (Get-Value $field) -ceq 'Fresh draft after unlock.' -and
+                (Select-String -LiteralPath $trace -SimpleMatch 'DraftApplied' -Quiet)
+        } | Out-Null
+        if ($Desk) { Invoke-WritingControl 'UndoDraft' }
+        else { [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle) }
+        Wait-InlineResult 'single Undo of fresh draft' { (Get-Value $field) -eq '' } | Out-Null
+        Write-Output 'PASS simulated lock, reconnect while locked, cancellation, empty writer, fresh insertion and single Undo'
+        return
+    }
+    if ($DuringGeneration) {
+        $other = Wait-InlineResult 'second editor' { Find-OwnedElement $fixture 'Plain draft' -Edit }
+        $original = Get-Value $other
+        Set-Value $prompt 'destination race'
+        Invoke-WritingControl 'WritingGenerate'
+        Wait-InlineResult 'provider awaiting destination change' {
+            Select-String -LiteralPath $trace -SimpleMatch 'FixtureWaitingForDestinationChange' -Quiet
+        } | Out-Null
+        if ($DuringGeneration -eq 'SwitchField') {
+            [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
+            $other.SetFocus()
+            Wait-InlineResult 'second editor focused' { $other.Current.HasKeyboardFocus } | Out-Null
+        } else {
+            Set-Value $field 'Transient edit'
+            if ((Get-Value $field) -cne 'Transient edit') { throw 'Transient edit was not observed.' }
+            Set-Value $field ''
+        }
+        Wait-InlineResult 'late provider response after cancellation' {
+            Select-String -LiteralPath $trace -SimpleMatch 'FixtureReturningAfterCancellation' -Quiet
+        } | Out-Null
+        if ($DuringGeneration -eq 'SwitchField' -and !$other.Current.HasKeyboardFocus) {
+            throw 'The cancelled request stole focus from the second editor.'
+        }
+        if ((Get-Value $prompt) -cne 'destination race' -or (Find-WritingControl 'WritingPreview') -or
+            !(Select-String -LiteralPath $trace -SimpleMatch 'DraftStale' -Quiet)) {
+            throw 'The writer lost the brief, accepted a late response or kept a stale target.'
+        }
+        Invoke-WritingControl 'WritingManual'
+        $preview = Get-WritingControl 'WritingPreview'
+        Set-Value $preview 'Manual recovery'
+        Get-WritingControl 'WritingCopy' | Out-Null
+        if ((Find-WritingControl 'WritingInsert') -or (Get-Value $field) -ne '' -or
+            ![string]::Equals((Get-Value $other), $original, [StringComparison]::Ordinal) -or
+            (Select-String -LiteralPath $trace -Pattern 'DraftPreviewShown|DraftApplied|DraftUnconfirmed' -Quiet)) {
+            throw 'The stale writer regained insertion or changed an editor.'
+        }
+        Write-Output "PASS $DuringGeneration cancelled generation, ignored late delivery and preserved both fields and Copy"
+        return
+    }
     if ($SimulatedProvider) {
         Set-Value $prompt 'Unfinished composition'
         Send-WritingKey $prompt '{F8}'

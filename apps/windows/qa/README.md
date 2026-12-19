@@ -194,6 +194,9 @@ Run each check separately with other TypeOn instances closed. Use a new output d
 | `-AtEdge` | Place the fixture against the screen's left edge, or right edge with `-Rtl`. Verify that the dot moves above the field and stays aligned to the starting side. |
 | `-HoverOnly` | Verify that the writer stays hidden, the pencil shrinks back to a clickable dot on pointer exit, and typing dismisses it without losing focus or starting a session or AI request. |
 | `-Stale` | Changed destination with copy recovery |
+| `-SimulatedProvider -DuringGeneration SwitchField` | Move focus to a second native editor while the provider is waiting. Require cancellation, unchanged fields and retained manual Copy after a late reply. |
+| `-SimulatedProvider -DuringGeneration EditAndClear` | Populate and clear the original editor during generation. An empty field must not regain insertion permission for the old draft. |
+| `-SimulatedProvider -DuringGeneration SessionLock` | Simulate lock, remote disconnect, reconnect and unlock in the isolated writer. Require cancellation, an empty new session, successful fresh insertion and one Undo. Also supports `-Desk` and `-Launcher`. |
 | `-CopyOnly` or `-HideApp` | App-specific insertion restriction or dot suppression |
 | `-NoDot -Shortcut` | Keyboard-only access while the dot is disabled |
 
@@ -205,6 +208,8 @@ powershell.exe -NoProfile -File apps/windows/qa/Test-WriteWithTypeOn.ps1 -Simula
 ```
 
 The isolated fixture injects a deterministic provider into a separate build. It exercises editable starter placeholders, service errors, late responses, cancellation, edited versions, Ctrl+Enter and revisions offline. Add `-Desk` to check that closing during generation and reopening discards the old response and suggestions. Keep the fixture out of releases.
+
+Use the same isolated build and a fresh output directory for each `-DuringGeneration` run. The session fixture calls TypeOn's session handler directly. It never locks the computer or disconnects a Windows session. Actual delivery of Windows session events needs a separate interactive check.
 
 The Writing fixture also uses F8 and F9 to simulate the start and end of text composition in the prompt. The probe verifies that Ctrl+Enter and Escape do not submit or close the writer while composition is active, then exercises normal shortcuts. These keys exist only in the isolated test build. Verify candidate selection and cancellation separately with a real input method.
 

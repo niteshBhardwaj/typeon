@@ -21,17 +21,17 @@ public sealed partial class MainWindow
     private (bool CanCheck, ManagedFeature Disabled, string Apps, string Domains, SensitiveData Redact, bool PersonalInference)? appliedWorkPolicy;
     private CancellationTokenSource contentRevoked = new();
 
-    private bool ManagedCheckingAllowed => Volatile.Read(ref workAccess).CanCheck;
+    private bool ManagedCheckingAllowed => !SessionSuspended && Volatile.Read(ref workAccess).CanCheck;
     // Timing runs must reject other foreground applications before the first field lookup.
     private bool SessionAllows(string executable) => !testEditorOnly ||
         executable.Equals("WritingAssistant.TestEditor", StringComparison.OrdinalIgnoreCase);
     private bool ManagedAppAllowed(string executable) =>
-        SessionAllows(executable) && Volatile.Read(ref workAccess).CanReadApp(executable);
+        !SessionSuspended && SessionAllows(executable) && Volatile.Read(ref workAccess).CanReadApp(executable);
     private bool AllowsFeature(ManagedFeature feature) => Volatile.Read(ref workAccess).Allows(feature);
     private bool ManagedTargetAllowed(FocusedTarget target)
     {
         var access = Volatile.Read(ref workAccess);
-        return SessionAllows(target.Executable) && access.CanReadApp(target.Executable) &&
+        return !SessionSuspended && SessionAllows(target.Executable) && access.CanReadApp(target.Executable) &&
             (!FocusMonitor.IsBrowser(target.Executable) || access.Domains.Allows(target.DocumentHosts));
     }
 

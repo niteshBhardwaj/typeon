@@ -741,3 +741,32 @@ The final exit100t3 run recorded 100 confirmed unsent pastes, 100 rendered frame
 The Windows x64 QA probe now supports -Tap Touch and -Tap Pen. It checks foreground ownership and the marker under the requested point before injecting a single contact into the disposable fixture. The package passed pt19touch, pt19pen, pt19mouse, pt19hover, pt19uia, pt19copy, pt19stale and pt19keys. Both synthetic devices opened exactly one writer without prior mouse hover. The dark RTL edge pen run also received the polite starter notification. The copy-only and changed-field runs left the destination protected. The pt19t3 run passed ten unsent pastes and single Undos with programmatic focus. All ten were confirmed with no stale or unconfirmed results, dropped traces or provider requests. The composer and clipboard ended empty.
 
 **Remaining.** Synthetic contacts test the Windows input path. Physical pen and touch operation, transitions between actual monitors of different DPI and live IME candidate behavior remain unverified on this machine. The user skipped audio capture and deferred the long idle run and additional account-quota evaluation. No live provider was used.
+
+## 2026-12-19 | Writer cancellation and session privacy
+
+**Implementation.** The desktop app now listens for Windows lock, logoff and console or remote disconnection. It blocks editor inspection and revokes in-flight insertion permissions before dispatching cleanup to WinUI. The writer ends its session, cancels generation and clears the temporary prompt, preview, revision history and captured editor references. The launcher drops its pre-lock editor shortcut. The underlying document and saved drafts are left alone. Lock and disconnect are tracked separately, so reconnecting a locked session does not enable capture. On resume, capture restarts according to the existing preferences and access policy.
+
+**Isolated tests.** The Writing fixture returns a valid delayed reply after cancellation to expose mistakes in stale-result handling. No Windows workstation was locked or disconnected. In the final mocklock19b build the following tests passed.
+
+| Scenario | Evidence under evidence/build/qa-write-next | Result |
+| --- | --- | --- |
+| Focus another field during generation | switch19b | Retained the brief and Copy, kept focus in the new editor, ignored late delivery and changed neither editor. |
+| Edit and erase during generation | clear19b | An empty destination did not regain insertion permission. Both fields stayed unchanged after the transient edit was removed. |
+| Interrupt the external writer or desk | lockReopen19b, lockDesk19b | Lock cancelled the request. Reconnect stayed suspended until unlock. Undo in the fresh prompt and preview recovered no discarded text. A new draft inserted and undid in one step. |
+| Interrupt a launcher-hosted writer | lockLaunch19b | Cleared the launcher reference and ignored the old reply. The external dot then opened a fresh session and passed insertion, focus return and Undo. The probe verifies the editor's top-level foreground window after UI Automation sets focus. |
+
+### Writing support and verification by destination
+
+Evidence spans multiple builds. Provider generation tests are independent of insertion tests. The [ChatGPT evaluation](write-quality-261218.md) used synthetic briefs in isolation. This pass used no live provider or account quota.
+
+| Destination | Blank detection | Generation evidence | Insertion | Focus return | Single Undo |
+| --- | --- | --- | --- | --- | --- |
+| Private desk | Verified | Offline fixture | Direct WinUI edit | Verified | Verified |
+| Native multiline EDIT | Verified, including RTL | Offline fixture | Native replacement | Verified | Verified |
+| Notepad | Verified empty document and active tab | No host-specific live test | Earlier scratch-tab run | Verified earlier | 100 earlier cycles |
+| T3 Code | Verified empty composer | No host-specific live test | Explicit paste with clipboard disclosure | Verified | 10 current and 100 earlier cycles |
+| Unsupported hosts | No direct claim | Standalone drafting | Manual Copy | Host-dependent | Host-dependent |
+
+**Final build.** Release x64 built with zero errors and warnings (lock19final), and the full suite passed 406/406 (lock19suiteB). The root launcher check passed. The self-contained pkg19lockB passed native import checks on 69 images. It was verified locally without installing it. Packaged tests covered RTL edge touch with a polite UIA notification, shortcut access with the dot disabled, stale refusal, five desk insertions with Undo, launcher insertion, and pen activation with copy-only policy. Touch and pen were synthetic. The lockInline19 run passed native spelling, grammar, clarity, selection tools, launcher actions, full paragraph replacement, Undo, stale review invalidation and immediate exclusion. The lock19t3 run confirmed ten unsent edits with focus recovery and one Undo each, no unconfirmed edits and no AI requests. The original empty clipboard and composer were restored.
+
+**Open checks.** The isolated session tests exercised the application's handler directly. Live lock and remote desktop transitions, real IME candidates, physical touch and pen, and mixed-DPI movement remain unverified. Speech capture was skipped by request. The extended idle test and additional provider evaluation remain deferred.
