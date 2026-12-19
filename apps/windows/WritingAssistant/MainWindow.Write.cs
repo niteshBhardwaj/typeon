@@ -129,16 +129,32 @@ public sealed partial class MainWindow
         }
         var bounds = WritingDot.Placement(target.Bounds, snapshot.Field.Window.Handle, destination.RightToLeft);
         if (bounds.IsEmpty) { writingDot?.Hide(); return; }
-        writingDot ??= new();
+        writingDot ??= new(PrepareOnPencilHover, trace);
         writingDot.ShowAt(bounds, DarkAppearance, () =>
         {
-            trace?.Policy("WritingDotClicked");
+            trace?.Review("WritingDotClicked", snapshot);
             // The global mouse hook invalidates the observation on pointer down.
             // Re-capture the same field, complete contents and caret on click.
             if (ShowDotIn(target) && draftWindow is null)
                 _ = OpenDraftAsync(snapshot, target, requireBlank: true);
         });
         trace?.Review("WritingDotShown", snapshot);
+    }
+
+    private void PrepareOnPencilHover()
+    {
+        // Prepare only the empty shell. Activation, binding and watching the
+        // editor require an explicit click and a fresh capture.
+        if (!quitting && draftWindow is null && dotTarget is { } destination)
+            PrepareFloatingWriter(destination.Snapshot);
+    }
+
+    private void PrepareFloatingWriter(FocusedParagraph snapshot)
+    {
+        if (floatingWriter is not null) return;
+        trace?.Review("DraftPreparing", snapshot);
+        floatingWriter = CreateWriter();
+        trace?.Review("DraftPrepared", snapshot);
     }
 
     private void RefreshDeskDot(string? text = null)
@@ -221,7 +237,9 @@ public sealed partial class MainWindow
             if (!await Task.Run(() => NativeEditHost.WaitForEditorFocus(snapshot)) ||
                 request != rewriteCapture || !allowed() || !Permitted()) return;
         }
-        var capability = await DraftInsertion.CaptureAsync(snapshot, allowed);
+        var capture = DraftInsertion.CaptureAsync(snapshot, allowed);
+        if (requireBlank && !capture.IsCompleted) PrepareFloatingWriter(snapshot);
+        var capability = await capture;
         trace?.Review(capability is null ? "DraftCaptureUnavailable" : "DraftCaptureReady", snapshot);
         if (requireBlank && capability is null || request != rewriteCapture || !allowed() || !Permitted() ||
             (popup is not null && popup != activeLauncherPopup) || !NativeEditHost.IsActive(snapshot)) return;

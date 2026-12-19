@@ -75,7 +75,7 @@ internal sealed class DraftWindow : LauncherToolWindow
     private string? Direction => options.SelectedIndex > 0 ? options.SelectedItem as string : null;
     private int briefLimit;
     private DraftProvider? Service => providers.ElementAtOrDefault(provider.SelectedIndex);
-    private bool detached, applying, reviewing, confirmLeave;
+    private bool detached, applying, reviewing, confirmLeave, opening;
     [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, nameof(target))]
     private bool closed => target is null;
     private string? starter;
@@ -217,6 +217,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         provider.Visibility = Display(services.Count > 1);
         followUp.Visibility = Display(services.Count > 0);
         target = destination;
+        opening = destination.Insertion is not null;
         if (destination.Insertion is { } insertion)
         {
             watch = insertion.Watch(() => DispatcherQueue.TryEnqueue(() =>
@@ -467,7 +468,18 @@ internal sealed class DraftWindow : LauncherToolWindow
 
     internal void Observe(FocusObservation observation)
     {
-        if (target?.Insertion is not { } insertion || observation.State is EditorFocus.SelfOwned or EditorFocus.Changed) return;
+        if (target?.Insertion is not { } insertion || observation.State == EditorFocus.Changed) return;
+        if (observation.State == EditorFocus.SelfOwned)
+        {
+            opening = false;
+            return;
+        }
+        if (opening && insertion.IsOpeningHandoff(observation, NativeEditHost.IsReviewForeground(SurfaceHandle)))
+        {
+            opening = false;
+            target.Trace("DraftFocusHandoff");
+            return;
+        }
         if (observation.Paragraph is not { } p || p.Field != insertion.Snapshot.Field || p.Text != insertion.Snapshot.Text)
             Detach();
     }

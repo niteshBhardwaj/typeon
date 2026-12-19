@@ -5,9 +5,13 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,1000)][int]$LauncherCycles = 0,
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
+    [switch]$HoverOnly,
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
+if ($HoverOnly -and ($Desk -or $Launcher -or $Standalone -or $Shortcut -or $InvokeDot -or $DotCycles -or $NoDot -or $HideApp)) {
+    throw 'Use -HoverOnly with the native writing marker.'
+}
 if ($DeskCycles -and !$Desk) { throw 'Use -Desk for repeated focus checks.' }
 if ($LauncherCycles -and (!$Standalone -or $Desk)) { throw 'Use -Standalone for repeated launcher checks.' }
 if ($DotCycles -and ($Desk -or $NoDot -or $HideApp -or $Standalone -or $Launcher)) { throw 'Use -DotCycles with the native editor.' }
@@ -144,6 +148,15 @@ try {
         [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
         $field.SetFocus()
         if ((Get-Value $field) -ne '') { throw 'Expected a blank starting field.' }
+        if ($InvokeDot -or $DotCycles) {
+            # A previous mouse test can leave the pointer over the next dot.
+            # Keep direct invocation and idle measurements free of hover work.
+            $bounds = $field.Current.BoundingRectangle
+            $center = New-Object InlineProbe+Point
+            $center.X = $bounds.X + $bounds.Width / 2
+            $center.Y = $bounds.Y + $bounds.Height / 2
+            [InlineProbe]::Move($fixture.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $false)
+        }
         if ($DotCycles) {
             for ($cycle = 1; $cycle -le $DotCycles; $cycle++) {
                 Get-WritingControl 'ExternalWritingDot' | Out-Null
@@ -156,7 +169,7 @@ try {
                 Set-Value $field ''
             }
             Get-WritingControl 'ExternalWritingDot' | Out-Null
-            if (Select-String -LiteralPath $trace -Pattern 'DraftRequested|DraftOpened' -Quiet) { throw 'Unexpected writing session.' }
+            if (Select-String -LiteralPath $trace -Pattern 'DraftPreparing|DraftRequested|DraftOpened' -Quiet) { throw 'Unexpected writer preparation or session.' }
             Write-Output "PASS $DotCycles typing, hide and reappear cycles"
             return
         }
@@ -224,12 +237,35 @@ try {
             [InlineProbe]::Hover($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y)
             Start-Sleep -Milliseconds 300
             $outer = New-Object InlineProbe+Point
-            $outer.X = $p.X + [Math]::Round($rect.Width * 0.32)
+            # UIA can return the clipped 12-pixel region. Probe between the
+            # resting and expanded radii using the actual window DPI.
+            $outer.X = $p.X + [Math]::Round(10 * [InlineProbe]::GetDpiForWindow($dotHandle) / 96.0)
             $outer.Y = $p.Y
             if ([InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($outer),2) -ne $dotHandle) {
                 throw 'The writing dot did not expand to the pencil.'
             }
             if (!$field.Current.HasKeyboardFocus) { throw 'Hover stole focus.' }
+            if ($HoverOnly) {
+                $cursor = New-Object InlineProbe+Point
+                Wait-InlineResult 'empty writer prepared on hover' {
+                    if (![InlineProbe]::GetCursorPos([ref]$cursor) -or
+                        [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($cursor),2) -ne $dotHandle) {
+                        throw 'The pointer left the marker during hover.'
+                    }
+                    Select-String -LiteralPath $trace -SimpleMatch 'DraftPrepared' -Quiet
+                } | Out-Null
+                if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -ne '' -or (Find-WritingControl 'WritingPrompt')) {
+                    throw 'Preparing the writer changed the field or displayed a prompt.'
+                }
+                Set-Value $field 'Keep this text.'
+                Wait-InlineResult 'marker disappeared after typing' { !(Find-WritingControl 'ExternalWritingDot') } | Out-Null
+                if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -cne 'Keep this text.' -or
+                    (Select-String -LiteralPath $trace -Pattern 'DraftOpening|DraftRequested|DraftApplied' -Quiet)) {
+                    throw 'Hovering started a writing session, requested AI or interfered with typing.'
+                }
+                Write-Output 'PASS hover preparation stayed hidden, preserved focus and allowed immediate typing'
+                return
+            }
             [InlineProbe]::Move($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y, $true)
         }
     }

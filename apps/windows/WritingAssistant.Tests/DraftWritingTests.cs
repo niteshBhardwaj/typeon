@@ -35,6 +35,20 @@ public sealed class DraftWritingTests
     }
 
     [TestMethod]
+    public void WriterHandoffOnlyCoversLossOfFocusFromTheOriginalWindow()
+    {
+        var target = new DraftInsertion(Blank, () => true, true, 120);
+        var lost = new FocusObservation(5, FocusState.NoEditableField, Blank.Field.Window);
+        Assert.IsTrue(target.IsOpeningHandoff(lost, true));
+        Assert.IsFalse(target.IsOpeningHandoff(lost, false));
+        Assert.IsFalse(target.IsOpeningHandoff(lost with { Window = new HostWindow(2, 3) }, true));
+        Assert.IsFalse(target.IsOpeningHandoff(lost with { Window = null }, true));
+        Assert.IsFalse(target.IsOpeningHandoff(lost with { Paragraph = Blank with { Text = "changed" } }, true));
+        foreach (var state in Enum.GetValues<FocusState>().Where(s => s != FocusState.NoEditableField))
+            Assert.IsFalse(target.IsOpeningHandoff(lost with { State = state }, true));
+    }
+
+    [TestMethod]
     public void CannotDispatchTwiceOrAfterRevocation()
     {
         int writes = 0;

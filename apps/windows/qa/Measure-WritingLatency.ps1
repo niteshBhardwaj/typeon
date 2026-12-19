@@ -6,6 +6,8 @@ $ErrorActionPreference = 'Stop'
 $pairs = [ordered]@{
     CaptureToDot = @('Captured','WritingDotShown')
     NotificationToHide = @('WritingDotInvalidated','WritingDotHidden')
+    PrepareWriter = @('DraftPreparing','DraftPrepared')
+    ClickToFrame = @('WritingDotClicked','DraftFrameRendered')
     OpenToFrame = @('DraftOpening','DraftFrameRendered')
 }
 $pending = @{}

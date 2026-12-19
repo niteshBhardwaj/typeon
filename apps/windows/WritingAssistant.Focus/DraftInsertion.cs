@@ -43,6 +43,12 @@ public sealed class DraftInsertion
     public IDisposable? Watch(Action changed) => NativeEditHost.Watch(Snapshot, changed, true, tab is not null);
     public void Revoke() => Volatile.Write(ref revoked, 1);
 
+    // UI Automation can finish inspecting the old editor after the writer
+    // takes focus. This exception applies only while opening the writer.
+    public bool IsOpeningHandoff(FocusObservation observation, bool writerForeground) =>
+        writerForeground && observation.State == FocusState.NoEditableField &&
+        observation.Paragraph is null && observation.Window == Snapshot.Field.Window;
+
     public bool Fits(string text) => Prepare(text) is not null;
     private string? Prepare(string text)
     {

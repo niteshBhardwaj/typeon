@@ -17,15 +17,17 @@ namespace WritingAssistant;
 internal sealed class WritingDot : Forms.Form
 {
     private readonly FloatingSurface surface;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer hoverTimer;
     private readonly Button pencil = new() { Padding = new(0), MinWidth = 0, MinHeight = 0,
         BorderThickness = new(0), HorizontalAlignment = HorizontalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Stretch, IsTabStop = false, AllowFocusOnInteraction = false };
     private bool expanded;
+    private int initialChecks;
     private int size;
 
     private Action? open;
 
-    internal WritingDot()
+    internal WritingDot(Action prepare, FocusTrace? trace)
     {
         Text = AccessibleName = "Write with TypeOn";
         FormBorderStyle = Forms.FormBorderStyle.None;
@@ -35,8 +37,54 @@ internal sealed class WritingDot : Forms.Form
         surface = new FloatingSurface(this);
         surface.Root.Children.Add(pencil);
         FloatingSurface.Identify(pencil, "ExternalWritingDot", "Write with TypeOn");
-        var display = Decorate(pencil, value => { expanded = value; ClipCircle(); });
-        VisibleChanged += (_, _) => { if (!Visible) display(false); };
+        hoverTimer = pencil.DispatcherQueue.CreateTimer();
+        hoverTimer.Interval = TimeSpan.FromMilliseconds(80);
+        hoverTimer.IsRepeating = false;
+        bool syntheticHover = false, prepared = false;
+        var display = Decorate(pencil, value =>
+        {
+            expanded = value;
+            trace?.Policy(value ? "WritingDotExpanded" : "WritingDotCollapsed");
+            ClipCircle();
+            if (value) hoverTimer.Start();
+            else
+            {
+                syntheticHover = false;
+                prepared = false;
+                if (initialChecks == 0) hoverTimer.Stop();
+            }
+        });
+        // The island can miss the first move while it is being attached.
+        // Reconcile the hit area briefly on show, then rely on pointer events.
+        hoverTimer.Tick += (_, _) =>
+        {
+            if (!Visible || IsDisposed) return;
+            if (initialChecks > 0) initialChecks--;
+            if (PointerOverMarker())
+            {
+                if (!expanded)
+                {
+                    syntheticHover = true;
+                    display(true);
+                    return;
+                }
+                if (!prepared) prepare();
+                prepared = true;
+                initialChecks = 0;
+            }
+            else if (syntheticHover)
+            {
+                display(false);
+            }
+            if (initialChecks > 0 || syntheticHover) hoverTimer.Start();
+        };
+        VisibleChanged += (_, _) =>
+        {
+            if (Visible) return;
+            initialChecks = 0;
+            hoverTimer.Stop();
+            display(false);
+        };
         pencil.ClickMode = ClickMode.Press;
         pencil.Click += (_, _) => open?.Invoke();
     }
@@ -126,6 +174,17 @@ internal sealed class WritingDot : Forms.Form
         SetTheme(dark);
         ShowWindow(Handle, 8); // SW_SHOWNA. Form.Show can activate an island.
         SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        initialChecks = 5;
+        hoverTimer.Start();
+    }
+
+    private bool PointerOverMarker()
+    {
+        if (IsDisposed || !IsHandleCreated) return false;
+        var point = Forms.Cursor.Position;
+        if (Region?.IsVisible(PointToClient(point)) != true) return false;
+        var hit = WindowFromPoint(point);
+        return hit == Handle || IsChild(Handle, hit);
     }
 
     private void ClipCircle()
@@ -164,11 +223,17 @@ internal sealed class WritingDot : Forms.Form
     }
 
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(Point point);
+    [DllImport("user32.dll")] private static extern bool IsChild(nint parent, nint child);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing && !IsDisposed) surface.Dispose();
+        if (disposing && !IsDisposed)
+        {
+            hoverTimer.Stop();
+            surface.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

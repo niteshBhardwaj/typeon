@@ -189,6 +189,7 @@ Run each check separately with other TypeOn instances closed. Use a new output d
 | `-CheckLiveRegion` | Receive the exact starter instruction and polite live setting via an app-scoped UI Automation listener. Use alone or with `-Desk`. Actual reader speech needs a separate listening check. |
 | `-Dark` | Dark theme |
 | `-InvokeDot` | UI Automation invocation |
+| `-HoverOnly` | Wait for the hidden writer to be prepared, then change the field and verify focus, text, marker dismissal and absence of a writing session or AI request. |
 | `-Stale` | Changed destination with copy recovery |
 | `-CopyOnly` or `-HideApp` | App-specific insertion restriction or dot suppression |
 | `-NoDot -Shortcut` | Keyboard-only access while the dot is disabled |
@@ -209,7 +210,13 @@ For a T3 preview check without clipboard access, use `Test-T3Composer.ps1 -Check
 
 To verify repeated T3 edits, start the tested build with a fresh `--focus-trace` file, then use `-CheckBlankWriting -WritingCycles 100 -WritingTrace <same-file>` on the authorized empty composer. Use an empty clipboard. Keep the same composer focused. The probe checks each unique unsent sample, waits for a confirmed edit before Undo, and stops if the active editor, content or clipboard changes. It never presses Enter.
 
-Run `Measure-WritingLatency.ps1 -Trace <focus.tsv>` against one completed synthetic test at a time. It pairs timestamps by revision and field and reports the first sample separately from the remaining nearest-rank p95 and maximum. Compare the sample count to the expected number of cycles. Capture-to-dot begins at the focus monitor’s verified capture. Notification-to-hide begins when the monitor invalidates the field and ends after the window hide call. Open-to-frame starts after destination verification, before window creation or reuse, and ends at the first WinUI Rendered event with a loaded prompt of nonzero size. These measurements exclude physical display latency and clipboard operations.
+Run `Measure-WritingLatency.ps1 -Trace <focus.tsv>` against one completed synthetic test at a time. It pairs timestamps by revision and field and reports the first sample separately from the remaining nearest-rank p95 and maximum. Compare the sample count to the expected number of cycles.
+
+- CaptureToDot begins at the focus monitor’s verified capture. NotificationToHide begins when the monitor invalidates the field and ends after the window hide call.
+- PrepareWriter measures construction of the hidden window when hovering or during capture. A reused window needs no preparation.
+- ClickToFrame begins at the external marker’s click handler and includes destination verification. OpenToFrame starts after verification. Both end at the first WinUI Rendered event with a loaded prompt of nonzero size.
+
+Preparation may overlap capture. Do not add the intervals together. Compare pointer hover and direct invocation separately, using a fresh process for each first-open sample. These measurements exclude physical display latency and clipboard operations.
 
 [Synthetic briefs](../../../fixtures/blank-writing.jsonl) cover ten requests per category. Desktop tests check request construction and separation from any previous draft. To assess a live provider separately, review each output against its `expect` field, requested language and format, factual accuracy, relevance and editability. Count a pass only when at most minor editing is needed. Target at least 54 of 60 with no fabricated critical facts or automatic actions. No test here sends the briefs to a live model.
 
