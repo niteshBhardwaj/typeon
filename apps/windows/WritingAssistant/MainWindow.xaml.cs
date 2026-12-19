@@ -171,7 +171,6 @@ public sealed partial class MainWindow : Window
         InitializeFloatingLauncher(profile.Launcher);
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemAppearanceChanged;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
-        Microsoft.Win32.SystemEvents.SessionSwitch += SessionChanged;
         systemAppearance.ColorValuesChanged += SystemColorsChanged;
         systemAppearance.TextScaleFactorChanged += TextScaleChanged;
         AppWindow.Closing += OnClosing;
@@ -180,7 +179,8 @@ public sealed partial class MainWindow : Window
             trace?.Policy("DesktopClosing", quitting ? "Quit" : "WindowClose");
             Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemAppearanceChanged;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
-            Microsoft.Win32.SystemEvents.SessionSwitch -= SessionChanged;
+            if (sessionFallback is not null)
+                Microsoft.Win32.SystemEvents.SessionSwitch -= sessionFallback;
             systemAppearance.ColorValuesChanged -= SystemColorsChanged;
             systemAppearance.TextScaleFactorChanged -= TextScaleChanged;
             pauseTimer.Stop();
@@ -217,9 +217,6 @@ public sealed partial class MainWindow : Window
             trace?.Policy("DesktopClosed");
             trace?.Dispose();
         };
-
-        void SessionChanged(object sender, Microsoft.Win32.SessionSwitchEventArgs args) =>
-            OnSessionChange(queue, args.Reason);
 
         void DisplaySettingsChanged(object? sender, EventArgs args) =>
             queue.TryEnqueue(() =>
@@ -277,6 +274,15 @@ public sealed partial class MainWindow : Window
             }, shortcutPreferences, reviewTaskbarForQa);
         if (tray is not null)
             tray.RegistrationUpdated += UpdateTrayStatus;
+        var queue = DispatcherQueue;
+        if (tray?.ListenForSessionChanges(reason => OnSessionChange(queue, reason)) == true)
+            trace?.Policy("SessionWindowRegistered");
+        else
+        {
+            sessionFallback = (_, args) => OnSessionChange(queue, args.Reason);
+            Microsoft.Win32.SystemEvents.SessionSwitch += sessionFallback;
+            trace?.Policy("SessionSystemEventsFallback");
+        }
         UpdateTrayStatus();
         RefreshShortcutEditor();
         UpdateCheckingState();
@@ -295,6 +301,7 @@ public sealed partial class MainWindow : Window
         UpdateShortcutHints();
     }
 
+    private Microsoft.Win32.SessionSwitchEventHandler? sessionFallback;
     private readonly object sessionGate = new();
     private int sessionBlocks;
     private volatile object? activeSession = new();

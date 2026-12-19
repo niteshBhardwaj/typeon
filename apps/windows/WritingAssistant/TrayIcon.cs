@@ -34,6 +34,7 @@ internal sealed class TrayIcon : IDisposable
     private const uint CallbackMessage = 0x8001;
     private const uint WmContextMenu = 0x007b;
     private const uint WmHotkey = 0x0312;
+    private const uint WmWtsSessionChange = 0x02B1;
     private const uint NinSelect = 0x0400;
     private const uint NinKeySelect = 0x0401;
     private const uint NimAdd = 0;
@@ -57,6 +58,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly ShortcutBindings shortcuts;
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private bool hasSubclass;
+    private Action<Microsoft.Win32.SessionSwitchReason>? sessionChanged;
     private readonly DispatcherQueueTimer retry;
     private readonly TrayRegistration registration = new();
     public event Action? RegistrationUpdated;
@@ -165,8 +167,20 @@ internal sealed class TrayIcon : IDisposable
         return false;
     }
 
+    public bool ListenForSessionChanges(Action<Microsoft.Win32.SessionSwitchReason> handler)
+    {
+        // Register the application's own HWND for this session only. This
+        // remains active even when Explorer is recreating the tray icon.
+        const uint notifyForThisSession = 0;
+        if (!hasSubclass || !WTSRegisterSessionNotification(window, notifyForThisSession)) return false;
+        sessionChanged = handler;
+        return true;
+    }
+
     private nint ProcessMessage(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint reference)
     {
+        if (message == WmWtsSessionChange)
+            sessionChanged?.Invoke((Microsoft.Win32.SessionSwitchReason)(int)wparam);
         if (message == CallbackMessage && IsRegistered && (((uint)lparam >> 16) & 0xffff) == IconId)
         {
             switch ((uint)lparam & 0xffff)
@@ -257,6 +271,11 @@ internal sealed class TrayIcon : IDisposable
 
     public void Dispose()
     {
+        if (sessionChanged is not null)
+        {
+            sessionChanged = null;
+            WTSUnRegisterSessionNotification(window);
+        }
         retry.Stop();
         retry.Tick -= RetryRegistration;
         RegistrationUpdated = null;
@@ -299,6 +318,12 @@ internal sealed class TrayIcon : IDisposable
     }
 
     private delegate nint SubclassProcedure(nint hwnd, uint message, nuint wparam, nint lparam, nuint id, nuint reference);
+
+    [DllImport("wtsapi32.dll", ExactSpelling = true)]
+    private static extern bool WTSRegisterSessionNotification(nint hwnd, uint flags);
+
+    [DllImport("wtsapi32.dll", ExactSpelling = true)]
+    private static extern bool WTSUnRegisterSessionNotification(nint hwnd);
 
     [DllImport("shell32.dll", EntryPoint = "Shell_NotifyIconW", ExactSpelling = true)]
     private static extern bool ShellNotifyIcon(uint message, ref NotifyIconData data);

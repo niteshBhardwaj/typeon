@@ -140,6 +140,17 @@ public static class InlineProbe {
             SendMessageTimeout(field, 0x102, (IntPtr)92, (IntPtr)1, 2, 1000, out result) == IntPtr.Zero)
             throw new InvalidOperationException("Could not type the trigger into the fixture.");
     }
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern IntPtr FindWindow(string className, string title);
+    public static void SimulateSessionChange(int assistant, bool locked) {
+        // The tray subclass lives on the hidden main HWND, not the floating desk.
+        var desk = FindWindow(null, "TypeOn Writing Assistant");
+        IntPtr result;
+        if (!Owned(desk, assistant) ||
+            SendMessageTimeout(desk, 0x02B1, (IntPtr)(locked ? 7 : 8),
+                (IntPtr)System.Diagnostics.Process.GetCurrentProcess().SessionId, 2, 2000, out result) == IntPtr.Zero)
+            throw new InvalidOperationException("Could not deliver the simulated session message to the test desk.");
+    }
     public static void Undo(int editor, IntPtr field) {
         IntPtr result;
         if (!Owned(field,editor) || !Owned(GetForegroundWindow(),editor) ||

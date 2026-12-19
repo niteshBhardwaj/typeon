@@ -198,6 +198,8 @@ Run each check separately with other TypeOn instances closed. Use a new output d
 | `-SimulatedProvider -DuringGeneration EditAndClear` | Populate and clear the original editor during generation. An empty field must not regain insertion permission for the old draft. |
 | `-SimulatedProvider -DuringGeneration SessionLock` | Simulate lock, remote disconnect, reconnect and unlock in the isolated writer. Require cancellation, an empty new session, successful fresh insertion and one Undo. Also supports `-Desk` and `-Launcher`. |
 | `-SimulatedProvider -DuringGeneration RapidUnlock` | Deliver lock and unlock before queued cleanup runs. Check that old and interrupted inference permissions stay invalid after recovery, then insert and undo a fresh draft. Also supports `-Desk` and `-Launcher`. |
+| `-Desk -LiveLock` | Use a regular build and a disposable desk profile. Wait for READY, press Win+L, then unlock privately within five minutes. Leave the writer alone while the test checks Windows session events, empty prompt and preview Undo histories, fresh insertion and one Undo. No provider is needed. |
+| `-Desk -WindowLock` | Send synthetic WM_WTSSESSION_CHANGE messages only to the disposable desk window. Exercise the native handler and the same recovery checks without locking Windows. Only LiveLock tests actual OS delivery. |
 | `-CopyOnly` or `-HideApp` | App-specific insertion restriction or dot suppression |
 | `-NoDot -Shortcut` | Keyboard-only access while the dot is disabled |
 

@@ -6,12 +6,18 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
     [switch]$HoverOnly,
+    [switch]$LiveLock,
+    [switch]$WindowLock,
     [ValidateSet('SwitchField','EditAndClear','SessionLock','RapidUnlock')][string]$DuringGeneration,
     [ValidateSet('Touch','Pen')][string]$Tap,
     [switch]$Rtl, [switch]$AtEdge,
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
+$sessionTest = $LiveLock -or $WindowLock
+if ($sessionTest -and (!$Desk -or ($LiveLock -and $WindowLock) -or ($PSBoundParameters.Keys | Where-Object {
+    $_ -notin 'LiveLock','WindowLock','Desk','AppPath','OutputDirectory','Dark'
+}))) { throw 'Use either -LiveLock or -WindowLock with -Desk alone in a disposable profile.' }
 if ($DuringGeneration -and (!$SimulatedProvider -or ($Desk -and $DuringGeneration -notin 'SessionLock','RapidUnlock') -or
     $Standalone -or $CopyOnly -or $Stale -or $HoverOnly -or $DotCycles -or $DeskCycles -or $NoDot -or $HideApp)) {
     throw 'Use -DuringGeneration with -SimulatedProvider and an editable native field. SessionLock and RapidUnlock also support -Desk.'
@@ -364,23 +370,51 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
     }
     Invoke-WritingControl 'WritingBackToStarters'
     Wait-InlineResult 'returned to unedited starters' { (Get-Value $prompt) -eq '' } | Out-Null
-    if ($DuringGeneration -in 'SessionLock','RapidUnlock') {
+    if ($sessionTest -or $DuringGeneration -in 'SessionLock','RapidUnlock') {
         Set-Value $prompt 'Previous session'
         Invoke-WritingControl 'WritingManual'
         Set-Value (Get-WritingControl 'WritingPreview') 'Old preview'
         Invoke-WritingControl 'WritingEdit'
         $prompt = Get-WritingControl 'WritingPrompt'
-        if ($DuringGeneration -eq 'RapidUnlock') {
+        if ($WindowLock) {
+            $expected = 'SessionSuspended,SessionResumed'
+            [InlineProbe]::SimulateSessionChange($assistant.Id, $true)
+            Wait-InlineResult 'window lock cleanup' {
+                Select-String -LiteralPath $trace -SimpleMatch 'SessionSuspended' -Quiet
+            } | Out-Null
+            [InlineProbe]::SimulateSessionChange($assistant.Id, $false)
+            Wait-InlineResult 'window unlock recovery' {
+                Select-String -LiteralPath $trace -SimpleMatch 'SessionResumed' -Quiet
+            } | Out-Null
+        } elseif ($LiveLock) {
+            Set-Value $prompt 'Local lock test'
+            if ((Get-Value $prompt) -ne 'Local lock test') { throw 'Test prompt unavailable.' }
+            $expected = 'SessionSuspended,SessionResumed'
+            Write-Output 'READY for manual Windows lock and unlock. Leave TypeOn open.'
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            while (!(Select-String -LiteralPath $trace -SimpleMatch 'SessionResumed' -Quiet)) {
+                if ($assistant.HasExited) { throw 'The writer closed before Windows resumed.' }
+                if ($timer.Elapsed.TotalMinutes -gt 5) {
+                    throw 'Windows lock and unlock were not observed within five minutes.'
+                }
+                Start-Sleep -Milliseconds 300
+            }
+            if (Select-String -LiteralPath $trace -SimpleMatch 'DraftRequested' -Quiet) {
+                throw 'Unexpected provider request during manual test.'
+            }
+        } elseif ($DuringGeneration -eq 'RapidUnlock') {
             Set-Value $prompt 'rapid interruption'
             $expected = 'FixtureRapidResumeBlocked,SessionSuspended,SessionResumed,FixtureLateSessionReply'
         } else {
             Set-Value $prompt 'session interruption'
             $expected = 'SessionSuspended,FixtureLockedAfterReconnect,SessionResumed,FixtureLateSessionReply'
         }
-        Invoke-WritingControl 'WritingGenerate'
-        Wait-InlineResult 'fixture reply after unlock' {
-            Select-String -LiteralPath $trace -SimpleMatch 'FixtureLateSessionReply' -Quiet
-        } | Out-Null
+        if (!$sessionTest) {
+            Invoke-WritingControl 'WritingGenerate'
+            Wait-InlineResult 'fixture reply after unlock' {
+                Select-String -LiteralPath $trace -SimpleMatch 'FixtureLateSessionReply' -Quiet
+            } | Out-Null
+        }
         $events = @(Get-Content -LiteralPath $trace | ForEach-Object { $_.Split([char]9)[2] } |
             Where-Object { $_ -in 'SessionSuspended','FixtureRapidResumeBlocked','FixtureLockedAfterReconnect','SessionResumed','FixtureLateSessionReply' })
         if (($events -join ',') -ne $expected -or
@@ -421,7 +455,9 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
         if ($Desk) { Invoke-WritingControl 'UndoDraft' }
         else { [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle) }
         Wait-InlineResult 'single Undo of fresh draft' { (Get-Value $field) -eq '' } | Out-Null
-        Write-Output "PASS simulated $DuringGeneration, cancellation, empty writer, fresh insertion and single Undo"
+        if ($LiveLock) { Write-Output 'PASS live Windows suspend and resume, empty writer, fresh insertion and single Undo' }
+        elseif ($WindowLock) { Write-Output 'PASS simulated window messages, empty writer, fresh insertion and single Undo' }
+        else { Write-Output "PASS simulated $DuringGeneration, cancellation, empty writer, fresh insertion and single Undo" }
         return
     }
     if ($DuringGeneration) {
