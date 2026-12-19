@@ -83,6 +83,16 @@ public sealed partial class ResponseClipboard
                     Encoding.Unicode.GetString(Read(13)).Split('\0')[0] != original)
                     throw new Exception("Lost original clipboard formats.");
             }
+            if (!OpenClipboard(window)) throw new Exception("Leaked clipboard lock.");
+            Put(50001, Encoding.UTF8.GetBytes("https://example.invalid/\0"));
+            Put(50002, new byte[] { 0, 1, 255, 0, 7, 0, 0, 0 });
+            CloseClipboard();
+            saved = new ResponseClipboard(window, true);
+            Write("replacement", false);
+            if (saved.VerifyAndRestore("replacement") != 6 || data.Count != 6 ||
+                Read(50002)[2] != 255 || Read(50002)[4] != 7 ||
+                Encoding.UTF8.GetString(Read(50001)).TrimEnd('\0') != "https://example.invalid/")
+                throw new Exception("Lost Chromium source metadata.");
             Write("other application", false);
             Reject(saved.CheckUnchanged);
             Reject(() => saved.VerifyAndRestore("sample"));
@@ -93,7 +103,7 @@ public sealed partial class ResponseClipboard
             CloseClipboard();
             Reject(() => new ResponseClipboard(window, true));
             Reject(() => new ResponseClipboard(window, false));
-            Console.WriteLine("Passed empty default, eight four-format Unicode restores, concurrent change and OLE metadata rejection.");
+            Console.WriteLine("Passed empty default, eight four-format Unicode restores, six-format Chromium restore, concurrent change and OLE metadata rejection.");
             return 0;
         } catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         finally { if (!locked) OpenClipboard((IntPtr)1); EmptyClipboard(); CloseClipboard(); }

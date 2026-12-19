@@ -17,7 +17,10 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
 if ($LockWhilePaused -and !($Desk -and $ResumeConnections)) { throw 'Use -LockWhilePaused with -Desk -ResumeConnections.' }
-$sessionTest = $LiveLock -or $WindowLock
+if ($LockWhilePaused -and ($PSBoundParameters.Keys | Where-Object {
+    $_ -notin 'LiveLock','LockWhilePaused','ResumeConnections','Desk','AppPath','OutputDirectory','Dark'
+})) { throw 'Paused lock checks require only the disposable desk and optional -LiveLock.' }
+$sessionTest = ($LiveLock -or $WindowLock) -and !$LockWhilePaused
 if ($sessionTest -and (!$Desk -or ($LiveLock -and $WindowLock) -or ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'LiveLock','WindowLock','Desk','AppPath','OutputDirectory','Dark'
 }))) { throw 'Use either -LiveLock or -WindowLock with -Desk alone in a disposable profile.' }
@@ -75,6 +78,36 @@ $dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $cursor = New-Object InlineProbe+Point
 $restore = [InlineProbe]::GetCursorPos([ref]$cursor)
 . (Join-Path $PSScriptRoot 'WritingProbe.ps1')
+function Invoke-SimulatedSessionChange {
+    [InlineProbe]::SimulateSessionChange($assistant.Id, $true)
+    Wait-InlineResult 'window lock cleanup' {
+        Select-String -LiteralPath $trace -SimpleMatch 'SessionSuspended' -Quiet
+    } | Out-Null
+    [InlineProbe]::SimulateSessionChange($assistant.Id, $false)
+    Wait-InlineResult 'window unlock recovery' {
+        Select-String -LiteralPath $trace -SimpleMatch 'SessionResumed' -Quiet
+    } | Out-Null
+}
+function Wait-LiveSessionChange {
+    if (Select-String -LiteralPath $trace -SimpleMatch 'SessionResumed' -Quiet) {
+        throw 'Unexpected earlier session change in this test.'
+    }
+    Write-Output 'READY for manual Windows lock and unlock. Leave TypeOn open.'
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (!(Select-String -LiteralPath $trace -SimpleMatch 'SessionResumed' -Quiet)) {
+        if ($assistant.HasExited) { throw 'The writer closed before Windows resumed.' }
+        if ($timer.Elapsed.TotalMinutes -gt 5) {
+            throw 'Windows lock and unlock were not observed within five minutes.'
+        }
+        Start-Sleep -Milliseconds 300
+    }
+    if (Select-String -LiteralPath $trace -SimpleMatch 'DraftRequested' -Quiet) {
+        throw 'Unexpected provider request during manual test.'
+    }
+    $events = @(Get-Content -LiteralPath $trace | ForEach-Object { ($_ -split "`t")[2] } |
+        Where-Object { $_ -in 'SessionSuspended','SessionResumed' })
+    if (($events -join ',') -ne 'SessionSuspended,SessionResumed') { throw 'Incorrect Windows session event order.' }
+}
 function Move-ToFixtureField {
     $bounds = $field.Current.BoundingRectangle
     $center = New-Object InlineProbe+Point
@@ -371,30 +404,12 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
         $prompt = Get-WritingControl 'WritingPrompt'
         if ($WindowLock) {
             $expected = 'SessionSuspended,SessionResumed'
-            [InlineProbe]::SimulateSessionChange($assistant.Id, $true)
-            Wait-InlineResult 'window lock cleanup' {
-                Select-String -LiteralPath $trace -SimpleMatch 'SessionSuspended' -Quiet
-            } | Out-Null
-            [InlineProbe]::SimulateSessionChange($assistant.Id, $false)
-            Wait-InlineResult 'window unlock recovery' {
-                Select-String -LiteralPath $trace -SimpleMatch 'SessionResumed' -Quiet
-            } | Out-Null
+            Invoke-SimulatedSessionChange
         } elseif ($LiveLock) {
             Set-Value $prompt 'Local lock test'
             if ((Get-Value $prompt) -ne 'Local lock test') { throw 'Test prompt unavailable.' }
             $expected = 'SessionSuspended,SessionResumed'
-            Write-Output 'READY for manual Windows lock and unlock. Leave TypeOn open.'
-            $timer = [Diagnostics.Stopwatch]::StartNew()
-            while (!(Select-String -LiteralPath $trace -SimpleMatch 'SessionResumed' -Quiet)) {
-                if ($assistant.HasExited) { throw 'The writer closed before Windows resumed.' }
-                if ($timer.Elapsed.TotalMinutes -gt 5) {
-                    throw 'Windows lock and unlock were not observed within five minutes.'
-                }
-                Start-Sleep -Milliseconds 300
-            }
-            if (Select-String -LiteralPath $trace -SimpleMatch 'DraftRequested' -Quiet) {
-                throw 'Unexpected provider request during manual test.'
-            }
+            Wait-LiveSessionChange
         } elseif ($DuringGeneration -eq 'RapidUnlock') {
             Set-Value $prompt 'rapid interruption'
             $expected = 'FixtureRapidResumeBlocked,SessionSuspended,SessionResumed,FixtureLateSessionReply'
@@ -581,16 +596,15 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
             Invoke-WritingControl 'WritingConnect'
             if ($LockWhilePaused) {
                 Get-WritingControl 'ResumeWriting' | Out-Null
-                [InlineProbe]::SimulateSessionChange($assistant.Id, $true)
-                Wait-InlineResult 'window lock cleanup' {
-                    Select-String -LiteralPath $trace -SimpleMatch 'SessionSuspended' -Quiet
-                } | Out-Null
-                [InlineProbe]::SimulateSessionChange($assistant.Id, $false)
-                Wait-InlineResult 'window unlock recovery' {
-                    Select-String -LiteralPath $trace -SimpleMatch 'SessionResumed' -Quiet
-                } | Out-Null
+                if ($LiveLock) {
+                    Wait-LiveSessionChange
+                } else {
+                    Invoke-SimulatedSessionChange
+                }
+                if ($assistant.HasExited) { throw 'TypeOn exited during session change.' }
                 if (Find-WritingControl 'ResumeWriting') { throw 'Paused writing survived session lock.' }
-                Write-Output 'PASS simulated session lock removed the paused writing session'
+                $kind = if ($LiveLock) { 'live Windows' } else { 'simulated' }
+                Write-Output "PASS $kind session lock removed the paused writing session"
                 return
             }
             Invoke-WritingControl 'ResumeWriting'

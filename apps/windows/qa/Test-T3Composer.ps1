@@ -1,10 +1,11 @@
 param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus, [string]$AppPath,
-    [switch]$PreserveTextClipboard, [switch]$TestClipboardRestore, [switch]$WrappedDraft, [switch]$CheckBlankWriting,
+    [switch]$PreserveTextClipboard, [switch]$TestClipboardRestore, [switch]$WrappedDraft, [switch]$CheckMoveAside, [switch]$CheckBlankWriting,
     [switch]$DismissOnly, [switch]$ResumeConnections, [ValidateRange(1,100)][int]$WritingCycles = 1, [string]$WritingTrace)
 
 # Run interactively on a blank T3 Code composer with an empty clipboard by default.
 # Never submit, launch an external service, read a different draft or close either application.
 $ErrorActionPreference = 'Stop'
+if ($CheckMoveAside -and $CheckBlankWriting) { throw 'Use -CheckMoveAside with the correction scenario.' }
 if ($WritingCycles -gt 1 -and (!$CheckBlankWriting -or $DismissOnly -or !$WritingTrace)) {
     throw 'Repeated writing requires -CheckBlankWriting and a fresh -WritingTrace.'
 }
@@ -280,6 +281,20 @@ try {
         [InlineProbe]::Move($fixture.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($point), $point.X, $point.Y, $false)
         $replacement = $changes[$original]
         $choice = Wait-InlineResult "popup for $original" { Find-OwnedElement $assistant "Copy and replace with $replacement" }
+        if ($CheckMoveAside -and $original -eq 'teh') {
+            $move = Wait-InlineResult 'move popup beside spelling mark' { Find-OwnedElement $assistant 'Move aside' }
+            $top = $move.Current.BoundingRectangle.Top
+            Invoke-TestButton $move
+            Wait-InlineResult 'spelling popup moved' {
+                $back = Find-OwnedElement $assistant 'Move back'
+                $back -and [Math]::Abs($back.Current.BoundingRectangle.Top - $top) -gt 2
+            } | Out-Null
+            Assert-Composer $sample
+            $choice = Wait-InlineResult 'same suggestion after moving' {
+                Find-OwnedElement $assistant "Copy and replace with $replacement"
+            }
+            Write-Output 'Passed moving the T3 spelling popup while retaining the original composer.'
+        }
         $button = if ($original -eq 'teh') { $choice } else {
             Wait-InlineResult "enabled Copy and replace for $original" {
                 if (Find-OwnedElement $assistant "Copy and replace with $replacement") {
