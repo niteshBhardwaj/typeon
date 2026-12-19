@@ -23,7 +23,32 @@ public sealed class DraftWritingTests
     }
 
     [TestMethod]
-    public void StructuralNewlineIsSpecificToTheT3Composer()
+    public void ChromeRequiresMatchingBlankSurfacesAndARecognizedDocument()
+    {
+        var web = Blank with { NativeWindow = 0, UsesComposerPaste = true, Text = "\uFFFC", ChromeHosts = ["mail.google.com"] };
+        Assert.IsTrue(web.IsGmailComposer);
+        Assert.IsFalse((web with { ChromeHosts = ["mail.google.com", "example.com"] }).IsGmailComposer);
+        Assert.IsTrue(DraftInsertion.IsCandidate(web));
+        Assert.IsFalse(DraftInsertion.IsCandidate(web with { ChromeHosts = null }));
+        Assert.IsTrue(ComposerEdit.IsBlankWebSurface("\uFFFC", "", false));
+        Assert.IsTrue(ComposerEdit.IsBlankWebSurface("\n", "\n", false));
+        Assert.IsTrue(ComposerEdit.IsBlankWebSurface("\uFFFC", null, true));
+        Assert.IsFalse(ComposerEdit.IsBlankWebSurface("\uFFFC", null, false));
+        Assert.IsTrue(DraftInsertion.IsCandidate(web with { Text = "\u200B\n" }));
+        Assert.IsFalse(DraftInsertion.IsCandidate(web with { ChromeHosts = ["other.example"], Text = "\u200B\n" }));
+        Assert.IsFalse(DraftInsertion.IsCandidate(web with { Text = " \u200B" }));
+        Assert.IsFalse(DraftInsertion.IsCandidate(web with { Text = "\u200BHello" }));
+        Assert.IsFalse(ComposerEdit.IsBlankWebSurface("\uFFFC", "draft", false));
+        Assert.IsFalse(ComposerEdit.IsBlankWebSurface("\uFFFC", "\uFFFC", false));
+        foreach (string text in new[] { " ", "\t", "\n\n", "\u200B", "draft" })
+        {
+            Assert.IsFalse(ComposerEdit.IsBlankWebSurface(text, "", false));
+            Assert.IsFalse(ComposerEdit.IsBlankWebSurface(text, null, true));
+        }
+    }
+
+    [TestMethod]
+    public void T3StructuralNewlineRequiresTheTipTapClass()
     {
         Assert.IsTrue(ComposerEdit.IsBlankSurface("composer-tiptap editor", "\n"));
         Assert.IsTrue(DraftInsertion.IsCandidate(Blank with { UsesComposerPaste = true, Text = "\n" }));

@@ -94,6 +94,35 @@ public sealed class FocusMonitorTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public async Task ChromeUsesComposerOnlyForVerifiedMultilineWebFields()
+    {
+        int reads = 0;
+        var editor = new PreparedParagraph(() => { reads++; return "\u200B\n"; });
+        var field = new Field(200, "body", "fallback") { Composer = editor };
+        var source = new Source(field, "chrome", 201) { DocumentHosts = ["mail.google.com"] };
+        var events = Channel.CreateUnbounded<FocusObservation>();
+        using var monitor = Open(source, events);
+        monitor.Configure(true, []);
+        var body = (await Expect(events, FocusState.Captured)).Paragraph!;
+        Assert.IsTrue(body.IsGmailComposer);
+        Assert.IsTrue(DraftInsertion.IsCandidate(body));
+        Assert.AreEqual(1, reads);
+
+        source.DocumentHosts = null;
+        source.Focus(field, "chrome", 201);
+        var fallback = (await Expect(events, FocusState.Captured)).Paragraph!;
+        Assert.IsFalse(fallback.UsesComposerPaste);
+        Assert.AreEqual("fallback", fallback.Text);
+
+        source.DocumentHosts = ["mail.google.com"];
+        source.Focus(new Field(200, "recipient", "private") { Composer = editor, BrowserDraft = false }, "chrome", 201);
+        await Expect(events, FocusState.Protected);
+        source.Focus(new Field(200, "secret", "private") { Composer = editor, IsProtected = true }, "chrome", 201);
+        await Expect(events, FocusState.Protected);
+        Assert.AreEqual(1, reads);
+    }
+
+    [TestMethod]
     public async Task LargeComposerPublishesOnlyTheActiveParagraphAndFallsBackForUnverifiedOffsets()
     {
         string prefix = string.Concat(Enumerable.Repeat("Other writing.\r\n", 390));

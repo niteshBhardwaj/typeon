@@ -90,6 +90,14 @@ internal sealed class WritingDot : Forms.Form
             hoverTimer.Stop();
             display(false);
         };
+        // Press is the activation boundary. WinUI can consume the pointer
+        // before Click when a XAML island transitions from hover to capture.
+        // Keep Click for keyboard and UI Automation. The owner coalesces them.
+        pencil.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
+        {
+            if (args.GetCurrentPoint(pencil).Properties.IsLeftButtonPressed)
+                open?.Invoke();
+        }), true);
         pencil.ClickMode = ClickMode.Press;
         pencil.Click += (_, _) => open?.Invoke();
     }

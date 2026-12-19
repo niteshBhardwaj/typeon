@@ -339,6 +339,24 @@ try {
         }
     }
     $prompt = Get-WritingControl 'WritingPrompt'
+    if ($Desk) {
+        # Focus alone can succeed behind the topmost desk. Verify mouse access
+        # on both sides of the prompt once the window has settled.
+        Wait-InlineResult 'unobscured writing prompt above desk' {
+            $rect = $prompt.Current.BoundingRectangle
+            if (!$prompt.Current.HasKeyboardFocus -or $rect.IsEmpty) { return $false }
+            $point = New-Object InlineProbe+Point
+            $point.Y = $rect.Top + $rect.Height / 2
+            foreach ($fraction in 0.1,0.5,0.9) {
+                $point.X = $rect.Left + $rect.Width * $fraction
+                if ([InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($point),2) -ne [InlineProbe]::GetForegroundWindow()) {
+                    return $false
+                }
+            }
+            return $true
+        } | Out-Null
+        Write-Output 'PASS desk writer is focused and unobscured across the prompt'
+    }
     if ($Tap) {
         Wait-InlineResult 'single tap opening the writer' {
             Select-String -LiteralPath $trace -SimpleMatch 'DraftOpened' -Quiet

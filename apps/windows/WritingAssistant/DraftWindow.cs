@@ -316,6 +316,9 @@ internal sealed class DraftWindow : LauncherToolWindow
         SetTheme(dark);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
+            // The desk lives in a topmost launcher. Reset this on every use
+            // because external editors share the same floating writer.
+            presenter.IsAlwaysOnTop = target?.Desk is not null;
             presenter.IsMaximizable = presenter.IsMinimizable = presenter.IsResizable = false;
             presenter.SetBorderAndTitleBar(true, false);
         }
@@ -652,7 +655,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         copy.Visibility = Display(reviewing && idle);
         copy.IsEnabled = valid;
         insert.Visibility = Display(reviewing && idle && canInsert);
-        insert.Content = paste ? "Paste into T3 Code" : "Insert into " + target.Name;
+        insert.Content = paste ? "Paste into " + target.Name : "Insert into " + target.Name;
         insert.IsEnabled = idle && valid && fits && canInsert;
         hint.Text = !canInsert ? detached ? "Copy only. The original destination is unavailable." :
             "Copy your draft and paste it where you want to write." :

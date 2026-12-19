@@ -1,10 +1,11 @@
 param([Parameter(Mandatory)][int]$ComposerProcessId, [switch]$WaitForFocus, [string]$AppPath,
     [switch]$PreserveTextClipboard, [switch]$TestClipboardRestore, [switch]$WrappedDraft, [switch]$CheckMoveAside, [switch]$CheckBlankWriting,
-    [switch]$DismissOnly, [switch]$ResumeConnections, [ValidateRange(1,100)][int]$WritingCycles = 1, [string]$WritingTrace)
+    [switch]$DismissOnly, [switch]$PointerDot, [switch]$ResumeConnections, [ValidateRange(1,100)][int]$WritingCycles = 1, [string]$WritingTrace)
 
 # Run interactively on a blank T3 Code composer with an empty clipboard by default.
 # Never submit, launch an external service, read a different draft or close either application.
 $ErrorActionPreference = 'Stop'
+if ($PointerDot -and !$CheckBlankWriting) { throw 'Use -PointerDot with -CheckBlankWriting.' }
 if ($CheckMoveAside -and $CheckBlankWriting) { throw 'Use -CheckMoveAside with the correction scenario.' }
 if ($WritingCycles -gt 1 -and (!$CheckBlankWriting -or $DismissOnly -or !$WritingTrace)) {
     throw 'Repeated writing requires -CheckBlankWriting and a fresh -WritingTrace.'
@@ -193,7 +194,22 @@ try {
         for ($cycle = 1; $cycle -le $WritingCycles; $cycle++) {
             $dot = Wait-InlineResult 'T3 writing dot' { Find-OwnedElement $assistant 'Write with TypeOn' }
             Assert-Composer $blank
-            $dot.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            if ($PointerDot) {
+                $box = $dot.Current.BoundingRectangle
+                $point = New-Object InlineProbe+Point
+                $point.X = $box.X + $box.Width / 2
+                $point.Y = $box.Y + $box.Height / 2
+                $hit = [InlineProbe]::WindowFromPoint($point)
+                $marker = [InlineProbe]::GetAncestor($hit, 2)
+                [InlineProbe]::Hover($fixture.Id, $assistant.Id, $hit, $point.X, $point.Y)
+                Start-Sleep -Milliseconds 350
+                Assert-Composer $blank
+                $hit = [InlineProbe]::WindowFromPoint($point)
+                if ([InlineProbe]::GetAncestor($hit, 2) -ne $marker) { throw 'Marker vanished on hover.' }
+                [InlineProbe]::Move($fixture.Id, $assistant.Id, $hit, $point.X, $point.Y, $true)
+            } else {
+                $dot.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            }
             $starter = Wait-InlineResult 'design prompt starter' { Find-OwnedElement $assistant 'Describe your design idea' }
             $starter.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             $manual = Wait-InlineResult 'manual draft' { Find-OwnedElement $assistant 'Write myself' }
@@ -230,6 +246,12 @@ try {
                 $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
                 Wait-InlineResult 'unchanged blank composer with focus' { (Test-ComposerFocus) -and (Test-ComposerText $blank) } | Out-Null
                 Assert-Composer $blank
+                if ($PointerDot) {
+                    Wait-InlineResult 'marker returning to the still-empty composer' {
+                        Find-OwnedElement $assistant 'Write with TypeOn'
+                    } | Out-Null
+                    Write-Output 'PASS T3 mouse hover, click and marker return after dismissal'
+                }
                 Write-Output 'PASS T3 dot, design starter, editable preview, paste availability, dismissal and focus return without clipboard access'
                 return
             }

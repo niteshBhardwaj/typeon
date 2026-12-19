@@ -34,6 +34,9 @@ public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string
     internal OutlookDraft? Outlook { get; init; }
     public bool CopyOnly { get; init; }
     public bool UsesComposerPaste { get; internal init; }
+    internal string[]? ChromeHosts { get; init; }
+    public bool IsChromeComposer => UsesComposerPaste && ChromeHosts is { Length: > 0 };
+    public bool IsGmailComposer => IsChromeComposer && ChromeHosts is ["mail.google.com"];
     internal TextExcerpt? Excerpt { get; init; }
     internal string ComposerText => Excerpt?.Draft ?? Text;
     public string? OutlookSurface => Outlook?.Surface.ToString();
@@ -406,7 +409,12 @@ public sealed class FocusMonitor : IDisposable
                 Reject(FocusState.NoEditableField);
                 return;
             }
-            PreparedParagraph? composer = ComposerEdit.IsHost(name) ? field.PrepareComposer() : null;
+            // Chrome's address bar and browser UI must never acquire the paste
+            // capability. Require an actual HTTP(S) document and a multiline editor.
+            bool chrome = name.Equals("chrome", StringComparison.OrdinalIgnoreCase);
+            if (chrome) documentHosts ??= source.GetBrowserDocumentHosts(host, field, name);
+            bool webEditor = chrome && documentHosts is { Length: > 0 };
+            PreparedParagraph? composer = ComposerEdit.IsHost(name) || webEditor ? field.PrepareComposer() : null;
             PreparedParagraph? paragraph = isExcel ? field.PrepareExcelFormulaBar() :
                 isOneNote ? field.PrepareOneNoteOutline() :
                 outlook is null ? composer ?? field.PrepareParagraph() : outlook.Prepare(field);
@@ -511,6 +519,7 @@ public sealed class FocusMonitor : IDisposable
                     Outlook = outlook,
                     CopyOnly = isExcel || isOneNote,
                     UsesComposerPaste = composer is not null,
+                    ChromeHosts = webEditor && composer is not null ? documentHosts : null,
                     Excerpt = excerpt,
                 };
                 (snapshot, paragraph) = NativeEditHost.CaptureParagraph(snapshot, paragraph);

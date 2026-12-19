@@ -22,7 +22,10 @@ public sealed class DraftInsertion
     public static bool IsCandidate(FocusedParagraph p) =>
         p is { CopyOnly: false, Formatting: null, Outlook: null, Excerpt: null,
             NativeParagraphStart: null or 0, NotepadCaret: null or 0 } &&
-        (p.UsesComposerPaste ? p.Text is "" or "\n" : p.NativeWindow != 0 && p.Text.Length == 0);
+        (p.UsesComposerPaste
+            ? p.Text is "" or "\n" || p.IsChromeComposer && p.Text == "\uFFFC" ||
+                p.IsGmailComposer && ComposerEdit.IsGmailPlaceholder(p.Text)
+            : p.NativeWindow != 0 && p.Text.Length == 0);
 
     public static Task<DraftInsertion?> CaptureAsync(FocusedParagraph snapshot, Func<bool> permitted) => Task.Run(() =>
     {

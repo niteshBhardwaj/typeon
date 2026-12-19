@@ -350,7 +350,6 @@ public sealed partial class MainWindow : Window
     private void ClearSession()
     {
         if (quitting || preferenceLifetime.IsCancellationRequested) return;
-        dismissedDot = null;
         currentParagraph = null;
         previousSnippetParagraph = null;
         candidate = null;

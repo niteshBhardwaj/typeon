@@ -44,6 +44,14 @@ internal sealed class WindowsFocusSource : IFocusSource
             field.GetIdentity(snapshot.Field.Window) != snapshot.Field || field.IsProtected is not false)
             return null;
         string name = GetProcessName(field.ProcessId);
+        if (snapshot.IsChromeComposer)
+        {
+            if (!name.Equals("chrome", StringComparison.OrdinalIgnoreCase) ||
+                !field.AllowsBrowserCapture(snapshot.Field.Window, name) ||
+                BrowserHosts(automation, snapshot.Field.Window, field, name) is not { } hosts ||
+                !hosts.SequenceEqual(snapshot.ChromeHosts!)) return null;
+            return field;
+        }
         return (!snapshot.UsesComposerPaste || ComposerEdit.IsHost(name)) &&
             FocusMonitor.BrowserFieldAllowsRead(field, snapshot.Field.Window, name) ? field : null;
     }
@@ -78,7 +86,10 @@ internal sealed class WindowsFocusSource : IFocusSource
 
     public IFocusField? FocusedField => automation.GetFocusedElement() is { } element ? new AutomationField(element) : null;
 
-    public string[]? GetBrowserDocumentHosts(HostWindow window, IFocusField field, string executable)
+    public string[]? GetBrowserDocumentHosts(HostWindow window, IFocusField field, string executable) =>
+        BrowserHosts(automation, window, field, executable);
+
+    private static string[]? BrowserHosts(IUIAutomation2 automation, HostWindow window, IFocusField field, string executable)
     {
         if (field is not AutomationField target)
             return null;
@@ -188,7 +199,17 @@ internal sealed class WindowsFocusSource : IFocusSource
         public bool? IsProtected => element.GetCurrentPropertyValueEx(UIA_PropertyIds.UIA_IsPasswordPropertyId, 1) as bool?;
 
         // HTML autocomplete purpose is not reliably exposed to desktop clients. Only read fields the browser establishes as multiline.
-        public bool AllowsBrowserCapture(HostWindow host, string executable) => IsEditableControl &&
+        // Chrome exposes bare contenteditable elements as writable groups,
+        // unlike role=textbox and textarea. Never accept arbitrary groups.
+        private bool IsWebGroup => element.CurrentIsEnabled != 0 &&
+            element.CurrentControlType == UIA_ControlTypeIds.UIA_GroupControlTypeId &&
+            element.CurrentFrameworkId == "Chrome" && element.CurrentAriaRole == "group" &&
+            element.CurrentHasKeyboardFocus != 0 && element.CurrentIsOffscreen == 0 &&
+            element.GetCurrentPattern(UIA_PatternIds.UIA_TextPatternId) is IUIAutomationTextPattern text &&
+            text.DocumentRange?.GetAttributeValue(UIA_TextAttributeIds.UIA_IsReadOnlyAttributeId) is false;
+
+        public bool AllowsBrowserCapture(HostWindow host, string executable) =>
+            (IsEditableControl || executable.Equals("chrome", StringComparison.OrdinalIgnoreCase) && IsWebGroup) &&
             (executable.Equals("firefox", StringComparison.OrdinalIgnoreCase)
                 ? BrowserWritingField.IsFirefoxMultiline(host.Handle, element.GetRuntimeId())
                 : BrowserWritingField.IsMultiline(element.CurrentAriaProperties));
@@ -231,7 +252,7 @@ internal sealed class WindowsFocusSource : IFocusSource
         {
             get
             {
-                if (!IsEditableControl || element.CurrentIsOffscreen != 0)
+                if ((!IsEditableControl && !IsWebGroup) || element.CurrentIsOffscreen != 0)
                     return null;
 
                 var bounds = element.CurrentBoundingRectangle;
@@ -349,10 +370,11 @@ internal sealed class WindowsFocusSource : IFocusSource
 
         public PreparedParagraph? PrepareComposer()
         {
-            if (!IsEditableControl || element.CurrentIsOffscreen != 0 || IsProtected is not false ||
-                element.CurrentFrameworkId != "Chrome" || element.CurrentAriaRole != "textbox" ||
-                !BrowserWritingField.IsMultiline(element.CurrentAriaProperties) ||
-                element.GetCurrentPattern(UIA_PatternIds.UIA_ValuePatternId) is not IUIAutomationValuePattern { CurrentIsReadOnly: 0 } ||
+            bool group = IsWebGroup && GetProcessName(ProcessId).Equals("chrome", StringComparison.OrdinalIgnoreCase);
+            if ((!group && (!IsEditableControl || element.CurrentAriaRole != "textbox" ||
+                element.GetCurrentPattern(UIA_PatternIds.UIA_ValuePatternId) is not IUIAutomationValuePattern { CurrentIsReadOnly: 0 })) ||
+                element.CurrentIsOffscreen != 0 || IsProtected is not false ||
+                element.CurrentFrameworkId != "Chrome" || !BrowserWritingField.IsMultiline(element.CurrentAriaProperties) ||
                 element.GetCurrentPattern(UIA_PatternIds.UIA_TextPatternId) is not IUIAutomationTextPattern pattern ||
                 pattern.DocumentRange is not { } document ||
                 document.GetAttributeValue(UIA_TextAttributeIds.UIA_IsReadOnlyAttributeId) is not false)
@@ -387,9 +409,18 @@ internal sealed class WindowsFocusSource : IFocusSource
                 LocateCaret: snapshot => Selection(snapshot) is { } s && s.Start == s.End ? s.Start : null,
                 SelectionOffsets: Selection,
                 MatchesBlankComposer: snapshot =>
-                    ComposerEdit.IsBlankSurface(element.CurrentClassName, snapshot) &&
-                    element.GetCurrentPattern(UIA_PatternIds.UIA_ValuePatternId) is IUIAutomationValuePattern { CurrentIsReadOnly: 0 } value &&
-                    value.CurrentValue == snapshot && Read() == snapshot);
+                {
+                    var value = element.GetCurrentPattern(UIA_PatternIds.UIA_ValuePatternId) as IUIAutomationValuePattern;
+                    if (!group && value is not { CurrentIsReadOnly: 0 }) return false;
+                    if (!GetProcessName(ProcessId).Equals("chrome", StringComparison.OrdinalIgnoreCase))
+                        return ComposerEdit.IsBlankSurface(element.CurrentClassName, snapshot) &&
+                            value?.CurrentValue == snapshot && Read() == snapshot;
+                    var actual = value?.CurrentValue;
+                    return (ComposerEdit.IsBlankWebSurface(snapshot, actual, group) ||
+                        !group && ComposerEdit.IsGmailPlaceholder(snapshot) &&
+                        (actual == "" || actual == snapshot || actual == "\n")) &&
+                        document.GetChildren() is not { Length: > 0 } && Read() == snapshot;
+                });
         }
 
         public PreparedParagraph? PrepareParagraph()

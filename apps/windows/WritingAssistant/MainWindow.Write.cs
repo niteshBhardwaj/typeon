@@ -19,7 +19,7 @@ public sealed partial class MainWindow
     private DraftInsertion? dotTarget;
     private int dotRequest;
     private bool updatingDot;
-    private FieldIdentity? dismissedDot;
+    private bool openingMarker;
 
     private void SetWritingApps(WritingDotOptions options)
     {
@@ -94,12 +94,9 @@ public sealed partial class MainWindow
     private async void ScheduleWritingDot(FocusObservation observation)
     {
         HideWritingDot();
-        if (observation.Paragraph is { } changed && (changed.Field != dismissedDot || !DraftInsertion.IsCandidate(changed)) ||
-            observation.State is Focus.FocusState.Excluded or Focus.FocusState.Protected or Focus.FocusState.NoEditableField)
-            dismissedDot = null;
         if (!WritingDotToggle.IsOn || draftWindow is not null || quitting ||
             observation.Paragraph is not { } snapshot || !DraftInsertion.IsCandidate(snapshot) ||
-            snapshot.Field == dismissedDot || currentTarget is not { } target || target.Field != snapshot.Field ||
+            currentTarget is not { } target || target.Field != snapshot.Field ||
             !CanImprove(target) || !ShowDotIn(target)) return;
 
         int request = dotRequest;
@@ -112,7 +109,11 @@ public sealed partial class MainWindow
         var capability = await DraftInsertion.CaptureAsync(snapshot, CaptureInsertionPermission(target));
         // A generic single-line EDIT may be a search, code or payment field.
         // Keep explicit shortcut access, but don't advertise it automatically.
-        if (capability is not { Multiline: true } || !Current()) return;
+        if (capability is not { Multiline: true } || !Current())
+        {
+            trace?.Review("WritingDotCaptureUnavailable", snapshot);
+            return;
+        }
         dotTarget = capability;
         PositionWritingDot();
     }
@@ -137,13 +138,27 @@ public sealed partial class MainWindow
         }
         writingDot.ShowAt(bounds, DarkAppearance, () =>
         {
-            trace?.Review("WritingDotClicked", snapshot);
-            // The global mouse hook invalidates the observation on pointer down.
-            // Re-capture the same field, complete contents and caret on click.
-            if (ShowDotIn(target) && draftWindow is null)
-                _ = OpenDraftAsync(snapshot, target, markerBounds: bounds);
+            if (ShowDotIn(target) && draftWindow is null && !openingMarker)
+                _ = OpenFromMarkerAsync(snapshot, target, bounds);
         });
         trace?.Review("WritingDotShown", snapshot);
+    }
+
+    private async Task OpenFromMarkerAsync(FocusedParagraph snapshot, FocusedTarget target, Rectangle bounds)
+    {
+        openingMarker = true;
+        trace?.Review("WritingDotClicked", snapshot);
+        try
+        {
+            await OpenDraftAsync(snapshot, target, markerBounds: bounds);
+        }
+        finally
+        {
+            openingMarker = false;
+            // A transient provider failure should not silence the field. Never
+            // retry an edit or transfer the click to a newly focused editor.
+            if (!quitting && draftWindow is null) focusMonitor.Invalidate();
+        }
     }
 
     private void PrepareOnPencilHover()
@@ -260,11 +275,14 @@ public sealed partial class MainWindow
             capability?.Revoke();
             capability = null;
         }
-        var context = snapshot.UsesComposerPaste ? DraftContext.Prompt :
+        var context = snapshot.IsGmailComposer ? DraftContext.Email :
+            snapshot.IsChromeComposer ? DraftContext.General :
+            snapshot.UsesComposerPaste ? DraftContext.Prompt :
             snapshot.NotepadCaret is not null ? DraftContext.Document :
             snapshot.OutlookSurface is not null ? DraftContext.Email : DraftContext.General;
-        dismissedDot = snapshot.Field;
-        ShowWriter(new(snapshot.NotepadCaret is not null ? "Notepad" : "editor", context,
+        string name = snapshot.IsGmailComposer ? "Gmail" : snapshot.IsChromeComposer ? "Chrome" :
+            snapshot.UsesComposerPaste ? "T3 Code" : snapshot.NotepadCaret is not null ? "Notepad" : "editor";
+        ShowWriter(new(name, context,
             WritingLocale(), (ulong)snapshot.Revision, Permitted, kind => trace?.Review(kind, snapshot), capability),
             target, anchor, popup is not null);
     }
@@ -275,14 +293,15 @@ public sealed partial class MainWindow
     private void WriterEnded(DraftWindow window)
     {
         if (!ReferenceEquals(draftWindow, window)) return;
-        // An immediate Undo can coalesce with the insertion before the focus
-        // monitor observes the nonempty paragraph. Only dismissals stay muted.
-        if (window.Applied && draftTarget?.Field == dismissedDot) dismissedDot = null;
         bool standalone = draftTarget is null;
         draftWindow = null;
         draftTarget = null;
         if (window.LauncherHost != 0) FinishHostedTool(window, standalone);
-        if (!quitting) RefreshDeskDot();
+        if (!quitting)
+        {
+            RefreshDeskDot();
+            if (!standalone) focusMonitor.Invalidate();
+        }
     }
 
     private PausedWriting? pausedWriting;

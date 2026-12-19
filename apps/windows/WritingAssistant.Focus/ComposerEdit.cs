@@ -36,6 +36,16 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
     internal static bool IsBlankSurface(string? className, string text) =>
         text is "" or "\n" && className?.Split(' ').Contains("composer-tiptap", StringComparer.Ordinal) == true;
 
+    // A blank Chromium text area can expose an object replacement character
+    // in TextPattern and an empty Value. A contenteditable <br> exposes LF.
+    internal static bool IsBlankWebSurface(string text, string? value, bool group) =>
+        text is "" or "\uFFFC" or "\n" &&
+        (group ? value is null : value == "" || text == "\n" && value == "\n");
+
+    internal static bool IsGmailPlaceholder(string text) => text.Length is > 0 and <= 8 &&
+        text.All(c => c is '\u200B' or '\uFEFF' or '\u200E' or '\u200F' or '\uFFFC' or '\n' or '\r') &&
+        text.Any(c => c is not ('\n' or '\r'));
+
     private bool BlankStillFocused() => Current() is { } field &&
         field.MatchesBlankComposer?.Invoke(snapshot.ComposerText) == true &&
         field.SelectionOffsets?.Invoke(snapshot.ComposerText) == (0, 0);
