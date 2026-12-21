@@ -82,6 +82,9 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     private string? Direction => options.SelectedIndex > 0 ? options.SelectedItem as string : null;
     private int briefLimit;
     private DraftProvider? Service => providers.ElementAtOrDefault(provider.SelectedIndex);
+    // TextChanged can still be queued when Ctrl+Enter follows an edit.
+    private bool CanRevise => reviewing && pending is null && !applying && Service is not null &&
+        !string.IsNullOrWhiteSpace(preview.Text) && !string.IsNullOrWhiteSpace(changes.Text);
     private bool serviceError, needsAccount;
     private bool detached, applying, reviewing, confirmLeave, opening;
     [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, nameof(target))]
@@ -407,7 +410,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
                 .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
         {
             if (!reviewing && submit.IsEnabled && prompt.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused ||
-                reviewing && revise.IsEnabled && changes.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused)
+                CanRevise && changes.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused)
             {
                 args.Handled = true;
                 await Generate(reviewing ? DraftAction.Revise : DraftAction.Start);
@@ -688,7 +691,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         prompt.IsEnabled = context.IsEnabled = options.IsEnabled = provider.IsEnabled = idle;
         preview.IsReadOnly = !idle;
         changes.IsReadOnly = !idle;
-        revise.IsEnabled = idle && connected && reviewing && valid && !string.IsNullOrWhiteSpace(changes.Text);
+        revise.IsEnabled = CanRevise;
         foreach (Button button in suggestions.Children) button.IsEnabled = idle;
         submit.Visibility = Display(!reviewing && connected && idle);
         bool typed = !string.IsNullOrWhiteSpace(prompt.Text);
