@@ -1,0 +1,13 @@
+[
+  { "locale": "es", "video": "Describe el vídeo que quieres", "home": "Crea un anuncio, un cortometraje o un panel de inspiración" },
+  { "locale": "ar", "video": "يُرجى وصف الفيديو المطلوب", "home": "إنشاء إعلان أو فيلم قصير أو لوحة إلهام بصري", "rtl": true },
+  { "locale": "hi", "video": "बताएं कि आपको किस तरह का वीडियो चाहिए", "home": "कोई विज्ञापन, शॉर्ट फ़िल्म, मूडबोर्ड बनाओ" },
+  { "locale": "ja", "video": "作成したい動画の説明を入力", "home": "広告、ショート フィルム、ムードボードを作成" },
+  { "locale": "fr", "video": "Décrivez la vidéo que vous souhaitez créer", "home": "Créez une annonce, un court-métrage ou un moodboard" },
+  { "locale": "de", "video": "Beschreiben Sie das gewünschte Video", "home": "Werbung, Kurzfilm, Moodboard erstellen" },
+  { "locale": "pt-BR", "video": "Descreva o vídeo que você quer criar", "home": "Crie um anúncio, curta-metragem, moodboard" },
+  { "locale": "it", "video": "Descrivi il video che vuoi", "home": "Crea un annuncio, un cortometraggio, una moodboard" },
+  { "locale": "ko", "video": "원하는 동영상을 설명하세요", "home": "광고, 단편 영화, 무드보드 만들기" },
+  { "locale": "zh-CN", "video": "描述您想要的视频", "home": "制作广告、短片、情绪板" },
+  { "locale": "zh-TW", "video": "描述你想要的影片", "home": "製作廣告、短片、情緒板" }
+]

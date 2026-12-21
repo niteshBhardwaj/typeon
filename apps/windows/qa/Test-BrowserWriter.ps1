@@ -21,6 +21,18 @@ $dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $assistant = $null
 try {
     [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
+    $browserRoot = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
+    $scope = [Windows.Automation.TreeScope]::Descendants
+    $document = $browserRoot.FindFirst($scope, [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'RootWebArea'))
+    $editor = $document.FindFirst($scope, [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit))
+    if ([InlineProbe]::GetForegroundWindow() -ne $fixture.MainWindowHandle) {
+        $editor.SetFocus()
+        Wait-InlineResult 'foreground disposable browser' {
+            [InlineProbe]::GetForegroundWindow() -eq $fixture.MainWindowHandle
+        } | Out-Null
+    }
     $options = @(('"--preferences-dir=' + $profilePath + '"'), ('"--focus-trace=' + $trace + '"'))
     $assistant = Start-Process $exe -ArgumentList $options -WindowStyle Hidden -PassThru
     $dot = Get-WritingControl 'ExternalWritingDot'
@@ -29,12 +41,6 @@ try {
     $center.X = $rect.X + $rect.Width / 2
     $center.Y = $rect.Y + $rect.Height / 2
     if ($Scenario -eq 'Flow') {
-        $browserRoot = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
-        $scope = [Windows.Automation.TreeScope]::Descendants
-        $document = $browserRoot.FindFirst($scope, [Windows.Automation.PropertyCondition]::new(
-            [Windows.Automation.AutomationElement]::AutomationIdProperty, 'RootWebArea'))
-        $editor = $document.FindFirst($scope, [Windows.Automation.PropertyCondition]::new(
-            [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit))
         $box = $editor.Current.BoundingRectangle
         $radius = [Math]::Ceiling([InlineProbe]::GetDpiForWindow($fixture.MainWindowHandle) / 6)
         if ($box.Width -lt 300 -or $center.Y -lt $box.Top -or $center.Y -gt $box.Bottom -or

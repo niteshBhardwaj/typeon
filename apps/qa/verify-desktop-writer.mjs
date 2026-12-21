@@ -3,6 +3,7 @@
 import { chromium } from "playwright-core";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
@@ -30,14 +31,14 @@ try {
   if (localized) {
     const create = pages.get("https://flow.google.com/create");
     pages.clear();
-    for (const [locale, label] of [
-      ["es", "Describe el vídeo que quieres…"], ["hi", "आप जो वीडियो चाहते हैं उसका वर्णन करें"],
-      ["ja", "作成したい動画を説明してください。"], ["ar", "صف الفيديو الذي تريده"]
-    ]) {
-      const editor = create.replace("Describe the video you want", label);
+    const labels = JSON.parse(readFileSync(new URL("../../fixtures/flow-labels.json", import.meta.url), "utf8"));
+    for (const {locale, video, rtl} of labels) {
+      const editor = create.replace("Describe the video you want", video);
       pages.set("https://flow.google.com/" + locale + "/create",
-        locale === "ar" ? editor.replace("<div ", '<div dir="rtl" ') : editor);
+        rtl ? editor.replace("<div ", '<div dir="rtl" ') : editor);
     }
+    const home = labels.find(entry => entry.locale === "fr").home;
+    pages.set("https://flow.google.com/fr/home", create.replace("Describe the video you want", home));
     pages.set("https://flow.google.com/es/search", '<textarea aria-label="Buscar vídeos"></textarea>');
   }
   await context.route("**/*", route => {

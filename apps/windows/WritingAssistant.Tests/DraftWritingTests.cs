@@ -9,6 +9,25 @@ namespace WritingAssistant.Tests;
 public sealed class DraftWritingTests
 {
     [TestMethod]
+    public void HostedFlowLabelsDistinguishVideoFromHomeOnTheSamePage()
+    {
+        using var labels = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "flow-labels.json")));
+        var locales = new HashSet<string>();
+        foreach (var pair in labels.RootElement.EnumerateArray())
+        {
+            var locale = pair.GetProperty("locale").GetString()!;
+            Assert.IsTrue(locales.Add(locale));
+            var site = "https://flow.google.com/?hl=" + locale;
+            var video = pair.GetProperty("video").GetString()!;
+            Assert.IsTrue(FocusedParagraph.IsFlowPage(site, video), locale);
+            Assert.IsFalse(FocusedParagraph.IsFlowPage(site, pair.GetProperty("home").GetString()), locale);
+            Assert.IsFalse(FocusedParagraph.IsFlowPage("https://example.org/", video), locale);
+            Assert.IsFalse(FocusedParagraph.IsFlowPage(site, video + " search"), locale);
+        }
+        Assert.IsGreaterThanOrEqualTo(11, locales.Count);
+    }
+
+    [TestMethod]
     public void VideoDirectionIsScopedToTheVerifiedComposer()
     {
         var field = Blank with { NativeWindow = 0, UsesComposerPaste = true, ChromeHosts = ["flow.google.com"],

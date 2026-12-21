@@ -45,6 +45,9 @@ public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string
     {
         "Describe the video you want",
         "Describe el vídeo que quieres", "Describe el video que quieres",
+        "Décrivez la vidéo que vous souhaitez créer", "Descreva o vídeo que você quer criar",
+        "Descrivi il video che vuoi", "描述您想要的视频", "作成したい動画の説明を入力",
+        "बताएं कि आपको किस तरह का वीडियो चाहिए", "يُرجى وصف الفيديو المطلوب",
         "Décrivez la vidéo que vous souhaitez", "Décrivez la vidéo que vous voulez",
         "Beschreibe das gewünschte Video", "Beschreiben Sie das gewünschte Video",
         "Descreva o vídeo que você quer", "Descreva o vídeo que você deseja",

@@ -21,6 +21,7 @@
     <Content Include="../../../fixtures/knowledge/task-40-terms.json" Link="knowledge.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../fixtures/multilingual-writing.jsonl" Link="multilingual-writing.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../fixtures/blank-writing.jsonl" Link="blank-writing.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../fixtures/flow-labels.json" Link="flow-labels.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../fixtures/content-policy/task-42.json" Link="content-policy.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../fixtures/workspace-connectors/local-library.json" Link="connector-library.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../fixtures/mail-review/*.eml" Link="mail-review/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
