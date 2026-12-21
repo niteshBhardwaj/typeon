@@ -37,6 +37,7 @@ public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string
     internal string[]? ChromeHosts { get; init; }
     public bool IsChromeComposer => UsesComposerPaste && ChromeHosts is { Length: > 0 };
     internal bool FlowPage { get; init; }
+    internal bool? VideoRightToLeft { get; init; }
     public bool IsVideoComposer => IsChromeComposer && FlowPage && ChromeHosts is ["labs.google" or "flow.google.com"];
     // Exact accessible labels only. A word such as "video" can also occur in
     // search, project titles and other fields on this same origin.
@@ -556,6 +557,7 @@ public sealed class FocusMonitor : IDisposable
                     CopyOnly = isExcel || isOneNote,
                     UsesComposerPaste = composer is not null,
                     FlowPage = webEditor && field.FlowPage,
+                    VideoRightToLeft = webEditor && field.FlowPage ? field.VideoRightToLeft : null,
                     ChromeHosts = webEditor && composer is not null ? documentHosts : null,
                     Excerpt = excerpt,
                 };
@@ -1025,6 +1027,7 @@ internal interface IFocusSource : IDisposable
 internal interface IFocusField
 {
     bool FlowPage => false;
+    bool? VideoRightToLeft => null;
     nint NativeWindow => 0;
     OutlookFieldKind? OutlookKind => null;
     string? ReadOutlookSubject() => null;

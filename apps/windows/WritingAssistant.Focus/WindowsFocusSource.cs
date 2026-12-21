@@ -195,6 +195,7 @@ internal sealed class WindowsFocusSource : IFocusSource
     {
         private const int MaxParagraphLength = 4096;
         public bool FlowPage { get; set; }
+        public bool? VideoRightToLeft { get; private set; }
         public IUIAutomationElement Element => element;
         public int ProcessId => element.CurrentProcessId;
         public nint NativeWindow => element.CurrentNativeWindowHandle;
@@ -383,6 +384,21 @@ internal sealed class WindowsFocusSource : IFocusSource
                 pattern.DocumentRange is not { } document ||
                 document.GetAttributeValue(UIA_TextAttributeIds.UIA_IsReadOnlyAttributeId) is not false)
                 return null;
+
+            // The browser frame and the editable region can have opposite
+            // directions. Query the document, not the browser-wide selection.
+            if (FlowPage)
+            {
+                try
+                {
+                    VideoRightToLeft = document.GetAttributeValue(UIA_TextAttributeIds.UIA_TextFlowDirectionsAttributeId)
+                        switch { 0 => false, 1 => true, _ => null };
+                }
+                catch (Exception error) when (FocusMonitor.IsProviderFailure(error))
+                {
+                    VideoRightToLeft = null;
+                }
+            }
 
             // The Chromium paragraph can include adjacent controls. Only use
             // the editable document, and never treat a truncated read as complete.

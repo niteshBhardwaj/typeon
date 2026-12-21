@@ -10,7 +10,8 @@ public sealed class DraftInsertion
     public FocusedParagraph Snapshot { get; }
     public bool Multiline { get; }
     public bool Paste => Snapshot.UsesComposerPaste;
-    public bool RightToLeft => NativeEditHost.RightToLeft(Snapshot.NativeWindow);
+    public bool RightToLeft => Snapshot.IsVideoComposer && Snapshot.VideoRightToLeft is bool rtl
+        ? rtl : NativeEditHost.RightToLeft(Snapshot.NativeWindow);
     public int Limit { get; }
     private bool Allowed => Volatile.Read(ref revoked) == 0 && permitted();
 

@@ -69,7 +69,7 @@ try {
     execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
       "-Browser", channel, "-Title", title, "-Scenario", url.includes("/flow/") || url.endsWith("/create") ? "Flow" :
         url.includes("mail.google.com") ? "Mail" : "Other", ...(resume ? ["-Resume"] : []), ...(paste ? ["-Paste"] : []),
-        ...(outside ? ["-Outside"] : [])],
+        ...(outside ? ["-Outside"] : []), ...(editor.includes('dir="rtl"') ? ["-Rtl"] : [])],
         { stdio: "inherit", timeout: 60000 });
     if (outside) assert.equal(await field.evaluate(el => el === document.activeElement), true);
     if (paste) {

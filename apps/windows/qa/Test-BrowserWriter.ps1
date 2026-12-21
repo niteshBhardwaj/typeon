@@ -1,7 +1,7 @@
 ﻿param([Parameter(Mandatory)][ValidateSet('msedge','chrome')][string]$Browser,
     [Parameter(Mandatory)][ValidatePattern('^TypeOn-fixture-[a-f0-9-]{36}$')][string]$Title,
     [Parameter(Mandatory)][ValidateSet('Flow','Other','Mail')][string]$Scenario,
-    [switch]$Resume, [switch]$Paste, [switch]$Outside)
+    [switch]$Resume, [switch]$Paste, [switch]$Outside, [switch]$Rtl)
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot/Use-DesktopRuntime.ps1"
 . "$PSScriptRoot/ReviewProbe.ps1"
@@ -41,7 +41,10 @@ try {
             ($center.X + $radius -gt $box.Left -and $center.X - $radius -lt $box.Right)) {
             throw "Expanded pencil must clear the entire video line. Editor $box, marker $rect."
         }
-        Write-Output "PASS $Browser full pencil clears the video placeholder"
+        if (($Rtl -and $center.X -lt $box.Right) -or (!$Rtl -and $center.X -gt $box.Left)) {
+            throw "Video pencil is on the wrong side of the editor. RTL=$Rtl"
+        }
+        Write-Output "PASS $Browser full pencil clears the video placeholder on the leading side (RTL=$Rtl)"
     }
     Wait-InlineResult 'painted marker' { Test-WritingDotPaint $center } | Out-Null
     if ([InlineProbe]::GetForegroundWindow() -ne $fixture.MainWindowHandle) { throw 'Fixture lost focus.' }
@@ -68,6 +71,11 @@ try {
             if (!(Test-WritingPromptFront $prompt)) { throw 'Foreground or prompt hit test changed.' }
             $samples++
         } while ($watch.ElapsedMilliseconds -lt 5000 -or $samples -lt 3)
+        $promptBox = $prompt.Current.BoundingRectangle
+        $promptCenter = $promptBox.Left + $promptBox.Width / 2
+        if (($Rtl -and $promptCenter -ge $center.X) -or (!$Rtl -and $promptCenter -le $center.X)) {
+            throw "Video prompt did not expand toward the editor. RTL=$Rtl"
+        }
         Write-Output "PASS $Browser prompt stayed focused and unobscured for five seconds ($samples samples)"
         Invoke-WritingControl 'WritingStarter1'
         $entry = Get-WritingControl 'WritingPrompt'

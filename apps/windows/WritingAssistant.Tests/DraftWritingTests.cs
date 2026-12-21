@@ -9,6 +9,19 @@ namespace WritingAssistant.Tests;
 public sealed class DraftWritingTests
 {
     [TestMethod]
+    public void VideoDirectionIsScopedToTheVerifiedComposer()
+    {
+        var field = Blank with { NativeWindow = 0, UsesComposerPaste = true, ChromeHosts = ["flow.google.com"],
+            FlowPage = true, VideoRightToLeft = true };
+        static bool Rtl(FocusedParagraph p) => new DraftInsertion(p, () => true, true, 4096).RightToLeft;
+        Assert.IsTrue(Rtl(field));
+        Assert.IsFalse(Rtl(field with { VideoRightToLeft = false }));
+        Assert.IsFalse(Rtl(field with { VideoRightToLeft = null }));
+        Assert.IsFalse(Rtl(field with { FlowPage = false }));
+        Assert.IsFalse(Rtl(field with { ChromeHosts = ["flow.google.com", "example.org"] }));
+    }
+
+    [TestMethod]
     public void LocalizedFlowLabelsRemainScopedToTheExactVideoField()
     {
         const string site = "https://flow.google.com/create";
