@@ -29,6 +29,27 @@ public static class FloatingPlacement
         return work.Contains(below) ? below : Rectangle.Empty;
     }
 
+    // Choose a side from the field geometry, independent of the changing card
+    // height. The pencil vanishes on click, so its space is available if needed.
+    public static Rectangle FlowPopover(Rectangle work, Rectangle field, Rectangle marker, Size size, int gap, bool rtl)
+    {
+        size = Fit(work, size);
+        int x = rtl ? marker.Right - size.Width : marker.Left;
+        int above = field.Top - work.Top - gap;
+        int below = work.Bottom - field.Bottom - gap;
+        bool up = above >= below;
+        int y = up ? field.Top - gap - size.Height : field.Bottom + gap;
+        if (Math.Max(above, below) < size.Height)
+        {
+            // On a short display a narrow editor can still leave room beside it.
+            int left = field.Left - gap - size.Width, right = field.Right + gap;
+            bool fitsLeft = left >= work.Left, fitsRight = right + size.Width <= work.Right;
+            if (fitsLeft || fitsRight)
+                return Clamp(new(fitsLeft && (rtl || !fitsRight) ? left : right, field.Top, size.Width, size.Height), work);
+        }
+        return Clamp(new(x, y, size.Width, size.Height), work);
+    }
+
     public static Rectangle WritingMarker(Rectangle work, Rectangle field, int dpi, bool rtl,
         bool blankWebEditor = false)
     {

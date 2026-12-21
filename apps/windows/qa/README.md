@@ -480,3 +480,9 @@ Build-IsolatedWinUIFixture.ps1 -Scenario Writing -CompactWriter constrains the t
 Run dotnet run --project apps/windows/qa/PasteProbe -c Release on Windows. This standalone probe links the production backup logic with an in-memory clipboard and uses real Windows global memory and OleDuplicateData. It does not link the system clipboard adapter. Test-ClipboardProbe.ps1 separately checks the QA snapshot and cleanup logic.
 
 TYPEON_VERIFY_TYPING=1 in verify-desktop-writer.mjs types one letter in a disposable Create Video editor and clears it with Backspace. The marker must disappear and return. Combine with TYPEON_VERIFY_COMPACT=1 and TYPEON_VERIFY_RESIZE=1 to check scrolled placement and center tracking during hover. No paste is performed. The separate opt-in paste test requires an empty clipboard and now fails if the harness has to clean up the test phrase itself.
+
+### Flow opening position and paint
+
+Set TYPEON_VERIFY_COMPACT=1 and TYPEON_VERIFY_FRAMES=1 when running verify-desktop-writer.mjs to check a scrolled synthetic Create Video field and a neighboring upload button. Repeat with TYPEON_VERIFY_FRAMES=bottom to maximize the disposable window and require placement above a low field. Run each case in Chrome and Edge. The local page has a blue background to distinguish an unpainted transparent surface from a white frame.
+
+For 1.15 seconds after clicking, the probe samples only a padding point owned by the foreground fixture writer and checks its vertical bounds against the field. It rejects a bright sample, inadequate dark samples, a side change or any vertical overlap in these layouts. The page separately checks that the upload button received no pointer entry, focus or click. Sampling is not a continuous recording and cannot rule out every transient frame. These cases do not use paste or a live provider.

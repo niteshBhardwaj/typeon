@@ -400,7 +400,7 @@ public sealed partial class MainWindow
         if (hosted) PresentTool(window);
         else
         {
-            window.ShowNear(anchor, DarkAppearance, aboveEditor: target is not null);
+            window.ShowNear(anchor, DarkAppearance, target?.Bounds);
             SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
             if (target is { } editor)
                 window.FinishEditorActivation(destination, editor.Field.Window.Handle, SetForegroundWindow);

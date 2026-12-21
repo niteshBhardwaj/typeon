@@ -12,11 +12,13 @@ const channel = process.env.TYPEON_BROWSER || "msedge";
 const compact = process.env.TYPEON_VERIFY_COMPACT === "1";
 const resize = process.env.TYPEON_VERIFY_RESIZE === "1";
 const typing = process.env.TYPEON_VERIFY_TYPING === "1";
+const bottom = process.env.TYPEON_VERIFY_FRAMES === "bottom";
+const frames = bottom || process.env.TYPEON_VERIFY_FRAMES === "1";
 const stale = process.env.TYPEON_VERIFY_SOURCE_LOSS === "1";
 assert.ok(["chrome", "msedge"].includes(channel));
 const browser = await chromium.launch({ channel, headless: false,
   args: ["--force-renderer-accessibility", "--disable-background-networking",
-    ...(compact ? ["--window-size=1024,576"] : [])] });
+    ...(bottom ? ["--start-maximized"] : compact ? ["--window-size=1024,576"] : [])] });
 try {
   const context = await browser.newContext({ serviceWorkers: "block", viewport: null });
   const page = await context.newPage();
@@ -55,10 +57,12 @@ try {
       html + '<input value="untouched">' });
   });
   for (const [url, editor] of pages) {
-    if ((resume || paste || outside || stale || resize || typing) && !url.endsWith("/create")) continue;
+    if ((resume || paste || outside || stale || resize || typing || frames) && !url.endsWith("/create")) continue;
     await page.goto(url);
     await page.bringToFront();
     const field = page.locator("textarea, [contenteditable]");
+    if (frames) await page.addStyleTag({ content: "body { background: #508fbb }" +
+      (bottom ? "div[contenteditable] { margin-top: calc(100vh - 90px) } button[title=Upload] { top: calc(100vh - 92px) !important }" : "") });
     if (resize) await page.addStyleTag({ content: "div[contenteditable] { margin-inline: auto }" });
     if (compact) {
       await page.evaluate(() => {
@@ -69,6 +73,11 @@ try {
     }
     await field.click();
     await expectUnchanged();
+    if (frames && compact) await page.locator("button[title=Upload]").evaluate(button => {
+      window.uploadEvents = [];
+      for (const type of ["pointerenter", "click", "focus"])
+        button.addEventListener(type, () => window.uploadEvents.push(type));
+    });
     if (typing) await field.evaluate(el => {
       window.typingChecks = [];
       el.addEventListener("input", () => window.typingChecks.push(el.textContent));
@@ -91,6 +100,7 @@ try {
     execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
       "-Browser", channel, "-Title", title, "-Scenario", url.includes("/flow/") || url.endsWith("/create") ? "Flow" :
         url.includes("mail.google.com") ? "Mail" : "Other", ...(resume ? ["-Resume"] : []), ...(paste ? ["-Paste"] : []),
+        ...(frames ? ["-Frames"] : []), ...(bottom ? ["-BottomField"] : []),
         ...(resize ? ["-Resize"] : []), ...(typing ? ["-Typing"] : []), ...(outside ? ["-Outside"] : []),
         ...(stale ? ["-SourceLoss"] : []), ...(editor.includes('dir="rtl"') ? ["-Rtl"] : [])],
         { stdio: "inherit", timeout: 60000 });
@@ -100,6 +110,10 @@ try {
       continue;
     }
     if (outside) assert.equal(await field.evaluate(el => el === document.activeElement), true);
+    if (frames && compact) {
+      assert.deepEqual(await page.evaluate(() => window.uploadEvents), []);
+      console.log("PASS", channel, "no upload hover, focus or click");
+    }
     if (typing) assert.deepEqual(await page.evaluate(() => window.typingChecks), ["a", ""]);
     if (paste) {
       const events = await page.evaluate(() => window.pasteChecks);

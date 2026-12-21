@@ -31,6 +31,7 @@ internal sealed partial class DraftWindow
     private ActionRow variants = null!;
     private bool expanded, details, positioning, hadActivation;
     private Rectangle workArea, origin;
+    private Rectangle? flowField;
     private double dpiScale;
     private int layoutVersion;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? streamTimer;
@@ -237,7 +238,7 @@ internal sealed partial class DraftWindow
         QueueFit();
     }
 
-    private Rectangle StartInline(Rectangle anchor, Rectangle work, double scale)
+    private Rectangle StartInline(Rectangle anchor, Rectangle work, double scale, Rectangle? editorBounds)
     {
         uint disableTransitions = 1;
         DwmSetWindowAttribute(SurfaceHandle, 3, ref disableTransitions, sizeof(uint));
@@ -247,6 +248,7 @@ internal sealed partial class DraftWindow
             DwmSetWindowAttribute(SurfaceHandle, 34, ref noBorder, sizeof(uint));
         }
         origin = anchor;
+        flowField = target?.Insertion?.Snapshot.IsFlowComposer == true ? editorBounds : null;
         workArea = work;
         dpiScale = scale;
         preview.MaxHeight = Math.Clamp(work.Height / scale - 260, 80, 255);
@@ -255,10 +257,15 @@ internal sealed partial class DraftWindow
         return Place(58);
     }
 
-    private Rectangle Place(double height) => FloatingPlacement.WritingPopover(workArea, origin,
-        new((int)Math.Round(410 * dpiScale), (int)Math.Ceiling(height * dpiScale)),
-        (int)Math.Round(6 * dpiScale), reviewing || partialText.Text.Length > 0 ||
-            target?.Insertion?.Snapshot.IsFlowComposer == true, target?.Insertion?.RightToLeft == true);
+    private Rectangle Place(double height)
+    {
+        var size = new System.Drawing.Size((int)Math.Round(410 * dpiScale), (int)Math.Ceiling(height * dpiScale));
+        int gap = (int)Math.Round(6 * dpiScale);
+        bool rtl = target?.Insertion?.RightToLeft == true;
+        return flowField is { Width: > 0, Height: > 0 } field
+            ? FloatingPlacement.FlowPopover(workArea, field, origin, size, gap, rtl)
+            : FloatingPlacement.WritingPopover(workArea, origin, size, gap, reviewing || partialText.Text.Length > 0, rtl);
+    }
 
     private async void ExpandInline()
     {

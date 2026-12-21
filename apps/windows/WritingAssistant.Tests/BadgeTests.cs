@@ -8,6 +8,45 @@ namespace WritingAssistant.Tests;
 public sealed class BadgeTests
 {
     [TestMethod]
+    public void FlowExpansionHoldsOneEdgeAndClearsTheWholeField()
+    {
+        var work = new Rectangle(-1024, 40, 1024, 576);
+        foreach (int dpi in new[] { 96, 120, 144, 192 })
+        foreach (bool rtl in new[] { false, true })
+        foreach (bool up in new[] { false, true })
+        {
+            var field = new Rectangle(-950, up ? 483 : 165, 870, 42);
+            var marker = FloatingPlacement.FlowMarker(work, field, dpi, rtl);
+            int gap = (int)Math.Round(6d * dpi / 96);
+            foreach (int height in new[] { 58, 120, 196 })
+            {
+                var size = new Size(410 * dpi / 96, height * dpi / 96);
+                var card = FloatingPlacement.FlowPopover(work, field, marker, size, gap, rtl);
+                Assert.IsTrue(work.Contains(card));
+                Assert.IsFalse(card.IntersectsWith(field));
+                if (up) Assert.AreEqual(field.Top - gap, card.Bottom);
+                else Assert.AreEqual(field.Bottom + gap, card.Top);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void TallFlowResultUsesAvailableSideOrStaysOnScreen()
+    {
+        var work = new Rectangle(0, 0, 1024, 576);
+        var field = new Rectangle(450, 240, 124, 90);
+        foreach (bool rtl in new[] { false, true })
+        {
+            var marker = FloatingPlacement.FlowMarker(work, field, 96, rtl);
+            var card = FloatingPlacement.FlowPopover(work, field, marker, new(410, 500), 6, rtl);
+            Assert.IsTrue(work.Contains(card));
+            Assert.IsFalse(card.IntersectsWith(field));
+            Assert.AreEqual(rtl, card.Right <= field.Left);
+            Assert.AreEqual(work, FloatingPlacement.FlowPopover(work, field, marker, new(1500, 900), 6, rtl));
+        }
+    }
+
+    [TestMethod]
     public void ShortWebFieldKeepsMarkerInsideAt125Percent()
     {
         var field = new Rectangle(370, 460, 627, 41);

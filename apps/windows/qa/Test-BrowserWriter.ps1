@@ -1,7 +1,8 @@
 ﻿param([Parameter(Mandatory)][ValidateSet('msedge','chrome')][string]$Browser,
     [Parameter(Mandatory)][ValidatePattern('^TypeOn-fixture-[a-f0-9-]{36}$')][string]$Title,
     [Parameter(Mandatory)][ValidateSet('Flow','Other','Mail')][string]$Scenario,
-    [switch]$Resume, [switch]$Paste, [switch]$Outside, [switch]$Rtl, [switch]$SourceLoss, [switch]$Resize, [switch]$Typing)
+    [switch]$Resume, [switch]$Paste, [switch]$Outside, [switch]$Rtl, [switch]$SourceLoss, [switch]$Resize, [switch]$Typing,
+    [switch]$Frames, [switch]$BottomField)
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot/Use-DesktopRuntime.ps1"
 . "$PSScriptRoot/ReviewProbe.ps1"
@@ -108,6 +109,10 @@ try {
     [InlineProbe]::Hover($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y)
     Start-Sleep -Milliseconds 320
     [InlineProbe]::Move($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $true)
+    if ($Frames) {
+        $stats = [InlineProbe]::OpeningFrames($assistant.Id, $box.Top, $box.Bottom, $BottomField.IsPresent)
+        Write-Output "PASS $Browser writer opening $stats"
+    }
     Wait-InlineResult 'focused unobscured prompt' { Test-WritingPromptFront (Find-WritingControl 'WritingPrompt') } | Out-Null
     if ($SourceLoss) {
         Start-Sleep -Milliseconds 1100

@@ -102,6 +102,39 @@ public static class InlineProbe {
         int owner;
         return window != IntPtr.Zero && GetWindowThreadProcessId(window, out owner) != 0 && owner == pid;
     }
+    [StructLayout(LayoutKind.Sequential)] struct FrameRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out FrameRect rect);
+    // Only sample the outer padding of the foreground disposable TypeOn
+    // window. The synthetic page is blue to distinguish it from a white flash.
+    public static string OpeningFrames(int pid, int fieldTop, int fieldBottom, bool expectAbove) {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        int samples = 0, light = 0, dark = 0, flips = 0, side = 0, overlap = 0;
+        IntPtr dc = GetDC(IntPtr.Zero);
+        try {
+            while (watch.ElapsedMilliseconds < 1150) {
+                System.Threading.Thread.Sleep(4);
+                IntPtr window = GetForegroundWindow();
+                FrameRect r;
+                if (!Owned(window, pid) || !GetWindowRect(window, out r) || r.Right-r.Left < 250) continue;
+                var p = new Point { X=(r.Left+r.Right)/2, Y=r.Top+5 };
+                if (GetAncestor(WindowFromPoint(p),2) != window) continue;
+                uint rgb = GetPixel(dc, p.X, p.Y);
+                if (rgb == 0xffffffff) continue;
+                samples++;
+                int red = (int)(rgb & 255), green = (int)((rgb >> 8) & 255), blue = (int)((rgb >> 16) & 255);
+                if (red > 220 && green > 220 && blue > 220) light++;
+                if (red < 90 && green < 90 && blue < 110) dark++;
+                int current = r.Bottom <= fieldTop ? -1 : r.Top >= fieldBottom ? 1 : 0;
+                if (current == 0) overlap++;
+                if (side != 0 && side != current) flips++;
+                side = current;
+            }
+        } finally { ReleaseDC(IntPtr.Zero, dc); }
+        string summary = String.Format("samples={0} light={1} dark={2} overlaps={3} flips={4}",samples,light,dark,overlap,flips);
+        summary += side < 0 ? " above" : " below";
+        if (dark < 3 || light > 0 || flips > 0 || overlap > 0 || (expectAbove && side != -1)) throw new Exception(summary);
+        return summary;
+    }
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     public static void ActivateEditor(int editor, IntPtr window) {
         if (!Owned(window, editor)) throw new InvalidOperationException("The editor window changed.");

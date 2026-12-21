@@ -325,14 +325,14 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         ended(this);
     }
 
-    internal void ShowNear(Rectangle anchor, bool dark, bool aboveEditor)
+    internal void ShowNear(Rectangle anchor, bool dark, Rectangle? editorBounds)
     {
         SetTheme(dark);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             // A nonactivating marker leaves the editor in the foreground.
             // Raise the writer before showing it, including on a warm reuse.
-            presenter.IsAlwaysOnTop = target?.Desk is not null || aboveEditor;
+            presenter.IsAlwaysOnTop = target?.Desk is not null || editorBounds.HasValue;
             presenter.IsMaximizable = presenter.IsMinimizable = presenter.IsResizable = false;
             presenter.SetBorderAndTitleBar(!inline, false);
         }
@@ -340,7 +340,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         double scale = DisplayDpi(display, SurfaceHandle) / 96d;
         var bounds = FloatingPlacement.Panel(display.WorkingArea, anchor,
             new((int)(420 * scale), (int)(550 * scale)), (int)(10 * scale));
-        if (inline) bounds = StartInline(anchor, display.WorkingArea, scale);
+        if (inline) bounds = StartInline(anchor, display.WorkingArea, scale, editorBounds);
         AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
         if (body.IsLoaded) WorkspaceLayout.Reveal(body);
         if (inline) Clip(bounds);

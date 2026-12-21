@@ -143,9 +143,9 @@ if ($Scenario -eq 'Writing') {
     # real routed shortcuts without requiring a particular system keyboard.
     $draft = [IO.File]::ReadAllText("$code/DraftWindow.cs")
     if ($CompactWriter) {
-        $placement = 'StartInline(anchor, display.WorkingArea, scale)'
+        $placement = 'StartInline(anchor, display.WorkingArea, scale, editorBounds)'
         if (!$draft.Contains($placement)) { throw 'Missing inline placement hook.' }
-        $draft = $draft.Replace($placement, 'StartInline(anchor, new Rectangle(display.WorkingArea.Location, new System.Drawing.Size(1024, 576)), scale)')
+        $draft = $draft.Replace($placement, 'StartInline(anchor, new Rectangle(display.WorkingArea.Location, new System.Drawing.Size(1024, 576)), scale, editorBounds)')
     }
     $hook = 'layout.PreviewKeyDown += OnKey;'
     if (!$draft.Contains($hook)) { throw 'Missing writer key handling.' }
