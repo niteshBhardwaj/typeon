@@ -237,6 +237,7 @@ value =>
     private Snippet shared = new(Guid.NewGuid(), "Greeting", "hello", "Initial text", 1);
     private bool offline;
     private bool revoked;
+    private int readsBeforeRevocation = -1;
 
     private async Task<SnippetCatalog> LocalRead()
     {
@@ -246,12 +247,19 @@ value =>
             offline = false;
             throw new HttpRequestException("Simulated temporary outage");
         }
+        if (readsBeforeRevocation-- == 0) revoked = true;
         return new("fixture", [new("Local team", !revoked, [shared])]);
     }
 
     private async Task LocalSave(Snippet draft)
     {
         await Task.Delay(60);
+        if (draft.Template == "Revoke on copy")
+        {
+            shared = shared with { Version = shared.Version + 1 };
+            readsBeforeRevocation = 1;
+            throw new HttpRequestException("Simulated conflict", null, System.Net.HttpStatusCode.Conflict);
+        }
         if (draft.Template == "Conflicting text")
         {
             shared = shared with { Template = "New team text", Version = 2 };

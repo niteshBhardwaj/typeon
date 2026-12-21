@@ -51,7 +51,14 @@ function Invoke-ReviewControl([string]$key) {
 function Assert-AccessibleControl([string]$key, [string]$name, [switch]$Focused) {
     $control = Find-ReviewControl $key $name
     if (!$control.Current.IsKeyboardFocusable) { throw "$key does not support keyboard focus." }
-    if ($Focused -and !$control.Current.HasKeyboardFocus) { throw "$key did not receive focus." }
+    if ($Focused) {
+        # WinUI queues focus after layout, which can run after the status text changes.
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        while (!$control.Current.HasKeyboardFocus) {
+            if ($watch.ElapsedMilliseconds -ge 1500) { throw "$key did not receive focus." }
+            Start-Sleep -Milliseconds 40
+        }
+    }
 }
 
 function Request-SettingsQuit {

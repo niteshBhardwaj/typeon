@@ -68,7 +68,7 @@ foreach ($theme in 'Light','Dark') {
 }
 ```
 
-SharedSnippets replaces the catalog and publish calls with an in-memory group and disables the periodic timer. Save triggers a refresh. The probe checks conflict handling, retention of unsaved text during a simulated outage, keyboard focus after retry, a successful save against the latest version and a downgrade to read-only access.
+SharedSnippets replaces the catalog and publish calls with an in-memory group and disables the periodic timer. Save triggers a refresh. The probe checks that Save personal copy writes only the edited template to the disposable profile under a separate keyword. It rejects a duplicate and preserves the shared draft for an explicit merge. It also checks outage recovery, keyboard focus after retry and a versioned save. Light mode downgrades permissions during shared save. Dark mode revokes edit access during the personal copy check. Both runs verify that the original personal copy is the only entry on disk.
 
 RestrictedChat changes permissions during preflight and rejects any unexpected send in the local test provider. It checks prompt-only access, blocked passage commands, account denial, prompt retention, attachment removal and restoration of the attachment control. Real account policies and hosted sync require separate verification.
 

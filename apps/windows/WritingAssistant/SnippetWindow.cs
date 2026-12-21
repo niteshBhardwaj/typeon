@@ -47,6 +47,9 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
     private readonly StackPanel comparison = new() { Spacing = 6, Visibility = Visibility.Collapsed };
     private readonly TextBlock sharedText = new() { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
     private readonly Button merge = new() { Content = "Continue with my edits" };
+    private readonly StackPanel personalCopy = new() { Spacing = 6 };
+    private readonly TextBox copyKeyword = new() { Header = "Personal keyword", MaxLength = 32 };
+    private readonly TextBlock copyStatus = WorkspaceLayout.Note("");
     private readonly Button retryCollection = new() { Content = "Retry connection", Visibility = Visibility.Collapsed };
     private readonly TextBox name = new() { Header = "Name", MaxLength = 80 };
     private readonly TextBox keyword = new() { Header = "Keyword", MaxLength = 32 };
@@ -129,6 +132,18 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
         AutomationProperties.SetAutomationId(sharedText, "LatestSnippet");
         comparison.Children.Add(sharedText);
         comparison.Children.Add(merge);
+        var keep = new Button { Content = "Save personal copy" };
+        AutomationProperties.SetAutomationId(keep, "SavePersonalCopy");
+        AutomationProperties.SetAutomationId(copyKeyword, "PersonalCopyKeyword");
+        AutomationProperties.SetAutomationId(copyStatus, "PersonalCopyStatus");
+        AutomationProperties.SetLiveSetting(copyStatus, AutomationLiveSetting.Polite);
+        WorkspaceLayout.CollapseWhenEmpty(copyStatus);
+        personalCopy.Children.Add(WorkspaceLayout.Note("Keep your edits on this device without changing the shared snippet."));
+        personalCopy.Children.Add(copyKeyword);
+        personalCopy.Children.Add(keep);
+        personalCopy.Children.Add(copyStatus);
+        comparison.Children.Add(personalCopy);
+        keep.Click += async (_, _) => await SavePersonalCopy();
         var versions = new Grid { ColumnSpacing = 0, RowSpacing = 8 };
         versions.ColumnDefinitions.Add(new ColumnDefinition());
         versions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -299,6 +314,11 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
     {
         if (closed || working || refreshing && !force || account is null)
             return;
+        await RefreshCatalog(account);
+    }
+
+    private async Task RefreshCatalog(PreferenceAccount account)
+    {
         refreshing = true;
         int version = ++sharedRefreshVersion;
         try
@@ -316,16 +336,25 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
                     save.IsEnabled = editing is null || latest == editing;
                     if (!save.IsEnabled)
                     {
+                        if (incoming != latest)
+                        {
+                            copyKeyword.Text = keyword.Text;
+                            copyStatus.Text = "";
+                        }
                         incoming = latest;
                         comparison.Visibility = Visibility.Visible;
                         merge.Visibility = latest is null ? Visibility.Collapsed : Visibility.Visible;
+                        personalCopy.Visibility = merge.Visibility;
                         sharedText.Text = latest is null ? "The shared entry was deleted. Your text is retained below." :
                             $"Latest shared version {latest.Version} - {latest.Name} ({latest.Keyword})\n{latest.Template}";
                         status.Text = latest is null ? "This snippet was removed. Saving is disabled." :
                             "This snippet changed. Compare the latest version with your edits below, then choose how to continue.";
                     }
-                    else if (recovered)
-                        status.Text = "Reconnected. Review your edits before saving.";
+                    else
+                    {
+                        ClearComparison();
+                        if (recovered) status.Text = "Reconnected. Review your edits before saving.";
+                    }
                     if (restoreFocus)
                         template.Focus(FocusState.Programmatic);
                 }
@@ -341,6 +370,7 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
                 {
                     save.IsEnabled = false;
                     retryCollection.Visibility = Visibility.Visible;
+                    personalCopy.Visibility = Visibility.Collapsed;
                     status.Text = "Cannot reach the shared collection. Your edits are still here. Reconnect before saving.";
                     return;
                 }
@@ -515,8 +545,50 @@ internal sealed partial class SnippetWindow : LauncherToolWindow
     private void ClearComparison()
     {
         incoming = null;
+        copyKeyword.Text = copyStatus.Text = "";
         comparison.Visibility = Visibility.Collapsed;
         sharedText.Text = "";
+    }
+
+    private async Task SavePersonalCopy()
+    {
+        if (closed || working || !CanEdit || account is null || GroupId is not { } group ||
+            incoming is not { } latest || editing?.Id != latest.Id || retryCollection.Visibility == Visibility.Visible)
+            return;
+        var copy = new Snippet(Guid.NewGuid(), name.Text.Trim(), copyKeyword.Text.Trim(), template.Text, 0);
+        SetWorking(true);
+        copyStatus.Text = "Checking collection access…";
+        try
+        {
+            // A conflict can stay open across a permission or membership change.
+            // Only the catalog is requested. Never publish the personal draft.
+            await RefreshCatalog(account);
+            if (closed || GroupId != group || !CanEdit || incoming != latest ||
+                retryCollection.Visibility == Visibility.Visible)
+            {
+                if (!closed && incoming is not null) copyStatus.Text = "Copy not saved. Check the shared version and access first.";
+                return;
+            }
+            var saved = await Task.Run(() => library.SavePersonal(account, copy), lifetime.Token);
+            if (closed) return;
+            personalRefreshVersion++;
+            personal = saved;
+            copyStatus.Text = $"Saved ‘{copy.Keyword}’ in Personal. The shared snippet is unchanged.";
+        }
+        catch (Exception error) when (IsLibraryError(error))
+        {
+            if (closed) return;
+            copyStatus.Text = error is InvalidDataException ? error.Message : "Couldn’t save a personal copy. Check access and try again.";
+        }
+        finally
+        {
+            if (!closed)
+            {
+                SetWorking(false);
+                if (incoming == latest && personalCopy.Visibility == Visibility.Visible)
+                    WorkspaceLayout.FocusAfterLayout(copyKeyword, () => !closed && incoming == latest && !working);
+            }
+        }
     }
 
     private void EndEdit()

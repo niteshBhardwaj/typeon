@@ -121,8 +121,22 @@ try {
         Assert-SnippetBlocked SaveSnippet
         if ($draft.Current.Value -cne 'Conflicting text') { throw 'Conflict discarded unsaved work.' }
         if ((Find-ReviewControl LatestSnippet).Current.Name -notlike '*New team text*') { throw 'Missing shared comparison.' }
+        $personalKey = (Find-ReviewControl PersonalCopyKeyword).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        if ($personalKey.Current.Value -cne 'hello') { throw 'Missing suggested personal keyword.' }
+        $personalKey.SetValue('private-greeting')
+        Invoke-ReviewControl SavePersonalCopy
+        Find-ReviewControl PersonalCopyStatus 'Saved' | Out-Null
+        Assert-SnippetBlocked SaveSnippet
+        if ($draft.Current.Value -cne 'Conflicting text' -or
+            (Find-ReviewControl SnippetKeyword).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'hello') {
+            throw 'The personal save changed the shared draft.'
+        }
+        $draft.SetValue('Revised conflict')
+        Invoke-ReviewControl SavePersonalCopy
+        Find-ReviewControl PersonalCopyStatus "Keyword 'private-greeting' is already used by 'Greeting'" | Out-Null
+        Assert-SnippetBlocked SaveSnippet
         Invoke-ReviewControl MergeSnippet
-        if ($draft.Current.Value -cne 'Conflicting text') { throw 'Merge discarded the working draft.' }
+        if ($draft.Current.Value -cne 'Revised conflict') { throw 'Merge discarded the working draft.' }
         $draft.SetValue('Disconnected')
         Invoke-ReviewControl SaveSnippet
         Find-ReviewControl SnippetStatus 'Cannot reach' | Out-Null
@@ -139,11 +153,26 @@ try {
         Invoke-ReviewControl EditSnippet
         $draft = Get-SnippetDraft
         if ($draft.Current.Value -cne 'Published after retry') { throw 'Retry did not save to the original group.' }
-        $draft.SetValue('Revoke')
-        Invoke-ReviewControl SaveSnippet
+        if ($Theme -eq 'Dark') {
+            $draft.SetValue('Revoke on copy')
+            Invoke-ReviewControl SaveSnippet
+            Find-ReviewControl SnippetStatus 'This snippet changed' | Out-Null
+            Invoke-ReviewControl SavePersonalCopy
+        } else {
+            $draft.SetValue('Revoke')
+            Invoke-ReviewControl SaveSnippet
+        }
         Find-ReviewControl SnippetStatus 'You no longer have permission' | Out-Null
         Assert-SnippetBlocked EditSnippet
         Assert-SnippetBlocked NewSnippet
+        $files = @(Get-ChildItem -LiteralPath (Join-Path $profilePath 'snippets') -Filter '*.json')
+        if ($files.Count -ne 1) { throw 'Expected one personal collection in the disposable profile.' }
+        $copies = @(Get-Content -LiteralPath $files[0].FullName -Raw -Encoding utf8 | ConvertFrom-Json | ForEach-Object { $_ })
+        if ($copies.Count -ne 1 -or $copies[0].keyword -cne 'private-greeting' -or
+            $copies[0].template -cne 'Conflicting text' -or $copies[0].version -ne 0) {
+            throw 'Personal copy was missing, overwritten or saved without permission.'
+        }
+        Write-Output 'PASS personal copy, duplicate protection and permission checks'
         Request-SettingsQuit
         if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Shared snippet fixture failed to quit.' }
         Write-Output "Passed $Theme snippet conflict, outage, retry, focus, versioned save and permission downgrade."
