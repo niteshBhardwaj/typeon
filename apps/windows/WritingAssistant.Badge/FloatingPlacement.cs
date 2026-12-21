@@ -24,8 +24,11 @@ public static class FloatingPlacement
         if (blankWebEditor)
         {
             int inset = (int)Math.Ceiling(16 * scale);
+            // Let a short composer use the available padding. A 32-DIP
+            // pencil fits a 41-pixel Flow field at 125% with one pixel spare.
+            int topInset = Math.Clamp((field.Height - size) / 2, 0, gap);
             var inside = new Rectangle(rtl ? field.Right - inset - size : field.Left + inset,
-                field.Top + gap, size, size);
+                field.Top + topInset, size, size);
             if (field.Width >= size + 2 * inset && field.Contains(inside) && work.Contains(inside))
                 return inside;
         }

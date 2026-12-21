@@ -139,7 +139,9 @@ internal sealed class WindowsFocusSource : IFocusSource
                     IUIAutomationValuePattern { CurrentIsReadOnly: not 0 } metadata ||
                 metadata.CurrentValue is not { } address || DomainExclusions.DocumentHost(address) is not { } host)
                 return null;
-            if (hosts.Count == 0) target.FlowPage = host == "labs.google" && FocusedParagraph.IsFlowPage(address);
+            if (hosts.Count == 0)
+                target.FlowPage = host is "labs.google" or "flow.google.com" &&
+                    FocusedParagraph.IsFlowPage(address, host == "flow.google.com" ? target.Element.CurrentName : null);
             hosts.Add(host);
         }
         return null;
@@ -384,8 +386,18 @@ internal sealed class WindowsFocusSource : IFocusSource
 
             // The Chromium paragraph can include adjacent controls. Only use
             // the editable document, and never treat a truncated read as complete.
-            string? Read() => document.GetText(NativeEditHost.MaxDocumentLength + 1)
-                is { Length: <= NativeEditHost.MaxDocumentLength } text ? text : null;
+            string? Read()
+            {
+                if (document.GetText(NativeEditHost.MaxDocumentLength + 1)
+                    is not { Length: <= NativeEditHost.MaxDocumentLength } text) return null;
+                if (!group && text.Length == 1 && char.IsLetter(text[0]) &&
+                    FocusedParagraph.SupportsWebComposer(GetProcessName(ProcessId)) &&
+                    element.GetCurrentPattern(UIA_PatternIds.UIA_ValuePatternId) is IUIAutomationValuePattern
+                        { CurrentIsReadOnly: 0, CurrentValue: "" } value &&
+                    ComposerEdit.IsLabelArtifact(text, value.CurrentValue, element.CurrentName) &&
+                    document.GetChildren() is { Length: 0 }) return "";
+                return text;
+            }
             (int Start, int End)? Selection(string snapshot)
             {
                 const TextPatternRangeEndpoint start = TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start;

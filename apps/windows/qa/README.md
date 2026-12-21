@@ -442,3 +442,9 @@ Open the new file in desktop Word. Confirm read-only protection, then choose Rev
 ### Video prompt popover
 
 Run Test-WriteWithTypeOn.ps1 with -VideoFlow and a fresh -OutputDirectory against the normal Release binary for the disconnected example. Repeat with -VideoFlow -SimulatedProvider and -AppPath pointing to the isolated Writing fixture to exercise streamed text, Stop availability and blocked insertion while the preview is incomplete. Both runs use a disposable native editor, select Video prompt in More, and click outside to verify unchanged text. Do not use the simulated binary as the normal app. On a real Flow page, separately verify automatic context selection, keyboard focus, scroll, placement and dismissal without sharing page contents.
+
+### Desktop browser writer
+
+Use Node with the installed Playwright Core package, a current Windows Release build and no other TypeOn process. Run `node apps/qa/verify-desktop-writer.mjs` for installed Edge or set `TYPEON_BROWSER=chrome` for Chrome. The browser runs in a disposable profile with intercepted synthetic pages. The probe checks the blue marker, focused writer, automatic video, ordinary and email starters, offline preview and dismissal. It checks that the original editor and neighboring input stayed unchanged. No clipboard, sign-in or external writing request is needed. Keep the window in front while it runs.
+
+For manual verification with a real Flow page, start one normal TypeOn instance and use `Test-LiveWritingDot.ps1 -Editor chrome -ExpectFlow -TimeoutSeconds 100` (or msedge). Focus the empty prompt and wait for the painted marker before clicking. Do not choose either suggestion. Wait for the prompt and both label checks. The probe inspects only the TypeOn UI. If it starts after the dot was clicked, writer and chip checks can still pass independently of the marker check.

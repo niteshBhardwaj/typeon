@@ -381,10 +381,21 @@ try {
         Invoke-WritingControl 'WritingStarter0'
         if ($SimulatedProvider) {
             Get-WritingControl 'WritingPartial' | Out-Null
+            Wait-InlineResult 'long partial text scrolls independently' {
+                $scroll = Find-WritingControl 'WritingStreamScroll'
+                $scroll -and $scroll.GetCurrentPropertyValue([Windows.Automation.ScrollPattern]::VerticallyScrollableProperty) -eq $true
+            } | Out-Null
+            Start-Sleep -Milliseconds 500
             if (!(Find-WritingControl 'WritingStop') -or (Find-WritingControl 'WritingInsert')) { throw 'Unsafe partial output.' }
-            Write-Output 'PASS visible incremental output with Stop and no insertion'
+            Invoke-WritingControl 'WritingStop'
+            Get-WritingControl 'WritingPrompt' | Out-Null
+            if ((Find-WritingControl 'WritingPartial') -or (Get-Value $field) -ne '') { throw 'Stop retained partial output or edited the field.' }
+            Invoke-WritingControl 'WritingGenerate'
+            Get-WritingControl 'WritingPartial' | Out-Null
+            Write-Output 'PASS long stream scrolled with Stop visible, cancellation and retry'
         }
         $draft = Get-WritingControl 'WritingPreview'
+        if ($SimulatedProvider -and !(Get-Value $draft).StartsWith('At dawn,')) { throw 'Late response replaced the current preview.' }
         if ((Get-Value $draft).Length -lt 10 -or (Get-Value $field) -ne '') { throw 'Expected an isolated preview.' }
         Write-Output 'PASS video chips and preview without insertion'
         Start-Sleep -Milliseconds 400

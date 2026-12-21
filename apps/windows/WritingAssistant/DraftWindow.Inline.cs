@@ -22,6 +22,7 @@ internal sealed partial class DraftWindow
     private static SolidColorBrush Slate => Paint(46, 52, 74);
     private readonly Button more = ActionButton("WritingMore", "More");
     private readonly TextBlock partialText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 15, LineHeight = 23 };
+    private ScrollViewer streamScroll = null!;
     private readonly Border divider = new() { Height = 1 };
     private readonly Grid busy = new() { ColumnSpacing = 10 };
     private readonly ProgressRing progress = new() { Width = 19, Height = 19 };
@@ -36,6 +37,9 @@ internal sealed partial class DraftWindow
     private void ConfigureInline(Grid layout, Grid title, ActionRow actions)
     {
         footer = actions;
+        streamScroll = WorkspaceLayout.Scroll(partialText);
+        AutomationProperties.SetAutomationId(streamScroll, "WritingStreamScroll");
+        AutomationProperties.SetName(streamScroll, "Draft in progress");
         AutomationProperties.SetAutomationId(partialText, "WritingPartial");
         AutomationProperties.SetName(partialText, "Draft in progress");
         AutomationProperties.SetLiveSetting(busy, AutomationLiveSetting.Polite);
@@ -125,7 +129,7 @@ internal sealed partial class DraftWindow
         Grid.SetColumn(generating, 1);
         busy.Children.Add(progress);
         busy.Children.Add(generating);
-        foreach (var item in new UIElement[] { title, divider, partialText, suggestions, preview, budget,
+        foreach (var item in new UIElement[] { title, divider, streamScroll, suggestions, preview, budget,
             starters, provider, context, options, variants, status, hint, disclosure })
             body.Children.Add(item);
         foreach (var button in new[] { insert, copy, manual, ideas, connect })
@@ -178,7 +182,7 @@ internal sealed partial class DraftWindow
         busy.Visibility = Display(running);
         progress.IsActive = running && WorkspaceLayout.MotionEnabled;
         divider.Visibility = Display(expanded && (!running || partialText.Text.Length > 0));
-        partialText.Visibility = Display(running && partialText.Text.Length > 0);
+        streamScroll.Visibility = Display(running && partialText.Text.Length > 0);
         preview.Visibility = Display(result);
         suggestions.Visibility = Display(expanded && !reviewing && empty && idle);
         if (!details && suggestions.Children.Count > 2) suggestions.Children[2].Visibility = Visibility.Collapsed;
@@ -214,6 +218,8 @@ internal sealed partial class DraftWindow
         origin = anchor;
         workArea = work;
         dpiScale = scale;
+        // Scroll only the growing text so the generating row and Stop stay reachable.
+        streamScroll.MaxHeight = Math.Clamp(work.Height / scale - 120, 48, 300);
         return Place(58);
     }
 
@@ -292,9 +298,16 @@ internal sealed partial class DraftWindow
                 displayed = buffer.Length;
                 text = buffer.ToString();
             }
+            bool atEnd = streamScroll.ScrollableHeight - streamScroll.VerticalOffset < 3;
             partialText.Text = text;
-            partialText.Visibility = divider.Visibility = Visibility.Visible;
+            streamScroll.Visibility = divider.Visibility = Visibility.Visible;
             QueueFit();
+            if (atEnd && WorkspaceLayout.MotionEnabled)
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    if (pending == run && !closed && streamScroll.ScrollableHeight > 0)
+                        streamScroll.ChangeView(null, streamScroll.ScrollableHeight, null, true);
+                });
         };
         streamTimer.Start();
         return delta =>
@@ -309,7 +322,8 @@ internal sealed partial class DraftWindow
         streamTimer?.Stop();
         streamTimer = null;
         partialText.Text = "";
-        partialText.Visibility = Visibility.Collapsed;
+        streamScroll.ChangeView(null, 0, null, true);
+        streamScroll.Visibility = Visibility.Collapsed;
     }
 
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint window, int attribute, ref uint value, int length);

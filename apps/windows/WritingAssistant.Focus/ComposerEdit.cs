@@ -42,6 +42,12 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         text is "" or "\uFFFC" or "\n" &&
         (group ? value is null : value == "" || text == "\n" && value == "\n");
 
+    // Chromium can expose just the first letter of a labelled blank textarea
+    // through TextPattern. A real keystroke must always win over the label.
+    internal static bool IsLabelArtifact(string text, string? value, string? label) =>
+        value == "" && text.Length == 1 && char.IsLetter(text[0]) &&
+        label is { Length: > 1 } && label[0] == text[0];
+
     internal static bool IsGmailPlaceholder(string text) => text.Length is > 0 and <= 8 &&
         text.All(c => c is '\u200B' or '\uFEFF' or '\u200E' or '\u200F' or '\uFFFC' or '\n' or '\r') &&
         text.Any(c => c is not ('\n' or '\r'));

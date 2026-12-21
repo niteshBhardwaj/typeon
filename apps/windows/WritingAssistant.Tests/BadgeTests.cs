@@ -8,6 +8,19 @@ namespace WritingAssistant.Tests;
 public sealed class BadgeTests
 {
     [TestMethod]
+    public void ShortVideoFieldKeepsMarkerInsideAt125Percent()
+    {
+        var field = new Rectangle(370, 460, 627, 41);
+        foreach (var rtl in new[] { true, false })
+        {
+            var marker = FloatingPlacement.WritingMarker(new(0, 0, 1920, 1080), field, 120, rtl, true);
+            Assert.AreEqual(40, marker.Height);
+            Assert.IsTrue(field.Contains(marker));
+            Assert.AreEqual(20, rtl ? field.Right - marker.Right : marker.Left - field.Left);
+        }
+    }
+
+    [TestMethod]
     public void InlineWriterFlipsForTheResultAndStaysOnTheStartingDisplay()
     {
         var work = new Rectangle(-1920, 0, 1920, 1080);

@@ -119,6 +119,13 @@ public sealed partial class InferenceTests
             var messages = root.GetProperty("input");
             using var message = JsonDocument.Parse(messages[0].GetProperty("content").GetString()!);
             string? systemInstruction = root.GetProperty("instructions").GetString();
+            if (systemInstruction?.StartsWith("Create a new draft", StringComparison.Ordinal) == true)
+            {
+                var submittedBrief = message.RootElement.GetProperty("instruction").GetString();
+                StringAssert.EndsWith(submittedBrief!, DraftWriting.VideoStarters()[0].Seed);
+                Assert.AreEqual("", message.RootElement.GetProperty("passage").GetString());
+                return Response("completed", "output_text", DraftWriting.VideoExample, "At dawn,");
+            }
             if (message.RootElement.TryGetProperty("paragraphs", out var paragraphs))
             {
                 selectionRequests++;
@@ -216,6 +223,18 @@ public sealed partial class InferenceTests
             Assert.AreEqual("sensitive_passage", protectedText.Failure);
             var corrected = await restarted.Preview(id, request, policy, stop.Token);
             Assert.AreEqual("We were ready.", corrected.Preview?.Alternatives.Single());
+
+            var video = DraftWriting.Request(DraftAction.Start, DraftContext.Prompt,
+                DraftWriting.VideoStarters()[0].Seed, null, "Unrelated page contents", "en-US", 3, true, 4096)!;
+            var fragments = new List<string>();
+            var generated = await restarted.Preview(id, video, policy, stop.Token, onDelta: fragments.Add);
+            CollectionAssert.AreEqual(new[] { "At dawn," }, fragments);
+            Assert.AreEqual(DraftWriting.VideoExample, generated.Preview?.Alternatives.Single());
+            bool allowed = true;
+            var revoked = await restarted.Preview(id, video, policy with { IsCurrent = () => allowed },
+                stop.Token, onDelta: _ => allowed = false);
+            Assert.IsNull(revoked.Preview);
+            Assert.AreEqual("policy_changed", revoked.Failure);
 
             int catalogBeforeWarmup = catalogRequests;
             await Task.WhenAll(restarted.PrepareLunaModel(id, stop.Token), restarted.PrepareLunaModel(id, stop.Token));

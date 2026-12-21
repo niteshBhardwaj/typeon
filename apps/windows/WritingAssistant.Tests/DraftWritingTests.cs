@@ -9,6 +9,20 @@ namespace WritingAssistant.Tests;
 public sealed class DraftWritingTests
 {
     [TestMethod]
+    public void FlowHomeAndVideoFieldUseDifferentStarters()
+    {
+        const string label = "Describe the video you want";
+        const string site = "https://flow.google.com/";
+        Assert.IsTrue(FocusedParagraph.IsFlowPage(site, label));
+        Assert.IsFalse(FocusedParagraph.IsFlowPage(site, "Ask anything"));
+        Assert.IsFalse(FocusedParagraph.IsFlowPage(site + "?q=flow"));
+        Assert.IsFalse(FocusedParagraph.IsFlowPage("https://flow.google.com.example/", label));
+        Assert.IsFalse(FocusedParagraph.IsFlowPage("http://flow.google.com/", label));
+        var field = Blank with { ChromeHosts = ["flow.google.com"], FlowPage = true, UsesComposerPaste = true };
+        Assert.IsTrue(field.IsVideoComposer);
+        Assert.IsFalse((field with { ChromeHosts = ["flow.google.com", "example.org"] }).IsVideoComposer);
+    }
+    [TestMethod]
     public void VideoStartersUseOnlyTheChosenBriefAndRequireVerifiedTopLevelContext()
     {
         var web = Blank with { NativeWindow = 0, UsesComposerPaste = true, ChromeHosts = ["labs.google"], FlowPage = true };
@@ -51,6 +65,12 @@ public sealed class DraftWritingTests
         Assert.IsFalse((web with { ChromeHosts = ["mail.google.com", "example.com"] }).IsGmailComposer);
         Assert.IsTrue(DraftInsertion.IsCandidate(web));
         Assert.IsFalse(DraftInsertion.IsCandidate(web with { ChromeHosts = null }));
+        Assert.IsTrue(ComposerEdit.IsLabelArtifact("A", "", "Ask anything"));
+        Assert.IsFalse(ComposerEdit.IsLabelArtifact("A", "A", "Ask anything"));
+        Assert.IsFalse(ComposerEdit.IsLabelArtifact("A", null, "Ask anything"));
+        Assert.IsFalse(ComposerEdit.IsLabelArtifact("A", "", "A"));
+        Assert.IsFalse(ComposerEdit.IsLabelArtifact("A", "", "Message"));
+        Assert.IsFalse(ComposerEdit.IsLabelArtifact("As", "", "Ask anything"));
         Assert.IsTrue(ComposerEdit.IsBlankWebSurface("\uFFFC", "", false));
         Assert.IsTrue(ComposerEdit.IsBlankWebSurface("\n", "\n", false));
         Assert.IsTrue(ComposerEdit.IsBlankWebSurface("\uFFFC", null, true));

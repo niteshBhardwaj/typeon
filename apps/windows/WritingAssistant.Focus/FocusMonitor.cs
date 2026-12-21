@@ -37,11 +37,18 @@ public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string
     internal string[]? ChromeHosts { get; init; }
     public bool IsChromeComposer => UsesComposerPaste && ChromeHosts is { Length: > 0 };
     internal bool FlowPage { get; init; }
-    public bool IsVideoComposer => IsChromeComposer && FlowPage && ChromeHosts is ["labs.google"];
-    internal static bool IsFlowPage(string? url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
-        uri.Host == "labs.google" && uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
+    public bool IsVideoComposer => IsChromeComposer && FlowPage && ChromeHosts is ["labs.google" or "flow.google.com"];
+    internal static bool IsFlowPage(string? url, string? fieldName = null)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            return false;
+        // The current Flow homepage and Create Video use the same host.
+        // Match the accessible label, never the user's prompt or page text.
+        if (uri.Host == "flow.google.com")
+            return string.Equals(fieldName?.Trim(), "Describe the video you want", StringComparison.OrdinalIgnoreCase);
+        return uri.Host == "labs.google" && uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Contains("flow", StringComparer.OrdinalIgnoreCase);
+    }
     internal static bool SupportsWebComposer(string name) =>
         name.Equals("chrome", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("msedge", StringComparison.OrdinalIgnoreCase);

@@ -80,11 +80,24 @@ if ($Scenario -eq 'Writing') {
                 return new(new(1, request.ContextId, request.RequestId, request.Revision, [text]), null);
             }));
             var standard = providers[0];
+            int videoRequests = 0;
             providers[0] = standard with { Stream = async (input, cancel, emit) =>
             {
                 if (!input.Instruction.EndsWith(DraftWriting.VideoStarters()[0].Seed, StringComparison.Ordinal))
                     return await standard.Send(input, cancel);
                 var sample = DraftWriting.VideoExample;
+                if (++videoRequests == 1)
+                {
+                    for (int i = 0; i < 8; i++)
+                    {
+                        emit(sample + "\n");
+                        await Task.Delay(60, cancel);
+                    }
+                    // Deliberately race a late reply against the retry.
+                    await Task.Delay(1200);
+                    emit("Stale partial");
+                    return new(new(1, input.ContextId, input.RequestId, input.Revision, ["Stale video"]), null);
+                }
                 foreach (var word in sample.Split(' '))
                 {
                     await Task.Delay(45, cancel);
