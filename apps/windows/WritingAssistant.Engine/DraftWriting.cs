@@ -14,6 +14,31 @@ public static class DraftWriting
     private const string ReferenceLead = "Write a video prompt inspired by";
     private const string ReferenceTail = ". Include camera movement, lighting and sound.";
 
+    // Match only fields from the selected starter. Brackets in a free-form
+    // brief (for example, a camera direction) can be intentional.
+    public static bool NeedsStarterDetails(string? seed, string brief)
+    {
+        if (seed is null) return false;
+        if (brief.Trim().Equals(seed.Trim(), StringComparison.OrdinalIgnoreCase)) return true;
+        for (int start = seed.IndexOf('['); start >= 0;)
+        {
+            int end = seed.IndexOf(']', start + 1);
+            if (end < 0) break;
+            if (brief.Contains(seed[start..(end + 1)], StringComparison.OrdinalIgnoreCase)) return true;
+            var prefix = seed.AsSpan(0, start).Trim();
+            var suffix = seed.AsSpan(end + 1).TrimStart();
+            var text = brief.AsSpan().TrimStart();
+            if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var remaining = text[prefix.Length..].TrimStart();
+                if (remaining.IsEmpty || !suffix.IsEmpty && remaining.StartsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            start = seed.IndexOf('[', end + 1);
+        }
+        return false;
+    }
+
     public static bool MissingReference(string brief)
     {
         if (brief.Contains(VideoReference, StringComparison.OrdinalIgnoreCase)) return true;

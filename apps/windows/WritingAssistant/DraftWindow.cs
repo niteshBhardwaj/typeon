@@ -87,6 +87,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, nameof(target))]
     private bool closed => target is null;
     private string? starter;
+    private bool builtInVideoStarters;
     internal bool Applied { get; private set; }
     internal bool IsDesk => target?.Desk is not null;
     internal string? PlanAccountId => providers.FirstOrDefault(p => p.PlanAccountId is not null)?.PlanAccountId;
@@ -183,13 +184,13 @@ internal sealed partial class DraftWindow : LauncherToolWindow
             editor.LostFocus += (_, _) => EndComposition(editor);
         }
         layout.PreviewKeyDown += OnKey;
-        context.SelectionChanged += (_, _) => { ClearAttempt(); starter = null; LoadStarters(); Refresh(); };
+        context.SelectionChanged += (_, _) => { ClearAttempt(); LoadStarters(); Refresh(); };
         provider.SelectionChanged += (_, _) => { ClearAttempt(); LoadStarters(); Refresh(); };
         prompt.TextChanged += (_, _) =>
         {
             if (starter is not null && prompt.Text != starter)
             {
-                starter = null;
+                if (prompt.Text.Length == 0) starter = null;
                 if (!reviewing && pending is null && !detached) status.Text = "";
             }
             ClearAttempt();
@@ -446,7 +447,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     private async void ChooseStarter(object sender, RoutedEventArgs args)
     {
         if (closed || pending is not null || prompt.Text.Length != 0 || sender is not Button { Tag: DraftStarter choice }) return;
-        if (VideoMode && choice == DraftWriting.VideoStarters()[0])
+        if (builtInVideoStarters && ReferenceEquals(sender, suggestions.Children[0]))
         {
             starter = null;
             prompt.Text = choice.Seed;
@@ -478,6 +479,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     private void LoadStarters(DraftStarter[]? choices = null)
     {
         if (closed) return;
+        builtInVideoStarters = choices is null && VideoMode;
         choices ??= DraftWriting.Starters(Context);
         int index = 0;
         foreach (Button button in suggestions.Children)
@@ -507,6 +509,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     private async Task Generate(DraftAction action)
     {
         if (closed || pending is not null || applying || Service is not { } service || !target.Permitted()) return;
+        if (action == DraftAction.Start && DraftWriting.NeedsStarterDetails(starter, prompt.Text)) return;
         if (Build(action) is not { } request)
         {
             status.Text = "Check the length and remove any unsupported control characters.";
@@ -696,12 +699,14 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         bool seeded = starter is not null && prompt.Text == starter;
         starters.Visibility = Display(seeded && idle);
         bool missingReference = VideoMode && DraftWriting.MissingReference(prompt.Text);
+        bool needsDetails = DraftWriting.NeedsStarterDetails(starter, prompt.Text);
         submit.IsEnabled = idle && connected && !reviewing && typed && remaining >= 0 &&
-            !missingReference && prompt.Text.Trim() != starter?.Trim();
+            !missingReference && !needsDetails;
         const string referenceHint = "Add your reference or idea before generating.";
-        if (!reviewing && idle && missingReference && !detached && !confirmLeave)
-            status.Text = referenceHint;
-        else if (status.Text == referenceHint) status.Text = "";
+        const string detailsHint = "Fill in the starter details before generating.";
+        if (!reviewing && idle && !detached && !confirmLeave && (missingReference || needsDetails && !seeded))
+            status.Text = missingReference ? referenceHint : detailsHint;
+        else if (status.Text is referenceHint or detailsHint) status.Text = "";
         manual.Visibility = Display(!reviewing && idle);
         manual.Content = preview.Text.Length > 0 ? "Return to draft" : "Write myself";
         ideas.Visibility = Display(empty && connected && idle && !reviewing);

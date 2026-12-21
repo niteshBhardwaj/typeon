@@ -205,8 +205,7 @@ internal sealed partial class DraftWindow
         status.Visibility = Display(!running && status.Text.Length > 0 &&
             status.Text is not ("Review and edit before inserting." or "Review and edit before copying."));
         disclosure.Visibility = Display(expanded && !running && (details || connected && (!empty || result) || VideoMode && !reviewing));
-        if (VideoMode && empty && !reviewing && suggestions.Children[0] is Button { Tag: DraftStarter first } &&
-            first == DraftWriting.VideoStarters()[0])
+        if (builtInVideoStarters && empty && !reviewing)
             disclosure.Text = Service is { } service
                 ? $"The first suggestion sends a video brief to {service.Name}."
                 : "The first suggestion opens an offline example.";

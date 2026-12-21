@@ -9,6 +9,22 @@ namespace WritingAssistant.Tests;
 public sealed class DraftWritingTests
 {
     [TestMethod]
+    public void SelectedStarterNeedsDetailsEvenAfterOtherEdits()
+    {
+        const string seed = "Prepare a brief for [audience].";
+        foreach (var text in new[] { seed, seed + " By Friday.", "For [AUDIENCE] please.",
+            "Prepare a brief for  .", "Prepare a brief for\u00a0" })
+            Assert.IsTrue(DraftWriting.NeedsStarterDetails(seed, text), text);
+        Assert.IsFalse(DraftWriting.NeedsStarterDetails(seed, "Prepare a brief for friends."));
+        Assert.IsFalse(DraftWriting.NeedsStarterDetails(seed, "Use [wide shot] here."));
+        Assert.IsFalse(DraftWriting.NeedsStarterDetails(null, seed));
+        Assert.IsTrue(DraftWriting.NeedsStarterDetails("Write to [name] about [topic]", "Write to Sam about [topic]"));
+        Assert.IsTrue(DraftWriting.NeedsStarterDetails("Pour [équipe]", "Pour [ÉQUIPE] demain"));
+        Assert.IsFalse(DraftWriting.NeedsStarterDetails("Pour [équipe]", "Pour Montréal"));
+        Assert.IsTrue(DraftWriting.NeedsStarterDetails("Write about ", " Write about  "));
+    }
+
+    [TestMethod]
     public void HostedFlowLabelsDistinguishVideoFromHomeOnTheSamePage()
     {
         using var labels = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "flow-labels.json")));

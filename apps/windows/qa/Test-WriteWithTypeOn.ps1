@@ -658,6 +658,21 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
         Send-WritingKey $prompt 'friends'
         Wait-InlineResult 'replaced AI placeholder' { (Get-Value $prompt) -ceq 'Prepare a brief for friends.' } | Out-Null
         if (Find-WritingControl 'WritingBackToStarters') { throw 'Discarding the starter would lose an edit.' }
+        $requests = @(Select-String -LiteralPath $trace -SimpleMatch 'DraftRequested').Count
+        foreach ($unfinished in 'Prepare a brief for [audience]. By Friday.', 'Prepare a brief for  .') {
+            Set-Value $prompt $unfinished
+            Wait-InlineResult 'starter guidance' {
+                (Get-WritingControl 'WritingStatus').Current.Name -eq 'Fill in the starter details before generating.'
+            } | Out-Null
+            Send-WritingKey $prompt '^{ENTER}'
+            if ((Find-WritingControl 'WritingGenerate') -or
+                @(Select-String -LiteralPath $trace -SimpleMatch 'DraftRequested').Count -ne $requests) {
+                throw 'Incomplete AI starter allowed a request.'
+            }
+        }
+        Set-Value $prompt 'Prepare a brief for friends.'
+        Get-WritingControl 'WritingGenerate' | Out-Null
+        Write-Output 'PASS edited and deleted starter placeholders blocked until filled'
         if ($Desk) {
             Set-Value $prompt 'delay'
             Invoke-WritingControl 'WritingGenerate'
