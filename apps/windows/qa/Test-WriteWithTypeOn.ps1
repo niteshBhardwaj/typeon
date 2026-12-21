@@ -6,7 +6,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
     [switch]$HoverOnly, [switch]$VideoFlow, [switch]$VideoReference, [switch]$InsertVideo, [switch]$HeldClick, [switch]$SwitchAway,
-    [switch]$ResumeConnections, [switch]$VideoIdeas,
+    [switch]$ResumeConnections, [switch]$VideoIdeas, [switch]$VideoEscape,
     [switch]$LockWhilePaused,
     [switch]$LiveLock,
     [switch]$WindowLock,
@@ -16,6 +16,9 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
+if ($VideoEscape -and (!$VideoFlow -or !$SimulatedProvider -or $VideoReference -or $VideoIdeas -or $InsertVideo)) {
+    throw 'Use -VideoEscape with -VideoFlow and the isolated -SimulatedProvider only.'
+}
 if ($VideoIdeas -and (!$VideoFlow -or !$SimulatedProvider -or $VideoReference -or $InsertVideo)) {
     throw 'Use -VideoIdeas with -VideoFlow and the isolated -SimulatedProvider only.'
 }
@@ -384,6 +387,10 @@ try {
         Send-WritingKey $context '{END}'
         Wait-InlineResult 'video starters' { (Get-WritingControl 'WritingStarter0').Current.Name -eq 'Describe the video you want' } | Out-Null
         if ($VideoIdeas) {
+            $notice = (Get-WritingControl 'WritingDisclosure').Current.Name
+            if ($notice -notlike '*first suggestion sends*writing category and language*') {
+                throw 'Video tools did not disclose both the starter and AI suggestions requests.'
+            }
             Invoke-WritingControl 'WritingIdeas'
             Wait-InlineResult 'generated video ideas' { (Get-WritingControl 'WritingStarter1').Current.Name -eq 'Plan a scene' } | Out-Null
             if ((Get-WritingControl 'WritingDisclosure').Current.Name -like '*first suggestion sends*') {
@@ -447,6 +454,40 @@ try {
                 throw 'Unexpected request, insertion or retained revision.'
             }
             Write-Output 'PASS incomplete reference blocked, edited draft revised, Previous restored the edit and editor stayed empty'
+            return
+        }
+        if ($VideoEscape) {
+            Send-WritingKey (Get-WritingControl 'WritingStarter0') '{ENTER}'
+            Get-WritingControl 'WritingPartial' | Out-Null
+            Wait-InlineResult 'delayed video reply pending' {
+                Select-String -LiteralPath $trace -SimpleMatch 'FixtureVideoReplyPending' -Quiet
+            } | Out-Null
+            $stopButton = Get-WritingControl 'WritingStop'
+            if (!$stopButton.Current.HasKeyboardFocus) { throw 'Keyboard generation did not focus Stop.' }
+            if ([Windows.Automation.AutomationElement]::FocusedElement.Current.ProcessId -ne $assistant.Id) {
+                throw 'Writer lost focus before Escape.'
+            }
+            [Windows.Forms.SendKeys]::SendWait('{ESC}')
+            $entry = Get-WritingControl 'WritingPrompt'
+            Wait-InlineResult 'Escape restored the focused brief' {
+                $entry.Current.HasKeyboardFocus -and (Get-Value $entry).StartsWith('Invent an original')
+            } | Out-Null
+            if ((Get-WritingControl 'WritingStatus').Current.Name -ne 'Request stopped.') {
+                throw 'Missing cancellation acknowledgement.'
+            }
+            Set-Value $entry 'A new scene in the mountains'
+            Wait-InlineResult 'late video reply after Escape' {
+                Select-String -LiteralPath $trace -SimpleMatch 'FixtureVideoReplyAfterStop' -Quiet
+            } | Out-Null
+            if (Select-String -LiteralPath $trace -SimpleMatch 'DraftPreviewShown' -Quiet) {
+                throw 'Late video reply reached the preview.'
+            }
+            if ((Find-WritingControl 'WritingPartial') -or (Find-WritingControl 'WritingPreview') -or
+                (Find-WritingControl 'WritingStatus').Current.Name -eq 'Request stopped.' -or
+                (Get-Value $entry) -ne 'A new scene in the mountains' -or (Get-Value $field) -ne '') {
+                throw 'Editing after Escape left stale feedback, replaced the brief or changed the destination.'
+            }
+            Write-Output 'PASS keyboard generation, Stop focus, Escape, editing and late reply isolation'
             return
         }
         Invoke-WritingControl 'WritingStarter0'

@@ -120,8 +120,10 @@ if ($Scenario -eq 'Writing') {
                         await Task.Delay(60, cancel);
                     }
                     // Deliberately race a late reply against the retry.
+                    trace?.Policy("FixtureVideoReplyPending");
                     await Task.Delay(1200);
                     emit("Stale partial");
+                    if (cancel.IsCancellationRequested) trace?.Policy("FixtureVideoReplyAfterStop");
                     return new(new(1, input.ContextId, input.RequestId, input.Revision, ["Stale video"]), null);
                 }
                 foreach (var word in sample.Split(' '))

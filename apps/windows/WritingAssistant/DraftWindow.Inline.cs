@@ -207,7 +207,8 @@ internal sealed partial class DraftWindow
         disclosure.Visibility = Display(expanded && !running && (details || connected && (!empty || result) || VideoMode && !reviewing));
         if (builtInVideoStarters && empty && !reviewing)
             disclosure.Text = Service is { } service
-                ? $"The first suggestion sends a video brief to {service.Name}."
+                ? $"The first suggestion sends a video brief to {service.Name}." +
+                  (details ? " AI suggestions share only the writing category and language." : "")
                 : "The first suggestion opens an offline example.";
         QueueFit();
     }

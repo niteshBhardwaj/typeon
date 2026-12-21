@@ -85,6 +85,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     // TextChanged can still be queued when Ctrl+Enter follows an edit.
     private bool CanRevise => reviewing && pending is null && !applying && Service is not null &&
         !string.IsNullOrWhiteSpace(preview.Text) && !string.IsNullOrWhiteSpace(changes.Text);
+    private const string StoppedMessage = "Request stopped.";
     private bool serviceError, needsAccount;
     private bool detached, applying, reviewing, confirmLeave, opening;
     [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, nameof(target))]
@@ -435,7 +436,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     private void ClearAttempt()
     {
         ResetLeave();
-        if (serviceError && pending is null) status.Text = "";
+        if (pending is null && (serviceError || status.Text == StoppedMessage)) status.Text = "";
         serviceError = needsAccount = false;
     }
 
@@ -661,7 +662,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     private void Cancel()
     {
         CancelRequest();
-        status.Text = "Request stopped.";
+        status.Text = StoppedMessage;
         Refresh();
         FocusHostedTool();
     }
