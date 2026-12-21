@@ -115,7 +115,7 @@ internal sealed class WritingDot : Forms.Form
         button.Content = disk;
         var visual = ElementCompositionPreview.GetElementVisual(disk);
         visual.CenterPoint = new Vector3(15, 15, 0);
-        float restScale = expand is null ? 1f / 3 : 16f / 30;
+        float restScale = expand is null ? 1f / 3 : 12f / 30;
         var resting = new Vector3(restScale, restScale, 1);
         visual.Scale = resting;
         void Theme()
@@ -163,17 +163,18 @@ internal sealed class WritingDot : Forms.Form
 
     internal void SetTheme(bool dark) => surface.SetTheme(dark);
 
-    internal static Rectangle Placement(Rectangle bounds, nint hwnd, bool rtl, bool blankWebEditor, bool videoPrompt)
+    internal static Rectangle Placement(Rectangle bounds, nint hwnd, bool rtl, bool blankWebEditor, bool flow)
     {
         var display = Forms.Screen.FromPoint(FloatingPlacement.WritingStart(bounds, rtl));
         var work = display.WorkingArea;
-        if (videoPrompt)
+        if (flow)
         {
             if (!GetWindowRect(hwnd, out var window)) return Rectangle.Empty;
             work.Intersect(Rectangle.FromLTRB(window.Left, window.Top, window.Right, window.Bottom));
+            return FloatingPlacement.FlowMarker(work, bounds, FloatingSurface.DisplayDpi(display, hwnd), rtl);
         }
         return FloatingPlacement.WritingMarker(work, bounds,
-            FloatingSurface.DisplayDpi(display, hwnd), rtl, blankWebEditor, videoPrompt);
+            FloatingSurface.DisplayDpi(display, hwnd), rtl, blankWebEditor);
     }
 
     internal void ShowAt(Rectangle position, bool dark, Action onClick)
@@ -217,7 +218,7 @@ internal sealed class WritingDot : Forms.Form
     private void ClipCircle()
     {
         if (size <= 0 || IsDisposed) return;
-        int diameter = (int)Math.Round(size * (expanded ? 30 : 18) / 32d);
+        int diameter = (int)Math.Round(size * (expanded ? 30 : 24) / 32d);
         int inset = (size - diameter) / 2;
         using var path = new GraphicsPath();
         path.AddEllipse(inset, inset, diameter, diameter);

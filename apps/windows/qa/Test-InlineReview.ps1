@@ -7,6 +7,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$CheckStaleSnippet,
     [string]$AppPath,
     [string]$CustomFixture,
+    [switch]$CheckSourceLanguage,
     [switch]$CheckOfflineCustom,
     [ValidateSet('System','Dark','Light')][string]$Theme = 'System',
     [string]$EditorPath)
@@ -34,6 +35,7 @@ $appPath = if ($AppPath) { (Resolve-Path -LiteralPath $AppPath).Path } else {
     "$root/WritingAssistant/$runtime/WritingAssistant.exe"
 }
 if ($CustomFixture -and $CheckOfflineCustom) { throw 'Run the offline and simulated provider scenarios separately.' }
+if ($CheckSourceLanguage -and !$CustomFixture) { throw 'Source recovery requires the isolated CustomSelection fixture.' }
 if ($CustomFixture) {
     $appPath = (Resolve-Path -LiteralPath $CustomFixture).Path
     $patched = Join-Path (Split-Path (Split-Path $appPath)) 'MainWindow.SelectionTools.cs'
@@ -43,6 +45,7 @@ if ($CustomFixture) {
     @(
         @{ action=6; name='Slow edit'; prompt='Delayed request.' }
         @{ action=6; name='Plain language'; prompt='Use short sentences.' }
+        @{ action=1; name='Rephrase' }
     ) | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
 } elseif ($CheckOfflineCustom) {
     $tabs = @(5,0,1,2,3,4 | ForEach-Object { @{ action=$_; name='Built-in' } })
@@ -84,6 +87,38 @@ try {
     Wait-InlineResult 'the test editor owning keyboard focus' {
         $fixture.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow() -and $field.Current.HasKeyboardFocus
     } | Out-Null
+    if ($CheckSourceLanguage) {
+        $text = 'A sunny day in a quiet park.'
+        $value.SetValue($text)
+        [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, 0, $text.Length)
+        Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+        Invoke-TestButton (Wait-InlineResult 'Rephrase' { Find-OwnedElement $assistant 'Rephrase' })
+        function Find-SelectionControl([string]$id) {
+            $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
+            $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+            foreach ($window in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner)) {
+                $match = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+                if ($match -and $match.Current.IsEnabled -and !$match.Current.IsOffscreen) { return $match }
+            }
+        }
+        $picker = Wait-InlineResult 'source language picker' { Find-SelectionControl 'SelectionSourceLanguage' }
+        $picker.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+        $english = Wait-InlineResult 'US English' {
+            $name = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'English (United States)')
+            $picker.FindFirst([Windows.Automation.TreeScope]::Descendants, $name)
+        }
+        $english.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $picker.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
+        # The picker can leave focus in the TypeOn island. Invoke the verified
+        # UIA button directly instead of expecting the original editor to own focus.
+        $retry = Wait-InlineResult 'explicit source retry' { Find-OwnedElement $assistant 'Retry with this language' }
+        $retry.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $preview = Wait-InlineResult 'recovered preview' { Find-OwnedElement $assistant 'Suggested text' -Edit }
+        if ($preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'A quiet park on a sunny day.' -or
+            $value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Unexpected retry text or edit.' }
+        Write-Output 'PASS source recovery, explicit English retry and untouched editors'
+        return
+    }
     if ($ClarityCycles) {
         $sentence = 'The lab is located in Paris and is also referred to as HQ.'
         $lead = 'Use teh box. '

@@ -130,7 +130,7 @@ public sealed partial class MainWindow
             return;
         }
         var bounds = WritingDot.Placement(target.Bounds, snapshot.Field.Window.Handle,
-            destination.RightToLeft, snapshot.IsChromeComposer, snapshot.IsVideoComposer);
+            destination.RightToLeft, snapshot.IsChromeComposer, snapshot.IsFlowComposer);
         if (bounds.IsEmpty) { writingDot?.Hide(); return; }
         if (writingDot is null)
         {
@@ -401,9 +401,9 @@ public sealed partial class MainWindow
         else
         {
             window.ShowNear(anchor, DarkAppearance, aboveEditor: target is not null);
-            bool activated = SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
+            SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
             if (target is { } editor)
-                window.FinishEditorActivation(destination, editor.Field.Window.Handle, activated, SetForegroundWindow);
+                window.FinishEditorActivation(destination, editor.Field.Window.Handle, SetForegroundWindow);
         }
         destination.Trace("DraftOpened");
         if (trace is not null) window.TraceFirstFrame();

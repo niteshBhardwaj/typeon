@@ -11,8 +11,26 @@ public static class FloatingPlacement
     public static Point WritingStart(Rectangle field, bool rtl) =>
         new(rtl ? field.Right - 1 : field.Left, field.Top);
 
+    public static Rectangle FlowMarker(Rectangle work, Rectangle field, int dpi, bool rtl)
+    {
+        if (dpi <= 0 || field.Width <= 0 || field.Height <= 0 || !work.Contains(WritingStart(field, rtl)))
+            return Rectangle.Empty;
+        // Flow places upload and attachment controls in the leading gutter.
+        // Stay clear of both that gutter and the full editable rectangle.
+        int size = (int)Math.Round(32 * dpi / 96d);
+        int gap = (int)Math.Ceiling(6 * dpi / 96d);
+        int offset = Math.Min((int)Math.Round(48 * dpi / 96d), Math.Max(0, (field.Width - size) / 2));
+        int x = rtl ? field.Right - size - offset : field.Left + offset;
+        var above = new Rectangle(x, field.Top - size - gap, size, size);
+        if (work.Contains(above)) return above;
+        var outside = new Rectangle(rtl ? field.Left - size - gap : field.Right + gap, field.Top, size, size);
+        if (work.Contains(outside)) return outside;
+        var below = new Rectangle(x, field.Bottom + gap, size, size);
+        return work.Contains(below) ? below : Rectangle.Empty;
+    }
+
     public static Rectangle WritingMarker(Rectangle work, Rectangle field, int dpi, bool rtl,
-        bool blankWebEditor = false, bool videoPrompt = false)
+        bool blankWebEditor = false)
     {
         if (field.Width <= 0 || field.Height <= 0 || dpi <= 0 ||
             !work.Contains(WritingStart(field, rtl))) return Rectangle.Empty;
@@ -20,27 +38,6 @@ public static class FloatingPlacement
         double scale = dpi / 96d;
         int size = (int)Math.Round(32 * scale);
         int gap = (int)Math.Ceiling(3 * scale);
-        if (videoPrompt)
-        {
-            // Flow paints its placeholder from the caret. Reserve the full
-            // expanded pencil outside the line, including at high zoom.
-            int top = field.Top + Math.Clamp((field.Height - size) / 2, 0, gap);
-            var left = new Rectangle(field.Left - size - gap, top, size, size);
-            var right = new Rectangle(field.Right + gap, top, size, size);
-            var leading = rtl ? right : left;
-            var trailing = rtl ? left : right;
-            if (work.Contains(leading)) return leading;
-            if (work.Contains(trailing)) return trailing;
-            // In a full-width mobile layout the space above may hold a
-            // reference attachment. Prefer the far end of a wide prompt.
-            int inset = (int)Math.Ceiling(16 * scale);
-            var end = new Rectangle(rtl ? field.Left + inset : field.Right - size - inset, top, size, size);
-            if (field.Width >= 360 * scale && field.Contains(end) && work.Contains(end)) return end;
-            var before = new Rectangle(rtl ? field.Right - size : field.Left, field.Top - size - gap, size, size);
-            if (work.Contains(before)) return before;
-            var after = new Rectangle(before.Left, field.Bottom + gap, size, size);
-            return work.Contains(after) ? after : Rectangle.Empty;
-        }
         // A web editor's gutter may belong to another compose pane or the
         // inbox. Leave the first 16 DIPs free for clicking the empty caret.
         if (blankWebEditor)

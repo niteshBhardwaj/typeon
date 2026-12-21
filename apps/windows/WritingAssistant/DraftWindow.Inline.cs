@@ -18,14 +18,16 @@ internal sealed partial class DraftWindow
     private bool VideoMode => Context == DraftContext.Video;
     private static SolidColorBrush Paint(byte r, byte g, byte b) =>
         new(Windows.UI.Color.FromArgb(255, r, g, b));
-    private static SolidColorBrush Slate => Paint(46, 52, 74);
+    private static SolidColorBrush Slate => new(InlineCardPalette.WritingSurface);
     private readonly Button more = ActionButton("WritingMore", "More");
     private readonly TextBlock partialText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 15, LineHeight = 23 };
     private ScrollViewer streamScroll = null!;
     private readonly Border divider = new() { Height = 1 };
     private readonly Grid busy = new() { ColumnSpacing = 10 };
     private readonly ProgressRing progress = new() { Width = 19, Height = 19 };
-    private ActionRow footer = null!;
+    private readonly StackPanel footer = new() { Spacing = 4 };
+    private readonly TextBlock pasteWarning = Label("WritingPasteWarning");
+    private readonly TextBlock keyboardHint = Label("WritingKeyboardHint");
     private ActionRow variants = null!;
     private bool expanded, details, positioning, hadActivation;
     private Rectangle workArea, origin;
@@ -35,7 +37,13 @@ internal sealed partial class DraftWindow
 
     private void ConfigureInline(Grid layout, Grid title, ActionRow actions)
     {
-        footer = actions;
+        layout.Children.Remove(actions);
+        Grid.SetRow(footer, 1);
+        pasteWarning.Text = "Paste replaces your clipboard. It won’t submit the field.";
+        pasteWarning.Margin = new Thickness(16, 4, 16, 2);
+        footer.Children.Add(pasteWarning);
+        footer.Children.Add(actions);
+        layout.Children.Add(footer);
         streamScroll = WorkspaceLayout.Scroll(partialText);
         AutomationProperties.SetAutomationId(streamScroll, "WritingStreamScroll");
         AutomationProperties.SetName(streamScroll, "Draft in progress");
@@ -50,8 +58,10 @@ internal sealed partial class DraftWindow
         output.Children.Clear();
         followUp.Children.Clear();
         actions.Children.Clear();
-        body.Padding = new(16, 10, 16, 10);
-        body.Spacing = 9;
+        body.Padding = new(16, 10, 16, 16);
+        body.Spacing = 8;
+        keyboardHint.FontSize = 12;
+        keyboardHint.Text = "Ctrl+Enter to submit  ·  Enter for a new line";
         actions.Margin = new(16, 0, 16, 12);
         more.Content = new FontIcon { Glyph = "\uE712", FontSize = 16 };
         AutomationProperties.SetName(more, "Writing options and tools");
@@ -59,6 +69,7 @@ internal sealed partial class DraftWindow
         more.Click += (_, _) => { details = !details; Refresh(); };
         prompt.PlaceholderText = "Ask TypeOn to help me write";
         changes.PlaceholderText = "Ask TypeOn to help me rewrite";
+        changes.AcceptsReturn = true;
         preview.Header = null;
         preview.MinHeight = 64;
         preview.MaxHeight = 255;
@@ -83,7 +94,7 @@ internal sealed partial class DraftWindow
             }
             divider.Background = Paint(70, 77, 99);
             partialText.Foreground = Paint(240, 243, 255);
-            foreach (var text in new[] { status, disclosure, budget, hint }) text.Foreground = Paint(192, 203, 228);
+            foreach (var text in new[] { status, disclosure, budget, hint, keyboardHint, pasteWarning }) text.Foreground = Paint(202, 212, 235);
         }
         foreach (Button chip in suggestions.Children)
         {
@@ -127,13 +138,13 @@ internal sealed partial class DraftWindow
         Grid.SetColumn(generating, 1);
         busy.Children.Add(progress);
         busy.Children.Add(generating);
-        foreach (var item in new UIElement[] { title, divider, streamScroll, suggestions, preview, budget,
+        foreach (var item in new UIElement[] { title, keyboardHint, divider, streamScroll, suggestions, preview, budget,
             starters, provider, context, options, variants, status, hint, disclosure })
             body.Children.Add(item);
         foreach (var button in new[] { insert, copy, manual, ideas, connect })
             actions.Children.Add(button);
         body.SizeChanged += (_, _) => QueueFit();
-        actions.SizeChanged += (_, _) => QueueFit();
+        footer.SizeChanged += (_, _) => QueueFit();
         Activated += (_, args) =>
         {
             if (closed) return;
@@ -145,10 +156,20 @@ internal sealed partial class DraftWindow
             }
             // Only a deliberate outside press dismisses. Alt+Tab, IME, menus,
             // insertion and the original nonactivating marker are not dismissal.
+            if (EmptyWriter && target?.Insertion?.Snapshot.IsChromeComposer == true)
+                CheckEmptyHandoff(target);
             if (!CanDismissOutside()) return;
             if ((GetAsyncKeyState(1) & 0x8000) != 0) EndSession();
             else outsideDeactivation = Environment.TickCount64;
         };
+    }
+
+    private async void CheckEmptyHandoff(DraftDestination session)
+    {
+        await Task.Delay(300);
+        if (ReferenceEquals(target, session) && EmptyWriter && composing is null &&
+            session.Insertion is { } insertion && FloatingLauncher.IsForeground(insertion.Snapshot.Field.Window.Handle))
+            EndSession();
     }
 
     private void ResetInline()
@@ -195,7 +216,10 @@ internal sealed partial class DraftWindow
         context.Visibility = Display(showTools && !reviewing);
         provider.Visibility = Display(showTools && providers.Count > 1);
         variants.Visibility = Display(showTools && result);
-        hint.Visibility = Display(result);
+        bool paste = result && insert.Visibility == Visibility.Visible && target?.Insertion?.Paste == true;
+        pasteWarning.Visibility = Display(paste);
+        hint.Visibility = Display(result && (!paste || !insert.IsEnabled));
+        keyboardHint.Visibility = Display(connected && idle && (!reviewing && !empty || result && changes.Text.Length > 0));
         budget.Visibility = Display(!running && !reviewing && budget.Visibility == Visibility.Visible);
         starters.Visibility = Display(!reviewing && starters.Visibility == Visibility.Visible);
         manual.Visibility = Display(!reviewing && idle && (!empty || details));
@@ -215,6 +239,8 @@ internal sealed partial class DraftWindow
 
     private Rectangle StartInline(Rectangle anchor, Rectangle work, double scale)
     {
+        uint disableTransitions = 1;
+        DwmSetWindowAttribute(SurfaceHandle, 3, ref disableTransitions, sizeof(uint));
         if (!WorkspaceLayout.HighContrast)
         {
             uint noBorder = 0xfffffffe;
@@ -223,6 +249,7 @@ internal sealed partial class DraftWindow
         origin = anchor;
         workArea = work;
         dpiScale = scale;
+        preview.MaxHeight = Math.Clamp(work.Height / scale - 260, 80, 255);
         // Scroll only the growing text so the generating row and Stop stay reachable.
         streamScroll.MaxHeight = Math.Clamp(work.Height / scale - 120, 48, 300);
         return Place(58);
@@ -230,7 +257,8 @@ internal sealed partial class DraftWindow
 
     private Rectangle Place(double height) => FloatingPlacement.WritingPopover(workArea, origin,
         new((int)Math.Round(410 * dpiScale), (int)Math.Ceiling(height * dpiScale)),
-        (int)Math.Round(4 * dpiScale), reviewing || partialText.Text.Length > 0, target?.Insertion?.RightToLeft == true);
+        (int)Math.Round(6 * dpiScale), reviewing || partialText.Text.Length > 0 ||
+            target?.Insertion?.Snapshot.IsFlowComposer == true, target?.Insertion?.RightToLeft == true);
 
     private async void ExpandInline()
     {

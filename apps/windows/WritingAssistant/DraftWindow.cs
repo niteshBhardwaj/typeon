@@ -262,7 +262,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         {
             watch = insertion.Watch(() => DispatcherQueue.TryEnqueue(() =>
             {
-                if (ReferenceEquals(destination, target)) Detach();
+                if (ReferenceEquals(destination, target)) SourceChanged();
             }));
             if (watch is null) Detach("TypeOn couldn’t watch this field. Copy the draft instead.");
         }
@@ -343,31 +343,46 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         if (inline) bounds = StartInline(anchor, display.WorkingArea, scale);
         AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
         if (body.IsLoaded) WorkspaceLayout.Reveal(body);
+        if (inline) Clip(bounds);
         Activate();
         if (inline) ExpandInline();
         FocusHostedTool();
     }
 
-    internal void FinishEditorActivation(DraftDestination destination, nint editor, bool activated, Func<nint, bool> activate)
+    private bool EmptyWriter => !reviewing && !applying && pending is null &&
+        prompt.Text.Length == 0 && preview.Text.Length == 0 && changes.Text.Length == 0;
+
+    internal void FinishEditorActivation(DraftDestination destination, nint editor, Func<nint, bool> activate)
     {
         if (!ReferenceEquals(target, destination) || destination.Desk is not null) return;
         _ = SettleAsync();
         async Task SettleAsync()
         {
-            // Chrome can retain activation through the pointer-up. Retry only
-            // if the original editor still owns focus and this session is live.
-            await Task.Delay(180);
-            if (!ReferenceEquals(target, destination)) return;
-            if (!activated && FloatingLauncher.IsForeground(editor) && destination.Permitted())
+            // Pointer-up can give Chrome activation back even after a successful
+            // SetForegroundWindow. Check the real HWND through the first layout.
+            for (int attempt = 0; attempt < 4; attempt++)
             {
-                if (activate(SurfaceHandle)) FocusHostedTool();
-                else destination.Trace("DraftActivationDenied");
+                if (attempt > 0) await Task.Delay(75);
+                if (!ReferenceEquals(target, destination)) return;
+                if (!EmptyWriter || detached || details || !destination.Permitted()) break;
+                if (!NativeEditHost.IsReviewForeground(SurfaceHandle))
+                {
+                    if (!FloatingLauncher.IsForeground(editor)) break;
+                    if (attempt == 3) break;
+                    activate(SurfaceHandle);
+                }
+                if (NativeEditHost.IsReviewForeground(SurfaceHandle) &&
+                    prompt.FocusState == Microsoft.UI.Xaml.FocusState.Unfocused &&
+                    prompt.XamlRoot is { } root && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) is not Control)
+                    prompt.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
             }
-            // If Windows denied activation, leave the prompt clickable during
-            // the handoff. Never raise it again over an unrelated application.
-            for (int i = 0; !activated && i < 12 && ReferenceEquals(target, destination) &&
-                FloatingLauncher.IsForeground(editor); i++)
-                await Task.Delay(160);
+            if (!ReferenceEquals(target, destination)) return;
+            if (EmptyWriter && !NativeEditHost.IsReviewForeground(SurfaceHandle))
+            {
+                destination.Trace("DraftActivationDenied");
+                EndSession();
+                return;
+            }
             if (ReferenceEquals(target, destination) && AppWindow.Presenter is OverlappedPresenter presenter)
                 presenter.IsAlwaysOnTop = false;
         }
@@ -610,7 +625,18 @@ internal sealed partial class DraftWindow : LauncherToolWindow
             return;
         }
         if (observation.Paragraph is not { } p || p.Field != insertion.Snapshot.Field || p.Text != insertion.Snapshot.Text)
-            Detach();
+            SourceChanged();
+    }
+
+    private void SourceChanged()
+    {
+        if (inline && target?.Insertion?.Snapshot.IsChromeComposer == true && EmptyWriter)
+        {
+            target.Trace("DraftEmptySourceLost");
+            EndSession();
+            return;
+        }
+        Detach();
     }
 
     internal void Detach(string message = "The field changed. You can still copy your draft.")

@@ -1,4 +1,6 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection','SlowTheme','Writing')][string]$Scenario)
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection','SlowTheme','Writing')][string]$Scenario,
+    [switch]$CompactWriter)
+if ($CompactWriter -and $Scenario -ne 'Writing') { throw 'CompactWriter requires the isolated Writing scenario.' }
 
 # Build a disposable WinUI test fixture. Do not install or ship its output.
 $ErrorActionPreference = 'Stop'
@@ -140,6 +142,11 @@ if ($Scenario -eq 'Writing') {
     # Only the isolated writer can simulate a pending composition. Exercise
     # real routed shortcuts without requiring a particular system keyboard.
     $draft = [IO.File]::ReadAllText("$code/DraftWindow.cs")
+    if ($CompactWriter) {
+        $placement = 'StartInline(anchor, display.WorkingArea, scale)'
+        if (!$draft.Contains($placement)) { throw 'Missing inline placement hook.' }
+        $draft = $draft.Replace($placement, 'StartInline(anchor, new Rectangle(display.WorkingArea.Location, new System.Drawing.Size(1024, 576)), scale)')
+    }
     $hook = 'layout.PreviewKeyDown += OnKey;'
     if (!$draft.Contains($hook)) { throw 'Missing writer key handling.' }
     $composition = @'
@@ -179,6 +186,13 @@ value =>
     $end = $source.IndexOf('return WritingPreview.Failed("chatgpt_sign_in");', $start)
     if ($start -lt 0 -or $end -le $start) { throw 'Missing custom preview fixture boundaries.' }
     $local = @'
+            if (action == SelectionAction.Rephrase && source.Passage == "A sunny day in a quiet park.")
+            {
+                if (options.SourceLocale is null) return WritingPreview.Failed("source_uncertain");
+                if (options.SourceLocale != "en-US") return WritingPreview.Failed("invalid_request");
+                const string revised = "A quiet park on a sunny day.";
+                return new([new(1, source.Passage, "en-US", [revised])], revised) { Model = "Local language fixture" };
+            }
             if (action == SelectionAction.Custom && options.Style == RewriteStyle.Custom &&
                 source.Passage == "I am try to fix teh app in order to go.")
             {

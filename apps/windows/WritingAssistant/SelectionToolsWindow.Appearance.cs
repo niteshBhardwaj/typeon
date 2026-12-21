@@ -19,7 +19,11 @@ internal sealed partial class SelectionToolsWindow
     internal void SetTheme(bool isDark)
     {
         dark = isDark;
-        island.SetTheme(dark);
+        island.SetTheme(dark || !WorkspaceLayout.HighContrast);
+        if (!WorkspaceLayout.HighContrast)
+            surface.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(InlineCardPalette.WritingSurface);
+        else
+            surface.ClearValue(Border.BackgroundProperty);
         foreach (var button in new[] { launcher, accept, connect })
             button.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
         HighlightTabs();
@@ -50,13 +54,19 @@ internal sealed partial class SelectionToolsWindow
         extras.Visibility = Display(more);
         tonePanel.Visibility = Display(!more && selectedAction == SelectionAction.Tone);
         language.Visibility = Display(!more && !needsConnection && selectedAction == SelectionAction.Translate);
+        sourceLanguage.Visibility = Display(!more && !needsConnection && chooseSource);
+        sourceLanguage.IsEnabled = !applying && request is null;
         status.Visibility = Display(!more && status.Text.Length > 0);
         status.Style = WorkspaceLayout.Style(positive ? "EyebrowStyle" : "SupportingTextStyle");
         preview.Visibility = Display(!more && (receivingText || replacement is not null));
         previewModel.Visibility = Display(!more && previewModel.Text.Length > 0);
-        footer.Visibility = Display(!more && (request is not null || replacement is not null || needsConnection));
+        bool retry = chooseSource && !needsConnection && request is null && replacement is null && !positive;
+        retrySource.Visibility = Display(retry);
+        retrySource.IsEnabled = !applying && sourceLanguage.SelectedIndex >= 0;
+        footer.Visibility = Display(!more && (retry || request is not null || replacement is not null || needsConnection));
         bool paste = context?.Source.Snapshot.UsesComposerPaste == true;
         bool canReplace = replacement is not null && context?.Source.CanReplace(replacement) == true;
+        pasteNotice.Visibility = Display(!more && paste && canReplace);
         connect.Visibility = Display(needsConnection);
         accept.Visibility = Display(canReplace);
         accept.Content = paste ? "Copy and replace" : "Accept";

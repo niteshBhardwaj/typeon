@@ -9,9 +9,13 @@ import assert from "node:assert/strict";
 
 const probe = fileURLToPath(new URL("../windows/qa/Test-BrowserWriter.ps1", import.meta.url));
 const channel = process.env.TYPEON_BROWSER || "msedge";
+const compact = process.env.TYPEON_VERIFY_COMPACT === "1";
+const resize = process.env.TYPEON_VERIFY_RESIZE === "1";
+const stale = process.env.TYPEON_VERIFY_SOURCE_LOSS === "1";
 assert.ok(["chrome", "msedge"].includes(channel));
 const browser = await chromium.launch({ channel, headless: false,
-  args: ["--force-renderer-accessibility", "--disable-background-networking"] });
+  args: ["--force-renderer-accessibility", "--disable-background-networking",
+    ...(compact ? ["--window-size=1024,576"] : [])] });
 try {
   const context = await browser.newContext({ serviceWorkers: "block", viewport: null });
   const page = await context.newPage();
@@ -20,7 +24,7 @@ try {
   const resume = process.env.TYPEON_VERIFY_RESUME === "1";
   const paste = process.env.TYPEON_VERIFY_PASTE === "1";
   const outside = process.env.TYPEON_VERIFY_OUTSIDE === "1";
-  assert.ok([localized, resume, paste, outside].filter(Boolean).length <= 1);
+  assert.ok([localized, resume, paste, outside, stale].filter(Boolean).length <= 1);
   const pages = new Map([
     ["https://flow.google.com/create", '<div contenteditable="true" role="textbox" aria-multiline="true" aria-label="Describe the video you want" style="height: 33px"><br></div>'],
     ["https://flow.google.com/", '<textarea aria-label="Ask anything"></textarea>'],
@@ -46,15 +50,27 @@ try {
     if (!html) return route.abort();
     return route.fulfill({ contentType: "text/html; charset=utf-8", body: '<title>' + title +
       '</title><style>div, textarea {margin:150px 80px;width:600px;height:190px;border:1px solid black}</style>' +
+      (compact ? '<button title="Upload" style="position:absolute;left:44px;top:148px;width:42px;height:42px">+</button>' : '') +
       html + '<input value="untouched">' });
   });
   for (const [url, editor] of pages) {
-    if ((resume || paste || outside) && !url.endsWith("/create")) continue;
+    if ((resume || paste || outside || stale || resize) && !url.endsWith("/create")) continue;
     await page.goto(url);
     await page.bringToFront();
     const field = page.locator("textarea, [contenteditable]");
+    if (resize) await page.addStyleTag({ content: "div[contenteditable] { margin-inline: auto }" });
+    if (compact) {
+      await page.evaluate(() => {
+        document.body.style.height = "2000px";
+        window.scrollTo(0, 45);
+      });
+      console.log("Browser dimensions", await page.evaluate(() => [outerWidth, outerHeight, innerWidth, innerHeight, devicePixelRatio]));
+    }
     await field.click();
     await expectUnchanged();
+    if (stale) await field.evaluate(el => window.addEventListener("keydown", event => {
+      if (event.key === "Escape") el.remove();
+    }));
     if (paste) {
       await field.evaluate(el => {
         window.pasteChecks = [];
@@ -70,8 +86,13 @@ try {
     execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
       "-Browser", channel, "-Title", title, "-Scenario", url.includes("/flow/") || url.endsWith("/create") ? "Flow" :
         url.includes("mail.google.com") ? "Mail" : "Other", ...(resume ? ["-Resume"] : []), ...(paste ? ["-Paste"] : []),
-        ...(outside ? ["-Outside"] : []), ...(editor.includes('dir="rtl"') ? ["-Rtl"] : [])],
+        ...(resize ? ["-Resize"] : []), ...(outside ? ["-Outside"] : []), ...(stale ? ["-SourceLoss"] : []), ...(editor.includes('dir="rtl"') ? ["-Rtl"] : [])],
         { stdio: "inherit", timeout: 60000 });
+    if (stale) {
+      assert.equal(await field.count(), 0);
+      assert.equal(await page.locator("input").inputValue(), "untouched");
+      continue;
+    }
     if (outside) assert.equal(await field.evaluate(el => el === document.activeElement), true);
     if (paste) {
       const events = await page.evaluate(() => window.pasteChecks);

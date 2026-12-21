@@ -54,6 +54,16 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         Header = "Translate into", PlaceholderText = "Choose a language",
         HorizontalAlignment = HorizontalAlignment.Stretch,
     }, "SelectionLanguage", "Translate into");
+    private readonly ComboBox sourceLanguage = Identify(new ComboBox
+    {
+        Header = "Source language", PlaceholderText = "Choose the language of your selection",
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+    }, "SelectionSourceLanguage", "Source language");
+    private bool chooseSource;
+    private readonly Button retrySource;
+    private static readonly (string Tag, string Label)[] RewriteSources =
+        WritingLanguages.RewriteSources.Where(entry => WritingLanguages.CanRewrite(entry.Tag)).ToArray();
+    private readonly TextBlock pasteNotice = Label("SelectionPasteNotice");
     private WritingSelectionAnchor? anchor;
     private SelectionPreviewContext? context;
     private CancellationTokenSource? request;
@@ -120,6 +130,13 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
         InitializeToneControls();
         language.ItemsSource = WritingLanguages.Translation.Select(entry => entry.Label).ToArray();
+        pasteNotice.Text = "Copy and replace overwrites your clipboard.";
+        retrySource = MakeButton("Retry with this language", async () => await GeneratePreview());
+        sourceLanguage.SelectionChanged += (_, _) =>
+        {
+            if (!chooseSource || sourceLanguage.SelectedIndex < 0 || context is null || applying || request is not null) return;
+            SetResult(null, "Review the source language, then retry.");
+        };
         language.SelectionChanged += async (_, _) =>
         {
             if (language.SelectedIndex < 0 || selectedAction != SelectionAction.Translate || context is null || applying) return;
@@ -145,15 +162,15 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             StopRequest();
             SetResult(null, "Request cancelled.");
         });
-        foreach (var button in new[] { copy, connect, cancel, accept }) footer.Children.Add(button);
+        foreach (var button in new[] { retrySource, copy, connect, cancel, accept }) footer.Children.Add(button);
         footer.HorizontalAlignment = HorizontalAlignment.Right;
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        foreach (var element in new FrameworkElement[] { actions, extras, tonePanel, language, status, preview, previewModel, footer })
+        foreach (var element in new FrameworkElement[] { actions, extras, tonePanel, language, status, sourceLanguage, preview, previewModel, pasteNotice, footer })
             body.Children.Add(element);
         timer.Tick += (_, _) => UpdateVisibility();
         island.Root.KeyDown += (_, args) =>
         {
-            if (args.Key != VirtualKey.Escape || applying) return;
+            if (args.Key != VirtualKey.Escape || applying || language.IsDropDownOpen || sourceLanguage.IsDropDownOpen) return;
             args.Handled = true;
             CloseDropdown();
         };
@@ -206,6 +223,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
         StopRequest();
         selectedTab = tab;
+        if (switched) ResetSourceLanguage();
         selectedTone = null;
         if (switched && selectedAction == SelectionAction.Translate)
             language.SelectedIndex = -1;
@@ -419,12 +437,20 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             });
         }
         selectedTab = tabs[0];
+        ResetSourceLanguage();
         selectedTone = null;
         language.SelectedIndex = -1;
         PrepareAction();
         trace?.Invoke("SelectionCardVisible", current);
         if (keyboardOpening && context is not null)
             FocusActions();
+    }
+
+    private void ResetSourceLanguage()
+    {
+        chooseSource = false;
+        sourceLanguage.SelectedIndex = -1;
+        sourceLanguage.ItemsSource = null;
     }
 
     private async Task GeneratePreview()
@@ -452,6 +478,10 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             _ => RewriteStyle.Improve,
         };
         string? target = action == SelectionAction.Translate ? WritingLanguages.Translation[language.SelectedIndex].Tag : null;
+        IReadOnlyList<(string Tag, string Label)> sources = target is null ? RewriteSources : WritingLanguages.Translation;
+        int index = sourceLanguage.SelectedIndex;
+        string? source = chooseSource && index >= 0 && index < sources.Count
+            ? sources[index].Tag : null;
         TonePreset? tone = action == SelectionAction.Tone ? selectedTone : null;
         IProgress<string>? progress = StreamingAction ? new Progress<string>(ShowDraft) : null;
         string? completed = null;
@@ -469,7 +499,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             }
 
             active.Trace($"Selection{action}Requested");
-            var result = await active.Generate(action, new(style, tab.Prompt, null, target, "") { Tone = tone },
+            var result = await active.Generate(action, new(style, tab.Prompt, source, target, "") { Tone = tone },
                 progress is null ? null : progress.Report, run.Token);
             if (!IsCurrent())
                 return;
@@ -483,6 +513,16 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 ? action == SelectionAction.Shorten ? "No shorter wording found locally." : "No local fixes found for this selection." :
                 noChange ? "This selection already reads well." :
                 suggestion is not null ? "Suggested text" : RewriteWindow.Explain(failure ?? "invalid_response");
+            if (failure is "source_uncertain" or "source_region_required" or "unsupported_language" or "unsupported_rewrite_language" or "same_language")
+            {
+                if (!chooseSource)
+                {
+                    sourceLanguage.ItemsSource = sources.Select(entry => entry.Label).ToArray();
+                    chooseSource = true;
+                }
+                message = failure == "same_language" ? "Choose different source and target languages." :
+                    "Choose the source language below, then retry. For mixed text, select one language at a time.";
+            }
             SetResult(suggestion, message, noChange, result.Model, connectRequired: failure == "chatgpt_sign_in");
             completed = $"Selection{action}" + (noChange ? "NoChange" : suggestion is null ? "PreviewRejected" : "PreviewReady");
         }
@@ -658,7 +698,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         }
         if (Visible)
         {
-            if (GetAsyncKeyState(0x1b) != 0 && !language.IsDropDownOpen)
+            if (GetAsyncKeyState(0x1b) != 0 && !language.IsDropDownOpen && !sourceLanguage.IsDropDownOpen)
                 CloseDropdown();
             if (trace is { } report && expanded && Visible)
             {

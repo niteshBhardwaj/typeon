@@ -1,7 +1,7 @@
 ﻿param([Parameter(Mandatory)][ValidateSet('msedge','chrome')][string]$Browser,
     [Parameter(Mandatory)][ValidatePattern('^TypeOn-fixture-[a-f0-9-]{36}$')][string]$Title,
     [Parameter(Mandatory)][ValidateSet('Flow','Other','Mail')][string]$Scenario,
-    [switch]$Resume, [switch]$Paste, [switch]$Outside, [switch]$Rtl)
+    [switch]$Resume, [switch]$Paste, [switch]$Outside, [switch]$Rtl, [switch]$SourceLoss, [switch]$Resize)
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot/Use-DesktopRuntime.ps1"
 . "$PSScriptRoot/ReviewProbe.ps1"
@@ -12,6 +12,11 @@ if ($Paste -and ($Resume -or $Scenario -ne 'Flow')) { throw 'Paste requires the 
 $fixture = @(Get-Process $Browser | Where-Object { $_.MainWindowTitle.StartsWith($Title) })
 if ($fixture.Count -ne 1) { throw 'Expected one disposable test browser.' }
 $fixture = $fixture[0]
+Add-Type 'using System.Runtime.InteropServices; public static class BrowserProbe {
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint flags);
+}'
+$sequence = [BrowserProbe]::GetClipboardSequenceNumber()
 $exe = (Resolve-Path "$PSScriptRoot/../WritingAssistant/bin/Release/net10.0-windows10.0.19041.0/win-x64/WritingAssistant.exe").Path
 $output = (New-Item -ItemType Directory -Path "$PSScriptRoot/../../../evidence/build/$Title-$Scenario-$PID").FullName
 $profilePath = (New-Item -ItemType Directory -Path "$output/profile").FullName
@@ -36,6 +41,29 @@ try {
     $options = @(('"--preferences-dir=' + $profilePath + '"'), ('"--focus-trace=' + $trace + '"'))
     $assistant = Start-Process $exe -ArgumentList $options -WindowStyle Hidden -PassThru
     $dot = Get-WritingControl 'ExternalWritingDot'
+    if ($Resize) {
+        Wait-InlineResult 'marker ready before resize' {
+            Select-String -LiteralPath $trace -SimpleMatch 'WritingDotHittable' -Quiet
+        } | Out-Null
+        $dot = Get-WritingControl 'ExternalWritingDot'
+        $oldField = $editor.Current.BoundingRectangle
+        $oldDot = $dot.Current.BoundingRectangle
+        $bounds = $browserRoot.Current.BoundingRectangle
+        if (![BrowserProbe]::SetWindowPos($fixture.MainWindowHandle, [IntPtr]::Zero, 0, 0, ($bounds.Width - 150), $bounds.Height, 6)) {
+            throw 'Could not resize disposable browser.'
+        }
+        try { Wait-InlineResult 'pencil tracked resized field' {
+            $delta = $editor.Current.BoundingRectangle.Left - $oldField.Left
+            $current = Find-WritingControl 'ExternalWritingDot'
+            $current -and [Math]::Abs($delta) -gt 20 -and [Math]::Abs($current.Current.BoundingRectangle.Left - $oldDot.Left - $delta) -lt 4
+        } | Out-Null } catch {
+            $newDot = Find-WritingControl 'ExternalWritingDot'
+            Write-Output "Field $oldField -> $($editor.Current.BoundingRectangle), pencil $oldDot -> $($newDot.Current.BoundingRectangle)"
+            throw
+        }
+        $dot = Get-WritingControl 'ExternalWritingDot'
+        Write-Output "PASS $Browser pencil followed resized editor"
+    }
     $rect = $dot.Current.BoundingRectangle
     $center = New-Object InlineProbe+Point
     $center.X = $rect.X + $rect.Width / 2
@@ -43,11 +71,11 @@ try {
     if ($Scenario -eq 'Flow') {
         $box = $editor.Current.BoundingRectangle
         $radius = [Math]::Ceiling([InlineProbe]::GetDpiForWindow($fixture.MainWindowHandle) / 6)
-        if ($box.Width -lt 300 -or $center.Y -lt $box.Top -or $center.Y -gt $box.Bottom -or
-            ($center.X + $radius -gt $box.Left -and $center.X - $radius -lt $box.Right)) {
+        if ($box.Width -lt 300 -or $center.Y + $radius -gt $box.Top -or
+            $center.X - $radius -lt $box.Left -or $center.X + $radius -gt $box.Right) {
             throw "Expanded pencil must clear the entire video line. Editor $box, marker $rect."
         }
-        if (($Rtl -and $center.X -lt $box.Right) -or (!$Rtl -and $center.X -gt $box.Left)) {
+        if ($Rtl -ne ($center.X -gt $box.Left + $box.Width / 2)) {
             throw "Video pencil is on the wrong side of the editor. RTL=$Rtl"
         }
         Write-Output "PASS $Browser full pencil clears the video placeholder on the leading side (RTL=$Rtl)"
@@ -61,6 +89,26 @@ try {
     Start-Sleep -Milliseconds 320
     [InlineProbe]::Move($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $true)
     Wait-InlineResult 'focused unobscured prompt' { Test-WritingPromptFront (Find-WritingControl 'WritingPrompt') } | Out-Null
+    if ($SourceLoss) {
+        Start-Sleep -Milliseconds 1100
+        [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
+        Wait-InlineResult 'test browser owns Escape' {
+            [InlineProbe]::GetForegroundWindow() -eq $fixture.MainWindowHandle
+        } | Out-Null
+        [Windows.Forms.SendKeys]::SendWait('{ESC}')
+        Wait-InlineResult 'removed source dismissed empty writer' {
+            !(Find-WritingControl 'WritingPrompt') -and [InlineProbe]::GetForegroundWindow() -eq $fixture.MainWindowHandle
+        } | Out-Null
+        if (Select-String -LiteralPath $trace -Pattern 'DraftRequested|DraftApplied' -Quiet) { throw 'Unexpected edit.' }
+        Write-Output "PASS $Browser removed prompt and returned focus with no stale writer"
+        return
+    }
+    $initial = Get-WritingControl 'WritingPrompt'
+    if (!(Test-WritingPromptFront $initial) -or !$initial.Current.HasKeyboardFocus) { throw 'No keyboard ownership.' }
+    [Windows.Forms.SendKeys]::SendWait('abc')
+    Wait-InlineResult 'typing routed directly to TypeOn' { (Get-Value $initial) -ceq 'abc' } | Out-Null
+    Set-Value $initial ''
+    Write-Output "PASS $Browser immediate keyboard routing without clicking the prompt"
     $expected = @{Flow='Describe the video you want';Mail='Draft a follow-up';Other='Help me start'}
     $first = Get-WritingControl 'WritingStarter0'
     if ($first.Current.Name -ne $expected[$Scenario]) { throw "Wrong context for $Scenario" }
@@ -118,6 +166,12 @@ try {
         Wait-InlineResult 'focused offline preview' {
             $preview.Current.HasKeyboardFocus -and (Get-Value $preview).StartsWith('At dawn, a red paper boat')
         } | Out-Null
+        $warning = Get-WritingControl 'WritingPasteWarning'
+        $action = Get-WritingControl 'WritingInsert'
+        if ($warning.Current.Name -notlike 'Paste replaces your clipboard*' -or
+            $warning.Current.BoundingRectangle.Bottom -gt $action.Current.BoundingRectangle.Top) {
+            throw 'Clipboard warning missing or clipped by Paste.'
+        }
         if ([Windows.Automation.AutomationElement]::FocusedElement.Current.ProcessId -ne $assistant.Id) { throw 'Lost preview focus.' }
         if ($Paste) {
             . "$PSScriptRoot/ClipboardProbe.ps1"
@@ -145,8 +199,8 @@ try {
         }
         if ($Outside) {
             $point = New-Object InlineProbe+Point
-            $point.X = $center.X + 470 * [InlineProbe]::GetDpiForWindow($fixture.MainWindowHandle) / 96
-            $point.Y = $center.Y
+            $point.X = $box.Right - 15
+            $point.Y = $box.Top + $box.Height / 2
             $hit = [InlineProbe]::WindowFromPoint($point)
             if ([InlineProbe]::GetAncestor($hit, 2) -ne $fixture.MainWindowHandle) { throw 'Test editor is covered.' }
             [InlineProbe]::Move($assistant.Id, $fixture.Id, $hit, $point.X, $point.Y, $true)
@@ -163,4 +217,8 @@ try {
 } finally {
     [void][InlineProbe]::SetThreadDpiAwarenessContext($dpi)
     if ($assistant -and !$assistant.HasExited) { $assistant.Kill(); $assistant.WaitForExit(5000) | Out-Null }
+    if (!$Paste) {
+        if (!$sequence -or $sequence -ne [BrowserProbe]::GetClipboardSequenceNumber()) { throw 'Clipboard sequence changed or unavailable.' }
+        Write-Output "PASS $Browser clipboard unchanged"
+    }
 }

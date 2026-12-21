@@ -113,6 +113,7 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
 
     public void Replace(string replacement)
     {
+        uint before = GetClipboardSequenceNumber();
         FailureHint = "Check the selection and release any shortcut keys.";
         if (Dispatched || selected is not { } range || !HasSelection(range.Start, range.End) || !ModifiersReleased())
             return;
@@ -121,7 +122,9 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         data.SetText(replacement);
         var options = new Windows.ApplicationModel.DataTransfer.ClipboardContentOptions
             { IsAllowedInHistory = false, IsRoamable = false };
-        if (permitted?.Invoke() == false || !NativeEditHost.IsActive(snapshot) ||
+        // UIA selection checks can block. Do not overwrite a newer clipboard
+        // item copied while validating this range.
+        if (permitted?.Invoke() == false || !NativeEditHost.IsActive(snapshot) || GetClipboardSequenceNumber() != before ||
             !Windows.ApplicationModel.DataTransfer.Clipboard.SetContentWithOptions(data, options))
             return;
         Windows.ApplicationModel.DataTransfer.Clipboard.Flush();

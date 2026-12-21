@@ -435,10 +435,26 @@ try {
                 (Get-WritingControl 'WritingStatus').Current.Name -eq 'Add your reference or idea before generating.'
             } | Out-Null
             if (Find-WritingControl 'WritingGenerate') { throw 'A blank reference enabled generation.' }
+            Set-Value $prompt 'A short brief'
+            Send-WritingKey $prompt '^{END}{ENTER}abc'
+            Wait-InlineResult 'Enter adds a line without submitting' {
+                (Get-Value $prompt) -match '^A short brief[\r\n]+abc$'
+            } | Out-Null
+            $hint = Get-WritingControl 'WritingKeyboardHint'
+            if ($hint.Current.Name -notlike '*Ctrl+Enter*new line*') { throw 'Missing keyboard hint.' }
+            Send-WritingKey $prompt '{TAB}'
+            Wait-InlineResult 'Tab reaches Draft' { (Get-WritingControl 'WritingGenerate').Current.HasKeyboardFocus } | Out-Null
+            Write-Output 'PASS Enter newline, Ctrl+Enter guidance and Tab order'
             Set-Value $prompt ($seed.Replace('[your reference or idea]', 'a bronze kite over a salt lake'))
             Invoke-WritingControl 'WritingGenerate'
             $draft = Get-WritingControl 'WritingPreview'
             if ((Get-Value $draft) -ne 'A bronze kite dips over a salt lake at sunset.') { throw 'Unexpected reference brief.' }
+            Wait-InlineResult 'disclosure clears fixed footer' {
+                $notice = Find-WritingControl 'WritingDisclosure'
+                $button = Find-WritingControl 'WritingInsert'
+                $notice -and $button -and $notice.Current.BoundingRectangle.Bottom -lt $button.Current.BoundingRectangle.Top
+            } | Out-Null
+            Write-Output 'PASS result disclosure above Insert'
             $edited = 'A bronze kite dips over a salt lake at dawn.'
             Set-Value $draft $edited
             $change = Get-WritingControl 'WritingChanges'

@@ -39,11 +39,13 @@ public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string
     internal bool FlowPage { get; init; }
     internal bool? VideoRightToLeft { get; init; }
     public bool IsVideoComposer => IsChromeComposer && FlowPage && ChromeHosts is ["labs.google" or "flow.google.com"];
+    public bool IsFlowComposer => IsVideoComposer || IsChromeComposer && ChromeHosts is ["flow.google.com"];
     // Exact accessible labels only. A word such as "video" can also occur in
     // search, project titles and other fields on this same origin.
     private static readonly HashSet<string> VideoLabels = new(StringComparer.OrdinalIgnoreCase)
     {
         "Describe the video you want",
+        "Describe your video", "Describe the video you want to create", "Describe a video",
         "Describe el vídeo que quieres", "Describe el video que quieres",
         "Décrivez la vidéo que vous souhaitez créer", "Descreva o vídeo que você quer criar",
         "Descrivi il video che vuoi", "描述您想要的视频", "作成したい動画の説明を入力",

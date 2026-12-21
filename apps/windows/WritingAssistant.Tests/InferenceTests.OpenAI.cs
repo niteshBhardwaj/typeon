@@ -226,6 +226,51 @@ public sealed partial class InferenceTests
     }
 
     [TestMethod]
+    public async Task ShortSelectionCanRetryWithAnExplicitSourceWithoutChangingText()
+    {
+        const string text = "A sunny day in a quiet park.";
+        int calls = 0;
+        Task<WritingPreview> Run(string? source) => SelectionWriting.Preview(text, 1, "en-US", [],
+            new(RewriteStyle.Rephrase, null, source, null, ""), (_, content, _, _) =>
+            {
+                calls++;
+                using var json = JsonDocument.Parse(content);
+                var paragraph = json.RootElement.GetProperty("paragraphs")[0];
+                Assert.AreEqual(text, paragraph.GetProperty("text").GetString());
+                Assert.AreEqual("en-US", paragraph.GetProperty("locale").GetString());
+                return Task.FromResult<(string?, string?)>(("""{"paragraphs":[{"number":1,"text":"A quiet park on a sunny day."}]}""", null));
+            }, CancellationToken.None);
+        var first = await Run(null);
+        Assert.AreEqual("source_uncertain", first.Failure);
+        Assert.AreEqual(0, calls);
+        Assert.AreEqual("A quiet park on a sunny day.", (await Run("en-US")).WholeSelection);
+        Assert.AreEqual(1, calls);
+    }
+
+    [TestMethod]
+    public async Task RephraseDetectsEachLanguageInALongerSelection()
+    {
+        const string english = "Please review the report before the meeting and send your comments to the team by tomorrow morning.";
+        const string french = "Merci de lire le rapport avant la réunion et de transmettre vos commentaires à toute notre équipe demain matin.";
+        var text = english + "\r\n\r\n" + french;
+        var result = await SelectionWriting.Preview(text, 1, "en-US", [],
+            new(RewriteStyle.Rephrase, null, null, null, ""), (_, content, _, _) =>
+            {
+                using var json = JsonDocument.Parse(content);
+                var parts = json.RootElement.GetProperty("paragraphs");
+                Assert.AreEqual("en-US", parts[0].GetProperty("locale").GetString());
+                Assert.AreEqual("fr", parts[1].GetProperty("locale").GetString());
+                string response = JsonSerializer.Serialize(new { paragraphs = new[] {
+                    new { number = 1, text = english }, new { number = 2, text = french }
+                }});
+                return Task.FromResult<(string?, string?)>((response, null));
+            }, CancellationToken.None);
+        Assert.IsNull(result.Failure);
+        Assert.HasCount(2, result.Paragraphs);
+        Assert.IsNull(result.WholeSelection);
+    }
+
+    [TestMethod]
     public async Task SelectionWritingBatchesTextBeyondTheSingleParagraphLimit()
     {
         string paragraph = new('a', 2300);

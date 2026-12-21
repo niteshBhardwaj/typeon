@@ -21,5 +21,6 @@ internal sealed record InlineCardPalette(Color Surface, Color Ink, Color Muted, 
             SystemColors.Control, SystemColors.Highlight, SystemColors.WindowText, SystemColors.Window, SystemColors.Window)
         : dark ? Dark : Light;
 
+    internal static Windows.UI.Color WritingSurface => Windows.UI.Color.FromArgb(255, 46, 52, 74);
     internal static Windows.UI.Color ToXamlColor(Color color) => Windows.UI.Color.FromArgb(color.A, color.R, color.G, color.B);
 }
