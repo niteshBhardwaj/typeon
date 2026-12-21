@@ -11,6 +11,7 @@ const probe = fileURLToPath(new URL("../windows/qa/Test-BrowserWriter.ps1", impo
 const channel = process.env.TYPEON_BROWSER || "msedge";
 const compact = process.env.TYPEON_VERIFY_COMPACT === "1";
 const resize = process.env.TYPEON_VERIFY_RESIZE === "1";
+const typing = process.env.TYPEON_VERIFY_TYPING === "1";
 const stale = process.env.TYPEON_VERIFY_SOURCE_LOSS === "1";
 assert.ok(["chrome", "msedge"].includes(channel));
 const browser = await chromium.launch({ channel, headless: false,
@@ -24,7 +25,7 @@ try {
   const resume = process.env.TYPEON_VERIFY_RESUME === "1";
   const paste = process.env.TYPEON_VERIFY_PASTE === "1";
   const outside = process.env.TYPEON_VERIFY_OUTSIDE === "1";
-  assert.ok([localized, resume, paste, outside, stale].filter(Boolean).length <= 1);
+  assert.ok([localized, resume, paste, outside, stale, typing].filter(Boolean).length <= 1);
   const pages = new Map([
     ["https://flow.google.com/create", '<div contenteditable="true" role="textbox" aria-multiline="true" aria-label="Describe the video you want" style="height: 33px"><br></div>'],
     ["https://flow.google.com/", '<textarea aria-label="Ask anything"></textarea>'],
@@ -54,7 +55,7 @@ try {
       html + '<input value="untouched">' });
   });
   for (const [url, editor] of pages) {
-    if ((resume || paste || outside || stale || resize) && !url.endsWith("/create")) continue;
+    if ((resume || paste || outside || stale || resize || typing) && !url.endsWith("/create")) continue;
     await page.goto(url);
     await page.bringToFront();
     const field = page.locator("textarea, [contenteditable]");
@@ -68,6 +69,10 @@ try {
     }
     await field.click();
     await expectUnchanged();
+    if (typing) await field.evaluate(el => {
+      window.typingChecks = [];
+      el.addEventListener("input", () => window.typingChecks.push(el.textContent));
+    });
     if (stale) await field.evaluate(el => window.addEventListener("keydown", event => {
       if (event.key === "Escape") el.remove();
     }));
@@ -86,7 +91,8 @@ try {
     execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
       "-Browser", channel, "-Title", title, "-Scenario", url.includes("/flow/") || url.endsWith("/create") ? "Flow" :
         url.includes("mail.google.com") ? "Mail" : "Other", ...(resume ? ["-Resume"] : []), ...(paste ? ["-Paste"] : []),
-        ...(resize ? ["-Resize"] : []), ...(outside ? ["-Outside"] : []), ...(stale ? ["-SourceLoss"] : []), ...(editor.includes('dir="rtl"') ? ["-Rtl"] : [])],
+        ...(resize ? ["-Resize"] : []), ...(typing ? ["-Typing"] : []), ...(outside ? ["-Outside"] : []),
+        ...(stale ? ["-SourceLoss"] : []), ...(editor.includes('dir="rtl"') ? ["-Rtl"] : [])],
         { stdio: "inherit", timeout: 60000 });
     if (stale) {
       assert.equal(await field.count(), 0);
@@ -94,6 +100,7 @@ try {
       continue;
     }
     if (outside) assert.equal(await field.evaluate(el => el === document.activeElement), true);
+    if (typing) assert.deepEqual(await page.evaluate(() => window.typingChecks), ["a", ""]);
     if (paste) {
       const events = await page.evaluate(() => window.pasteChecks);
       assert.deepEqual(events, [["paste", undefined, true], ["input", "insertFromPaste", true]]);

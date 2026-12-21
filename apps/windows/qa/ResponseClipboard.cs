@@ -89,6 +89,23 @@ public sealed partial class ResponseClipboard {
             CloseClipboard();
         }
     }
+    // The application can restore plain text itself. Verify every format
+    // before accepting that outcome, without rewriting an identical clipboard.
+    public bool WasRestored() {
+        Lock();
+        try {
+            uint current = GetClipboardSequenceNumber();
+            if (current == 0 || sequence == current || CountClipboardFormats() != original.Count) return false;
+            int verified = 0;
+            for (uint id = EnumClipboardFormats(0); id != 0; id = EnumClipboardFormats(id)) {
+                if (!original.ContainsKey(id) || !System.Linq.Enumerable.SequenceEqual(original[id], Read(id))) return false;
+                verified++;
+            }
+            if (verified != original.Count || GetClipboardSequenceNumber() != current) return false;
+            sequence = current;
+            return true;
+        } finally { CloseClipboard(); }
+    }
     public int VerifyAndRestore(string expected) {
         if (String.IsNullOrEmpty(expected) || expected.Contains("\0")) throw new ArgumentException("Expected a test phrase.");
         Lock();

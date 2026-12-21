@@ -756,7 +756,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         hint.Text = !canInsert ? detached ? "Copy only. The original destination is unavailable." :
             "Copy your draft and paste it where you want to write." :
             valid && !fits ? $"Use {(target.Insertion?.Multiline == false ? "one line, " : "")}up to {target.Insertion?.Limit} characters without tabs." :
-            paste ? "Paste replaces the clipboard. Your message stays unsent." : "One edit. Undo with Ctrl+Z in the editor.";
+            paste ? "Paste may replace your clipboard. Your message stays unsent." : "One edit. Undo with Ctrl+Z in the editor.";
         disclosure.Visibility = Display(connected || !reviewing);
         disclosure.Text = Service is { } current
             ? reviewing ? $"Revising shares your draft and change request with {current.Name}." :

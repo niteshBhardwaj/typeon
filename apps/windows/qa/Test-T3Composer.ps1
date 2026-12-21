@@ -111,6 +111,18 @@ function Wait-ComposerLauncher {
             Select-Object -First 1
     }
 }
+function Confirm-ComposerClipboard([string]$phrase) {
+    # The host can expose pasted text before TypeOn finishes its UIA readback.
+    for ($attempt = 0; $attempt -lt 12; $attempt++) {
+        if ($saved.WasRestored()) {
+            Write-Output 'TypeOn restored the original clipboard formats.'
+            return
+        }
+        Start-Sleep -Milliseconds 60
+    }
+    [void]$saved.VerifyAndRestore($phrase)
+    Write-Output 'The QA harness restored the clipboard after verifying the test phrase.'
+}
 function Assert-ComposerEdit([string]$expected, [string]$clipboard) {
     try {
         Wait-InlineResult 'the exact edited draft and restored focus' {
@@ -121,7 +133,7 @@ function Assert-ComposerEdit([string]$expected, [string]$clipboard) {
         $focused = Test-ComposerFocus
         throw "Composer edit not confirmed. Original intact=$unchanged, editor focused=$focused. No retry."
     }
-    [void]$saved.VerifyAndRestore($clipboard)
+    Confirm-ComposerClipboard $clipboard
     $script:clipboardPhrase = $null
     Assert-Composer $expected
     [ComposerProbe]::Undo($window)
@@ -268,7 +280,7 @@ try {
                     $events.Count -eq $cycle
                 } | Out-Null
             }
-            [void]$saved.VerifyAndRestore($synthetic)
+            Confirm-ComposerClipboard $synthetic
             $clipboardPhrase = $null
             Assert-Composer $synthetic
             [ComposerProbe]::Undo($window)
@@ -403,7 +415,7 @@ try {
     if ($restore -and [InlineProbe]::GetForegroundWindow() -eq $window) { [void][InlineProbe]::SetCursorPos($cursor.X, $cursor.Y) }
     if ($dpi -ne [IntPtr]::Zero) { [void][InlineProbe]::SetThreadDpiAwarenessContext($dpi) }
     try {
-        if ($clipboardPhrase) { [void]$saved.VerifyAndRestore($clipboardPhrase) }
+        if ($clipboardPhrase -and !$saved.WasRestored()) { [void]$saved.VerifyAndRestore($clipboardPhrase) }
     } catch { Write-Warning "Could not verify clipboard recovery. $($_.Exception.Message)" }
     finally {
         try {

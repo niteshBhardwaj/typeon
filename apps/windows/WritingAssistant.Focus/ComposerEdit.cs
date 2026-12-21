@@ -118,6 +118,7 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         if (Dispatched || selected is not { } range || !HasSelection(range.Start, range.End) || !ModifiersReleased())
             return;
         FailureHint = "Check that the clipboard is available.";
+        using var backup = PasteBackup.Capture(before);
         var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
         data.SetText(replacement);
         var options = new Windows.ApplicationModel.DataTransfer.ClipboardContentOptions
@@ -131,6 +132,7 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         uint copiedSequence = GetClipboardSequenceNumber();
         if (copiedSequence == 0 || !ClipboardMatches(replacement, copiedSequence))
             return;
+        backup?.RestoreOnDispose(copiedSequence);
         FailureHint = "Check that the selection and clipboard have not changed.";
         if (!HasSelection(range.Start, range.End) ||
             !ModifiersReleased() || permitted?.Invoke() == false || GetClipboardSequenceNumber() != copiedSequence ||
@@ -138,15 +140,29 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
             return;
         // Never type the replacement or send Enter into a message composer.
         Input[] paste = [new(0x11), new(0x56), new(0x56, 2), new(0x11, 2)];
+        backup?.RestoreOnDispose(0);
         Dispatched = true;
         if (SendInput((uint)paste.Length, paste, Marshal.SizeOf<Input>()) != paste.Length)
             return;
         for (int i = 0; i < 24; i++)
         {
             Thread.Sleep(20);
-            if (Read() != snapshot.ComposerText)
-                break;
+            string? actual = Read();
+            if (actual == snapshot.ComposerText) continue;
+            if (backup != null && ConfirmedPaste(snapshot.ComposerText, range, replacement, actual))
+                backup?.RestoreOnDispose(copiedSequence);
+            break;
         }
+    }
+
+    internal static bool ConfirmedPaste(string draft, (int Start, int End) range, string replacement, string? actual)
+    {
+        if (actual is null || actual == draft) return false;
+        // PrepareBlank verifies the whole surface. Its structural LF, object
+        // marker or Gmail placeholder is not a suffix of the inserted draft.
+        if (range == (0, 0))
+            return actual.ReplaceLineEndings("\n") == replacement.ReplaceLineEndings("\n");
+        return actual == string.Concat(draft.AsSpan(0, range.Start), replacement, draft.AsSpan(range.End));
     }
 
     // Another application can replace the data before Flush returns. A

@@ -130,7 +130,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
         InitializeToneControls();
         language.ItemsSource = WritingLanguages.Translation.Select(entry => entry.Label).ToArray();
-        pasteNotice.Text = "Copy and replace overwrites your clipboard.";
+        pasteNotice.Text = "Copy and replace may overwrite your clipboard.";
         retrySource = MakeButton("Retry with this language", async () => await GeneratePreview());
         sourceLanguage.SelectionChanged += (_, _) =>
         {

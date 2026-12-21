@@ -9,6 +9,27 @@ namespace WritingAssistant.Tests;
 public sealed class DraftWritingTests
 {
     [TestMethod]
+    public void ClipboardRestoreRequiresTheConfirmedDraftWithoutStructuralPlaceholder()
+    {
+        foreach (string blank in new[] { "", "\n", "\uFFFC", "\u200B\uFEFF" })
+        {
+            Assert.IsTrue(ComposerEdit.ConfirmedPaste(blank, (0, 0), "Video\n🎬", "Video\r\n🎬"));
+            Assert.IsFalse(ComposerEdit.ConfirmedPaste(blank, (0, 0), "Video", blank));
+            Assert.IsFalse(ComposerEdit.ConfirmedPaste(blank, (0, 0), "Video", null));
+            Assert.IsFalse(ComposerEdit.ConfirmedPaste(blank, (0, 0), "Video", "Video edited"));
+        }
+    }
+
+    [TestMethod]
+    public void ClipboardRestoreChecksTheExactOccurrenceAndBothNeighbors()
+    {
+        const string draft = "🎬 teh teh.";
+        Assert.IsTrue(ComposerEdit.ConfirmedPaste(draft, (7, 10), "the", "🎬 teh the."));
+        Assert.IsFalse(ComposerEdit.ConfirmedPaste(draft, (7, 10), "the", "🎬 the teh."));
+        Assert.IsFalse(ComposerEdit.ConfirmedPaste(draft, (7, 10), "the", "🎬 teh the!"));
+    }
+
+    [TestMethod]
     public void MultiFieldStarterRequiresEachSlotAfterTheOthersAreFilled()
     {
         const string seed = "Write to [name] about [topic] before [date].";

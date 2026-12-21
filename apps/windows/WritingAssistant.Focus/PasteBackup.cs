@@ -1,0 +1,90 @@
+﻿using System.Runtime.InteropServices;
+
+namespace WritingAssistant.Focus;
+
+// A short-lived snapshot for an explicit composer Paste on the STA worker.
+// Never request data from an unknown format or keep clipboard text in a string.
+internal sealed partial class PasteBackup : IDisposable
+{
+    private readonly Dictionary<uint, nint> copies = [];
+    private uint ownedSequence;
+    private const uint Unicode = 13;
+
+    internal static PasteBackup? Capture(uint sequence)
+    {
+        if (sequence == 0 || !OpenClipboard(0)) return null;
+        var backup = new PasteBackup();
+        bool complete = false;
+        try
+        {
+            if (sequence != GetClipboardSequenceNumber()) return null;
+            int count = CountClipboardFormats();
+            if (count > 4) return null;
+            for (uint id = EnumClipboardFormats(0); id != 0; id = EnumClipboardFormats(id))
+            {
+                // CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT and CF_LOCALE only.
+                if (id is not (1 or 7 or Unicode or 16)) return null;
+                backup.copies.Add(id, 0);
+            }
+            if (count != backup.copies.Count || count != 0 && !backup.copies.ContainsKey(Unicode)) return null;
+            foreach (uint id in backup.copies.Keys)
+            {
+                nint data = GetClipboardData(id);
+                if (data == 0 || GlobalSize(data) is 0 or > 1048576) return null;
+                if ((backup.copies[id] = OleDuplicateData(data, id, 2)) == 0) return null;
+            }
+            complete = sequence == GetClipboardSequenceNumber();
+            return complete ? backup : null;
+        }
+        finally
+        {
+            CloseClipboard();
+            if (!complete) backup.Dispose();
+        }
+    }
+
+    // Arm only after checking the actual published text. Disarm while the
+    // browser might still consume Ctrl+V, including an unconfirmed dispatch.
+    internal void RestoreOnDispose(uint sequence) => ownedSequence = sequence;
+
+    private void Restore()
+    {
+        if (ownedSequence == 0 || GetClipboardSequenceNumber() != ownedSequence) return;
+        // EmptyClipboard with a null owner prevents SetClipboardData.
+        nint owner = CreateWindowExW(0, "STATIC", "", 0, 0, 0, 0, 0, -3, 0, 0, 0);
+        if (owner == 0) return;
+        try
+        {
+            for (int attempt = 0; !OpenClipboard(owner); attempt++)
+            {
+                if (attempt >= 5 || GetClipboardSequenceNumber() != ownedSequence) return;
+                Thread.Sleep(10);
+            }
+            try
+            {
+                // Validate and replace under the same lock. Never roll back a newer copy.
+                if (GetClipboardSequenceNumber() != ownedSequence || !EmptyClipboard()) return;
+                foreach (uint id in copies.Keys.OrderByDescending(id => id == Unicode))
+                    if (SetClipboardData(id, copies[id]) != 0) copies[id] = 0;
+            }
+            finally { CloseClipboard(); }
+        }
+        finally { DestroyWindow(owner); }
+    }
+
+    public void Dispose()
+    {
+        try { Restore(); }
+        finally
+        {
+            ownedSequence = 0;
+            foreach (nint copy in copies.Values)
+                if (copy != 0) GlobalFree(copy);
+            copies.Clear();
+        }
+    }
+
+    [DllImport("ole32.dll")] private static extern nint OleDuplicateData(nint source, uint format, uint flags);
+    [DllImport("kernel32.dll")] private static extern nuint GlobalSize(nint handle);
+    [DllImport("kernel32.dll")] private static extern nint GlobalFree(nint handle);
+}

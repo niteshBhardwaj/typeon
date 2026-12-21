@@ -1,7 +1,7 @@
 ﻿param([Parameter(Mandatory)][ValidateSet('msedge','chrome')][string]$Browser,
     [Parameter(Mandatory)][ValidatePattern('^TypeOn-fixture-[a-f0-9-]{36}$')][string]$Title,
     [Parameter(Mandatory)][ValidateSet('Flow','Other','Mail')][string]$Scenario,
-    [switch]$Resume, [switch]$Paste, [switch]$Outside, [switch]$Rtl, [switch]$SourceLoss, [switch]$Resize)
+    [switch]$Resume, [switch]$Paste, [switch]$Outside, [switch]$Rtl, [switch]$SourceLoss, [switch]$Resize, [switch]$Typing)
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot/Use-DesktopRuntime.ps1"
 . "$PSScriptRoot/ReviewProbe.ps1"
@@ -41,6 +41,22 @@ try {
     $options = @(('"--preferences-dir=' + $profilePath + '"'), ('"--focus-trace=' + $trace + '"'))
     $assistant = Start-Process $exe -ArgumentList $options -WindowStyle Hidden -PassThru
     $dot = Get-WritingControl 'ExternalWritingDot'
+    if ($Typing) {
+        function Assert-FixtureFocus {
+            if ([InlineProbe]::GetForegroundWindow() -ne $fixture.MainWindowHandle -or !$editor.Current.HasKeyboardFocus) {
+                throw 'Disposable editor lost keyboard focus.'
+            }
+        }
+        Assert-FixtureFocus
+        [Windows.Forms.SendKeys]::SendWait('a')
+        Wait-InlineResult 'typing hid empty marker' { !(Find-WritingControl 'ExternalWritingDot') } | Out-Null
+        Start-Sleep -Milliseconds 500
+        if (Find-WritingControl 'ExternalWritingDot') { throw 'Marker returned to populated field.' }
+        Assert-FixtureFocus
+        [Windows.Forms.SendKeys]::SendWait('{BACKSPACE}')
+        $dot = Get-WritingControl 'ExternalWritingDot'
+        Write-Output "PASS $Browser hid the marker on typing and restored it after clearing"
+    }
     if ($Resize) {
         Wait-InlineResult 'marker ready before resize' {
             Select-String -LiteralPath $trace -SimpleMatch 'WritingDotHittable' -Quiet
@@ -55,7 +71,11 @@ try {
         try { Wait-InlineResult 'pencil tracked resized field' {
             $delta = $editor.Current.BoundingRectangle.Left - $oldField.Left
             $current = Find-WritingControl 'ExternalWritingDot'
-            $current -and [Math]::Abs($delta) -gt 20 -and [Math]::Abs($current.Current.BoundingRectangle.Left - $oldDot.Left - $delta) -lt 4
+            if (!$current) { return $false }
+            # Hover animates the diameter around a fixed center.
+            $now = $current.Current.BoundingRectangle
+            $shift = $now.Left - $oldDot.Left + ($now.Width - $oldDot.Width) / 2
+            [Math]::Abs($delta) -gt 20 -and [Math]::Abs($shift - $delta) -lt 4
         } | Out-Null } catch {
             $newDot = Find-WritingControl 'ExternalWritingDot'
             Write-Output "Field $oldField -> $($editor.Current.BoundingRectangle), pencil $oldDot -> $($newDot.Current.BoundingRectangle)"
@@ -168,7 +188,7 @@ try {
         } | Out-Null
         $warning = Get-WritingControl 'WritingPasteWarning'
         $action = Get-WritingControl 'WritingInsert'
-        if ($warning.Current.Name -notlike 'Paste replaces your clipboard*' -or
+        if ($warning.Current.Name -notlike 'Paste may replace your clipboard*' -or
             $warning.Current.BoundingRectangle.Bottom -gt $action.Current.BoundingRectangle.Top) {
             throw 'Clipboard warning missing or clipped by Paste.'
         }
@@ -190,7 +210,10 @@ try {
                         Select-String -LiteralPath $trace -Pattern '\tDraftApplied\t' -Quiet
                     } | Out-Null
                 } finally {
-                    [void]$saved.VerifyAndRestore($sample)
+                    if (!$saved.WasRestored()) {
+                        [void]$saved.VerifyAndRestore($sample)
+                        throw 'The app did not restore the empty clipboard. Removed the verified test phrase.'
+                    }
                 }
                 if ([InlineProbe]::GetForegroundWindow() -ne $fixture.MainWindowHandle) { throw 'Lost test browser focus.' }
                 Write-Output "PASS $Browser app confirmed paste and empty clipboard restored"

@@ -474,3 +474,9 @@ Run `Test-WriteWithTypeOn.ps1 -VideoFlow -VideoEscape -SimulatedProvider` with a
 For verify-desktop-writer.mjs, set TYPEON_BROWSER to chrome or msedge. TYPEON_VERIFY_COMPACT=1 requests a 1024 by 576 window, scrolls the page and adds a synthetic upload button. TYPEON_VERIFY_RESIZE=1 centers the Create Video editor and shrinks the disposable window after the dot becomes interactive. It checks that the pencil tracks the field. Combine with TYPEON_VERIFY_OUTSIDE=1 to test a click inside the field. Separately use TYPEON_VERIFY_SOURCE_LOSS=1 to return focus to the host and remove its field on Escape. Non-paste checks compare the Windows clipboard sequence without reading its contents. Do not copy during the check.
 
 Build-IsolatedWinUIFixture.ps1 -Scenario Writing -CompactWriter constrains the test work area to 1024 by 576 physical pixels. Use the VideoReference, InsertVideo and VideoEscape cases separately. Test-InlineReview.ps1 -CheckSourceLanguage with the isolated selection fixture checks the short park sentence, English source choice, explicit retry and both untouched editors.
+
+### Composer clipboard regression tests
+
+Run dotnet run --project apps/windows/qa/PasteProbe -c Release on Windows. This standalone probe links the production backup logic with an in-memory clipboard and uses real Windows global memory and OleDuplicateData. It does not link the system clipboard adapter. Test-ClipboardProbe.ps1 separately checks the QA snapshot and cleanup logic.
+
+TYPEON_VERIFY_TYPING=1 in verify-desktop-writer.mjs types one letter in a disposable Create Video editor and clears it with Backspace. The marker must disappear and return. Combine with TYPEON_VERIFY_COMPACT=1 and TYPEON_VERIFY_RESIZE=1 to check scrolled placement and center tracking during hover. No paste is performed. The separate opt-in paste test requires an empty clipboard and now fails if the harness has to clean up the test phrase itself.

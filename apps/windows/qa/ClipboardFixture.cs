@@ -73,6 +73,13 @@ public sealed partial class ResponseClipboard
             Write(original, true);
             Reject(() => new ResponseClipboard(window, false));
             var saved = new ResponseClipboard(window, true);
+            if (saved.WasRestored()) throw new Exception("Unchanged clipboard counted as a restore.");
+            Write("different", true);
+            if (saved.WasRestored()) throw new Exception("Different text counted as a restore.");
+            Write(original, false);
+            if (saved.WasRestored()) throw new Exception("Lost formats counted as a restore.");
+            Write(original, true);
+            if (!saved.WasRestored()) throw new Exception("Missed exact clipboard restore.");
             Reject(() => saved.SeedEmpty("overwrite"));
             Reject(() => saved.VerifyAndRestore(original));
             for (int i = 0; i < 8; i++) {

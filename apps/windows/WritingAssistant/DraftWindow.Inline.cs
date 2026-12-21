@@ -39,7 +39,7 @@ internal sealed partial class DraftWindow
     {
         layout.Children.Remove(actions);
         Grid.SetRow(footer, 1);
-        pasteWarning.Text = "Paste replaces your clipboard. It won’t submit the field.";
+        pasteWarning.Text = "Paste may replace your clipboard. It won’t submit the field.";
         pasteWarning.Margin = new Thickness(16, 4, 16, 2);
         footer.Children.Add(pasteWarning);
         footer.Children.Add(actions);
