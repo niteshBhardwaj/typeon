@@ -27,18 +27,24 @@ try {
         if ($painted -or ($ExpectFlow -and (Find-WritingControl 'WritingPrompt'))) {
             $prompt = Find-WritingControl 'WritingPrompt'
             if (!$prompt) { $consecutive = 0; continue }
-            $observed = 'Writer appeared but did not stay focused and unobscured.'
+            $observed = if (!$prompt.Current.HasKeyboardFocus) {
+                'Writer appeared but the prompt lacked keyboard focus.'
+            } else { 'Writer appeared but foreground or prompt hit testing was unstable.' }
             if (Test-WritingPromptFront $prompt) {
                 if ($ExpectFlow) {
                     $first = Find-WritingControl 'WritingStarter0'
                     $second = Find-WritingControl 'WritingStarter1'
-                    if (!$first -or !$second) { $consecutive = 0; continue }
+                    if (!$first -or !$second) {
+                        $observed = 'Prompt focused but the two suggestion controls were not both visible.'
+                        $consecutive = 0; continue
+                    }
                     if ($first.Current.Name -ne 'Describe the video you want' -or
                         $second.Current.Name -ne 'Give a reference or idea') {
                         throw 'Writer opened without the Flow suggestions.'
                     }
                 }
                 $consecutive++
+                $observed = "Only $consecutive consecutive checks passed before the writer disappeared or the check ended."
                 if ($consecutive -ge 3) {
                     if ($ExpectFlow) { Write-Output 'PASS both Flow suggestions visible' }
                     Write-Output 'PASS writer prompt focused and unobscured for three consecutive checks.'

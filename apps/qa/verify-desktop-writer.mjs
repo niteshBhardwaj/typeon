@@ -1,5 +1,5 @@
 ﻿// Desktop integration only. A disposable browser renders synthetic pages with
-// intercepted requests. No credentials, navigation to a service, or clipboard.
+// intercepted requests. Only the opt-in paste test uses an empty clipboard.
 import { chromium } from "playwright-core";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -15,6 +15,11 @@ try {
   const context = await browser.newContext({ serviceWorkers: "block", viewport: null });
   const page = await context.newPage();
   const title = "TypeOn-fixture-" + randomUUID();
+  const localized = process.env.TYPEON_VERIFY_LOCALES === "1";
+  const resume = process.env.TYPEON_VERIFY_RESUME === "1";
+  const paste = process.env.TYPEON_VERIFY_PASTE === "1";
+  const outside = process.env.TYPEON_VERIFY_OUTSIDE === "1";
+  assert.ok([localized, resume, paste, outside].filter(Boolean).length <= 1);
   const pages = new Map([
     ["https://flow.google.com/create", '<div contenteditable="true" role="textbox" aria-multiline="true" aria-label="Describe the video you want" style="height: 33px"><br></div>'],
     ["https://flow.google.com/", '<textarea aria-label="Ask anything"></textarea>'],
@@ -22,26 +27,50 @@ try {
     ["https://labs.google/fx/tools/other?name=flow", "<textarea></textarea>"],
     ["https://mail.google.com/mail/u/0/", '<div contenteditable="true" role="textbox" aria-multiline="true"><br></div>']
   ]);
+  if (localized) {
+    const create = pages.get("https://flow.google.com/create");
+    pages.clear();
+    for (const [locale, label] of [
+      ["es", "Describe el vídeo que quieres…"], ["hi", "आप जो वीडियो चाहते हैं उसका वर्णन करें"],
+      ["ja", "作成したい動画を説明してください。"], ["ar", "صف الفيديو الذي تريده"]
+    ]) {
+      const editor = create.replace("Describe the video you want", label);
+      pages.set("https://flow.google.com/" + locale + "/create",
+        locale === "ar" ? editor.replace("<div ", '<div dir="rtl" ') : editor);
+    }
+    pages.set("https://flow.google.com/es/search", '<textarea aria-label="Buscar vídeos"></textarea>');
+  }
   await context.route("**/*", route => {
     const html = pages.get(route.request().url());
     if (!html) return route.abort();
-    return route.fulfill({ contentType: "text/html", body: '<title>' + title +
+    return route.fulfill({ contentType: "text/html; charset=utf-8", body: '<title>' + title +
       '</title><style>div, textarea {margin:150px 80px;width:600px;height:190px;border:1px solid black}</style>' +
       html + '<input value="untouched">' });
   });
   for (const [url, editor] of pages) {
-    const resume = process.env.TYPEON_VERIFY_RESUME === "1";
-    if (resume && !url.endsWith("/create")) continue;
+    if ((resume || paste || outside) && !url.endsWith("/create")) continue;
     await page.goto(url);
     await page.bringToFront();
     const field = page.locator("textarea, [contenteditable]");
     await field.click();
     await expectUnchanged();
+    if (localized) console.log("Checking synthetic locale", url.split("/")[3], url.split("/")[4]);
     execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
       "-Browser", channel, "-Title", title, "-Scenario", url.includes("/flow/") || url.endsWith("/create") ? "Flow" :
-        url.includes("mail.google.com") ? "Mail" : "Other", ...(resume ? ["-Resume"] : [])],
+        url.includes("mail.google.com") ? "Mail" : "Other", ...(resume ? ["-Resume"] : []), ...(paste ? ["-Paste"] : []),
+        ...(outside ? ["-Outside"] : [])],
         { stdio: "inherit", timeout: 60000 });
+    if (outside) assert.equal(await field.evaluate(el => el === document.activeElement), true);
+    if (paste) {
+      assert.equal(await page.locator("input").inputValue(), "untouched");
+      assert.equal(await field.evaluate(el => el === document.activeElement), true);
+      assert.equal(await field.innerText(), "TypeOn fixture " + title + " — café 🎥");
+      await page.keyboard.press("Control+z");
+      await page.waitForFunction(() => document.querySelector("[contenteditable]").textContent === "");
+      assert.equal(await field.evaluate(el => el === document.activeElement), true);
+    }
     await expectUnchanged();
+    if (paste) console.log("PASS", channel, "exact Unicode paste, editor focus, neighboring input and single Undo");
     async function expectUnchanged() {
       assert.equal(await page.locator("input").inputValue(), "untouched");
       assert.equal(await field.evaluate(el => el.outerHTML), editor);

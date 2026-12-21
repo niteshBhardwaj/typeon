@@ -1,13 +1,14 @@
 ﻿param([Parameter(Mandatory)][ValidateSet('msedge','chrome')][string]$Browser,
     [Parameter(Mandatory)][ValidatePattern('^TypeOn-fixture-[a-f0-9-]{36}$')][string]$Title,
     [Parameter(Mandatory)][ValidateSet('Flow','Other','Mail')][string]$Scenario,
-    [switch]$Resume)
+    [switch]$Resume, [switch]$Paste, [switch]$Outside)
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot/Use-DesktopRuntime.ps1"
 . "$PSScriptRoot/ReviewProbe.ps1"
 . "$PSScriptRoot/WritingProbe.ps1"
 Add-Type -AssemblyName System.Windows.Forms
 if (Get-Process WritingAssistant -ErrorAction SilentlyContinue) { throw 'Close TypeOn before this isolated test.' }
+if ($Paste -and ($Resume -or $Scenario -ne 'Flow')) { throw 'Paste requires the isolated Flow scenario.' }
 $fixture = @(Get-Process $Browser | Where-Object { $_.MainWindowTitle.StartsWith($Title) })
 if ($fixture.Count -ne 1) { throw 'Expected one disposable test browser.' }
 $fixture = $fixture[0]
@@ -42,10 +43,17 @@ try {
     if ($Scenario -eq 'Flow') {
         if ((Get-WritingControl 'WritingStarter1').Current.Name -ne 'Give a reference or idea') { throw 'Wrong second suggestion.' }
         if ((Get-WritingControl 'WritingDisclosure').Current.Name -notlike '*offline example*') { throw 'Expected offline example only.' }
-        for ($sample = 0; $sample -lt 3; $sample++) {
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $samples = 0
+        do {
             Start-Sleep -Milliseconds 220
-            if (!(Test-WritingPromptFront (Find-WritingControl 'WritingPrompt'))) { throw 'Prompt lost focus after expansion.' }
-        }
+            $prompt = Find-WritingControl 'WritingPrompt'
+            if (!$prompt) { throw 'Prompt disappeared after expansion.' }
+            if (!$prompt.Current.HasKeyboardFocus) { throw 'Prompt lost keyboard focus after expansion.' }
+            if (!(Test-WritingPromptFront $prompt)) { throw 'Foreground or prompt hit test changed.' }
+            $samples++
+        } while ($watch.ElapsedMilliseconds -lt 5000 -or $samples -lt 3)
+        Write-Output "PASS $Browser prompt stayed focused and unobscured for five seconds ($samples samples)"
         Invoke-WritingControl 'WritingStarter1'
         $entry = Get-WritingControl 'WritingPrompt'
         Wait-InlineResult 'focused reference' { $entry.Current.HasKeyboardFocus -and (Get-Value $entry).Contains('[your reference or idea]') } | Out-Null
@@ -82,7 +90,41 @@ try {
             $preview.Current.HasKeyboardFocus -and (Get-Value $preview).StartsWith('At dawn, a red paper boat')
         } | Out-Null
         if ([Windows.Automation.AutomationElement]::FocusedElement.Current.ProcessId -ne $assistant.Id) { throw 'Lost preview focus.' }
-        [Windows.Forms.SendKeys]::SendWait('{ESC}')
+        if ($Paste) {
+            . "$PSScriptRoot/ClipboardProbe.ps1"
+            $sample = "TypeOn fixture $Title " + [char]0x2014 + ' caf' + [char]0xe9 + ' ' + [char]::ConvertFromUtf32(0x1f3a5)
+            Set-Value $preview $sample
+            Wait-InlineResult 'unique fixture text' { (Get-Value $preview) -ceq $sample } | Out-Null
+            $insert = Get-WritingControl 'WritingInsert'
+            $owner = [Windows.Forms.Control]::new()
+            try {
+                $saved = [ResponseClipboard]::new($owner.Handle, $false)
+                $invoke = $insert.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+                $saved.CheckUnchanged()
+                try {
+                    $invoke.Invoke()
+                    Wait-InlineResult 'confirmed paste' {
+                        Select-String -LiteralPath $trace -Pattern '\tDraftApplied\t' -Quiet
+                    } | Out-Null
+                } finally {
+                    [void]$saved.VerifyAndRestore($sample)
+                }
+                if ([InlineProbe]::GetForegroundWindow() -ne $fixture.MainWindowHandle) { throw 'Lost test browser focus.' }
+                Write-Output "PASS $Browser app confirmed paste and empty clipboard restored"
+                return
+            } finally { $owner.Dispose() }
+        }
+        if ($Outside) {
+            $point = New-Object InlineProbe+Point
+            $point.X = $center.X + 470 * [InlineProbe]::GetDpiForWindow($fixture.MainWindowHandle) / 96
+            $point.Y = $center.Y
+            $hit = [InlineProbe]::WindowFromPoint($point)
+            if ([InlineProbe]::GetAncestor($hit, 2) -ne $fixture.MainWindowHandle) { throw 'Test editor is covered.' }
+            [InlineProbe]::Move($assistant.Id, $fixture.Id, $hit, $point.X, $point.Y, $true)
+            Wait-InlineResult 'outside click dismissed the preview' { !(Find-WritingControl 'WritingPreview') } | Out-Null
+        } else {
+            [Windows.Forms.SendKeys]::SendWait('{ESC}')
+        }
     } else {
         Invoke-WritingControl 'WritingClose'
     }

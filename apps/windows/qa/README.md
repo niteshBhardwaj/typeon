@@ -456,3 +456,9 @@ For video testing with the disposable native editor, add one of these switches t
 - `-SwitchAway` changes focus with the pointer outside and checks that the preview survives.
 
 The browser test now checks the reference starter, replacing only the selected placeholder, returning to starters before an edit, keeping edited work safe, and Escape from the offline example. Set `TYPEON_VERIFY_RESUME=1` to run the separate Create Video case that navigates to Connections and resumes the reference in copy-only mode. Clear that environment variable for the full five-page suite.
+
+The Flow browser checks sample focus and hit testing across the prompt for at least five seconds. Use one optional environment flag at a time with `node apps/qa/verify-desktop-writer.mjs`, then clear it before switching modes.
+
+- `TYPEON_VERIFY_LOCALES=1` tests synthetic Spanish, Hindi, Japanese and RTL Arabic video labels plus a Spanish search field. These examples do not establish the labels used by the hosted service.
+- `TYPEON_VERIFY_OUTSIDE=1` clicks back into the synthetic editor and checks dismissal, focus and unchanged fields.
+- `TYPEON_VERIFY_PASTE=1` is an opt-in clipboard test. Use only with an empty clipboard and avoid copying anything while it runs. It invokes Paste in the isolated app, checks the exact unique sample before removing it, then verifies the browser contents, neighboring field and one Ctrl+Z. If interrupted after paste, the clipboard may still contain the synthetic sample. The ordinary suite never invokes Paste.

@@ -38,6 +38,22 @@ public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string
     public bool IsChromeComposer => UsesComposerPaste && ChromeHosts is { Length: > 0 };
     internal bool FlowPage { get; init; }
     public bool IsVideoComposer => IsChromeComposer && FlowPage && ChromeHosts is ["labs.google" or "flow.google.com"];
+    // Exact accessible labels only. A word such as "video" can also occur in
+    // search, project titles and other fields on this same origin.
+    private static readonly HashSet<string> VideoLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Describe the video you want",
+        "Describe el vídeo que quieres", "Describe el video que quieres",
+        "Décrivez la vidéo que vous souhaitez", "Décrivez la vidéo que vous voulez",
+        "Beschreibe das gewünschte Video", "Beschreiben Sie das gewünschte Video",
+        "Descreva o vídeo que você quer", "Descreva o vídeo que você deseja",
+        "Descrivi il video che desideri",
+        "आप जो वीडियो चाहते हैं उसका वर्णन करें", "अपने मनचाहे वीडियो का वर्णन करें",
+        "作成したい動画の説明を入力してください", "作成したい動画を説明してください",
+        "원하는 동영상을 설명하세요", "描述你想要的视频", "描述你想要的影片",
+        "صِف الفيديو الذي تريده", "صف الفيديو الذي تريده"
+    };
+
     internal static bool IsFlowPage(string? url, string? fieldName = null)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
@@ -45,7 +61,11 @@ public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string
         // The current Flow homepage and Create Video use the same host.
         // Match the accessible label, never the user's prompt or page text.
         if (uri.Host == "flow.google.com")
-            return string.Equals(fieldName?.Trim(), "Describe the video you want", StringComparison.OrdinalIgnoreCase);
+        {
+            if (fieldName is not { Length: > 0 and <= 128 }) return false;
+            string label = fieldName.Trim().TrimEnd('.', '…', '。').TrimEnd();
+            return VideoLabels.Contains(label);
+        }
         return uri.Host == "labs.google" && uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Contains("flow", StringComparer.OrdinalIgnoreCase);
     }

@@ -9,6 +9,24 @@ namespace WritingAssistant.Tests;
 public sealed class DraftWritingTests
 {
     [TestMethod]
+    public void LocalizedFlowLabelsRemainScopedToTheExactVideoField()
+    {
+        const string site = "https://flow.google.com/create";
+        foreach (string label in new[] { "Describe el vídeo que quieres…", "Décrivez la vidéo que vous souhaitez",
+            "Beschreibe das gewünschte Video", "Descreva o vídeo que você deseja", "Descrivi il video che desideri",
+            "आप जो वीडियो चाहते हैं उसका वर्णन करें", "作成したい動画を説明してください。", "원하는 동영상을 설명하세요",
+            "描述你想要的视频", "描述你想要的影片", "صف الفيديو الذي تريده", "  DESCRIBE THE VIDEO YOU WANT...  " })
+        {
+            Assert.IsTrue(FocusedParagraph.IsFlowPage(site, label), label);
+            Assert.IsFalse(FocusedParagraph.IsFlowPage(site, "Search " + label));
+            Assert.IsFalse(FocusedParagraph.IsFlowPage("https://example.org/create", label));
+        }
+        Assert.IsFalse(FocusedParagraph.IsFlowPage(site, "Buscar vídeos"));
+        Assert.IsFalse(FocusedParagraph.IsFlowPage(site, "Describe the video you want to find"));
+        Assert.IsFalse(FocusedParagraph.IsFlowPage(site, "Describe the video you want" + new string('.', 128)));
+    }
+
+    [TestMethod]
     public void FlowHomeAndVideoFieldUseDifferentStarters()
     {
         const string label = "Describe the video you want";
