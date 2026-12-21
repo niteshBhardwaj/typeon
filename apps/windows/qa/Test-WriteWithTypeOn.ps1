@@ -6,7 +6,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
     [switch]$HoverOnly, [switch]$VideoFlow, [switch]$VideoReference, [switch]$InsertVideo, [switch]$HeldClick, [switch]$SwitchAway,
-    [switch]$ResumeConnections,
+    [switch]$ResumeConnections, [switch]$VideoIdeas,
     [switch]$LockWhilePaused,
     [switch]$LiveLock,
     [switch]$WindowLock,
@@ -16,6 +16,9 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
+if ($VideoIdeas -and (!$VideoFlow -or !$SimulatedProvider -or $VideoReference -or $InsertVideo)) {
+    throw 'Use -VideoIdeas with -VideoFlow and the isolated -SimulatedProvider only.'
+}
 if ($VideoReference -and (!$VideoFlow -or !$SimulatedProvider -or $InsertVideo -or $SwitchAway -or $HeldClick)) {
     throw 'Use -VideoReference with -VideoFlow and the isolated -SimulatedProvider only.'
 }
@@ -380,6 +383,32 @@ try {
         $context = Get-WritingControl 'WritingContext'
         Send-WritingKey $context '{END}'
         Wait-InlineResult 'video starters' { (Get-WritingControl 'WritingStarter0').Current.Name -eq 'Describe the video you want' } | Out-Null
+        if ($VideoIdeas) {
+            Invoke-WritingControl 'WritingIdeas'
+            Wait-InlineResult 'generated video ideas' { (Get-WritingControl 'WritingStarter1').Current.Name -eq 'Plan a scene' } | Out-Null
+            if ((Get-WritingControl 'WritingDisclosure').Current.Name -like '*first suggestion sends*') {
+                throw 'Generated idea retained the instant generation disclosure.'
+            }
+            Invoke-WritingControl 'WritingMore'
+            Invoke-WritingControl 'WritingStarter0'
+            Wait-InlineResult 'editable echoed starter' { (Get-Value $prompt).StartsWith('Invent an original short cinematic scene.') } | Out-Null
+            Invoke-WritingControl 'WritingBackToStarters'
+            Invoke-WritingControl 'WritingStarter1'
+            Wait-InlineResult 'scene starter' { (Get-Value $prompt) -eq 'Film [subject] in [location] at [time].' } | Out-Null
+            foreach ($brief in 'Film  in Rome at noon.', 'Film rain in  at noon.', 'Film rain in Rome at .') {
+                Set-Value $prompt $brief
+                Wait-InlineResult 'missing scene detail' { (Get-WritingControl 'WritingStatus').Current.Name -like 'Fill in the starter*' } | Out-Null
+                Send-WritingKey $prompt '^{ENTER}'
+                if (Find-WritingControl 'WritingGenerate') { throw 'Empty scene detail enabled generation.' }
+            }
+            Set-Value $prompt 'Film rain in Rome at noon.'
+            Get-WritingControl 'WritingGenerate' | Out-Null
+            if (@(Select-String -LiteralPath $trace -SimpleMatch 'DraftRequested').Count -ne 1 -or (Get-Value $field) -ne '') {
+                throw 'Unexpected generation or insertion from a generated starter.'
+            }
+            Write-Output 'PASS echoed video chip stayed editable and all three fields required details without a second request'
+            return
+        }
         Invoke-WritingControl 'WritingMore'
         if ((Get-WritingControl 'WritingStarter1').Current.Name -ne 'Give a reference or idea') { throw 'Missing reference starter.' }
         if (Find-WritingControl 'WritingStarter2') { throw 'Unexpected third chip.' }

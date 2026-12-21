@@ -73,6 +73,16 @@ if ($Scenario -eq 'Writing') {
                         trace?.Policy("FixtureReturningAfterCancellation");
                     }
                 }
+                if (request.Instruction.StartsWith("Suggest three distinct writing starters for Video prompt.", StringComparison.Ordinal))
+                {
+                    // A provider can echo the built-in label and seed exactly.
+                    var first = DraftWriting.VideoStarters()[0];
+                    var payload = System.Text.Json.JsonSerializer.Serialize(new { version = 1, ideas = new[] {
+                        new { label = first.Label, seed = first.Seed },
+                        new { label = "Plan a scene", seed = "Film [subject] in [location] at [time]." }
+                    }});
+                    return new(new(1, request.ContextId, request.RequestId, request.Revision, [payload]), null);
+                }
                 string text = request.Instruction.Contains("Suggest three distinct")
                     ? """{"version":1,"ideas":[{"label":"Create a brief","seed":"Prepare a brief for [audience]."}]}"""
                     : request.Operation == "rewrite" && request.Instruction.Contains("warmer") && request.Passage == "My edited text."

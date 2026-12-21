@@ -20,23 +20,58 @@ public static class DraftWriting
     {
         if (seed is null) return false;
         if (brief.Trim().Equals(seed.Trim(), StringComparison.OrdinalIgnoreCase)) return true;
-        for (int start = seed.IndexOf('['); start >= 0;)
+        var remaining = brief.AsSpan().TrimStart();
+        int start = seed.IndexOf('[');
+        if (start < 0) return false;
+        var prefix = seed.AsSpan(0, start).Trim();
+        bool matching = remaining.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        if (matching) remaining = remaining[prefix.Length..];
+        bool empty = false;
+        while (start >= 0)
         {
             int end = seed.IndexOf(']', start + 1);
             if (end < 0) break;
             if (brief.Contains(seed[start..(end + 1)], StringComparison.OrdinalIgnoreCase)) return true;
-            var prefix = seed.AsSpan(0, start).Trim();
-            var suffix = seed.AsSpan(end + 1).TrimStart();
-            var text = brief.AsSpan().TrimStart();
-            if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                var remaining = text[prefix.Length..].TrimStart();
-                if (remaining.IsEmpty || !suffix.IsEmpty && remaining.StartsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
             start = seed.IndexOf('[', end + 1);
+            if (!matching) continue;
+            // Follow the fixed text between slots in order. Other slots may
+            // already have been replaced, so the full seed is no longer a prefix.
+            var literal = seed.AsSpan((end + 1)..(start < 0 ? seed.Length : start));
+            remaining = remaining.TrimStart();
+            if (remaining.IsEmpty) return true;
+            var separator = literal.Trim();
+            if (separator.IsEmpty)
+            {
+                if (start >= 0) matching = false;
+                continue;
+            }
+            int index = FindSeparator(remaining, separator, literal);
+            if (index < 0) matching = false;
+            else
+            {
+                empty |= index == 0;
+                remaining = remaining[(index + separator.Length)..];
+            }
         }
-        return false;
+        return matching && empty;
+    }
+
+    private static int FindSeparator(ReadOnlySpan<char> text, ReadOnlySpan<char> separator, ReadOnlySpan<char> literal)
+    {
+        // Skip embedded matches such as "before-and-after" for " before ".
+        int offset = 0;
+        while (offset < text.Length)
+        {
+            int found = text[offset..].IndexOf(separator, StringComparison.OrdinalIgnoreCase);
+            if (found < 0) break;
+            int index = offset + found;
+            int end = index + separator.Length;
+            if ((index == 0 || !char.IsWhiteSpace(literal[0]) || char.IsWhiteSpace(text[index - 1])) &&
+                (end == text.Length || !char.IsWhiteSpace(literal[^1]) || char.IsWhiteSpace(text[end])))
+                return index;
+            offset = index + 1;
+        }
+        return -1;
     }
 
     public static bool MissingReference(string brief)

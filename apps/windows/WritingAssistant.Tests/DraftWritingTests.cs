@@ -9,6 +9,19 @@ namespace WritingAssistant.Tests;
 public sealed class DraftWritingTests
 {
     [TestMethod]
+    public void MultiFieldStarterRequiresEachSlotAfterTheOthersAreFilled()
+    {
+        const string seed = "Write to [name] about [topic] before [date].";
+        foreach (var brief in new[] { "Write to  about launch before Friday.",
+            "Write to Sam about\u00a0 before Friday.", "Write to Sam about launch before ." })
+            Assert.IsTrue(DraftWriting.NeedsStarterDetails(seed, brief), brief);
+        Assert.IsTrue(DraftWriting.NeedsStarterDetails("Explain [topic] to [audience]", "Explain music to "));
+        Assert.IsFalse(DraftWriting.NeedsStarterDetails(seed, "Write to Sam about launch before Friday."));
+        Assert.IsFalse(DraftWriting.NeedsStarterDetails(seed, "A completely different brief about music."));
+        Assert.IsFalse(DraftWriting.NeedsStarterDetails(seed, "Write to Sam about before-and-after photos before Friday."));
+    }
+
+    [TestMethod]
     public void SelectedStarterNeedsDetailsEvenAfterOtherEdits()
     {
         const string seed = "Prepare a brief for [audience].";
