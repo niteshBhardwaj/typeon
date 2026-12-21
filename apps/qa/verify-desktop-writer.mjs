@@ -54,6 +54,17 @@ try {
     const field = page.locator("textarea, [contenteditable]");
     await field.click();
     await expectUnchanged();
+    if (paste) {
+      await field.evaluate(el => {
+        window.pasteChecks = [];
+        for (const type of ["paste", "input", "blur"]) {
+          el.addEventListener(type, event => {
+            if (type !== "paste" && !window.pasteChecks.length) return;
+            window.pasteChecks.push([type, event.inputType, document.hasFocus() && document.activeElement === el]);
+          });
+        }
+      });
+    }
     if (localized) console.log("Checking synthetic locale", url.split("/")[3], url.split("/")[4]);
     execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
       "-Browser", channel, "-Title", title, "-Scenario", url.includes("/flow/") || url.endsWith("/create") ? "Flow" :
@@ -62,11 +73,16 @@ try {
         { stdio: "inherit", timeout: 60000 });
     if (outside) assert.equal(await field.evaluate(el => el === document.activeElement), true);
     if (paste) {
+      const events = await page.evaluate(() => window.pasteChecks);
+      assert.deepEqual(events, [["paste", undefined, true], ["input", "insertFromPaste", true]]);
+      assert.equal(await page.evaluate(() => document.hasFocus()), true);
+      console.log("PASS", channel, "editor focused during paste and input, no blur before Undo");
       assert.equal(await page.locator("input").inputValue(), "untouched");
       assert.equal(await field.evaluate(el => el === document.activeElement), true);
       assert.equal(await field.innerText(), "TypeOn fixture " + title + " — café 🎥");
       await page.keyboard.press("Control+z");
       await page.waitForFunction(() => document.querySelector("[contenteditable]").textContent === "");
+      assert.deepEqual(await page.evaluate(() => window.pasteChecks.slice(2)), [["input", "historyUndo", true]]);
       assert.equal(await field.evaluate(el => el === document.activeElement), true);
     }
     await expectUnchanged();

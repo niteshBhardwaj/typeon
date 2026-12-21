@@ -28,6 +28,21 @@ try {
     $center = New-Object InlineProbe+Point
     $center.X = $rect.X + $rect.Width / 2
     $center.Y = $rect.Y + $rect.Height / 2
+    if ($Scenario -eq 'Flow') {
+        $browserRoot = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
+        $scope = [Windows.Automation.TreeScope]::Descendants
+        $document = $browserRoot.FindFirst($scope, [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::AutomationIdProperty, 'RootWebArea'))
+        $editor = $document.FindFirst($scope, [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit))
+        $box = $editor.Current.BoundingRectangle
+        $radius = [Math]::Ceiling([InlineProbe]::GetDpiForWindow($fixture.MainWindowHandle) / 6)
+        if ($box.Width -lt 300 -or $center.Y -lt $box.Top -or $center.Y -gt $box.Bottom -or
+            ($center.X + $radius -gt $box.Left -and $center.X - $radius -lt $box.Right)) {
+            throw "Expanded pencil must clear the entire video line. Editor $box, marker $rect."
+        }
+        Write-Output "PASS $Browser full pencil clears the video placeholder"
+    }
     Wait-InlineResult 'painted marker' { Test-WritingDotPaint $center } | Out-Null
     if ([InlineProbe]::GetForegroundWindow() -ne $fixture.MainWindowHandle) { throw 'Fixture lost focus.' }
     Wait-InlineResult 'marker accepts pointer input' {

@@ -163,11 +163,17 @@ internal sealed class WritingDot : Forms.Form
 
     internal void SetTheme(bool dark) => surface.SetTheme(dark);
 
-    internal static Rectangle Placement(Rectangle bounds, nint hwnd, bool rtl, bool blankWebEditor)
+    internal static Rectangle Placement(Rectangle bounds, nint hwnd, bool rtl, bool blankWebEditor, bool videoPrompt)
     {
         var display = Forms.Screen.FromPoint(FloatingPlacement.WritingStart(bounds, rtl));
-        return FloatingPlacement.WritingMarker(display.WorkingArea, bounds,
-            FloatingSurface.DisplayDpi(display, hwnd), rtl, blankWebEditor);
+        var work = display.WorkingArea;
+        if (videoPrompt)
+        {
+            if (!GetWindowRect(hwnd, out var window)) return Rectangle.Empty;
+            work.Intersect(Rectangle.FromLTRB(window.Left, window.Top, window.Right, window.Bottom));
+        }
+        return FloatingPlacement.WritingMarker(work, bounds,
+            FloatingSurface.DisplayDpi(display, hwnd), rtl, blankWebEditor, videoPrompt);
     }
 
     internal void ShowAt(Rectangle position, bool dark, Action onClick)
@@ -243,6 +249,9 @@ internal sealed class WritingDot : Forms.Form
         base.WndProc(ref message);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out WindowRect bounds);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern bool IsChild(nint parent, nint child);
