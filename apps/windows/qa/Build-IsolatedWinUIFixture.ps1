@@ -83,6 +83,22 @@ if ($Scenario -eq 'Writing') {
             int videoRequests = 0;
             providers[0] = standard with { Stream = async (input, cancel, emit) =>
             {
+                const string reference = "a bronze kite over a salt lake";
+                const string firstDraft = "A bronze kite dips over a salt lake at sunset.";
+                const string edited = "A bronze kite dips over a salt lake at dawn.";
+                if (input.Instruction.StartsWith("Write one ready-to-use video prompt.", StringComparison.Ordinal) &&
+                    (input.Instruction.EndsWith(DraftWriting.VideoStarters()[1].Seed.Replace("[your reference or idea]", reference), StringComparison.Ordinal) ||
+                     input.Instruction.EndsWith("Make it a silent tracking shot.", StringComparison.Ordinal)))
+                {
+                    bool revision = input.Operation == "rewrite";
+                    if (input.Passage != (revision ? edited : "") ||
+                        revision != input.Instruction.EndsWith("Make it a silent tracking shot.", StringComparison.Ordinal))
+                        return new(null, "unexpected_video_request");
+                    var text = revision ? "Silently track a bronze kite over a salt lake at dawn." : firstDraft;
+                    emit(text);
+                    await Task.Delay(180, cancel);
+                    return new(new(1, input.ContextId, input.RequestId, input.Revision, [text]), null);
+                }
                 if (!input.Instruction.EndsWith(DraftWriting.VideoStarters()[0].Seed, StringComparison.Ordinal))
                     return await standard.Send(input, cancel);
                 var sample = DraftWriting.VideoExample;

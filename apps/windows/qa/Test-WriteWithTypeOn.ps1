@@ -5,7 +5,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,1000)][int]$LauncherCycles = 0,
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
-    [switch]$HoverOnly, [switch]$VideoFlow, [switch]$InsertVideo, [switch]$HeldClick, [switch]$SwitchAway,
+    [switch]$HoverOnly, [switch]$VideoFlow, [switch]$VideoReference, [switch]$InsertVideo, [switch]$HeldClick, [switch]$SwitchAway,
     [switch]$ResumeConnections,
     [switch]$LockWhilePaused,
     [switch]$LiveLock,
@@ -16,6 +16,9 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
+if ($VideoReference -and (!$VideoFlow -or !$SimulatedProvider -or $InsertVideo -or $SwitchAway -or $HeldClick)) {
+    throw 'Use -VideoReference with -VideoFlow and the isolated -SimulatedProvider only.'
+}
 if ($InsertVideo -and (!$VideoFlow -or $Desk -or $CopyOnly -or $Standalone -or $Stale)) {
     throw 'Use -InsertVideo with -VideoFlow and the disposable native editor.'
 }
@@ -381,6 +384,42 @@ try {
         if ((Get-WritingControl 'WritingStarter1').Current.Name -ne 'Give a reference or idea') { throw 'Missing reference starter.' }
         if (Find-WritingControl 'WritingStarter2') { throw 'Unexpected third chip.' }
         Start-Sleep -Milliseconds 400
+        if ($VideoReference) {
+            Invoke-WritingControl 'WritingStarter1'
+            Wait-InlineResult 'reference placeholder' { (Get-Value $prompt).Contains('[your reference or idea]') } | Out-Null
+            $seed = Get-Value $prompt
+            Set-Value $prompt ($seed + ' At sunset.')
+            Send-WritingKey $prompt '^{ENTER}'
+            Start-Sleep -Milliseconds 300
+            if ((Find-WritingControl 'WritingGenerate') -or (Select-String -LiteralPath $trace -SimpleMatch 'DraftRequested' -Quiet)) {
+                throw 'The incomplete reference allowed a request.'
+            }
+            Set-Value $prompt ($seed.Replace('[your reference or idea]', '  '))
+            Wait-InlineResult 'empty reference guidance' {
+                (Get-WritingControl 'WritingStatus').Current.Name -eq 'Add your reference or idea before generating.'
+            } | Out-Null
+            if (Find-WritingControl 'WritingGenerate') { throw 'A blank reference enabled generation.' }
+            Set-Value $prompt ($seed.Replace('[your reference or idea]', 'a bronze kite over a salt lake'))
+            Invoke-WritingControl 'WritingGenerate'
+            $draft = Get-WritingControl 'WritingPreview'
+            if ((Get-Value $draft) -ne 'A bronze kite dips over a salt lake at sunset.') { throw 'Unexpected reference brief.' }
+            $edited = 'A bronze kite dips over a salt lake at dawn.'
+            Set-Value $draft $edited
+            $change = Get-WritingControl 'WritingChanges'
+            Set-Value $change 'Make it a silent tracking shot.'
+            Send-WritingKey $change '^{ENTER}'
+            Wait-InlineResult 'revision of the edited draft' {
+                (Get-Value (Get-WritingControl 'WritingPreview')) -eq 'Silently track a bronze kite over a salt lake at dawn.'
+            } | Out-Null
+            Invoke-WritingControl 'WritingPrevious'
+            Wait-InlineResult 'previous edited version' { (Get-Value (Get-WritingControl 'WritingPreview')) -eq $edited } | Out-Null
+            if (@(Select-String -LiteralPath $trace -SimpleMatch 'DraftRequested').Count -ne 2 -or
+                (Get-Value $field) -ne '' -or (Get-Value (Get-WritingControl 'WritingChanges')) -ne '') {
+                throw 'Unexpected request, insertion or retained revision.'
+            }
+            Write-Output 'PASS incomplete reference blocked, edited draft revised, Previous restored the edit and editor stayed empty'
+            return
+        }
         Invoke-WritingControl 'WritingStarter0'
         if ($SimulatedProvider) {
             Get-WritingControl 'WritingPartial' | Out-Null

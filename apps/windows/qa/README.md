@@ -462,3 +462,5 @@ The Flow browser checks sample focus and hit testing across the prompt for at le
 - `TYPEON_VERIFY_LOCALES=1` tests synthetic Spanish, Hindi, Japanese and RTL Arabic video labels plus a Spanish search field. These examples do not establish the labels used by the hosted service.
 - `TYPEON_VERIFY_OUTSIDE=1` clicks back into the synthetic editor and checks dismissal, focus and unchanged fields.
 - `TYPEON_VERIFY_PASTE=1` is an opt-in clipboard test. Use only with an empty clipboard and avoid copying anything while it runs. It invokes Paste in the isolated app, checks the exact unique sample before removing it, then verifies the browser contents, neighboring field and one Ctrl+Z. If interrupted after paste, the clipboard may still contain the synthetic sample. The ordinary suite never invokes Paste.
+
+Run `Test-WriteWithTypeOn.ps1 -VideoFlow -VideoReference -SimulatedProvider` with a fresh `-OutputDirectory` and `-AppPath` pointing to the isolated Writing fixture. It checks incomplete and cleared references, a completed synthetic brief, a revision of the edited preview and Previous. No insertion or account is needed.

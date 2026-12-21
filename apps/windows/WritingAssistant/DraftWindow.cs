@@ -698,9 +698,10 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         bool missingReference = VideoMode && DraftWriting.MissingReference(prompt.Text);
         submit.IsEnabled = idle && connected && !reviewing && typed && remaining >= 0 &&
             !missingReference && prompt.Text.Trim() != starter?.Trim();
+        const string referenceHint = "Add your reference or idea before generating.";
         if (!reviewing && idle && missingReference && !detached && !confirmLeave)
-            status.Text = "Replace [your reference or idea] with your own details.";
-        else if (status.Text == "Replace [your reference or idea] with your own details.") status.Text = "";
+            status.Text = referenceHint;
+        else if (status.Text == referenceHint) status.Text = "";
         manual.Visibility = Display(!reviewing && idle);
         manual.Content = preview.Text.Length > 0 ? "Return to draft" : "Write myself";
         ideas.Visibility = Display(empty && connected && idle && !reviewing);

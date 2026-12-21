@@ -11,13 +11,24 @@ public sealed record DraftStarter(string Label, string Seed);
 public static class DraftWriting
 {
     private const string VideoReference = "[your reference or idea]";
-    public static bool MissingReference(string brief) =>
-        brief.Contains(VideoReference, StringComparison.OrdinalIgnoreCase);
+    private const string ReferenceLead = "Write a video prompt inspired by";
+    private const string ReferenceTail = ". Include camera movement, lighting and sound.";
+
+    public static bool MissingReference(string brief)
+    {
+        if (brief.Contains(VideoReference, StringComparison.OrdinalIgnoreCase)) return true;
+        // Deleting the selected token can leave the original template empty.
+        // Only examine the slot in that template, never arbitrary free-form briefs.
+        var text = brief.AsSpan().TrimStart();
+        if (!text.StartsWith(ReferenceLead, StringComparison.OrdinalIgnoreCase)) return false;
+        var slot = text[ReferenceLead.Length..].TrimStart();
+        return slot.StartsWith(ReferenceTail, StringComparison.OrdinalIgnoreCase);
+    }
     public const string VideoExample = "At dawn, a red paper boat drifts down a rain-washed street. Track it at water level as reflections of city lights ripple across the pavement. Pull back slowly to reveal the morning skyline. Soft rain gives way to birdsong.";
 
     public static DraftStarter[] VideoStarters() => [
         new("Describe the video you want", "Invent an original short cinematic scene. Describe the subject, movement, setting, lighting, camera and sound. Return one vivid video prompt without headings or placeholders."),
-        new("Give a reference or idea", $"Write a video prompt inspired by {VideoReference}. Include camera movement, lighting and sound.")];
+        new("Give a reference or idea", $"{ReferenceLead} {VideoReference}{ReferenceTail}")];
 
     public static string Name(DraftContext context) => context switch
     {

@@ -70,6 +70,10 @@ public sealed class DraftWritingTests
             text, option, "private", "en-US", 1, true, 4096)?.Instruction;
         Assert.IsNull(Instruction(seed + " At night."));
         Assert.IsNull(Instruction(seed.ToUpperInvariant()));
+        foreach (string blank in new[] { "", " ", "\r\n", "\u00a0" })
+            Assert.IsNull(Instruction("  " + seed.Replace("[your reference or idea]", blank) + " At night."));
+        Assert.IsNotNull(Instruction(seed.Replace("[your reference or idea]", "🌅")));
+        Assert.IsNotNull(Instruction("Include camera movement, lighting and sound."));
         var ready = Instruction(seed.Replace("[your reference or idea]", "rain on a window"));
         Assert.IsNotNull(ready);
         StringAssert.Contains(ready, "video prompt");
