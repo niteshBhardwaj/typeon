@@ -46,7 +46,7 @@ internal sealed class WindowsFocusSource : IFocusSource
         string name = GetProcessName(field.ProcessId);
         if (snapshot.IsChromeComposer)
         {
-            if (!name.Equals("chrome", StringComparison.OrdinalIgnoreCase) ||
+            if (!FocusedParagraph.SupportsWebComposer(name) ||
                 !field.AllowsBrowserCapture(snapshot.Field.Window, name) ||
                 BrowserHosts(automation, snapshot.Field.Window, field, name) is not { } hosts ||
                 !hosts.SequenceEqual(snapshot.ChromeHosts!)) return null;
@@ -137,8 +137,9 @@ internal sealed class WindowsFocusSource : IFocusSource
                 child.CurrentAutomationId != "RootWebArea" ||
                 child.GetCurrentPattern(UIA_PatternIds.UIA_ValuePatternId) is not
                     IUIAutomationValuePattern { CurrentIsReadOnly: not 0 } metadata ||
-                DomainExclusions.DocumentHost(metadata.CurrentValue) is not { } host)
+                metadata.CurrentValue is not { } address || DomainExclusions.DocumentHost(address) is not { } host)
                 return null;
+            if (hosts.Count == 0) target.FlowPage = host == "labs.google" && FocusedParagraph.IsFlowPage(address);
             hosts.Add(host);
         }
         return null;
@@ -191,6 +192,7 @@ internal sealed class WindowsFocusSource : IFocusSource
     private sealed class AutomationField(IUIAutomationElement element) : IFocusField
     {
         private const int MaxParagraphLength = 4096;
+        public bool FlowPage { get; set; }
         public IUIAutomationElement Element => element;
         public int ProcessId => element.CurrentProcessId;
         public nint NativeWindow => element.CurrentNativeWindowHandle;
@@ -209,7 +211,7 @@ internal sealed class WindowsFocusSource : IFocusSource
             text.DocumentRange?.GetAttributeValue(UIA_TextAttributeIds.UIA_IsReadOnlyAttributeId) is false;
 
         public bool AllowsBrowserCapture(HostWindow host, string executable) =>
-            (IsEditableControl || executable.Equals("chrome", StringComparison.OrdinalIgnoreCase) && IsWebGroup) &&
+            (IsEditableControl || FocusedParagraph.SupportsWebComposer(executable) && IsWebGroup) &&
             (executable.Equals("firefox", StringComparison.OrdinalIgnoreCase)
                 ? BrowserWritingField.IsFirefoxMultiline(host.Handle, element.GetRuntimeId())
                 : BrowserWritingField.IsMultiline(element.CurrentAriaProperties));
@@ -370,7 +372,7 @@ internal sealed class WindowsFocusSource : IFocusSource
 
         public PreparedParagraph? PrepareComposer()
         {
-            bool group = IsWebGroup && GetProcessName(ProcessId).Equals("chrome", StringComparison.OrdinalIgnoreCase);
+            bool group = IsWebGroup && FocusedParagraph.SupportsWebComposer(GetProcessName(ProcessId));
             if ((!group && (!IsEditableControl || element.CurrentAriaRole != "textbox" ||
                 element.GetCurrentPattern(UIA_PatternIds.UIA_ValuePatternId) is not IUIAutomationValuePattern { CurrentIsReadOnly: 0 })) ||
                 element.CurrentIsOffscreen != 0 || IsProtected is not false ||
@@ -412,7 +414,7 @@ internal sealed class WindowsFocusSource : IFocusSource
                 {
                     var value = element.GetCurrentPattern(UIA_PatternIds.UIA_ValuePatternId) as IUIAutomationValuePattern;
                     if (!group && value is not { CurrentIsReadOnly: 0 }) return false;
-                    if (!GetProcessName(ProcessId).Equals("chrome", StringComparison.OrdinalIgnoreCase))
+                    if (!FocusedParagraph.SupportsWebComposer(GetProcessName(ProcessId)))
                         return ComposerEdit.IsBlankSurface(element.CurrentClassName, snapshot) &&
                             value?.CurrentValue == snapshot && Read() == snapshot;
                     var actual = value?.CurrentValue;

@@ -438,3 +438,7 @@ $template = "$env:TEMP\Word add-in 32150785-6b40-45ab-b242-46b5ce87745d.docx"
 ```
 
 Open the new file in desktop Word. Confirm read-only protection, then choose Review at cursor. Check for grammar, spelling and clarity suggestions. On WordApiDesktop 1.4 hosts, check that Accept and Apply are disabled while Go to text works. Older hosts may allow Accept. Verify that a rejected insertion displays guidance about editing restrictions, clears the stale review and leaves the sample unchanged. Close without saving and remove the temporary files, registration and test certificate.
+
+### Video prompt popover
+
+Run Test-WriteWithTypeOn.ps1 with -VideoFlow and a fresh -OutputDirectory against the normal Release binary for the disconnected example. Repeat with -VideoFlow -SimulatedProvider and -AppPath pointing to the isolated Writing fixture to exercise streamed text, Stop availability and blocked insertion while the preview is incomplete. Both runs use a disposable native editor, select Video prompt in More, and click outside to verify unchanged text. Do not use the simulated binary as the normal app. On a real Flow page, separately verify automatic context selection, keyboard focus, scroll, placement and dismissal without sharing page contents.

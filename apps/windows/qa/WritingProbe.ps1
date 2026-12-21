@@ -28,11 +28,14 @@ function Test-WritingDotPaint($point) {
         $highlight = [Drawing.ColorTranslator]::ToWin32([Drawing.SystemColors]::Highlight)
         return [InlineProbe]::MarkerPainted($assistant.Id, $point, $highlight)
     }
-    # COLORREF stores BGR. Check both TypeOn themes during theme transitions.
-    return [InlineProbe]::MarkerPainted($assistant.Id, $point, 0x576800) -or
-        [InlineProbe]::MarkerPainted($assistant.Id, $point, 0xc1e273)
+    # COLORREF stores BGR. Both themes use the same blue marker.
+    return [InlineProbe]::MarkerPainted($assistant.Id, $point, 0xeb6325)
 }
 function Invoke-WritingControl([string]$id) {
+    if ($id -in 'WritingEdit','WritingIdeas','WritingShorter','WritingPrevious','WritingAlternative','WritingManual' -and
+        !(Find-WritingControl $id) -and (Find-WritingControl 'WritingMore')) {
+        Invoke-WritingControl 'WritingMore'
+    }
     $item = Get-WritingControl $id
     $item.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }

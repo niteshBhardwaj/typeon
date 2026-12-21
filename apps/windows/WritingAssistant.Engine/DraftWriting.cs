@@ -10,6 +10,12 @@ public sealed record DraftStarter(string Label, string Seed);
 // These templates are editable instructions. Selecting one never calls a service.
 public static class DraftWriting
 {
+    public const string VideoExample = "At dawn, a red paper boat drifts down a rain-washed street. Track it at water level as reflections of city lights ripple across the pavement. Pull back slowly to reveal the morning skyline. Soft rain gives way to birdsong.";
+
+    public static DraftStarter[] VideoStarters() => [
+        new("Describe the video you want", "Invent an original short cinematic scene. Describe the subject, movement, setting, lighting, camera and sound. Return one vivid video prompt without headings or placeholders."),
+        new("Give a reference or idea", "Write a video prompt inspired by [your reference or idea]. Include camera movement, lighting and sound.")];
+
     public static string Name(DraftContext context) => context switch
     {
         DraftContext.Prompt => "AI prompt",

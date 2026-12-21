@@ -121,8 +121,9 @@ internal sealed class WritingDot : Forms.Form
         void Theme()
         {
             var palette = InlineCardPalette.For(button.ActualTheme == ElementTheme.Dark);
-            disk.Background = new SolidColorBrush(InlineCardPalette.ToXamlColor(palette.Accent));
-            icon.Foreground = new SolidColorBrush(InlineCardPalette.ToXamlColor(palette.OnAccent));
+            disk.Background = new SolidColorBrush(InlineCardPalette.ToXamlColor(WorkspaceLayout.HighContrast
+                ? palette.Accent : Color.FromArgb(37, 99, 235)));
+            icon.Foreground = new SolidColorBrush(InlineCardPalette.ToXamlColor(WorkspaceLayout.HighContrast ? palette.OnAccent : Color.White));
         }
         button.ActualThemeChanged += (_, _) => Theme();
         Theme();
@@ -130,8 +131,13 @@ internal sealed class WritingDot : Forms.Form
         // well, including a move delivered after the island first appears.
         button.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, _) => Expand(true)), true);
         button.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, _) => Expand(true)), true);
-        button.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((_, _) => Expand(false)), true);
-        button.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) => Expand(false)), true);
+        // Resizing the external island can synthesize an exit during hover.
+        // Its physical hit-test timer owns collapse. The desk has no timer.
+        if (expand is null)
+        {
+            button.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((_, _) => Expand(false)), true);
+            button.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) => Expand(false)), true);
+        }
         button.GotFocus += (_, _) => Expand(true);
         button.LostFocus += (_, _) => Expand(false);
         return Expand;

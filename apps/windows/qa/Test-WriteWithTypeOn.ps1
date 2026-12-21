@@ -5,7 +5,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,1000)][int]$LauncherCycles = 0,
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
-    [switch]$HoverOnly,
+    [switch]$HoverOnly, [switch]$VideoFlow,
     [switch]$ResumeConnections,
     [switch]$LockWhilePaused,
     [switch]$LiveLock,
@@ -312,9 +312,11 @@ try {
                 # resting and expanded radii using the actual window DPI.
                 $outer.X = $p.X + [Math]::Round(12 * $scale)
                 $outer.Y = $p.Y
-                if ([InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($outer),2) -ne $dotHandle) {
-                    throw 'The writing dot did not expand to the pencil.'
-                }
+                # Focus notifications can briefly revoke and recapture the same
+                # marker during hover. Never click a different window.
+                Wait-InlineResult 'pencil over the original marker' {
+                    [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($outer),2) -eq $dotHandle
+                } | Out-Null
                 if (!$field.Current.HasKeyboardFocus) { throw 'Hover stole focus.' }
                 if ($HoverOnly) {
                     $hoverPoint = New-Object InlineProbe+Point
@@ -367,6 +369,35 @@ try {
         Write-Output "PASS synthetic $Tap contact opened one writer without mouse hover"
     }
     if ($prompt.Current.Name -ne 'Ask TypeOn to help me write') { throw 'Missing accessible prompt label.' }
+    if ($VideoFlow) {
+        Invoke-WritingControl 'WritingMore'
+        $context = Get-WritingControl 'WritingContext'
+        Send-WritingKey $context '{END}'
+        Wait-InlineResult 'video starters' { (Get-WritingControl 'WritingStarter0').Current.Name -eq 'Describe the video you want' } | Out-Null
+        Invoke-WritingControl 'WritingMore'
+        if ((Get-WritingControl 'WritingStarter1').Current.Name -ne 'Give a reference or idea') { throw 'Missing reference starter.' }
+        if (Find-WritingControl 'WritingStarter2') { throw 'Unexpected third chip.' }
+        Start-Sleep -Milliseconds 400
+        Invoke-WritingControl 'WritingStarter0'
+        if ($SimulatedProvider) {
+            Get-WritingControl 'WritingPartial' | Out-Null
+            if (!(Find-WritingControl 'WritingStop') -or (Find-WritingControl 'WritingInsert')) { throw 'Unsafe partial output.' }
+            Write-Output 'PASS visible incremental output with Stop and no insertion'
+        }
+        $draft = Get-WritingControl 'WritingPreview'
+        if ((Get-Value $draft).Length -lt 10 -or (Get-Value $field) -ne '') { throw 'Expected an isolated preview.' }
+        Write-Output 'PASS video chips and preview without insertion'
+        Start-Sleep -Milliseconds 400
+        $bounds = $field.Current.BoundingRectangle
+        $p = New-Object InlineProbe+Point
+        $p.X = $bounds.Right - 15
+        $p.Y = $bounds.Top + 8
+        [InlineProbe]::Move($assistant.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y, $true)
+        Wait-InlineResult 'outside click closes preview' { !(Find-WritingControl 'WritingPreview') } | Out-Null
+        if ((Get-Value $field) -ne '') { throw 'Dismissal changed the destination.' }
+        Write-Output 'PASS outside click closed writer and left field empty'
+        return
+    }
     if ($CheckLiveRegion) {
         $interop = (Resolve-Path (Join-Path (Split-Path $AppPath) 'Interop.UIAutomationClient.dll')).Path
         Add-Type -Path $interop
@@ -550,7 +581,7 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
         if ($Desk) {
             Set-Value $prompt 'delay'
             Invoke-WritingControl 'WritingGenerate'
-            Get-WritingControl 'WritingStop' | Out-Null
+            Invoke-WritingControl 'WritingStop'
             Invoke-WritingControl 'WritingClose'
             Invoke-WritingControl 'DeskWritingDot'
             $prompt = Get-WritingControl 'WritingPrompt'
@@ -586,14 +617,15 @@ public sealed class WritingStatusListener : IUIAutomationEventHandler, IDisposab
         Wait-InlineResult 'initial generated text' { (Get-Value $preview) -eq 'Open the book and keep reading.' } | Out-Null
         Set-Value $preview 'My edited text.'
         Invoke-WritingControl 'WritingShorter'
-        Wait-InlineResult 'shorter draft' { (Get-Value $preview) -eq 'Keep reading.' } | Out-Null
+        Wait-InlineResult 'shorter draft' { (Get-Value (Get-WritingControl 'WritingPreview')) -eq 'Keep reading.' } | Out-Null
         Invoke-WritingControl 'WritingPrevious'
         Start-Sleep -Milliseconds 1700
-        if ((Get-Value $preview) -ne 'My edited text.') { throw 'A late request or revision lost a manual edit.' }
+        if ((Get-Value (Get-WritingControl 'WritingPreview')) -ne 'My edited text.') { throw 'A late request or revision lost a manual edit.' }
         $changes = Get-WritingControl 'WritingChanges'
         Set-Value $changes 'Make this warmer'
         Send-WritingKey $changes '^{ENTER}'
-        Wait-InlineResult 'custom revision from edited text' { (Get-Value $preview) -eq 'Enjoy the book!' } | Out-Null
+        Wait-InlineResult 'custom revision from edited text' { (Get-Value (Get-WritingControl 'WritingPreview')) -eq 'Enjoy the book!' } | Out-Null
+        $preview = Get-WritingControl 'WritingPreview'
         Write-Output 'PASS prompt budget, simulated AI starters, cancellation, Ctrl+Enter generation, custom revisions and restoring edits'
     } else {
         Invoke-WritingControl 'WritingStarter0'

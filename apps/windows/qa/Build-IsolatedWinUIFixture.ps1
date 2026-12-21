@@ -79,6 +79,19 @@ if ($Scenario -eq 'Writing') {
                         ? "Enjoy the book!" : request.Operation == "rewrite" ? "Keep reading." : "Open the book and keep reading.";
                 return new(new(1, request.ContextId, request.RequestId, request.Revision, [text]), null);
             }));
+            var standard = providers[0];
+            providers[0] = standard with { Stream = async (input, cancel, emit) =>
+            {
+                if (!input.Instruction.EndsWith(DraftWriting.VideoStarters()[0].Seed, StringComparison.Ordinal))
+                    return await standard.Send(input, cancel);
+                var sample = DraftWriting.VideoExample;
+                foreach (var word in sample.Split(' '))
+                {
+                    await Task.Delay(45, cancel);
+                    emit(word + " ");
+                }
+                return new(new(1, input.ContextId, input.RequestId, input.Revision, [sample]), null);
+            }};
             return providers;
         }
 '@

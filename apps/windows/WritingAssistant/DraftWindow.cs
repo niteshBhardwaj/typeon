@@ -16,16 +16,17 @@ using EditorFocus = WritingAssistant.Focus.FocusState;
 namespace WritingAssistant;
 
 internal sealed record DraftProvider(string Name, Func<InferenceRequest, CancellationToken, Task<InferenceAttempt>> Send,
-    string? PlanAccountId = null);
+    string? PlanAccountId = null,
+    Func<InferenceRequest, CancellationToken, Action<string>, Task<InferenceAttempt>>? Stream = null);
 
 internal sealed record DraftDestination(string Name, DraftContext Context, string Locale, ulong Revision,
-    Func<bool> Permitted, Action<string> Trace, DraftInsertion? Insertion = null, Func<string, Task<EditOutcome>>? Desk = null);
+    Func<bool> Permitted, Action<string> Trace, DraftInsertion? Insertion = null, Func<string, Task<EditOutcome>>? Desk = null, bool Video = false);
 
 // Navigation retains text only, never an editor handle, credentials or write permission.
 internal sealed record PausedWriting(string Prompt, string Preview, string Changes,
     DraftContext Context, int Option, bool Reviewing, string? Starter, DraftVersions History);
 
-internal sealed class DraftWindow : LauncherToolWindow
+internal sealed partial class DraftWindow : LauncherToolWindow
 {
     private DraftDestination? target;
     private IReadOnlyList<DraftProvider> providers = [];
@@ -77,7 +78,7 @@ internal sealed class DraftWindow : LauncherToolWindow
     private readonly Button insert = ActionButton("WritingInsert", "Insert", true);
     private readonly Button close = ActionButton("WritingClose", "Close");
     private CancellationTokenSource? pending;
-    private DraftContext Context => (DraftContext)Math.Max(0, context.SelectedIndex);
+    private DraftContext Context => VideoMode ? DraftContext.Prompt : (DraftContext)Math.Max(0, context.SelectedIndex);
     private string? Direction => options.SelectedIndex > 0 ? options.SelectedItem as string : null;
     private int briefLimit;
     private DraftProvider? Service => providers.ElementAtOrDefault(provider.SelectedIndex);
@@ -90,8 +91,9 @@ internal sealed class DraftWindow : LauncherToolWindow
     internal bool IsDesk => target?.Desk is not null;
     internal string? PlanAccountId => providers.FirstOrDefault(p => p.PlanAccountId is not null)?.PlanAccountId;
 
-    internal DraftWindow(Func<PausedWriting?, bool> connections, Action<DraftWindow> ended)
+    internal DraftWindow(Func<PausedWriting?, bool> connections, Action<DraftWindow> ended, bool inline)
     {
+        this.inline = inline;
         this.ended = ended;
         Title = "Write with TypeOn";
         var title = new Grid();
@@ -171,6 +173,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         actions.Margin = new Thickness(18, 4, 18, 16);
         Grid.SetRow(actions, 1);
         layout.Children.Add(actions);
+        if (inline) ConfigureInline(layout, title, actions);
         Content = layout;
         body.Loaded += (_, _) => { WorkspaceLayout.Reveal(body); FocusHostedTool(); };
         foreach (var editor in new[] { prompt, preview, changes })
@@ -184,7 +187,11 @@ internal sealed class DraftWindow : LauncherToolWindow
         provider.SelectionChanged += (_, _) => { ClearAttempt(); LoadStarters(); Refresh(); };
         prompt.TextChanged += (_, _) =>
         {
-            if (prompt.Text.Length == 0) starter = null;
+            if (starter is not null && prompt.Text != starter)
+            {
+                starter = null;
+                if (!reviewing && pending is null && !detached) status.Text = "";
+            }
             ClearAttempt();
             Refresh();
         };
@@ -237,7 +244,8 @@ internal sealed class DraftWindow : LauncherToolWindow
     {
         if (!closed) throw new InvalidOperationException("The previous writing session is still active.");
         Applied = detached = applying = reviewing = false;
-        context.SelectedIndex = (int)destination.Context;
+        if (inline) ResetInline();
+        context.SelectedIndex = inline && destination.Video ? VideoIndex : (int)destination.Context;
         providers = services;
         provider.ItemsSource = services.Select(p => p.Name).ToArray();
         provider.SelectedIndex = services.Count > 0 ? 0 : -1;
@@ -289,6 +297,7 @@ internal sealed class DraftWindow : LauncherToolWindow
     private void ReleaseSession()
     {
         if (target is not { } destination) return;
+        if (inline) StopInline();
         target = null;
         composing = null;
         StopTracingFrame();
@@ -320,15 +329,17 @@ internal sealed class DraftWindow : LauncherToolWindow
             // Raise the writer before showing it, including on a warm reuse.
             presenter.IsAlwaysOnTop = target?.Desk is not null || aboveEditor;
             presenter.IsMaximizable = presenter.IsMinimizable = presenter.IsResizable = false;
-            presenter.SetBorderAndTitleBar(true, false);
+            presenter.SetBorderAndTitleBar(!inline, false);
         }
         var display = System.Windows.Forms.Screen.FromRectangle(anchor);
         double scale = DisplayDpi(display, SurfaceHandle) / 96d;
         var bounds = FloatingPlacement.Panel(display.WorkingArea, anchor,
             new((int)(420 * scale), (int)(550 * scale)), (int)(10 * scale));
+        if (inline) bounds = StartInline(anchor, display.WorkingArea, scale);
         AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
         if (body.IsLoaded) WorkspaceLayout.Reveal(body);
         Activate();
+        if (inline) ExpandInline();
         FocusHostedTool();
     }
 
@@ -361,7 +372,8 @@ internal sealed class DraftWindow : LauncherToolWindow
     {
         if (Content is Grid view)
         {
-            view.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+            view.RequestedTheme = inline && !WorkspaceLayout.HighContrast || dark ? ElementTheme.Dark : ElementTheme.Light;
+            if (inline && !WorkspaceLayout.HighContrast) { view.Background = Slate; return; }
             view.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(InlineCardPalette.ToXamlColor(InlineCardPalette.For(dark).Surface));
         }
     }
@@ -369,7 +381,7 @@ internal sealed class DraftWindow : LauncherToolWindow
     internal override void FocusHostedTool()
     {
         if (target is not { } destination) return;
-        WorkspaceLayout.FocusAfterLayout(reviewing ? preview : prompt,
+        WorkspaceLayout.FocusAfterLayout(reviewing ? inline && Service is not null ? changes : preview : prompt,
             () => ReferenceEquals(destination, target) && !applying);
     }
 
@@ -431,9 +443,21 @@ internal sealed class DraftWindow : LauncherToolWindow
         status.Text = "";
     }
 
-    private void ChooseStarter(object sender, RoutedEventArgs args)
+    private async void ChooseStarter(object sender, RoutedEventArgs args)
     {
         if (closed || pending is not null || prompt.Text.Length != 0 || sender is not Button { Tag: DraftStarter choice }) return;
+        if (VideoMode && choice == DraftWriting.VideoStarters()[0])
+        {
+            starter = null;
+            prompt.Text = choice.Seed;
+            if (Service is not null) await Generate(DraftAction.Start);
+            else
+            {
+                ShowDraft(DraftWriting.VideoExample, false);
+                status.Text = "Offline example. Connect a writing service for a custom video prompt.";
+            }
+            return;
+        }
         prompt.Text = starter = choice.Seed;
         prompt.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
         int start = starter.IndexOf('[');
@@ -453,7 +477,7 @@ internal sealed class DraftWindow : LauncherToolWindow
     private void LoadStarters(DraftStarter[]? choices = null)
     {
         if (closed) return;
-        choices ??= DraftWriting.Starters(Context);
+        choices ??= VideoMode ? DraftWriting.VideoStarters() : DraftWriting.Starters(Context);
         int index = 0;
         foreach (Button button in suggestions.Children)
         {
@@ -495,7 +519,9 @@ internal sealed class DraftWindow : LauncherToolWindow
         Refresh();
         try
         {
-            var result = await service.Send(request, run.Token);
+            var result = inline && action != DraftAction.Ideas && service.Stream is { } stream
+                ? await stream(request, run.Token, BeginReveal(run))
+                : await service.Send(request, run.Token);
             if (closed || pending != run || !target.Permitted()) return;
             if (result.Preview is not { } response || !response.Matches(request) || result.PassageRedacted)
             {
@@ -521,6 +547,7 @@ internal sealed class DraftWindow : LauncherToolWindow
                 status.Text = choices.Length > 0 ? "Choose a starting point." : "Keeping the original suggestions.";
                 return;
             }
+            if (inline) ClearReveal();
             ShowDraft(response.Alternatives[0], true);
             target.Trace("DraftPreviewShown");
         }
@@ -538,6 +565,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         {
             if (pending == run)
             {
+                if (inline) ClearReveal();
                 pending = null;
                 if (!closed) { Refresh(); FocusHostedTool(); }
             }
@@ -555,7 +583,7 @@ internal sealed class DraftWindow : LauncherToolWindow
         status.Text = detached ? "The field changed. Copy your draft instead." :
             target.Insertion is null && !IsDesk ? "Review and edit before copying." : "Review and edit before inserting.";
         Refresh();
-        WorkspaceLayout.Reveal(output);
+        WorkspaceLayout.Reveal(inline ? preview : output);
         if (pending is null) FocusHostedTool();
     }
 
@@ -617,6 +645,7 @@ internal sealed class DraftWindow : LauncherToolWindow
 
     private void CancelRequest()
     {
+        if (inline) ClearReveal();
         var run = pending;
         pending = null;
         run?.Cancel();
@@ -692,5 +721,6 @@ internal sealed class DraftWindow : LauncherToolWindow
                 empty ? $"AI suggestions share only the writing category and language with {current.Name}." :
                 $"Draft shares your prompt and choices with {current.Name}."
             : "Write manually, or connect a writing service for AI drafts.";
+        if (inline) RefreshInline(empty, connected, idle);
     }
 }

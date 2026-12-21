@@ -125,7 +125,7 @@ public sealed class ChatGptConnection
     }
 
     public async Task<InferenceAttempt> Preview(string clientId, InferenceRequest input, InferenceContentPolicy policy,
-        CancellationToken token, bool preferLuna = false, string? preferredModel = null)
+        CancellationToken token, bool preferLuna = false, string? preferredModel = null, Action<string>? onDelta = null)
     {
         if (!input.IsValid() || input.Operation is not ("correct" or "chat" or "rewrite" or "translate" or "draft") ||
             input.Voice is not null || input.Operation is ("rewrite" or "translate") && string.IsNullOrWhiteSpace(input.Instruction))
@@ -134,7 +134,7 @@ public sealed class ChatGptConnection
         var (instructions, content) = PlanPrompt(input);
         var (text, failure, model) = await Complete(clientId,
             new(input.Operation, input.Passage, input.Instruction, instructions, content, useLuna, preferredModel),
-            policy, token).ConfigureAwait(false);
+            policy, token, onDelta).ConfigureAwait(false);
         if (text is null) return new(null, failure);
         var preview = ValidatePreview(input, text, trace);
         return preview is null ? new(null, "invalid_response") : new(preview, null) { Model = model };

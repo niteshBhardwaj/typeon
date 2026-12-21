@@ -8,6 +8,19 @@ namespace WritingAssistant.Tests;
 public sealed class BadgeTests
 {
     [TestMethod]
+    public void InlineWriterFlipsForTheResultAndStaysOnTheStartingDisplay()
+    {
+        var work = new Rectangle(-1920, 0, 1920, 1080);
+        var anchor = new Rectangle(-820, 600, 32, 32);
+        var prompt = FloatingPlacement.WritingPopover(work, anchor, new Size(410, 58), 4, false, false);
+        var result = FloatingPlacement.WritingPopover(work, anchor, new Size(410, 400), 4, true, true);
+        Assert.AreEqual(anchor.Bottom + 4, prompt.Top);
+        Assert.AreEqual(anchor.Top - 4, result.Bottom);
+        Assert.AreEqual(anchor.Right, result.Right);
+        Assert.IsTrue(work.Contains(FloatingPlacement.WritingPopover(work, anchor, new Size(2300, 1500), 4, true, false)));
+    }
+
+    [TestMethod]
     public void BlankWebMarkerStaysInTheComposePaneAndClearsTheCaret()
     {
         var work = new Rectangle(-1920, -120, 1920, 1040);

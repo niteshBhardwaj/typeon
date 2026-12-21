@@ -82,6 +82,16 @@ public static class FloatingPlacement
         return new(display, Math.Clamp(x, 0, 1), Math.Clamp(y, 0, 1));
     }
 
+    public static Rectangle WritingPopover(Rectangle work, Rectangle anchor, Size size, int gap, bool result, bool rtl)
+    {
+        size = Fit(work, size);
+        int left = rtl ? anchor.Right - size.Width : anchor.Left;
+        int above = anchor.Top - gap - size.Height;
+        int below = anchor.Bottom + gap;
+        bool moveUp = above >= work.Top && (result || below + size.Height > work.Bottom);
+        return Clamp(new(left, moveUp ? above : below, size.Width, size.Height), work);
+    }
+
     public static Rectangle Panel(Rectangle work, Rectangle icon, Size size, int gap)
     {
         size = Fit(work, size);

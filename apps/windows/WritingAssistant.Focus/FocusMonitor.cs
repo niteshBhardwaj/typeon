@@ -36,6 +36,15 @@ public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string
     public bool UsesComposerPaste { get; internal init; }
     internal string[]? ChromeHosts { get; init; }
     public bool IsChromeComposer => UsesComposerPaste && ChromeHosts is { Length: > 0 };
+    internal bool FlowPage { get; init; }
+    public bool IsVideoComposer => IsChromeComposer && FlowPage && ChromeHosts is ["labs.google"];
+    internal static bool IsFlowPage(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
+        uri.Host == "labs.google" && uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Contains("flow", StringComparer.OrdinalIgnoreCase);
+    internal static bool SupportsWebComposer(string name) =>
+        name.Equals("chrome", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("msedge", StringComparison.OrdinalIgnoreCase);
     public bool IsGmailComposer => IsChromeComposer && ChromeHosts is ["mail.google.com"];
     internal TextExcerpt? Excerpt { get; init; }
     internal string ComposerText => Excerpt?.Draft ?? Text;
@@ -411,7 +420,7 @@ public sealed class FocusMonitor : IDisposable
             }
             // Chrome's address bar and browser UI must never acquire the paste
             // capability. Require an actual HTTP(S) document and a multiline editor.
-            bool chrome = name.Equals("chrome", StringComparison.OrdinalIgnoreCase);
+            bool chrome = FocusedParagraph.SupportsWebComposer(name);
             if (chrome) documentHosts ??= source.GetBrowserDocumentHosts(host, field, name);
             bool webEditor = chrome && documentHosts is { Length: > 0 };
             PreparedParagraph? composer = ComposerEdit.IsHost(name) || webEditor ? field.PrepareComposer() : null;
@@ -519,6 +528,7 @@ public sealed class FocusMonitor : IDisposable
                     Outlook = outlook,
                     CopyOnly = isExcel || isOneNote,
                     UsesComposerPaste = composer is not null,
+                    FlowPage = webEditor && field.FlowPage,
                     ChromeHosts = webEditor && composer is not null ? documentHosts : null,
                     Excerpt = excerpt,
                 };
@@ -987,6 +997,7 @@ internal interface IFocusSource : IDisposable
 
 internal interface IFocusField
 {
+    bool FlowPage => false;
     nint NativeWindow => 0;
     OutlookFieldKind? OutlookKind => null;
     string? ReadOutlookSubject() => null;

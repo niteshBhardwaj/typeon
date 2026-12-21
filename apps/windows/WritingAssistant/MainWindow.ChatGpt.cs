@@ -26,7 +26,7 @@ public sealed partial class MainWindow
 
     private string? ChatGptForCorrection => !chatGptBusy && AllowsFeature(ManagedFeature.Rewrite) ? ChatGptForChat : null;
 
-    private Func<InferenceRequest, CancellationToken, Task<InferenceAttempt>> ChatGptSender(string clientId, bool preferLuna = false)
+    private Func<InferenceRequest, CancellationToken, Task<InferenceAttempt>> ChatGptSender(string clientId, bool preferLuna = false, Action<string>? onDelta = null)
     {
         var policy = ChatGptCorrectionPolicy(clientId);
         var models = writingModels;
@@ -35,7 +35,7 @@ public sealed partial class MainWindow
             "rewrite" or "correct" or "draft" => models.Rewrite,
             "translate" => models.Translation,
             _ => null,
-        });
+        }, onDelta);
     }
 
     private InferenceContentPolicy ChatGptCorrectionPolicy(string clientId)

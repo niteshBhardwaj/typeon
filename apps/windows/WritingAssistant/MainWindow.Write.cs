@@ -226,9 +226,20 @@ public sealed partial class MainWindow
 
         var display = System.Windows.Forms.Screen.FromHandle(originalSurface).WorkingArea;
         var anchor = new Rectangle(display.Left + display.Width / 2 - 205, display.Top + display.Height / 2, 1, 1);
+        if (DeskWritingDot.IsLoaded && DeskWritingDot.XamlRoot is { } root)
+        {
+            var point = DeskWritingDot.TransformToVisual(root.Content).TransformPoint(default);
+            double scale = root.RasterizationScale;
+            var pixels = new System.Drawing.Point((int)Math.Round(point.X * scale), (int)Math.Round(point.Y * scale));
+            if (ClientToScreen(originalSurface, ref pixels))
+                anchor = new Rectangle(pixels, new((int)(32 * scale), (int)(32 * scale)));
+        }
         ShowWriter(new("writing desk", DraftContext.Document, WritingLocale(), version, Permitted,
             kind => trace?.Policy(kind), Desk: Apply), null, anchor, false);
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ClientToScreen(nint window, ref System.Drawing.Point point);
 
     private string WritingLocale()
     {
@@ -276,15 +287,15 @@ public sealed partial class MainWindow
             capability?.Revoke();
             capability = null;
         }
-        var context = snapshot.IsGmailComposer ? DraftContext.Email :
+        var context = snapshot.IsVideoComposer ? DraftContext.Prompt : snapshot.IsGmailComposer ? DraftContext.Email :
             snapshot.IsChromeComposer ? DraftContext.General :
             snapshot.UsesComposerPaste ? DraftContext.Prompt :
             snapshot.NotepadCaret is not null ? DraftContext.Document :
             snapshot.OutlookSurface is not null ? DraftContext.Email : DraftContext.General;
-        string name = snapshot.IsGmailComposer ? "Gmail" : snapshot.IsChromeComposer ? "Chrome" :
+        string name = snapshot.IsGmailComposer ? "Gmail" : snapshot.IsChromeComposer ? (target.Executable.StartsWith("msedge", StringComparison.OrdinalIgnoreCase) ? "Edge" : "Chrome") :
             snapshot.UsesComposerPaste ? "T3 Code" : snapshot.NotepadCaret is not null ? "Notepad" : "editor";
         ShowWriter(new(name, context,
-            WritingLocale(), (ulong)snapshot.Revision, Permitted, kind => trace?.Review(kind, snapshot), capability),
+            WritingLocale(), (ulong)snapshot.Revision, Permitted, kind => trace?.Review(kind, snapshot), capability, Video: snapshot.IsVideoComposer),
             target, anchor, popup is not null);
     }
 
@@ -359,9 +370,9 @@ public sealed partial class MainWindow
         ClearPausedWriter();
     }
 
-    private DraftWindow CreateWriter()
+    private DraftWindow CreateWriter(bool inline = true)
     {
-        var window = new DraftWindow(PauseForConnections, WriterEnded);
+        var window = new DraftWindow(PauseForConnections, WriterEnded, inline);
         window.Closed += (_, _) =>
         {
             if (ReferenceEquals(floatingWriter, window)) floatingWriter = null;
@@ -381,7 +392,7 @@ public sealed partial class MainWindow
             popup.Destination != LauncherDestination.WritingTools)
             popup.SelectLauncherPage(LauncherDestination.WritingTools, focus: false);
         if (trace is not null) destination.Trace("DraftOpening");
-        var window = hosted ? hostedWriter ??= CreateWriter() : floatingWriter ??= CreateWriter();
+        var window = hosted ? hostedWriter ??= CreateWriter(false) : floatingWriter ??= CreateWriter();
         window.BeginSession(destination, DraftProviders());
         draftTarget = target;
         draftWindow = window;
@@ -422,7 +433,10 @@ public sealed partial class MainWindow
         {
             var send = ChatGptSender(id);
             providers.Add(new("ChatGPT", (input, token) => Current() && ChatGptForCorrection == id
-                ? send(input, token) : Task.FromResult(new InferenceAttempt(null, "policy_changed")), id));
+                ? send(input, token) : Task.FromResult(new InferenceAttempt(null, "policy_changed")), id,
+                (input, token, progress) => Current() && ChatGptForCorrection == id
+                    ? ChatGptSender(id, onDelta: progress)(input, token)
+                    : Task.FromResult(new InferenceAttempt(null, "policy_changed"))));
         }
         return providers;
     }

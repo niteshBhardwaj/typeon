@@ -8,6 +8,27 @@ namespace WritingAssistant.Tests;
 [TestClass]
 public sealed class DraftWritingTests
 {
+    [TestMethod]
+    public void VideoStartersUseOnlyTheChosenBriefAndRequireVerifiedTopLevelContext()
+    {
+        var web = Blank with { NativeWindow = 0, UsesComposerPaste = true, ChromeHosts = ["labs.google"], FlowPage = true };
+        Assert.IsTrue(FocusedParagraph.IsFlowPage("https://labs.google/fx/en/tools/flow/project/1"));
+        Assert.IsFalse(FocusedParagraph.IsFlowPage("https://labs.google/fx/tools/other?q=flow"));
+        Assert.IsFalse(FocusedParagraph.IsFlowPage("https://labs.google.example/tools/flow"));
+        Assert.IsFalse((web with { FlowPage = false }).IsVideoComposer);
+        Assert.IsTrue(web.IsVideoComposer);
+        Assert.IsFalse((web with { ChromeHosts = ["labs.google", "other.example"] }).IsVideoComposer);
+        Assert.IsFalse((web with { ChromeHosts = ["labs.google.example"] }).IsVideoComposer);
+        var starters = DraftWriting.VideoStarters();
+        Assert.HasCount(2, starters);
+        Assert.AreEqual("Describe the video you want", starters[0].Label);
+        Assert.AreEqual("Give a reference or idea", starters[1].Label);
+        var request = DraftWriting.Request(DraftAction.Start, DraftContext.Prompt, starters[0].Seed, null,
+            "not shared", "en", 1, true, 4096)!;
+        Assert.AreEqual("", request.Passage);
+        StringAssert.EndsWith(request.Instruction, starters[0].Seed);
+    }
+
     private static readonly FocusedParagraph Blank = new(new(new(1, 2), "field"), 4, "", 3);
 
     [TestMethod]
