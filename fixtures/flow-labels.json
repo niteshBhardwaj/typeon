@@ -1,4 +1,5 @@
 [
+  { "locale": "en", "video": "Describe the video that you want", "home": "Create an ad, short film, moodboard" },
   { "locale": "es", "video": "Describe el vídeo que quieres", "home": "Crea un anuncio, un cortometraje o un panel de inspiración" },
   { "locale": "ar", "video": "يُرجى وصف الفيديو المطلوب", "home": "إنشاء إعلان أو فيلم قصير أو لوحة إلهام بصري", "rtl": true },
   { "locale": "hi", "video": "बताएं कि आपको किस तरह का वीडियो चाहिए", "home": "कोई विज्ञापन, शॉर्ट फ़िल्म, मूडबोर्ड बनाओ" },

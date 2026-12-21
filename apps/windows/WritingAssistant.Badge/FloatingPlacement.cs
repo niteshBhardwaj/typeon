@@ -11,7 +11,7 @@ public static class FloatingPlacement
     public static Point WritingStart(Rectangle field, bool rtl) =>
         new(rtl ? field.Right - 1 : field.Left, field.Top);
 
-    public static Rectangle FlowMarker(Rectangle work, Rectangle field, int dpi, bool rtl)
+    public static Rectangle FlowMarker(Rectangle work, Rectangle field, int dpi, bool rtl, bool video = false)
     {
         if (dpi <= 0 || field.Width <= 0 || field.Height <= 0 || !work.Contains(WritingStart(field, rtl)))
             return Rectangle.Empty;
@@ -19,10 +19,13 @@ public static class FloatingPlacement
         // Stay clear of both that gutter and the full editable rectangle.
         int size = (int)Math.Round(32 * dpi / 96d);
         int gap = (int)Math.Ceiling(6 * dpi / 96d);
-        int offset = Math.Min((int)Math.Round(48 * dpi / 96d), Math.Max(0, (field.Width - size) / 2));
+        // Create Video puts an 84 DIP reference tile above the first line.
+        // Leave the entire hover target clear of the tile, even in RTL.
+        int inset = (int)Math.Round((video ? 96 : 48) * dpi / 96d);
+        int offset = Math.Min(inset, Math.Max(0, (field.Width - size) / 2));
         int x = rtl ? field.Right - size - offset : field.Left + offset;
         var above = new Rectangle(x, field.Top - size - gap, size, size);
-        if (work.Contains(above)) return above;
+        if ((!video || offset == inset) && work.Contains(above)) return above;
         var outside = new Rectangle(rtl ? field.Left - size - gap : field.Right + gap, field.Top, size, size);
         if (work.Contains(outside)) return outside;
         var below = new Rectangle(x, field.Bottom + gap, size, size);

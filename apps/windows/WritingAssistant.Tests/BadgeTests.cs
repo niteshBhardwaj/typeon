@@ -8,6 +8,30 @@ namespace WritingAssistant.Tests;
 public sealed class BadgeTests
 {
     [TestMethod]
+    public void CreateVideoPencilClearsReferenceTileIncludingHoverBounds()
+    {
+        foreach (int dpi in new[] { 96, 120, 144, 192, 288 })
+        foreach (bool rtl in new[] { true, false })
+        {
+            int Scale(int value) => (int)Math.Round(value * dpi / 96d);
+            var work = new Rectangle(-Scale(1024), 0, Scale(1024), Scale(576));
+            foreach (int width in new[] { 610, 175 })
+            {
+                var field = new Rectangle(-Scale(800), Scale(290), Scale(width), Scale(32));
+                var tile = new Rectangle(rtl ? field.Right - Scale(84) : field.Left,
+                    field.Top - Scale(100), Scale(84), Scale(84));
+                var pencil = FloatingPlacement.FlowMarker(work, field, dpi, rtl, video: true);
+                Assert.IsFalse(pencil.IsEmpty);
+                Assert.IsTrue(work.Contains(pencil));
+                Assert.IsFalse(tile.IntersectsWith(pencil));
+                Assert.IsFalse(field.IntersectsWith(pencil));
+                if (width == 610)
+                    Assert.AreEqual(Scale(96), rtl ? field.Right - pencil.Right : pencil.Left - field.Left);
+            }
+        }
+    }
+
+    [TestMethod]
     public void FlowExpansionHoldsOneEdgeAndClearsTheWholeField()
     {
         var work = new Rectangle(-1024, 40, 1024, 576);

@@ -44,7 +44,7 @@ public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string
     // search, project titles and other fields on this same origin.
     private static readonly HashSet<string> VideoLabels = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Describe the video you want",
+        "Describe the video you want", "Describe the video that you want",
         "Describe your video", "Describe the video you want to create", "Describe a video",
         "Describe el vídeo que quieres", "Describe el video que quieres",
         "Décrivez la vidéo que vous souhaitez créer", "Descreva o vídeo que você quer criar",

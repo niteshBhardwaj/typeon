@@ -459,7 +459,7 @@ The browser test now checks the reference starter, replacing only the selected p
 
 The Flow browser checks sample focus and hit testing across the prompt for at least five seconds. Use one optional environment flag at a time with `node apps/qa/verify-desktop-writer.mjs`, then clear it before switching modes.
 
-- `TYPEON_VERIFY_LOCALES=1` replays the video labels in [flow-labels.json](../../../fixtures/flow-labels.json) on disposable pages, including right-to-left Arabic. It also checks a French homepage field and a Spanish search field. The labels were observed in Chrome on 2026-12-21. Recheck the hosted wording if Flow changes.
+- `TYPEON_VERIFY_LOCALES=1` replays the video labels in [flow-labels.json](../../../fixtures/flow-labels.json) on disposable pages, including right-to-left Arabic. It also checks a French homepage field and a Spanish search field. The English variant with “that” was observed in Edge. The other entries were observed in Chrome. Recheck the hosted wording if Flow changes.
 - `TYPEON_VERIFY_OUTSIDE=1` clicks back into the synthetic editor and checks dismissal, focus and unchanged fields.
 - `TYPEON_VERIFY_PASTE=1` is an opt-in clipboard test. Use only with an empty clipboard and avoid copying anything while it runs. It invokes Paste in the isolated app, checks the exact unique sample before removing it, then verifies the browser contents, neighboring field and one Ctrl+Z. If interrupted after paste, the clipboard may still contain the synthetic sample. The ordinary suite never invokes Paste.
 
