@@ -287,7 +287,7 @@ public sealed partial class MainWindow
             capability?.Revoke();
             capability = null;
         }
-        var context = snapshot.IsVideoComposer ? DraftContext.Prompt : snapshot.IsGmailComposer ? DraftContext.Email :
+        var context = snapshot.IsVideoComposer ? DraftContext.Video : snapshot.IsGmailComposer ? DraftContext.Email :
             snapshot.IsChromeComposer ? DraftContext.General :
             snapshot.UsesComposerPaste ? DraftContext.Prompt :
             snapshot.NotepadCaret is not null ? DraftContext.Document :
@@ -295,7 +295,7 @@ public sealed partial class MainWindow
         string name = snapshot.IsGmailComposer ? "Gmail" : snapshot.IsChromeComposer ? (target.Executable.StartsWith("msedge", StringComparison.OrdinalIgnoreCase) ? "Edge" : "Chrome") :
             snapshot.UsesComposerPaste ? "T3 Code" : snapshot.NotepadCaret is not null ? "Notepad" : "editor";
         ShowWriter(new(name, context,
-            WritingLocale(), (ulong)snapshot.Revision, Permitted, kind => trace?.Review(kind, snapshot), capability, Video: snapshot.IsVideoComposer),
+            WritingLocale(), (ulong)snapshot.Revision, Permitted, kind => trace?.Review(kind, snapshot), capability),
             target, anchor, popup is not null);
     }
 

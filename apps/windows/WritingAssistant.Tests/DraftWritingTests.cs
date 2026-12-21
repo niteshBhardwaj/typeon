@@ -37,10 +37,32 @@ public sealed class DraftWritingTests
         Assert.HasCount(2, starters);
         Assert.AreEqual("Describe the video you want", starters[0].Label);
         Assert.AreEqual("Give a reference or idea", starters[1].Label);
-        var request = DraftWriting.Request(DraftAction.Start, DraftContext.Prompt, starters[0].Seed, null,
+        var request = DraftWriting.Request(DraftAction.Start, DraftContext.Video, starters[0].Seed, null,
             "not shared", "en", 1, true, 4096)!;
         Assert.AreEqual("", request.Passage);
         StringAssert.EndsWith(request.Instruction, starters[0].Seed);
+    }
+
+    [TestMethod]
+    public void VideoBriefNeedsACompleteReferenceAndUsesSceneDirections()
+    {
+        var seed = DraftWriting.Starters(DraftContext.Video)[1].Seed;
+        var option = DraftWriting.Options(DraftContext.Video)[0];
+        string? Instruction(string text) => DraftWriting.Request(DraftAction.Start, DraftContext.Video,
+            text, option, "private", "en-US", 1, true, 4096)?.Instruction;
+        Assert.IsNull(Instruction(seed + " At night."));
+        Assert.IsNull(Instruction(seed.ToUpperInvariant()));
+        var ready = Instruction(seed.Replace("[your reference or idea]", "rain on a window"));
+        Assert.IsNotNull(ready);
+        StringAssert.Contains(ready, "video prompt");
+        StringAssert.Contains(ready, "rain on a window");
+        StringAssert.Contains(ready, option);
+        Assert.DoesNotContain("product design", ready);
+        Assert.DoesNotContain("private", ready);
+        var ideas = DraftWriting.Request(DraftAction.Ideas, DraftContext.Video, "private", null,
+            "private", "en", 1, true, 4096)!;
+        StringAssert.Contains(ideas.Instruction, "camera movement");
+        Assert.DoesNotContain("acceptance tests", ideas.Instruction);
     }
 
     private static readonly FocusedParagraph Blank = new(new(new(1, 2), "field"), 4, "", 3);
@@ -150,7 +172,7 @@ public sealed class DraftWritingTests
         foreach (var context in Enum.GetValues<DraftContext>())
         {
             var starters = DraftWriting.Starters(context);
-            Assert.HasCount(3, starters);
+            Assert.HasCount(context == DraftContext.Video ? 2 : 3, starters);
             var start = DraftWriting.Request(DraftAction.Start, context, starters[0].Seed, null, "PRIVATE", "en-US", 1, true, 4096)!;
             Assert.AreEqual("draft", start.Operation);
             Assert.AreEqual("", start.Passage);

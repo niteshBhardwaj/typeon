@@ -30,6 +30,8 @@ try {
       html + '<input value="untouched">' });
   });
   for (const [url, editor] of pages) {
+    const resume = process.env.TYPEON_VERIFY_RESUME === "1";
+    if (resume && !url.endsWith("/create")) continue;
     await page.goto(url);
     await page.bringToFront();
     const field = page.locator("textarea, [contenteditable]");
@@ -37,7 +39,8 @@ try {
     await expectUnchanged();
     execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
       "-Browser", channel, "-Title", title, "-Scenario", url.includes("/flow/") || url.endsWith("/create") ? "Flow" :
-        url.includes("mail.google.com") ? "Mail" : "Other"], { stdio: "inherit", timeout: 45000 });
+        url.includes("mail.google.com") ? "Mail" : "Other", ...(resume ? ["-Resume"] : [])],
+        { stdio: "inherit", timeout: 60000 });
     await expectUnchanged();
     async function expectUnchanged() {
       assert.equal(await page.locator("input").inputValue(), "untouched");

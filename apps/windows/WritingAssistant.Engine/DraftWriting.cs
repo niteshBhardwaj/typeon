@@ -3,22 +3,26 @@ using TypeOn.Inference;
 
 namespace WritingAssistant.Engine;
 
-public enum DraftContext { General, Prompt, Document, Email, Message, Title }
+public enum DraftContext { General, Prompt, Document, Email, Message, Title, Video }
 public enum DraftAction { Start, Ideas, Shorten, Alternative, Revise }
 public sealed record DraftStarter(string Label, string Seed);
 
-// These templates are editable instructions. Selecting one never calls a service.
+// The inline video example is the only starter that can generate immediately.
 public static class DraftWriting
 {
+    private const string VideoReference = "[your reference or idea]";
+    public static bool MissingReference(string brief) =>
+        brief.Contains(VideoReference, StringComparison.OrdinalIgnoreCase);
     public const string VideoExample = "At dawn, a red paper boat drifts down a rain-washed street. Track it at water level as reflections of city lights ripple across the pavement. Pull back slowly to reveal the morning skyline. Soft rain gives way to birdsong.";
 
     public static DraftStarter[] VideoStarters() => [
         new("Describe the video you want", "Invent an original short cinematic scene. Describe the subject, movement, setting, lighting, camera and sound. Return one vivid video prompt without headings or placeholders."),
-        new("Give a reference or idea", "Write a video prompt inspired by [your reference or idea]. Include camera movement, lighting and sound.")];
+        new("Give a reference or idea", $"Write a video prompt inspired by {VideoReference}. Include camera movement, lighting and sound.")];
 
     public static string Name(DraftContext context) => context switch
     {
         DraftContext.Prompt => "AI prompt",
+        DraftContext.Video => "Video prompt",
         DraftContext.Document => "Document",
         DraftContext.Email => "Email",
         DraftContext.Message => "Message",
@@ -28,6 +32,7 @@ public static class DraftWriting
 
     public static DraftStarter[] Starters(DraftContext context) => context switch
     {
+        DraftContext.Video => VideoStarters(),
         DraftContext.Prompt => [
             new("Describe your design idea", "Write a design prompt for "),
             new("List features to include", "Create a build prompt with prioritized features and acceptance tests for "),
@@ -57,6 +62,7 @@ public static class DraftWriting
     public static string[] Options(DraftContext context) => context switch
     {
         DraftContext.Prompt => ["Visual design", "Behavior", "Acceptance tests"],
+        DraftContext.Video => ["Camera movement", "Lighting and color", "Sound and atmosphere"],
         DraftContext.Document => ["Project team", "Leadership", "General audience"],
         DraftContext.Email or DraftContext.Message => ["Warm", "Direct", "Professional"],
         _ => ["Concise", "Conversational", "Formal"]
@@ -65,6 +71,7 @@ public static class DraftWriting
     public static string Question(DraftContext context) => context switch
     {
         DraftContext.Prompt => "What should the prompt emphasize?",
+        DraftContext.Video => "What should the scene emphasize?",
         DraftContext.Document => "Who will read this?",
         _ => "What style fits?"
     };
@@ -73,6 +80,7 @@ public static class DraftWriting
     {
         string format = context switch
         {
+            DraftContext.Video => "Write one ready-to-use video prompt. Preserve the requested subject and style. Describe visible action, framing, camera movement, lighting and sound where appropriate. No headings or placeholders.",
             DraftContext.Prompt => "Write a reusable AI prompt. Do not perform the task. Default to 60–100 words. For product design, specify the main screen and a testable outcome.",
             DraftContext.Email => "Write just the email body. Keep requests focused. Leave missing identifiers as placeholders.",
             DraftContext.Title => "Write one short title or subject line.",
@@ -80,7 +88,8 @@ public static class DraftWriting
         };
         string style = option is null ? "" : $" {Question(context)} {option}.";
         string lines = multiline && context != DraftContext.Title ? "" : " One line only.";
-        return $"{format}{style}{lines} Max {limit} characters. Return only the text. Default to concise plain text. Use [placeholders] for essential unknowns.\n";
+        string unknowns = context == DraftContext.Video ? "" : " Use [placeholders] for essential unknowns.";
+        return $"{format}{style}{lines} Max {limit} characters. Return only the text. Default to concise plain text.{unknowns}\n";
     }
 
     public static int BriefLimit(DraftContext context, string? option, bool multiline, int limit) =>
@@ -90,6 +99,7 @@ public static class DraftWriting
         string draft, string locale, ulong revision, bool multiline, int limit)
     {
         bool revise = action is DraftAction.Shorten or DraftAction.Alternative or DraftAction.Revise;
+        if (context == DraftContext.Video && action == DraftAction.Start && MissingReference(brief)) return null;
         if (action is DraftAction.Start or DraftAction.Revise && string.IsNullOrWhiteSpace(brief) ||
             revise && string.IsNullOrWhiteSpace(draft)) return null;
         string direction = action switch
@@ -102,7 +112,12 @@ public static class DraftWriting
         // Starter requests deliberately never include text from either editor.
         string instruction = action == DraftAction.Ideas
             ? "Suggest three distinct writing starters for " + Name(context) +
-              ". " + (context == DraftContext.Prompt ? "Help write prompts for design, features and acceptance tests. " : "") +
+              ". " + (context switch
+              {
+                  DraftContext.Prompt => "Help write prompts for design, features and acceptance tests. ",
+                  DraftContext.Video => "Help write video prompts about a subject, camera movement or lighting. ",
+                  _ => ""
+              }) +
               "Return only JSON in this exact format, with localized labels and editable prompt seeds. " +
               "{\"version\":1,\"ideas\":[{\"label\":\"up to 48 characters\",\"seed\":\"up to 240 characters\"}]}. " +
               "Use one short [placeholder] per seed. Use plain text without links, markup or newlines."

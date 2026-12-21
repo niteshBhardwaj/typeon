@@ -15,8 +15,7 @@ namespace WritingAssistant;
 internal sealed partial class DraftWindow
 {
     private readonly bool inline;
-    private static readonly int VideoIndex = Enum.GetValues<DraftContext>().Length;
-    private bool VideoMode => inline && context.SelectedIndex == VideoIndex;
+    private bool VideoMode => Context == DraftContext.Video;
     private static SolidColorBrush Paint(byte r, byte g, byte b) =>
         new(Windows.UI.Color.FromArgb(255, r, g, b));
     private static SolidColorBrush Slate => Paint(46, 52, 74);
@@ -51,7 +50,6 @@ internal sealed partial class DraftWindow
         output.Children.Clear();
         followUp.Children.Clear();
         actions.Children.Clear();
-        context.ItemsSource = Enum.GetValues<DraftContext>().Select(DraftWriting.Name).Append("Video prompt").ToArray();
         body.Padding = new(16, 10, 16, 10);
         body.Spacing = 9;
         actions.Margin = new(16, 0, 16, 12);
@@ -139,15 +137,17 @@ internal sealed partial class DraftWindow
         Activated += (_, args) =>
         {
             if (closed) return;
-            if (args.WindowActivationState != WindowActivationState.Deactivated) { hadActivation = true; return; }
+            if (args.WindowActivationState != WindowActivationState.Deactivated)
+            {
+                hadActivation = true;
+                outsideDeactivation = null;
+                return;
+            }
             // Only a deliberate outside press dismisses. Alt+Tab, IME, menus,
             // insertion and the original nonactivating marker are not dismissal.
-            if (!hadActivation || !expanded || applying || composing is not null ||
-                context.IsDropDownOpen || options.IsDropDownOpen || provider.IsDropDownOpen ||
-                (GetAsyncKeyState(1) & 0x8000) == 0) return;
-            var cursor = System.Windows.Forms.Cursor.Position;
-            if (!new Rectangle(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height).Contains(cursor))
-                EndSession();
+            if (!CanDismissOutside()) return;
+            if ((GetAsyncKeyState(1) & 0x8000) != 0) EndSession();
+            else outsideDeactivation = Environment.TickCount64;
         };
     }
 
@@ -159,6 +159,10 @@ internal sealed partial class DraftWindow
 
     private void StopInline()
     {
+        if (captureHook != 0) UnhookWinEvent(captureHook);
+        captureHook = 0;
+        captureCallback = null;
+        outsideDeactivation = null;
         layoutVersion++;
         expanded = false;
         progress.IsActive = false;
@@ -201,7 +205,8 @@ internal sealed partial class DraftWindow
         status.Visibility = Display(!running && status.Text.Length > 0 &&
             status.Text is not ("Review and edit before inserting." or "Review and edit before copying."));
         disclosure.Visibility = Display(expanded && !running && (details || connected && (!empty || result) || VideoMode && !reviewing));
-        if (VideoMode && empty && !reviewing)
+        if (VideoMode && empty && !reviewing && suggestions.Children[0] is Button { Tag: DraftStarter first } &&
+            first == DraftWriting.VideoStarters()[0])
             disclosure.Text = Service is { } service
                 ? $"The first suggestion sends a video brief to {service.Name}."
                 : "The first suggestion opens an offline example.";
@@ -234,6 +239,7 @@ internal sealed partial class DraftWindow
         if (WorkspaceLayout.MotionEnabled) await Task.Delay(220);
         if (closed || version != layoutVersion) return;
         expanded = true;
+        WatchEditorCapture();
         Refresh();
         WorkspaceLayout.Reveal(suggestions);
     }

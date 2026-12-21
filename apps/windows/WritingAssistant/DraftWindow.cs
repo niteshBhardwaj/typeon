@@ -20,7 +20,7 @@ internal sealed record DraftProvider(string Name, Func<InferenceRequest, Cancell
     Func<InferenceRequest, CancellationToken, Action<string>, Task<InferenceAttempt>>? Stream = null);
 
 internal sealed record DraftDestination(string Name, DraftContext Context, string Locale, ulong Revision,
-    Func<bool> Permitted, Action<string> Trace, DraftInsertion? Insertion = null, Func<string, Task<EditOutcome>>? Desk = null, bool Video = false);
+    Func<bool> Permitted, Action<string> Trace, DraftInsertion? Insertion = null, Func<string, Task<EditOutcome>>? Desk = null);
 
 // Navigation retains text only, never an editor handle, credentials or write permission.
 internal sealed record PausedWriting(string Prompt, string Preview, string Changes,
@@ -78,7 +78,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     private readonly Button insert = ActionButton("WritingInsert", "Insert", true);
     private readonly Button close = ActionButton("WritingClose", "Close");
     private CancellationTokenSource? pending;
-    private DraftContext Context => VideoMode ? DraftContext.Prompt : (DraftContext)Math.Max(0, context.SelectedIndex);
+    private DraftContext Context => (DraftContext)Math.Max(0, context.SelectedIndex);
     private string? Direction => options.SelectedIndex > 0 ? options.SelectedItem as string : null;
     private int briefLimit;
     private DraftProvider? Service => providers.ElementAtOrDefault(provider.SelectedIndex);
@@ -245,7 +245,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         if (!closed) throw new InvalidOperationException("The previous writing session is still active.");
         Applied = detached = applying = reviewing = false;
         if (inline) ResetInline();
-        context.SelectedIndex = inline && destination.Video ? VideoIndex : (int)destination.Context;
+        context.SelectedIndex = (int)destination.Context;
         providers = services;
         provider.ItemsSource = services.Select(p => p.Name).ToArray();
         provider.SelectedIndex = services.Count > 0 ? 0 : -1;
@@ -450,7 +450,8 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         {
             starter = null;
             prompt.Text = choice.Seed;
-            if (Service is not null) await Generate(DraftAction.Start);
+            if (Service is not null && !inline) prompt.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+            else if (Service is not null) await Generate(DraftAction.Start);
             else
             {
                 ShowDraft(DraftWriting.VideoExample, false);
@@ -477,7 +478,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     private void LoadStarters(DraftStarter[]? choices = null)
     {
         if (closed) return;
-        choices ??= VideoMode ? DraftWriting.VideoStarters() : DraftWriting.Starters(Context);
+        choices ??= DraftWriting.Starters(Context);
         int index = 0;
         foreach (Button button in suggestions.Children)
         {
@@ -694,7 +695,12 @@ internal sealed partial class DraftWindow : LauncherToolWindow
             budget.Text = remaining < 0 ? $"Shorten by {-remaining} characters." : $"{remaining} characters left";
         bool seeded = starter is not null && prompt.Text == starter;
         starters.Visibility = Display(seeded && idle);
-        submit.IsEnabled = idle && connected && !reviewing && typed && remaining >= 0 && prompt.Text.Trim() != starter?.Trim();
+        bool missingReference = VideoMode && DraftWriting.MissingReference(prompt.Text);
+        submit.IsEnabled = idle && connected && !reviewing && typed && remaining >= 0 &&
+            !missingReference && prompt.Text.Trim() != starter?.Trim();
+        if (!reviewing && idle && missingReference && !detached && !confirmLeave)
+            status.Text = "Replace [your reference or idea] with your own details.";
+        else if (status.Text == "Replace [your reference or idea] with your own details.") status.Text = "";
         manual.Visibility = Display(!reviewing && idle);
         manual.Content = preview.Text.Length > 0 ? "Return to draft" : "Write myself";
         ideas.Visibility = Display(empty && connected && idle && !reviewing);

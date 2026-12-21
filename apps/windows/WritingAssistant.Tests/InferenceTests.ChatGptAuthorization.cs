@@ -224,7 +224,7 @@ public sealed partial class InferenceTests
             var corrected = await restarted.Preview(id, request, policy, stop.Token);
             Assert.AreEqual("We were ready.", corrected.Preview?.Alternatives.Single());
 
-            var video = DraftWriting.Request(DraftAction.Start, DraftContext.Prompt,
+            var video = DraftWriting.Request(DraftAction.Start, DraftContext.Video,
                 DraftWriting.VideoStarters()[0].Seed, null, "Unrelated page contents", "en-US", 3, true, 4096)!;
             var fragments = new List<string>();
             var generated = await restarted.Preview(id, video, policy, stop.Token, onDelta: fragments.Add);

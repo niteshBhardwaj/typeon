@@ -5,7 +5,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(0,1000)][int]$LauncherCycles = 0,
     [ValidateRange(0,100)][int]$DotCycles = 0,
     [switch]$CheckLiveRegion,
-    [switch]$HoverOnly, [switch]$VideoFlow,
+    [switch]$HoverOnly, [switch]$VideoFlow, [switch]$InsertVideo, [switch]$HeldClick, [switch]$SwitchAway,
     [switch]$ResumeConnections,
     [switch]$LockWhilePaused,
     [switch]$LiveLock,
@@ -16,6 +16,9 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
+if ($InsertVideo -and (!$VideoFlow -or $Desk -or $CopyOnly -or $Standalone -or $Stale)) {
+    throw 'Use -InsertVideo with -VideoFlow and the disposable native editor.'
+}
 if ($LockWhilePaused -and !($Desk -and $ResumeConnections)) { throw 'Use -LockWhilePaused with -Desk -ResumeConnections.' }
 if ($LockWhilePaused -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'LiveLock','LockWhilePaused','ResumeConnections','Desk','AppPath','OutputDirectory','Dark'
@@ -398,12 +401,39 @@ try {
         if ($SimulatedProvider -and !(Get-Value $draft).StartsWith('At dawn,')) { throw 'Late response replaced the current preview.' }
         if ((Get-Value $draft).Length -lt 10 -or (Get-Value $field) -ne '') { throw 'Expected an isolated preview.' }
         Write-Output 'PASS video chips and preview without insertion'
+        if ($InsertVideo) {
+            $expectedVideo = Get-Value $draft
+            Invoke-WritingControl 'WritingInsert'
+            Wait-InlineResult 'exact video prompt and editor focus' {
+                $field.Current.HasKeyboardFocus -and (Get-Value $field) -eq $expectedVideo
+            } | Out-Null
+            [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
+            Wait-InlineResult 'one-step Undo of video prompt' { (Get-Value $field) -eq '' } | Out-Null
+            Write-Output 'PASS exact video prompt insertion, focus return and single Undo'
+            return
+        }
         Start-Sleep -Milliseconds 400
         $bounds = $field.Current.BoundingRectangle
         $p = New-Object InlineProbe+Point
         $p.X = $bounds.Right - 15
         $p.Y = $bounds.Top + 8
-        [InlineProbe]::Move($assistant.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y, $true)
+        if ($SwitchAway) {
+            $original = Get-Value $draft
+            [InlineProbe]::Move($assistant.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y, $false)
+            [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
+            Wait-InlineResult 'editor active without a click' { [InlineProbe]::GetForegroundWindow() -eq $fixture.MainWindowHandle } | Out-Null
+            Start-Sleep -Milliseconds 600
+            if ((Get-Value (Get-WritingControl 'WritingPreview')) -ne $original -or (Get-Value $field) -ne '') {
+                throw 'Switching windows discarded or inserted a draft.'
+            }
+            Write-Output 'PASS focus change without a click kept the preview'
+            return
+        }
+        if ($HeldClick) {
+            [InlineProbe]::ClickOutside($assistant.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y)
+        } else {
+            [InlineProbe]::Move($assistant.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y, $true)
+        }
         Wait-InlineResult 'outside click closes preview' { !(Find-WritingControl 'WritingPreview') } | Out-Null
         if ((Get-Value $field) -ne '') { throw 'Dismissal changed the destination.' }
         Write-Output 'PASS outside click closed writer and left field empty'

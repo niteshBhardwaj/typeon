@@ -240,7 +240,7 @@ Run `Measure-WritingLatency.ps1 -Trace <focus.tsv>` against one completed synthe
 
 Preparation may overlap capture. Do not add the intervals together. Compare pointer hover and direct invocation separately, using a fresh process for each first-open sample. These measurements exclude physical display latency and clipboard operations.
 
-[Synthetic briefs](../../../fixtures/blank-writing.jsonl) cover ten requests per category. Desktop tests check request construction and separation from any previous draft. To assess a live provider separately, review each output against its `expect` field, requested language and format, factual accuracy, relevance and editability. Count a pass only when at most minor editing is needed. Target at least 54 of 60 with no fabricated critical facts or automatic actions. No test here sends the briefs to a live model.
+[Synthetic briefs](../../../fixtures/blank-writing.jsonl) cover ten requests per category. Desktop tests check request construction and separation from any previous draft. To assess a live provider separately, review each output against its `expect` field, requested language and format, factual accuracy, relevance and editability. Count a pass only when at most minor editing is needed. Score the original six categories against 54 of 60. Report the ten additional video prompts separately, with no fabricated critical facts or automatic actions. No test here sends the briefs to a live model.
 
 ## Native Word ranges and formatting
 
@@ -448,3 +448,11 @@ Run Test-WriteWithTypeOn.ps1 with -VideoFlow and a fresh -OutputDirectory agains
 Use Node with the installed Playwright Core package, a current Windows Release build and no other TypeOn process. Run `node apps/qa/verify-desktop-writer.mjs` for installed Edge or set `TYPEON_BROWSER=chrome` for Chrome. The browser runs in a disposable profile with intercepted synthetic pages. The probe checks the blue marker, focused writer, automatic video, ordinary and email starters, offline preview and dismissal. It checks that the original editor and neighboring input stayed unchanged. No clipboard, sign-in or external writing request is needed. Keep the window in front while it runs.
 
 For manual verification with a real Flow page, start one normal TypeOn instance and use `Test-LiveWritingDot.ps1 -Editor chrome -ExpectFlow -TimeoutSeconds 100` (or msedge). Focus the empty prompt and wait for the painted marker before clicking. Do not choose either suggestion. Wait for the prompt and both label checks. The probe inspects only the TypeOn UI. If it starts after the dot was clicked, writer and chip checks can still pass independently of the marker check.
+
+For video testing with the disposable native editor, add one of these switches to `-VideoFlow` per run. Keep each output directory separate.
+
+- `-InsertVideo` checks exact insertion, focus return and one Undo without using the clipboard.
+- `-HeldClick` uses an 85 ms outside press. The default sends down and up together to exercise fast dismissal.
+- `-SwitchAway` changes focus with the pointer outside and checks that the preview survives.
+
+The browser test now checks the reference starter, replacing only the selected placeholder, returning to starters before an edit, keeping edited work safe, and Escape from the offline example. Set `TYPEON_VERIFY_RESUME=1` to run the separate Create Video case that navigates to Connections and resumes the reference in copy-only mode. Clear that environment variable for the full five-page suite.

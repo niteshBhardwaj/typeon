@@ -121,6 +121,24 @@ public static class InlineProbe {
         if (SendInput(2, pair, Marshal.SizeOf(typeof(Input))) != 2)
             throw new InvalidOperationException("The popup click was not delivered.");
     }
+    public static void ClickOutside(int editor, int target, IntPtr control, int x, int y) {
+        Move(editor, target, control, x, y, false);
+        Point current;
+        if (GetAsyncKeyState(1) < 0 || !Owned(GetForegroundWindow(), editor) ||
+            !GetCursorPos(out current) || current.X != x || current.Y != y ||
+            WindowFromPoint(current) != control || !Owned(control, target))
+            throw new InvalidOperationException("Outside target changed.");
+        var mouse = new Input[1];
+        mouse[0].Mouse.Flags = 2;
+        if (SendInput(1, mouse, Marshal.SizeOf(typeof(Input))) != 1)
+            throw new InvalidOperationException("Unable to press the editor.");
+        try { System.Threading.Thread.Sleep(85); }
+        finally {
+            mouse[0].Mouse.Flags = 4;
+            if (SendInput(1, mouse, Marshal.SizeOf(typeof(Input))) != 1)
+                throw new InvalidOperationException("Unable to release the editor.");
+        }
+    }
     // A SetCursorPos warp alone does not reliably deliver a WinUI PointerEntered
     // to an inactive XAML island. Follow it with a real, button-free mouse move.
     public static void Hover(int editor, int target, IntPtr control, int x, int y) {
