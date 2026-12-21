@@ -311,14 +311,14 @@ internal sealed class DraftWindow : LauncherToolWindow
         ended(this);
     }
 
-    internal void ShowNear(Rectangle anchor, bool dark)
+    internal void ShowNear(Rectangle anchor, bool dark, bool aboveEditor)
     {
         SetTheme(dark);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
-            // The desk lives in a topmost launcher. Reset this on every use
-            // because external editors share the same floating writer.
-            presenter.IsAlwaysOnTop = target?.Desk is not null;
+            // A nonactivating marker leaves the editor in the foreground.
+            // Raise the writer before showing it, including on a warm reuse.
+            presenter.IsAlwaysOnTop = target?.Desk is not null || aboveEditor;
             presenter.IsMaximizable = presenter.IsMinimizable = presenter.IsResizable = false;
             presenter.SetBorderAndTitleBar(true, false);
         }
@@ -330,6 +330,31 @@ internal sealed class DraftWindow : LauncherToolWindow
         if (body.IsLoaded) WorkspaceLayout.Reveal(body);
         Activate();
         FocusHostedTool();
+    }
+
+    internal void FinishEditorActivation(DraftDestination destination, nint editor, bool activated, Func<nint, bool> activate)
+    {
+        if (!ReferenceEquals(target, destination) || destination.Desk is not null) return;
+        _ = SettleAsync();
+        async Task SettleAsync()
+        {
+            // Chrome can retain activation through the pointer-up. Retry only
+            // if the original editor still owns focus and this session is live.
+            await Task.Delay(180);
+            if (!ReferenceEquals(target, destination)) return;
+            if (!activated && FloatingLauncher.IsForeground(editor) && destination.Permitted())
+            {
+                if (activate(SurfaceHandle)) FocusHostedTool();
+                else destination.Trace("DraftActivationDenied");
+            }
+            // If Windows denied activation, leave the prompt clickable during
+            // the handoff. Never raise it again over an unrelated application.
+            for (int i = 0; !activated && i < 12 && ReferenceEquals(target, destination) &&
+                FloatingLauncher.IsForeground(editor); i++)
+                await Task.Delay(160);
+            if (ReferenceEquals(target, destination) && AppWindow.Presenter is OverlappedPresenter presenter)
+                presenter.IsAlwaysOnTop = false;
+        }
     }
 
     internal void SetTheme(bool dark)

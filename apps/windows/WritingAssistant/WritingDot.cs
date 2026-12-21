@@ -44,7 +44,6 @@ internal sealed class WritingDot : Forms.Form
         surface.Root.Children.Add(pencil);
         FloatingSurface.Identify(pencil, "ExternalWritingDot", "Write with TypeOn");
         hoverTimer = pencil.DispatcherQueue.CreateTimer();
-        hoverTimer.Interval = TimeSpan.FromMilliseconds(80);
         hoverTimer.IsRepeating = false;
         bool prepared = false;
         var display = Decorate(pencil, value =>
@@ -52,15 +51,11 @@ internal sealed class WritingDot : Forms.Form
             expanded = value;
             trace?.Policy(value ? "WritingDotExpanded" : "WritingDotCollapsed");
             ClipCircle();
-            if (value) hoverTimer.Start();
-            else
-            {
-                prepared = false;
-                if (initialChecks == 0) hoverTimer.Stop();
-            }
+            if (!value) prepared = false;
+            SchedulePointerCheck();
         });
-        // The island can miss entry during attachment or exit while the
-        // writer is being prepared. Check briefly on show and during hover.
+        // The XAML island can miss entry even after attachment. Keep a slow
+        // fallback only while the dot is visible. Normal pointer events are immediate.
         hoverTimer.Tick += (_, _) =>
         {
             if (!Visible || IsDisposed) return;
@@ -89,7 +84,7 @@ internal sealed class WritingDot : Forms.Form
             {
                 display(false);
             }
-            if (initialChecks > 0 || over) hoverTimer.Start();
+            SchedulePointerCheck();
         };
         VisibleChanged += (_, _) =>
         {
@@ -184,6 +179,13 @@ internal sealed class WritingDot : Forms.Form
         ShowWindow(Handle, 8); // SW_SHOWNA. Form.Show can activate an island.
         SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
         initialChecks = 5;
+        SchedulePointerCheck();
+    }
+
+    private void SchedulePointerCheck()
+    {
+        if (IsDisposed || !Visible) return;
+        hoverTimer.Interval = TimeSpan.FromMilliseconds(expanded || initialChecks > 0 ? 80 : 200);
         hoverTimer.Start();
     }
 
@@ -191,7 +193,7 @@ internal sealed class WritingDot : Forms.Form
     {
         if (IsDisposed || !IsHandleCreated) return false;
         var point = Forms.Cursor.Position;
-        return Region?.IsVisible(PointToClient(point)) == true && OwnsPoint(point);
+        return Bounds.Contains(point) && Region?.IsVisible(PointToClient(point)) == true && OwnsPoint(point);
     }
 
     private bool OwnsPoint(Point point)

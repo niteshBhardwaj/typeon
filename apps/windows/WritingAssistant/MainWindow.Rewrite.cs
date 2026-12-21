@@ -45,8 +45,11 @@ public sealed partial class MainWindow
             draftWindow?.Close();
     }
 
-    private void OpenRewriteAtFocus()
+    private int rewriteShortcut;
+
+    private async void OpenRewriteAtFocus()
     {
+        int shortcut = ++rewriteShortcut;
         if (Sample.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused && Sample.Text.Length == 0 &&
             NativeEditHost.IsReviewForeground(WritingSurfaceHandle))
         {
@@ -56,12 +59,31 @@ public sealed partial class MainWindow
         if (selectionTools?.OpenFromKeyboard() == true)
             return;
         if (currentTarget is { } target && (currentParagraph ?? previousSnippetParagraph) is { } snapshot &&
-            target.Field == snapshot.Field)
+            target.Field == snapshot.Field && NativeEditHost.IsActive(snapshot))
         {
             if (snapshot.Text.Length == 0 || DraftInsertion.IsCandidate(snapshot))
                 _ = OpenDraftAsync(snapshot, target);
             else
                 _ = OpenRewriteAsync(snapshot, target, improve: !CanRewrite(target));
+            return;
+        }
+
+        // A hotkey can precede the focus monitor's first capture. A native
+        // child HWND can identify that exact blank editor across the wait.
+        // Never retry against a browser renderer shared by multiple fields.
+        if (!CanInspectApps || NativeEditHost.GetForegroundEditor() is not { } original ||
+            original.Editor == original.Window.Handle) return;
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            await Task.Delay(50);
+            if (quitting || shortcut != rewriteShortcut || !CanInspectApps || draftWindow is not null ||
+                NativeEditHost.GetForegroundEditor() != original) return;
+            if (currentParagraph is not { } blank || currentTarget is not { } editor ||
+                editor.Field != blank.Field || blank.Field.Window != original.Window ||
+                blank.NativeWindow != original.Editor || !focusMonitor.IsCurrent(blank.Revision)) continue;
+            if (!blank.UsesComposerPaste && DraftInsertion.IsCandidate(blank))
+                await OpenDraftAsync(blank, editor);
+            return;
         }
     }
 

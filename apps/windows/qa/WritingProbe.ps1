@@ -10,6 +10,28 @@ function Find-WritingControl([string]$id) {
 function Get-WritingControl([string]$id) {
     Wait-InlineResult $id { Find-WritingControl $id }
 }
+function Test-WritingPromptFront($prompt) {
+    if (!$prompt -or !$prompt.Current.HasKeyboardFocus) { return $false }
+    $rect = $prompt.Current.BoundingRectangle
+    if ($rect.IsEmpty) { return $false }
+    $front = [InlineProbe]::GetForegroundWindow()
+    $point = New-Object InlineProbe+Point
+    $point.Y = $rect.Top + $rect.Height / 2
+    foreach ($fraction in 0.1,0.5,0.9) {
+        $point.X = $rect.Left + $rect.Width * $fraction
+        if ([InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($point),2) -ne $front) { return $false }
+    }
+    return $prompt.Current.HasKeyboardFocus -and [InlineProbe]::GetForegroundWindow() -eq $front
+}
+function Test-WritingDotPaint($point) {
+    if ([Windows.Forms.SystemInformation]::HighContrast) {
+        $highlight = [Drawing.ColorTranslator]::ToWin32([Drawing.SystemColors]::Highlight)
+        return [InlineProbe]::MarkerPainted($assistant.Id, $point, $highlight)
+    }
+    # COLORREF stores BGR. Check both TypeOn themes during theme transitions.
+    return [InlineProbe]::MarkerPainted($assistant.Id, $point, 0x576800) -or
+        [InlineProbe]::MarkerPainted($assistant.Id, $point, 0xc1e273)
+}
 function Invoke-WritingControl([string]$id) {
     $item = Get-WritingControl $id
     $item.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()

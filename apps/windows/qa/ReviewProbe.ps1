@@ -46,6 +46,14 @@ public static class InlineProbe {
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point p);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    public static bool ForegroundMatches(IntPtr window, string name) {
+        int id;
+        if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out id) == 0) return false;
+        try {
+            using (var process = System.Diagnostics.Process.GetProcessById(id))
+                return String.Equals(process.ProcessName, name, StringComparison.OrdinalIgnoreCase);
+        } catch (ArgumentException) { return false; }
+    }
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point point, uint flags);
     [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
@@ -60,6 +68,33 @@ public static class InlineProbe {
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int id);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
+    // A transparent or unpainted island can still pass WindowFromPoint.
+    // Only sample the marker itself. Never save a screenshot or raw colors.
+    public static bool MarkerPainted(int pid, Point center, uint accent) {
+        IntPtr root = GetAncestor(WindowFromPoint(center), 2);
+        if (!Owned(root, pid)) return false;
+        int offset = Math.Max(2, (int)Math.Round(GetDpiForWindow(root) * 4.0 / 96));
+        IntPtr dc = GetDC(IntPtr.Zero);
+        if (dc == IntPtr.Zero) return false;
+        try {
+            int matches = 0;
+            foreach (int x in new int[] {-offset, 0, offset})
+            foreach (int y in new int[] {-offset, 0, offset}) {
+                Point p = new Point { X = center.X + x, Y = center.Y + y };
+                if (GetAncestor(WindowFromPoint(p), 2) != root) continue;
+                uint color = GetPixel(dc, p.X, p.Y);
+                if (color == 0xffffffff) continue;
+                bool close = true;
+                for (int shift = 0; shift < 24; shift += 8)
+                    close &= Math.Abs((int)((color >> shift) & 255) - (int)((accent >> shift) & 255)) <= 16;
+                if (close) matches++;
+            }
+            return matches >= 5;
+        } finally { ReleaseDC(IntPtr.Zero, dc); }
+    }
     [DllImport("user32.dll")] static extern uint SendInput(uint n, Input[] inputs, int size);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
         IntPtr hwnd, int msg, IntPtr w, IntPtr l, int flags, uint timeout, out IntPtr result);

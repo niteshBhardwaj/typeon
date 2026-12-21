@@ -389,8 +389,10 @@ public sealed partial class MainWindow
         if (hosted) PresentTool(window);
         else
         {
-            window.ShowNear(anchor, DarkAppearance);
-            SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
+            window.ShowNear(anchor, DarkAppearance, aboveEditor: target is not null);
+            bool activated = SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
+            if (target is { } editor)
+                window.FinishEditorActivation(destination, editor.Field.Window.Handle, activated, SetForegroundWindow);
         }
         destination.Trace("DraftOpened");
         if (trace is not null) window.TraceFirstFrame();
