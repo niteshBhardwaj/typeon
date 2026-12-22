@@ -227,6 +227,9 @@ public sealed partial class MainWindow : Window
                     return;
                 floatingLauncher?.RefreshPlacement();
                 launcherReview?.RefreshLauncherPlacement();
+                draftWindow?.RefreshWriterPlacement(remeasure: true);
+                selectionTools?.RefreshPlacement();
+                PositionWritingDot();
             });
 
         void SystemAppearanceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs args)
@@ -246,6 +249,8 @@ public sealed partial class MainWindow : Window
             {
                 if (launcherShuttingDown || preferenceLifetime.IsCancellationRequested)
                     return;
+                draftWindow?.RefreshWriterPlacement(remeasure: true);
+                selectionTools?.RefreshPlacement();
                 ArrangeProofreading(ProofreadLayout.ActualWidth);
                 ArrangeToolCards(RevisionCards, RevisionCards.ActualWidth);
                 ArrangeToolCards(WorkspaceCards, WorkspaceCards.ActualWidth);

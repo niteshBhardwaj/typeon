@@ -80,6 +80,11 @@ internal sealed partial class SelectionToolsWindow
 
     // Only the arrow and card participate in hit testing. The editor stays
     // interactive through the gap, even for a selection spanning many lines.
+    internal void RefreshPlacement()
+    {
+        if (!IsDisposed && Visible) LayoutCard();
+    }
+
     private void LayoutCard()
     {
         if (anchor is not { } selection || IsDisposed)

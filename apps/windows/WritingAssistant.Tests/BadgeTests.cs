@@ -26,6 +26,43 @@ public sealed class BadgeTests
     }
 
     [TestMethod]
+    public void MovingWriterBetweenDisplaysKeepsRelativeAnchorAndPhysicalScale()
+    {
+        var left = new Rectangle(-1920, -200, 1920, 1080);
+        var right = new Rectangle(0, 40, 1280, 720);
+        var original = new Rectangle(-976, 54, 32, 32);
+        foreach (double scale in new[] { 1d, 1.25, 1.5, 1.75, 2, 3 })
+        {
+            var mapped = FloatingPlacement.RemapWriterAnchor(original, left, right, 1, scale);
+            Assert.AreEqual((int)(32 * scale), mapped.Width);
+            Assert.AreEqual(640, mapped.X + mapped.Width / 2);
+            Assert.AreEqual(220, mapped.Y + mapped.Height / 2);
+            Assert.AreEqual(original, FloatingPlacement.RemapWriterAnchor(mapped, right, left, scale, 1));
+            foreach (bool rtl in new[] { false, true })
+            {
+                var card = FloatingPlacement.WritingPopover(right, mapped,
+                    new((int)(410 * scale), (int)(200 * scale)), 2, false, rtl);
+                Assert.IsTrue(right.Contains(card));
+            }
+        }
+    }
+
+    [TestMethod]
+    public void TaskbarChangesKeepValidAnchorsAndConstrainOffscreenOnes()
+    {
+        var old = new Rectangle(0, 0, 1280, 960);
+        var work = new Rectangle(40, 0, 1240, 900);
+        var stable = new Rectangle(135, 211, 40, 40);
+        Assert.AreEqual(stable, FloatingPlacement.RemapWriterAnchor(stable, old, work, 1.25, 1.25));
+        Assert.AreEqual(new Rectangle(40, 860, 40, 40),
+            FloatingPlacement.RemapWriterAnchor(new(0, 920, 40, 40), old, work, 1.25, 1.25));
+        var shortcut = FloatingPlacement.RemapWriterAnchor(new(1250, 950, 1, 1), old, work, 1, 2);
+        Assert.AreEqual(new Size(1, 1), shortcut.Size);
+        Assert.IsTrue(work.Contains(shortcut));
+        Assert.IsTrue(FloatingPlacement.RemapWriterAnchor(stable, old, Rectangle.Empty, 1, 1).IsEmpty);
+    }
+
+    [TestMethod]
     public void FlowExpansionStaysAttachedToMarkerRegardlessOfEditorHeight()
     {
         var work = new Rectangle(-1024, 40, 1024, 576);

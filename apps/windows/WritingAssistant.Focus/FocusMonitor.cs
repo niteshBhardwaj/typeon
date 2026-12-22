@@ -120,6 +120,7 @@ public sealed class FocusMonitor : IDisposable
     private bool retryCapture;
     private TrackedField? tracked;
     private FocusedTarget? reportedTarget;
+    private (long Revision, FieldIdentity Field, Rectangle Bounds, Rectangle Raw)? browserCaret;
     private WritingSelectionAnchor? reportedSelection;
     private long selectionCheckedAt;
     private (FocusedParagraph Snapshot, PreparedParagraph Source)? captured;
@@ -879,6 +880,22 @@ public sealed class FocusMonitor : IDisposable
             try { caret = field.WritingCaret(active.Field.Window, viewport); }
             catch (Exception error) when (IsProviderFailure(error)) { }
         }
+        // Chromium can leave OBJID_CARET at the old absolute position as a
+        // centered, empty editor moves. Keep the original inset until the
+        // provider reports a fresh caret. Never infer a new insertion range.
+        if (caret is { } raw && bounds is { } box && IsBrowser(active.Executable))
+        {
+            if (browserCaret is { } last && last.Revision == currentRevision && last.Field == active.Field &&
+                last.Raw == raw && Math.Abs(last.Bounds.Width - box.Width) <= 1 &&
+                Math.Abs(last.Bounds.Height - box.Height) <= 1)
+            {
+                raw.Offset(box.Left - last.Bounds.Left, box.Top - last.Bounds.Top);
+                if (box.Contains(raw.Left, raw.Top + raw.Height / 2)) caret = raw;
+            }
+            else browserCaret = (currentRevision, active.Field, box, raw);
+        }
+        else browserCaret = null;
+
         ReportTarget(bounds is { Width: > 0, Height: > 0 } rect ?
             new FocusedTarget(active.Field, active.Executable, rect, active.DocumentHosts) { Caret = caret } : null,
             currentRevision);

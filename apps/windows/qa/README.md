@@ -113,6 +113,14 @@ The same optional switch on `Test-InlineReview.ps1` checks Improve, Proofread, S
 
 Run `apps/qa/verify-workspace-source.ps1` to verify shared popup styles, their theme bindings and contrast ratios. Use explicit `-Theme Light` and `-Theme Dark` runs of the Chat fixture with `-CheckChatSizes` to check the rendered composer surface. Keep the test window unobscured for pixel checks. The probe checks process ownership and samples only the empty composer.
 
+The isolated WriterReflow fixture uses F8 to switch between the real work area and a 360 by 400 pixel area without opening another control. It exercises three round trips with a wrapped prompt, checks focus and original positioning, then checks native insertion and Undo. It leaves Windows settings alone. Physical monitor transitions still need separate testing.
+
+```powershell
+./apps/windows/qa/Build-IsolatedWinUIFixture.ps1 -Scenario WriterReflow -OutputDirectory ./evidence/build/writer-reflow
+./apps/windows/qa/Test-WriteWithTypeOn.ps1 -AppPath ./evidence/build/writer-reflow/bin/WritingAssistant.exe -OutputDirectory ./evidence/build/writer-reflow/light -CheckReflow
+./apps/windows/qa/Test-WriteWithTypeOn.ps1 -AppPath ./evidence/build/writer-reflow/bin/WritingAssistant.exe -OutputDirectory ./evidence/build/writer-reflow/dark -CheckReflow -Dark -Rtl -AtEdge
+```
+
 `Test-WriteWithTypeOn.ps1` checks the writer surface against Light, `-Dark` or the current Windows high-contrast window color. It leaves desktop settings unchanged. The isolated HighContrast fixture exercises application logic and keyboard focus without changing Windows. A real contrast theme is needed to validate how Windows resolves system brushes.
 
 Use `-CheckChatSizes` with Test-DraftReview.ps1 and the disposable Chat build to check the newest reply's Copy button against the composer at four window sizes and verify Jump to latest. Use `-CheckRunningApps` on a desktop with another window open to test the Privacy picker at both navigation widths. The test does not record process names.
@@ -475,7 +483,7 @@ Run `Test-WriteWithTypeOn.ps1 -VideoFlow -VideoEscape -SimulatedProvider` with a
 
 ### Compact browser and recovery checks
 
-For verify-desktop-writer.mjs, set TYPEON_BROWSER to chrome or msedge. TYPEON_VERIFY_COMPACT=1 requests a 1024 by 576 window, scrolls the page and adds a synthetic upload button. TYPEON_VERIFY_RESIZE=1 centers the Create Video editor and shrinks the disposable window after the dot becomes interactive. It checks that the pencil tracks the field. Combine with TYPEON_VERIFY_OUTSIDE=1 to test a click inside the field. Separately use TYPEON_VERIFY_SOURCE_LOSS=1 to return focus to the host and remove its field on Escape. Non-paste checks compare the Windows clipboard sequence without reading its contents. Do not copy during the check.
+For verify-desktop-writer.mjs, set TYPEON_BROWSER to chrome or msedge. TYPEON_VERIFY_COMPACT=1 requests a 1024 by 576 window, scrolls the page and adds a synthetic upload button. TYPEON_VERIFY_RESIZE=1 centers the Create Video editor and shrinks the disposable window after the dot becomes interactive. It checks that the pencil tracks the field. Combine COMPACT and RESIZE with TYPEON_VERIFY_FRAMES=1 to exercise a padded editor moving 75 physical pixels while the previous caret location remains inside the field. This catches stale Chromium caret coordinates that a simple bounds check would accept. Combine with TYPEON_VERIFY_OUTSIDE=1 to test a click inside the field. Separately use TYPEON_VERIFY_SOURCE_LOSS=1 to return focus to the host and remove its field on Escape. Non-paste checks compare the Windows clipboard sequence without reading its contents. Do not copy during the check.
 
 Build-IsolatedWinUIFixture.ps1 -Scenario Writing -CompactWriter constrains the test work area to 1024 by 576 physical pixels. Use the VideoReference, InsertVideo and VideoEscape cases separately. Test-InlineReview.ps1 -CheckSourceLanguage with the isolated selection fixture checks the short park sentence, English source choice, explicit retry and both untouched editors.
 

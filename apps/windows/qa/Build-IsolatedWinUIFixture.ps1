@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection','SlowTheme','Writing')][string]$Scenario,
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','WriterReflow','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection','SlowTheme','Writing')][string]$Scenario,
     [switch]$CompactWriter)
 if ($CompactWriter -and $Scenario -ne 'Writing') { throw 'CompactWriter requires the isolated Writing scenario.' }
 
@@ -406,6 +406,21 @@ value =>
         if ($source.Split([string[]]@($from), [StringSplitOptions]::None).Length -ne 2) { throw "Expected one contrast fixture target in $name." }
         [IO.File]::WriteAllText("$folder/$name", $source.Replace($from, $to))
     }
+} elseif ($Scenario -eq 'WriterReflow') {
+    # Constrain the writer only in this disposable build. Keep the real
+    # monitor DPI, UI thread, layout, focus and insertion path.
+    $replace = 'DraftWindow.Inline.cs'
+    $source = [IO.File]::ReadAllText("$code/$replace")
+    $trigger = 'more.Click += (_, _) => { details = !details; Refresh(); };'
+    $area = 'var work = screen.WorkingArea;'
+    foreach ($needle in $trigger,$area) {
+        if ($source.Split([string[]]@($needle), [StringSplitOptions]::None).Length -ne 2) { throw 'Writer layout fixture needs updating.' }
+    }
+    $key = 'layout.PreviewKeyDown += (_, key) => { if (key.Key == Windows.System.VirtualKey.F8) { key.Handled = true; constrainTestArea = !constrainTestArea; RefreshWriterPlacement(true); } };'
+    $patched = $source.Replace($trigger, $trigger + $key)
+    $patched = $patched.Replace('    internal void RefreshWriterPlacement(', '    private bool constrainTestArea; internal void RefreshWriterPlacement(')
+    $patched = $patched.Replace($area, $area + ' if (constrainTestArea) work = new Rectangle(work.Left, work.Top, 360, 400);')
+    [IO.File]::WriteAllText("$folder/$replace", $patched)
 } elseif ($Scenario -eq 'ReducedMotion') {
     $replace = 'WorkspaceLayout.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")

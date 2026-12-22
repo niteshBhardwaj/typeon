@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]$EditorPath,
-    [switch]$Stale, [switch]$Dark, [switch]$NoDot, [switch]$HideApp, [switch]$Desk, [switch]$SimulatedProvider,
+    [switch]$CheckReflow, [switch]$Stale, [switch]$Dark, [switch]$NoDot, [switch]$HideApp, [switch]$Desk, [switch]$SimulatedProvider,
     [switch]$Shortcut, [switch]$CopyOnly, [switch]$InvokeDot, [switch]$Launcher, [switch]$Standalone,
     [ValidateRange(0,1000)][int]$DeskCycles = 0,
     [ValidateRange(0,1000)][int]$LauncherCycles = 0,
@@ -77,6 +77,12 @@ $options = @('--qa-test-editor-only', ('"--preferences-dir=' + $profilePath + '"
 if ($Desk) {
     $options = @('--write','--qa-draft-only','--qa-review-window') + $options[1..3]
     '{"finished":true}' | Set-Content "$profilePath\first-use.json" -Encoding ascii
+}
+if ($CheckReflow) {
+    $source = Join-Path (Split-Path (Split-Path $AppPath)) 'DraftWindow.Inline.cs'
+    if (!(Test-Path $source) -or !(Select-String -LiteralPath $source -SimpleMatch 'if (constrainTestArea) work = new Rectangle' -Quiet)) {
+        throw 'Use the isolated WriterReflow fixture.'
+    }
 }
 if ($SimulatedProvider) {
     $source = Join-Path (Split-Path (Split-Path $AppPath)) 'MainWindow.Write.cs'
@@ -402,6 +408,35 @@ try {
         }
         Write-Output "PASS synthetic $Tap contact opened one writer without mouse hover"
     }
+    if ($CheckReflow) {
+        $brief = 'Keep my prompt during display changes.'
+        Set-Value $prompt $brief
+        $prompt.SetFocus()
+        Start-Sleep -Milliseconds 350
+        $writer = [Windows.Automation.AutomationElement]::FromHandle([InlineProbe]::GetForegroundWindow())
+        $original = $writer.Current.BoundingRectangle
+        $originalPromptHeight = $prompt.Current.BoundingRectangle.Height
+        $work = [Windows.Forms.Screen]::FromHandle([IntPtr]$writer.Current.NativeWindowHandle).WorkingArea
+        foreach ($cycle in 1..3) {
+            [Windows.Forms.SendKeys]::SendWait('{F8}')
+            Wait-InlineResult 'card fits smaller work area' {
+                $small = $writer.Current.BoundingRectangle
+                $small.Left -ge $work.Left -and $small.Top -ge $work.Top -and $small.Width -eq 360 -and
+                    $small.Right -le $work.Left+360 -and $small.Bottom -le $work.Top+400
+            } | Out-Null
+            if ((Get-Value $prompt) -cne $brief) { throw 'Prompt changed after shrinking the work area.' }
+            [Windows.Forms.SendKeys]::SendWait('{F8}')
+            Start-Sleep -Milliseconds 400
+            Wait-InlineResult 'writer returned to original anchor' {
+                $writer.Current.BoundingRectangle -eq $original -and $prompt.Current.BoundingRectangle.Height -eq $originalPromptHeight
+            } | Out-Null
+            if ((Get-Value $prompt) -cne $brief -or !(Test-WritingPromptFront $prompt)) {
+                throw 'Prompt text or focus lost during reflow.'
+            }
+        }
+        Set-Value $prompt ''
+        Write-Output 'PASS three work area changes with prompt, focus and original placement restored'
+    }
     if ($prompt.Current.Name -ne 'Ask TypeOn to help me write') { throw 'Missing accessible prompt label.' }
     if ($VideoFlow) {
         Invoke-WritingControl 'WritingMore'
@@ -426,6 +461,7 @@ try {
             Wait-InlineResult 'scene starter' { (Get-Value $prompt) -eq 'Film [subject] in [location] at [time].' } | Out-Null
             foreach ($brief in 'Film  in Rome at noon.', 'Film rain in  at noon.', 'Film rain in Rome at .') {
                 Set-Value $prompt $brief
+        $prompt.SetFocus()
                 Wait-InlineResult 'missing scene detail' { (Get-WritingControl 'WritingStatus').Current.Name -like 'Fill in the starter*' } | Out-Null
                 Send-WritingKey $prompt '^{ENTER}'
                 if (Find-WritingControl 'WritingGenerate') { throw 'Empty scene detail enabled generation.' }

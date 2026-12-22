@@ -34,6 +34,30 @@ public static class FloatingPlacement
         return Clamp(new(center.X - size / 2, center.Y - size / 2, size, size), work);
     }
 
+    // An active writer owns focus, so asking the target editor for a new
+    // caret could read a different field. Remap only its visual anchor.
+    public static Rectangle RemapWriterAnchor(Rectangle anchor, Rectangle previous, Rectangle work,
+        double previousScale, double scale)
+    {
+        if (previous.Width <= 0 || previous.Height <= 0 || work.Width <= 0 || work.Height <= 0 ||
+            anchor.Width <= 0 || anchor.Height <= 0 || !(previousScale > 0 && scale > 0))
+            return Rectangle.Empty;
+        if (previous == work && previousScale == scale) return anchor;
+        if (previousScale == scale && work.IntersectsWith(previous))
+            return Clamp(anchor, work);
+
+        int Axis(int position, int extent, int oldStart, int oldLength, int start, int length, int newExtent)
+        {
+            double fraction = (position + extent / 2d - oldStart) / oldLength;
+            return start + (int)Math.Round(fraction * length - newExtent / 2d);
+        }
+        int Scale(int length) => length == 1 ? 1 : Math.Max(1, (int)Math.Round(length * scale / previousScale));
+        int width = Scale(anchor.Width), height = Scale(anchor.Height);
+        int x = Axis(anchor.X, anchor.Width, previous.X, previous.Width, work.X, work.Width, width);
+        int y = Axis(anchor.Y, anchor.Height, previous.Y, previous.Height, work.Y, work.Height, height);
+        return Clamp(new(x, y, width, height), work);
+    }
+
     // Keep the card attached to the pencil as the editor grows or scrolls.
     // Only use the full field for the tall result's sideways fallback.
     public static Rectangle FlowPopover(Rectangle work, Rectangle field, Rectangle marker, Size size, int gap, bool rtl)

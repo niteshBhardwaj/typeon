@@ -374,6 +374,31 @@ public sealed class FocusMonitorTests
     }
 
     [TestMethod]
+    [DataRow("chrome")]
+    [DataRow("msedge")]
+    public async Task EmptyBrowserCaretRetainsInsetUntilProviderCatchesUp(string browser)
+    {
+        var field = new Field(200, "draft", "") { Bounds = new(224, 244, 842, 84), Caret = new(270, 265, 1, 25) };
+        var source = new Source(field, browser, 201);
+        var events = Channel.CreateUnbounded<FocusObservation>();
+        var targets = Channel.CreateUnbounded<FocusedTarget?>();
+        using var monitor = Open(source, events, showTarget: target => targets.Writer.TryWrite(target));
+        monitor.Configure(true, []);
+        await Expect(events, FocusState.Captured);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Assert.IsNull((await targets.Reader.ReadAsync(timeout.Token))?.Caret);
+        Assert.AreEqual(field.Caret, (await targets.Reader.ReadAsync(timeout.Token))?.Caret);
+        int reads = field.ReadCalls;
+        field.Bounds = new(149, 244, 842, 84);
+        Assert.AreEqual(new Rectangle(195, 265, 1, 25), (await targets.Reader.ReadAsync(timeout.Token))?.Caret);
+        field.Bounds = new(130, 239, 843, 84);
+        Assert.AreEqual(new Rectangle(176, 260, 1, 25), (await targets.Reader.ReadAsync(timeout.Token))?.Caret);
+        field.Caret = new(188, 260, 1, 25);
+        Assert.AreEqual(field.Caret, (await targets.Reader.ReadAsync(timeout.Token))?.Caret);
+        Assert.AreEqual(reads, field.ReadCalls);
+    }
+
+    [TestMethod]
     public async Task EmptyFieldCaretTracksMovementAndFallsBackWithoutReadingTextAgain()
     {
         var field = new Field(200, "draft", "") { Bounds = new(0, 0, 300, 80), Caret = new(12, 8, 1, 21) };

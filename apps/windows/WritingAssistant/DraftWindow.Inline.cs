@@ -28,6 +28,7 @@ internal sealed partial class DraftWindow
     private ActionRow variants = null!;
     private bool expanded, details, positioning, hadActivation;
     private Rectangle workArea, origin;
+    private (Rectangle Work, double Scale, Rectangle Anchor, Rectangle? Field) openingGeometry;
     private Rectangle? flowField;
     private double dpiScale;
     private int layoutVersion;
@@ -126,6 +127,10 @@ internal sealed partial class DraftWindow
             body.Children.Add(item);
         foreach (var button in new[] { insert, copy, manual, ideas, connect })
             actions.Children.Add(button);
+        AppWindow.Changed += (_, change) =>
+        {
+            if (change.DidPositionChange || change.DidSizeChange) RefreshWriterPlacement();
+        };
         body.SizeChanged += (_, _) => QueueFit();
         footer.SizeChanged += (_, _) => QueueFit();
         Activated += (_, args) =>
@@ -266,16 +271,52 @@ internal sealed partial class DraftWindow
         }
         origin = anchor;
         flowField = target?.Insertion?.Snapshot.IsFlowComposer == true ? editorBounds : null;
+        openingGeometry = (work, scale, origin, flowField);
+        SetDisplayMetrics(work, scale);
+        expanded = true;
+        Refresh();
+        return MeasureInline();
+    }
+
+    internal void RefreshWriterPlacement(bool remeasure = false)
+    {
+        if (!inline || closed || !expanded || !AppWindow.IsVisible) return;
+        var screen = System.Windows.Forms.Screen.FromHandle(SurfaceHandle);
+        var work = screen.WorkingArea;
+        if (work.Width <= 0 || work.Height <= 0) return;
+        double scale = DisplayDpi(screen, SurfaceHandle) / 96d;
+        if (work != workArea || scale != dpiScale)
+        {
+            // Always start from the initial geometry. A smaller work area can
+            // clamp the anchor, and repeated scale changes must not accumulate drift.
+            var start = openingGeometry;
+            origin = FloatingPlacement.RemapWriterAnchor(start.Anchor, start.Work, work, start.Scale, scale);
+            if (start.Field is { } field)
+                flowField = FloatingPlacement.RemapWriterAnchor(field, start.Work, work, start.Scale, scale);
+            bool widening = Math.Min(410, work.Width / scale) > Math.Min(410, workArea.Width / dpiScale);
+            SetDisplayMetrics(work, scale);
+            // WinUI can retain the narrower line breaks when widening a
+            // multiline input. Reset layout without replacing text or selection.
+            if (widening)
+                foreach (var box in new[] { prompt, changes, preview })
+                    if (box.Visibility == Visibility.Visible && box.TextWrapping == TextWrapping.Wrap)
+                    {
+                        box.TextWrapping = TextWrapping.NoWrap;
+                        box.TextWrapping = TextWrapping.Wrap;
+                    }
+        }
+        else if (!remeasure) return;
+
+        QueueFit();
+    }
+
+    private void SetDisplayMetrics(Rectangle work, double scale)
+    {
         workArea = work;
         dpiScale = scale;
         preview.MaxHeight = Math.Clamp(work.Height / scale - 260, 80, 255);
         // Scroll only the growing text so the generating row and Stop stay reachable.
         streamScroll.MaxHeight = Math.Clamp(work.Height / scale - 120, 48, 300);
-        // Size the opaque window before activation. A second resize used to move
-        // the focused input when opening upwards and expose the HWND background.
-        expanded = true;
-        Refresh();
-        return MeasureInline();
     }
 
     private Rectangle Place(double height)
@@ -291,7 +332,9 @@ internal sealed partial class DraftWindow
 
     private Rectangle MeasureInline()
     {
-        var width = Math.Min(410, workArea.Width / dpiScale);
+        // Match the panel's one-DIP stroke on both sides, including on
+        // narrow displays where the footer may wrap onto another row.
+        var width = Math.Max(1, Math.Min(410, workArea.Width / dpiScale) - 2);
         var available = new Windows.Foundation.Size(width, double.PositiveInfinity);
         body.Measure(available);
         footer.Measure(available);
