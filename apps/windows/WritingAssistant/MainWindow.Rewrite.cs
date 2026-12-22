@@ -156,7 +156,7 @@ public sealed partial class MainWindow
                 bool personalVoice = options.TargetLocale is null && options.Style is (RewriteStyle.PersonalMessage or RewriteStyle.PersonalDocument);
                 if (chatGptId is not null && (options.Style == RewriteStyle.Proofread || useChatGptForWriting && !personalVoice))
                 {
-                    var send = ChatGptSender(chatGptId, preferLuna: options.Style is RewriteStyle.Improve or RewriteStyle.Rephrase);
+                    var send = ChatGptSender(chatGptId, preferLuna: true);
                     return await Task.Run(() => MultilingualWriting.Preview(source.Passage, (ulong)snapshot.Revision, locale,
                         prefs.Options.PersonalWords, options, send, token), token);
                 }

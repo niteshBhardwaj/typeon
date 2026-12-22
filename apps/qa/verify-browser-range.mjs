@@ -1,7 +1,9 @@
 // Isolated desktop range validation. The disposable build cannot dispatch a composer paste.
 import { chromium } from "playwright-core";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
@@ -24,16 +26,49 @@ try {
   await page.goto(url);
   await page.bringToFront();
   await page.locator("div").click();
-  execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
-    "-Browser", channel, "-Title", title], { stdio: "inherit", timeout: 100000 });
-  const selected = await page.evaluate(() => {
-    const range = getSelection().getRangeAt(0);
-    return [range.startOffset, range.endOffset, range.toString()];
+  const simulate = process.env.TYPEON_RANGE_SIMULATE === "1";
+  const marker = new URL(`../../evidence/build/${title}/bin/confirmed.txt`, import.meta.url);
+  let finished = false;
+  const result = new Promise(resolve => {
+    const child = execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
+      "-Browser", channel, "-Title", title], { timeout: 100000 }, error => {
+        finished = true;
+        resolve(error);
+      });
+    child.stdout.pipe(process.stdout);
+    child.stderr.pipe(process.stderr);
   });
-  assert.deepEqual(selected, [text.lastIndexOf("beautifull"), text.length - 1, "beautifull"]);
-  assert.equal(await page.locator("div").textContent(), text);
-  assert.equal(await page.locator("input").inputValue(), "untouched");
-  console.log("PASS", channel, "second occurrence selected, no edit or clipboard change");
+  try {
+    if (simulate) {
+      while (!finished && !existsSync(marker)) await delay(15);
+      if (finished) throw await result || Error("Missing range marker");
+      await delay(180);
+    } else {
+      assert.ifError(await result);
+    }
+    const selected = await page.evaluate(() => {
+      const range = getSelection().getRangeAt(0);
+      return [range.startOffset, range.endOffset, range.toString()];
+    });
+    assert.deepEqual(selected, [text.lastIndexOf("beautifull"), text.length - 1, "beautifull"]);
+    assert.equal(await page.locator("div").textContent(), text);
+    assert.equal(await page.locator("input").inputValue(), "untouched");
+    if (simulate) {
+      assert.ok(await page.evaluate(() => document.hasFocus() && document.activeElement === document.querySelector("div")));
+      await page.keyboard.insertText("beautifully");
+      assert.ifError(await result);
+      assert.equal(await page.locator("div").textContent(), text.slice(0, selected[0]) + "beautifully.");
+      await page.keyboard.press("Control+z");
+      assert.equal(await page.locator("div").textContent(), text);
+      assert.equal(await page.locator("input").inputValue(), "untouched");
+      console.log("PASS", channel, "delayed browser edit and one Undo, no clipboard dispatch");
+    } else {
+      console.log("PASS", channel, "second occurrence selected, no edit or clipboard change");
+    }
+  } finally {
+    // Let the disposable process check the clipboard sequence and clean up even on assertion failure.
+    await result;
+  }
 } finally {
   await browser.close();
 }

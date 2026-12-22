@@ -167,10 +167,11 @@ public sealed partial class InferenceTests
             }
             bool translating = message.RootElement.TryGetProperty("targetLocale", out var targetLocale);
             bool improving = systemInstruction == ImproveWriting.Instruction;
-            string rephraseInstruction = ParagraphRewrite.Instruction(RewriteStyle.Rephrase, null);
-            bool rephrasing = message.RootElement.TryGetProperty("instruction", out var instruction) &&
-                instruction.GetString()!.StartsWith(rephraseInstruction, StringComparison.Ordinal);
-            if (translating || improving || rephrasing)
+            string[] rewriteInstructions = [ParagraphRewrite.Instruction(RewriteStyle.Rephrase, null),
+                ParagraphRewrite.Instruction(RewriteStyle.Shorter, null), SelectionTone.Instruction(TonePreset.Friendly)];
+            bool rewriting = message.RootElement.TryGetProperty("instruction", out var instruction) &&
+                rewriteInstructions.Any(prefix => instruction.GetString()!.StartsWith(prefix, StringComparison.Ordinal));
+            if (translating || improving || rewriting)
             {
                 lunaRequests++;
                 Assert.AreEqual(passage, message.RootElement.GetProperty("passage").GetString());
@@ -285,6 +286,13 @@ public sealed partial class InferenceTests
             var rephrase = new WritingRequest(RewriteStyle.Rephrase, null, "en-US", null, "");
             var rephrased = await MultilingualWriting.Preview(passage, 1, "en-US", [], rephrase, SendRewrite, stop.Token);
             Assert.AreEqual(reworded, rephrased.WholeSelection);
+            foreach (var options in new[] { rephrase with { Style = RewriteStyle.Shorter },
+                rephrase with { Style = RewriteStyle.Improve, Tone = TonePreset.Friendly } })
+            {
+                var result = await MultilingualWriting.Preview(passage, 1, "en-US", [], options, SendRewrite, stop.Token);
+                Assert.AreEqual("gpt-6-luna", result.Model);
+                Assert.AreEqual(reworded, result.WholeSelection);
+            }
 
             var translation = Request("Translate into French.", "translate") with { Passage = passage, TargetLocale = "fr" };
             var translated = await restarted.Preview(id, translation, policy, stop.Token);
@@ -300,7 +308,7 @@ public sealed partial class InferenceTests
             Assert.AreEqual("chatgpt_luna_unavailable", unavailable.Failure);
             var unavailableRewrite = await MultilingualWriting.Preview(passage, 1, "en-US", [], rephrase, SendRewrite, stop.Token);
             Assert.AreEqual("chatgpt_luna_unavailable", unavailableRewrite.Paragraphs.Single().Failure);
-            Assert.AreEqual(4, lunaRequests);
+            Assert.AreEqual(6, lunaRequests);
 
             currentLunaListed = true;
             await restarted.PrepareLunaModel(id, stop.Token);

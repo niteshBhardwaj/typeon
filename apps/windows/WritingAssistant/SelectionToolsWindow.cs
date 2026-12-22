@@ -486,7 +486,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         IProgress<string>? progress = StreamingAction ? new Progress<string>(ShowDraft) : null;
         Microsoft.UI.Dispatching.DispatcherQueueTimer? feedback = null;
         string? completed = null;
-        SetResult(null, active.UsesChatGpt && action != SelectionAction.Tone ? "Waiting for ChatGPT…" : "Preparing suggestion…");
+        SetResult(null, active.UsesChatGpt && tone != TonePreset.Diplomatic ? "Waiting for ChatGPT…" : "Preparing suggestion…");
         try
         {
             if (!await ConfirmSelection(active) || !IsCurrent())

@@ -1153,3 +1153,11 @@ A busy clipboard could prevent backup while still allowing the temporary paste t
 Offline Release build and launcher check passed, with 442 Windows tests passing. The in-memory PasteProbe verified empty and four-format Unicode snapshots, lock contention, restore, stale sequence, unsupported formats and newer copies. Simulated dispatch tests covered rejection, partial send, timeout, lost access, a wrong occurrence and delayed success. Chrome and Edge intercepted-page checks verified the second occurrence after emoji without dispatch (1009 ms and 1077 ms respectively, including the click guard). The native RTL edge fixture passed insertion, focus return and one Undo. Logs include paste-build.log, paste-unit.log and paste-range-*.log in evidence/build/feature-film.
 
 No real clipboard writes or remote AI requests. These changes address failure modes found during inspection. The earlier eight-second Flow symptom was not reproduced. Live paste, restoration in a real browser, model latency and translation quality remain unverified.
+
+### 2026-12-22 - Delayed browser edits and consistent rewrite model preference
+
+Aligned the standalone Rewrite window with the selection toolbar for ChatGPT rewrite model preference. Explicit user choices still take precedence. Friendly now names ChatGPT while waiting. The local mock provider checked the model requested and reported for Friendly and Shorter and the shared catalog lookup. All 442 Windows tests, offline Release build and launcher check passed.
+
+The range fixture now supports a delayed browser edit with no Windows clipboard dispatch. Both the original selection-only check and delayed mode passed in disposable Chrome and Edge. The final Release rerun selected the second beautifull after an emoji in 1018 ms and 1081 ms respectively including the click guard. After 180 ms the fixture inserted beautifully through browser input. TypeOn confirmed the change once and repainted only the first underline. One browser Undo restored the text. The adjacent field stayed unchanged. Logs are in evidence/build/feature-film under range-unit.log, range-release.log and final-range-*.log.
+
+The live Flow failure remains unreproduced. No real paste or clipboard restore, remote model calls, provider latency measurement or Korean linguistic evaluation in this run.

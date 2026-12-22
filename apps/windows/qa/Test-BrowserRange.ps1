@@ -8,12 +8,20 @@ $folder = (New-Item -ItemType Directory "$PSScriptRoot/../../../evidence/build/$
 $code = (Resolve-Path "$PSScriptRoot/../WritingAssistant").Path
 $source = [IO.File]::ReadAllText("$code.Focus/ComposerEdit.cs")
 $start = $source.IndexOf('uint before = GetClipboardSequenceNumber();')
-$end = $source.IndexOf('internal static bool ConfirmedPaste(')
+$end = $source.IndexOf('internal static void DispatchOnce(')
 if ($start -lt 0 -or $end -le $start) { throw 'Composer boundary changed.' }
 # No clipboard or dispatch code in this copy. Only report a verified range.
 $stub = @'
-if (replacement == "beautifully" && selected is { } span && HasSelection(span.Start, span.End))
-            System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "confirmed.txt"), "verified");
+if (replacement != "beautifully" || selected is not { } span || !HasSelection(span.Start, span.End)) return;
+        void Mark(string name) => System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, name), "verified");
+        if (Environment.GetEnvironmentVariable("TYPEON_RANGE_SIMULATE") != "1")
+        {
+            Mark("confirmed.txt");
+            return;
+        }
+        DispatchOnce(4, () => { Mark("confirmed.txt"); return 4u; },
+            sent => Dispatched = sent, seq => { if (seq == 1) Mark("observed.txt"); }, 1,
+            snapshot.ComposerText, span, replacement, Read, () => Thread.Sleep(20));
     }
 
 '@
@@ -70,6 +78,16 @@ try {
     Invoke-TestButton $choice
     Wait-InlineResult 'verified browser range' { Test-Path "$folder/bin/confirmed.txt" } | Out-Null
     Write-Output "PASS $Browser selection confirmed in $($watch.ElapsedMilliseconds) ms including click guard"
+    if ($env:TYPEON_RANGE_SIMULATE -eq '1') {
+        Wait-InlineResult 'desktop acknowledgement and remaining underline' {
+            if (!(Test-Path "$folder/bin/observed.txt")) { return $false }
+            $events = Get-Content $trace
+            if (@($events -match 'ReviewApplied').Count -ne 1 -or @($events -match 'ReviewAcceptDispatched').Count -ne 1) { return $false }
+            $last = $events | Where-Object { $_ -match 'UnderlinePainted' } | Select-Object -Last 1
+            ($last -split "`t")[6] -eq $boxes[0]
+        } | Out-Null
+        Write-Output 'PASS TypeOn confirmed the new text and painted only the first underline'
+    }
 } finally {
     [void][InlineProbe]::SetThreadDpiAwarenessContext($dpi)
     if ($assistant -and !$assistant.HasExited) { $assistant.Kill(); $assistant.WaitForExit(5000) | Out-Null }
