@@ -4,13 +4,6 @@ namespace WritingAssistant.Focus;
 
 internal sealed partial class PasteBackup
 {
-    private static string? FormatName(uint id)
-    {
-        var name = new System.Text.StringBuilder(256);
-        return GetClipboardFormatNameW(id, name, name.Capacity) > 0 ? name.ToString() : null;
-    }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetClipboardFormatNameW(uint format, System.Text.StringBuilder name, int capacity);
     [DllImport("user32.dll")] private static extern bool OpenClipboard(nint owner);
     [DllImport("user32.dll")] private static extern bool CloseClipboard();
     [DllImport("user32.dll")] private static extern bool EmptyClipboard();

@@ -10,6 +10,15 @@ internal sealed partial class PasteBackup : IDisposable
     private uint ownedSequence;
     private const uint Unicode = 13;
 
+    // Format names are session metadata. Resolving one never opens the clipboard.
+    private static string? FormatName(uint id)
+    {
+        var name = new System.Text.StringBuilder(256);
+        return GetClipboardFormatNameW(id, name, name.Capacity) > 0 ? name.ToString() : null;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetClipboardFormatNameW(uint format, System.Text.StringBuilder name, int capacity);
+
     internal static PasteBackup? Capture(uint sequence, out bool blocked)
     {
         // Only deliberately unsupported formats may use the warned paste
@@ -84,7 +93,13 @@ internal sealed partial class PasteBackup : IDisposable
                 // Keep the source's preferred representation first for the
                 // next application that chooses among rich and plain text.
                 foreach (uint id in copies.Keys)
-                    if (SetClipboardData(id, copies[id]) != 0) copies[id] = 0;
+                {
+                    // A rejected handle is still ours. Retry just this format
+                    // once under the same lock, without replaying the paste.
+                    nint handle = copies[id];
+                    if (SetClipboardData(id, handle) != 0 || SetClipboardData(id, handle) != 0)
+                        copies[id] = 0;
+                }
             }
             finally { CloseClipboard(); }
         }

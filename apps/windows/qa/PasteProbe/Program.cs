@@ -3,22 +3,20 @@ using System.Text;
 
 namespace WritingAssistant.Focus;
 
-// Link the production transaction with an in-memory clipboard. Only global
-// memory operations and OleDuplicateData use Windows. No user32 clipboard calls.
+// The clipboard is in memory. Only format registration, format lookup and
+// memory operations use Windows. Never open the desktop clipboard.
 internal sealed partial class PasteBackup
 {
     private static readonly Dictionary<uint, nint> data = [];
-    private static string? FormatName(uint id) => id switch
-    {
-        49161 => "HTML Format",
-        49163 => "Rich Text Format",
-        49164 => null,
-        _ => "HTML Format Extra"
-    };
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint RegisterClipboardFormatW(string name);
+    private static readonly uint HtmlId = RegisterClipboardFormatW("HTML Format");
+    private static readonly uint RtfId = RegisterClipboardFormatW("Rich Text Format");
     private static uint serial = 1;
     private static bool locked;
     private static bool race;
     private static int denied;
+    private static uint rejectOnce;
     private static uint GetClipboardSequenceNumber() => serial;
     private static bool incomplete;
     private static uint unavailable;
@@ -28,7 +26,7 @@ internal sealed partial class PasteBackup
             data.Keys.SkipWhile(id => id != previous).Skip(1).FirstOrDefault();
     private static nint GetClipboardData(uint id)
     {
-        if (id >= 0xC000 && id is not (49161 or 49163)) throw new Exception("Read unknown clipboard payload");
+        if (id >= 0xC000 && id != HtmlId && id != RtfId) throw new Exception("Read unknown clipboard payload");
         return id == unavailable ? 0 : data[id];
     }
     private static bool OpenClipboard(nint owner)
@@ -50,6 +48,7 @@ internal sealed partial class PasteBackup
     private static nint SetClipboardData(uint id, nint handle)
     {
         if (!locked) throw new Exception("Unlocked write");
+        if (id == rejectOnce) { rejectOnce = 0; return 0; }
         serial++;
         data.Add(id, handle);
         return handle;
@@ -96,6 +95,9 @@ internal sealed partial class PasteBackup
     private static PasteBackup Save() => Capture(serial, out _) ?? throw new Exception("Failed to capture clipboard");
     static void Main()
     {
+        if (HtmlId == RtfId || FormatName(HtmlId) != "HTML Format" || FormatName(RtfId) != "Rich Text Format")
+            throw new Exception("Windows format resolution failed");
+        Console.WriteLine("PASS native Windows HTML and RTF format lookup");
         try
         {
             using (var backup = Save())
@@ -159,7 +161,7 @@ internal sealed partial class PasteBackup
             }
             Expect("pending");
             OpenClipboard(1);
-            Put(49170, [1, 2, 3]);
+            Put(RegisterClipboardFormatW("HTML Format Extra"), [1, 2, 3]);
             CloseClipboard();
             if (Capture(serial, out blocked) != null || blocked) throw new Exception("Accepted unknown data");
             Console.WriteLine("PASS concurrent copy, lock race, pending paste, unsupported formats");
@@ -172,8 +174,8 @@ internal sealed partial class PasteBackup
             byte[] rtf = Encoding.ASCII.GetBytes("{\\rtf1\\b hello}\0");
             OpenClipboard(1);
             EmptyClipboard();
-            Put(49163, rtf);
-            Put(49161, html);
+            Put(RtfId, rtf);
+            Put(HtmlId, html);
             Put(13, Encoding.Unicode.GetBytes(original + "\0"));
             Put(16, BitConverter.GetBytes(1033));
             Put(1, [65, 0]);
@@ -184,12 +186,14 @@ internal sealed partial class PasteBackup
             {
                 Write("temporary");
                 backup.RestoreOnDispose(serial);
+                rejectOnce = HtmlId;
             }
-            if (!order.SequenceEqual(data.Keys)) throw new Exception("Clipboard priority changed");
+            if (rejectOnce != 0 || !order.SequenceEqual(data.Keys)) throw new Exception("Clipboard priority changed");
+            Console.WriteLine("PASS transient HTML restore rejection recovered in place");
             Expect(original);
-            ExpectBytes(49161, html);
-            ExpectBytes(49163, rtf);
-            unavailable = 49161;
+            ExpectBytes(HtmlId, html);
+            ExpectBytes(RtfId, rtf);
+            unavailable = HtmlId;
             if (Capture(serial, out blocked) != null || !blocked) throw new Exception("Missing HTML allowed overwrite");
             unavailable = 0;
             using (var backup = Save())
@@ -200,7 +204,7 @@ internal sealed partial class PasteBackup
             }
             Expect("user copy");
             OpenClipboard(1);
-            Put(49164, [1]);
+            Put(uint.MaxValue, [1]);
             CloseClipboard();
             if (Capture(serial, out blocked) != null || !blocked) throw new Exception("Failed format lookup allowed overwrite");
             Console.WriteLine("PASS six formats, HTML and RTF bytes, format priority, missing rich data and newer copy");
