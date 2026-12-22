@@ -349,6 +349,17 @@ try {
         [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
         if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Custom Undo or isolation failed.' }
         Write-Output "Passed $Theme custom instructions, streaming, cancellation, late replies, acceptance and one Undo."
+        $timings = @(& "$PSScriptRoot/Measure-SelectionLatency.ps1" -Trace $trace | Where-Object Action -eq 'Custom')
+        if ($timings.Count -ne 3 -or $timings[0].Outcome -ne 'Incomplete' -or
+            $timings[1].Outcome -ne 'Incomplete' -or $timings[2].Outcome -ne 'PreviewReady' -or
+            $null -eq $timings[2].FirstTextMs -or $timings[2].TotalMs -lt $timings[2].FirstTextMs) {
+            throw 'Expected two interrupted requests and one complete streamed preview.'
+        }
+        foreach ($sample in $timings[0,1]) {
+            if ($env:TYPEON_QA_SLOW_SELECTION -eq '1' -and $sample.FirstTextMs -lt 4000) { throw 'First text delay missing.' }
+            if ($env:TYPEON_QA_STALLED_SELECTION -eq '1' -and $sample.MaxStreamGapMs -lt 5000) { throw 'Stream pause missing.' }
+        }
+        $timings | Export-Csv -LiteralPath "$folder/selection-timing.csv" -NoTypeInformation
         return
     }
     $actions = [ordered]@{

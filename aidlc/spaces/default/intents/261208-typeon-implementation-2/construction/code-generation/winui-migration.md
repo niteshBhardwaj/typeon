@@ -1203,3 +1203,9 @@ Before first text the selection card shows elapsed time after two seconds, then 
 The offline Release build and launcher check passed with 452 Windows tests. The isolated WinUI CustomSelection fixture delayed the first response by 4.2 seconds and the next chunk by 5.2 seconds. Light and Dark passed two pause and resume cycles each, Cancel availability, disabled edit actions, late response isolation, acceptance and one Undo. The same runs passed move aside, inline explanation and dictionary availability, grammar, spelling and clarity replacement with Undo. Evidence under evidence/build/feature-film includes stall-Light-175258 and stall-Dark-175335, stall-build.log and stall-unit.log.
 
 Synthetic editor and provider only. No desktop clipboard writes or paid AI calls. The live Flow failure, Windows clipboard restoration, live provider latency and model routing and Korean translation quality remain unverified.
+
+### 2026-12-22 - Selection timing evidence
+
+Added Measure-SelectionLatency.ps1 and timing checks to the isolated CustomSelection test. Replayed the new report and checks against the existing stall-Light-175258 and stall-Dark-175335 traces. Four interrupted requests correctly had no completion time. Their injected first-text delay measured 4215 to 4231 ms and their longest update pause measured 5192 to 5207 ms. The two completed local previews took 227 and 243 ms. The synthetic trace test also checked nonstreamed results, mismatched field rejection, no change, failure, interruption and dropped-event rejection. No new desktop UI run in this step. Reports are in evidence/build/feature-film/timing-stall-*.
+
+The historical liveFlowPaste21 trace records DraftApplied for writer insertion. It does not establish replacement of a spelling alternative or clipboard restoration. No new clipboard access or account requests. Live timing and Korean quality remain open.
