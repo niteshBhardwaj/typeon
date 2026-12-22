@@ -1,7 +1,7 @@
 # Shared by the editor tests. The caller supplies the editor ($fixture)
 # and assistant processes, and sets the DPI context for physical screen coordinates.
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-Add-Type -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class InlineProbe {
@@ -125,6 +125,7 @@ public static class InlineProbe {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         int initialTop = 0, shift = 0, distance = 0;
         long first = 0, settled = 0;
+        int blankFrames = 0, squareFrames = 0, checkedFrames = 0;
         int samples = 0, light = 0, dark = 0, flips = 0, side = 0, overlap = 0;
         IntPtr dc = GetDC(IntPtr.Zero);
         try {
@@ -141,6 +142,24 @@ public static class InlineProbe {
                 int red = (int)(rgb & 255), green = (int)((rgb >> 8) & 255), blue = (int)((rgb >> 16) & 255);
                 if (red > 220 && green > 220 && blue > 220) light++;
                 if (red < 90 && green < 90 && blue < 110) dark++;
+                // Sample the real first light header, not just the settled
+                // background color. Keep pixels in memory only.
+                if (!expectDark && red >= 245 && green >= 245 && blue >= 245 &&
+                    checkedFrames < 3 && r.Bottom - r.Top >= 64 && r.Right - r.Left < 2000) {
+                    using (var header = new System.Drawing.Bitmap(r.Right-r.Left, 64))
+                    using (var graphics = System.Drawing.Graphics.FromImage(header)) {
+                        graphics.CopyFromScreen(r.Left,r.Top,0,0,header.Size);
+                        bool ink = false;
+                        for (int y=9; y<61 && !ink; y++)
+                            for (int x=30; x<header.Width-30; x+=2) {
+                                var pixel = header.GetPixel(x,y);
+                                if (pixel.R<165 && pixel.G<165 && pixel.B<180) { ink=true; break; }
+                            }
+                        if (!ink) blankFrames++;
+                        if (header.GetPixel(1,1).R>245 && header.GetPixel(header.Width-2,1).R>245) squareFrames++;
+                        checkedFrames++;
+                    }
+                }
                 if (samples == 1) initialTop = r.Top;
                 shift = Math.Max(shift, Math.Abs(r.Top - initialTop));
                 if (samples == 1) first = watch.ElapsedMilliseconds;
@@ -159,6 +178,8 @@ public static class InlineProbe {
             }
         } finally { ReleaseDC(IntPtr.Zero, dc); }
         string summary = String.Format("samples={0} light={1} dark={2} overlaps={3} flips={4}",samples,light,dark,overlap,flips);
+        if (!expectDark) summary += " headers=" + checkedFrames + " blank=" + blankFrames + " square=" + squareFrames;
+        if (!expectDark && (checkedFrames == 0 || blankFrames > 0 || squareFrames > 0)) throw new Exception(summary);
         summary += " dotToCard=" + distance + " firstSampleMs=" + first + " settledMs=" + settled + " shift=" + shift;
         summary += side < 0 ? " above" : " below";
         if (settled == 0 || shift > 2 || (expectDark ? dark < 3 || light > 0 : light < 3 || dark > 0) || flips > 0 || overlap > 0 || (expectAbove && side != -1)) throw new Exception(summary);

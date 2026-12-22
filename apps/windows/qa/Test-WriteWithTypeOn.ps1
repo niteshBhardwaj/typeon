@@ -312,7 +312,7 @@ try {
             $caret = [InlineProbe]::NativeCaret($fixture.Id)
             $work = [Windows.Forms.Screen]::FromPoint([Drawing.Point]::new($caret.X, $caret.Y)).WorkingArea
             $radius = [math]::Round(16 * $scale)
-            $offset = $(if ($Rtl) { 1 } else { -1 }) * [math]::Round(10 * $scale)
+            $offset = $(if ($Rtl) { 1 } else { -1 }) * [math]::Round(17 * $scale)
             $dx = $p.X - [math]::Max($work.Left+$radius,[math]::Min($work.Right-$radius,$caret.X+$offset))
             $dy = $p.Y - [math]::Max($work.Top+$radius,[math]::Min($work.Bottom-$radius,$caret.Y))
             if ([Math]::Abs($dx) -gt 2 -or [Math]::Abs($dy) -gt 2) {
@@ -505,6 +505,16 @@ try {
             Write-Output 'PASS Enter newline, Ctrl+Enter guidance and Tab order'
             Set-Value $prompt ($seed.Replace('[your reference or idea]', 'a bronze kite over a salt lake'))
             Invoke-WritingControl 'WritingGenerate'
+            if ($env:TYPEON_QA_SLOW_FIRST -eq '1') {
+                $hostWindow = [Windows.Automation.AutomationElement]::FromHandle([InlineProbe]::GetForegroundWindow())
+                if ($hostWindow.Current.ProcessId -ne $assistant.Id) { throw 'Writer lost focus.' }
+                $waiting = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Waiting for a response...')
+                Wait-InlineResult 'delayed response feedback' {
+                    $message = $hostWindow.FindFirst([Windows.Automation.TreeScope]::Descendants, $waiting)
+                    $message -and !$message.Current.IsOffscreen
+                } | Out-Null
+                Write-Output 'PASS waiting feedback before first text'
+            }
             $draft = Get-WritingControl 'WritingPreview'
             if ((Get-Value $draft) -ne 'A bronze kite dips over a salt lake at sunset.') { throw 'Unexpected reference brief.' }
             Wait-InlineResult 'disclosure clears fixed footer' {

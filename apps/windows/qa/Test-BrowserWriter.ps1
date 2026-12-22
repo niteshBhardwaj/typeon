@@ -166,7 +166,7 @@ try {
         $inset = if ($Frames) { 37 } else { 1 }
         $line = if ($Frames) { 27 } else { 10 }
         $expectedX = if ($Rtl) { $box.Right - $inset * $scale } else { $box.Left + $inset * $scale }
-        $expectedX += $(if ($Rtl) { 1 } else { -1 }) * [Math]::Round(10 * $scale)
+        $expectedX += $(if ($Rtl) { 1 } else { -1 }) * [Math]::Round(17 * $scale)
         $dx = $center.X - $expectedX
         $expectedY = $box.Top + $line * $scale
         $dy = $center.Y - $expectedY
@@ -323,6 +323,21 @@ try {
             throw 'Clipboard warning missing or clipped by Paste.'
         }
         if ([Windows.Automation.AutomationElement]::FocusedElement.Current.ProcessId -ne $assistant.Id) { throw 'Lost preview focus.' }
+        if ($Frames -and !$Paste -and !$Outside) {
+            $longDraft = 'A long synthetic description with camera movement and lighting. ' * 48
+            Set-Value $preview $longDraft
+            Start-Sleep -Milliseconds 500
+            $card = [Windows.Automation.AutomationElement]::FromHandle([InlineProbe]::GetForegroundWindow())
+            $page = $document.Current.BoundingRectangle
+            $bounds = $card.Current.BoundingRectangle
+            $close = (Get-WritingControl 'WritingClose').Current.BoundingRectangle
+            if ($card.Current.ProcessId -ne $assistant.Id -or (Get-Value $preview) -cne $longDraft -or
+                $bounds.Top -lt $page.Top -or $bounds.Bottom -gt $page.Bottom -or
+                !$page.Contains($close) -or $close.IsEmpty -or !$page.Contains($action.Current.BoundingRectangle)) {
+                throw "Long preview or controls escaped browser page. Card $bounds, page $page, close $close."
+            }
+            Write-Output "PASS $Browser long preview and controls inside page ($bounds in $page)"
+        }
         if ($Paste) {
             . "$PSScriptRoot/ClipboardProbe.ps1"
             $sample = "TypeOn fixture $Title " + [char]0x2014 + ' caf' + [char]0xe9 + ' ' + [char]::ConvertFromUtf32(0x1f3a5)

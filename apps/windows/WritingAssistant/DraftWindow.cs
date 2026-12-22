@@ -33,7 +33,28 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     private IReadOnlyList<DraftProvider> providers = [];
     private IDisposable? watch;
     private DraftVersions history = new();
-    private bool waitingForFrame;
+    private bool waitingForFrame, waitingForSurface;
+
+    // Activate immediately for keyboard routing, but keep the native
+    // background out of the desktop composition until XAML has painted.
+    private async void PrepareFirstPaint()
+    {
+        uint cloak = 1;
+        if (DwmSetWindowAttribute(SurfaceHandle, 13, ref cloak, sizeof(uint)) != 0) return;
+        waitingForSurface = true;
+        TraceFirstFrame();
+        var session = target;
+        await Task.Delay(250);
+        if (waitingForSurface && ReferenceEquals(target, session)) RevealSurface();
+    }
+
+    private void RevealSurface()
+    {
+        if (!waitingForSurface) return;
+        waitingForSurface = false;
+        uint cloak = 0;
+        DwmSetWindowAttribute(SurfaceHandle, 13, ref cloak, sizeof(uint));
+    }
     private TextBox? composing;
     private readonly Action<DraftWindow> ended;
     private readonly Grid followUp = new() { ColumnSpacing = 8 };
@@ -306,6 +327,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
 
     private void StopTracingFrame()
     {
+        RevealSurface();
         if (!waitingForFrame) return;
         Microsoft.UI.Xaml.Media.CompositionTarget.Rendered -= OnFrame;
         waitingForFrame = false;
@@ -358,7 +380,12 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         if (inline) bounds = StartInline(anchor, display.WorkingArea, scale, editorBounds);
         AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
         if (!inline && body.IsLoaded) WorkspaceLayout.Reveal(body);
-        if (inline) RevealCard(bounds);
+        if (inline)
+        {
+            PrepareFirstPaint();
+            Content.UpdateLayout();
+            RevealCard(bounds);
+        }
         Activate();
         if (inline) WatchEditorCapture();
         FocusHostedTool();
@@ -673,6 +700,9 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         if (target is not { } destination || !insert.IsEnabled || applying || detached ||
             !destination.Permitted() || !NativeEditHost.IsReviewForeground(SurfaceHandle)) return;
         applying = true;
+        var pastePresenter = inline && destination.Insertion?.Paste == true
+            ? AppWindow.Presenter as OverlappedPresenter : null;
+        if (pastePresenter != null) pastePresenter.IsAlwaysOnTop = true;
         Refresh();
         string text = preview.Text;
         var outcome = EditOutcome.Stale;
@@ -689,10 +719,24 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         if (outcome == EditOutcome.Applied)
         {
             Applied = true;
+            if (inline && destination.Insertion?.Paste == true)
+            {
+                // The editor confirmed the text. Allow the browser to present
+                // its next frame before exposing the field behind the card.
+                applying = true;
+                pasteWarning.Text = "Pasted";
+                await Task.Delay(120);
+                applying = false;
+                if (!ReferenceEquals(destination, target)) return;
+            }
             EndSession();
         }
-        else Detach(outcome == EditOutcome.Unconfirmed ? "Check the field before trying again. TypeOn couldn’t confirm the edit." :
+        else
+        {
+            if (pastePresenter != null) pastePresenter.IsAlwaysOnTop = false;
+            Detach(outcome == EditOutcome.Unconfirmed ? "Check the field before trying again. TypeOn couldn’t confirm the edit." :
             "The field is no longer available. Copy the draft instead.");
+        }
     }
 
     private void CancelRequest()

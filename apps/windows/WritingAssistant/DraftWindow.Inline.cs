@@ -28,6 +28,8 @@ internal sealed partial class DraftWindow
     private ActionRow variants = null!;
     private bool expanded, details, positioning, hadActivation;
     private Rectangle workArea, origin;
+    private nint browserWindow;
+    private readonly TextBlock generating = new() { VerticalAlignment = VerticalAlignment.Center };
     private (Rectangle Work, double Scale, Rectangle Anchor, Rectangle? Field) openingGeometry;
     private Rectangle? flowField;
     private double dpiScale;
@@ -118,7 +120,7 @@ internal sealed partial class DraftWindow
         ToolTipService.SetToolTip(stop, "Stop generating (Esc)");
         busy.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         busy.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        var generating = new TextBlock { Text = "Generating...", VerticalAlignment = VerticalAlignment.Center };
+        generating.Text = "Generating...";
         Grid.SetColumn(generating, 1);
         busy.Children.Add(progress);
         busy.Children.Add(generating);
@@ -201,6 +203,12 @@ internal sealed partial class DraftWindow
         close.Visibility = more.Visibility = Display(!running);
         more.IsEnabled = idle;
         busy.Visibility = Display(running);
+        if (running && partialText.Text.Length == 0) AutomationProperties.SetName(busy, generating.Text = "Generating...");
+        if (applying && target?.Insertion?.Paste == true)
+        {
+            pasteWarning.Text = "Pasting... Waiting for the editor.";
+            pasteWarning.Visibility = Visibility.Visible;
+        }
         progress.IsActive = running && WorkspaceLayout.MotionEnabled;
         divider.Visibility = Display(expanded && (!running || partialText.Text.Length > 0));
         streamScroll.Visibility = Display(running && partialText.Text.Length > 0);
@@ -213,7 +221,11 @@ internal sealed partial class DraftWindow
         provider.Visibility = Display(showTools && providers.Count > 1);
         variants.Visibility = Display(showTools && result);
         bool paste = result && insert.Visibility == Visibility.Visible && target?.Insertion?.Paste == true;
-        pasteWarning.Visibility = Display(paste);
+        if (!applying)
+        {
+            pasteWarning.Text = "Paste may replace your clipboard. It won\u2019t submit the field.";
+            pasteWarning.Visibility = Display(paste);
+        }
         hint.Visibility = Display(result && (!paste || !insert.IsEnabled));
         keyboardHint.Visibility = Display(connected && idle && (!reviewing && !empty || result && changes.Text.Length > 0));
         budget.Visibility = Display(!running && !reviewing && budget.Visibility == Visibility.Visible);
@@ -263,14 +275,17 @@ internal sealed partial class DraftWindow
         DwmSetWindowAttribute(SurfaceHandle, 3, ref disableTransitions, sizeof(uint));
         if (!WorkspaceLayout.HighContrast)
         {
-            // The XAML surface owns the only rounded edge.
-            uint corners = transparentCard ? 1u : 2u;
+            // Round the native surface even before the XAML backdrop is attached.
+            uint corners = 2;
             DwmSetWindowAttribute(SurfaceHandle, 33, ref corners, sizeof(uint));
             uint noBorder = 0xfffffffe;
             DwmSetWindowAttribute(SurfaceHandle, 34, ref noBorder, sizeof(uint));
         }
         origin = anchor;
         flowField = target?.Insertion?.Snapshot.IsFlowComposer == true ? editorBounds : null;
+        browserWindow = target?.Insertion?.Snapshot is { IsChromeComposer: true } source
+            ? source.Field.Window.Handle : 0;
+        work = BrowserWorkArea(work, scale);
         openingGeometry = (work, scale, origin, flowField);
         SetDisplayMetrics(work, scale);
         expanded = true;
@@ -282,7 +297,7 @@ internal sealed partial class DraftWindow
     {
         if (!inline || closed || !expanded || !AppWindow.IsVisible) return;
         var screen = System.Windows.Forms.Screen.FromHandle(SurfaceHandle);
-        var work = screen.WorkingArea;
+        var work = BrowserWorkArea(screen.WorkingArea, DisplayDpi(screen, SurfaceHandle) / 96d);
         if (work.Width <= 0 || work.Height <= 0) return;
         double scale = DisplayDpi(screen, SurfaceHandle) / 96d;
         if (work != workArea || scale != dpiScale)
@@ -309,6 +324,30 @@ internal sealed partial class DraftWindow
 
         QueueFit();
     }
+
+    // Keep a tall draft inside the browser content area. The renderer is a
+    // child window in Chromium. Other hosts retain the monitor work area.
+    private Rectangle BrowserWorkArea(Rectangle work, double scale)
+    {
+        if (browserWindow == 0 || !GetWindowRect(browserWindow, out var host)) return work;
+        var page = Rectangle.FromLTRB(host.Left, host.Top, host.Right, host.Bottom);
+        var renderer = FindWindowExW(browserWindow, 0, "Chrome_RenderWidgetHostHWND", null);
+        if (renderer != 0 && GetWindowRect(renderer, out var content) && content.Bottom > content.Top &&
+            content.Top > host.Top && content.Right > content.Left)
+            page.Intersect(Rectangle.FromLTRB(content.Left, content.Top, content.Right, content.Bottom));
+        else
+            page = Rectangle.FromLTRB(host.Left, host.Top + (int)Math.Ceiling(100 * scale), host.Right, host.Bottom);
+        page.Intersect(work);
+        int margin = (int)Math.Ceiling(8 * scale);
+        page.Inflate(-margin, -margin);
+        return page.Width >= 320 * scale && page.Height >= 220 * scale ? page : work;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BrowserRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out BrowserRect rect);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint FindWindowExW(nint parent, nint after, string name, string? title);
 
     private void SetDisplayMetrics(Rectangle work, double scale)
     {
@@ -433,7 +472,7 @@ internal sealed partial class DraftWindow
         visual.CenterPoint = new((float)Math.Clamp((origin.Left + origin.Width / 2 - bounds.Left) / dpiScale,
             0, bounds.Width / dpiScale), bounds.Bottom <= origin.Top ? (float)(bounds.Height / dpiScale) : 0, 0);
         var fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.InsertKeyFrame(0, 0.12f);
+        fade.InsertKeyFrame(0, 0.95f);
         fade.InsertKeyFrame(1, 1, easing);
         fade.Duration = TimeSpan.FromMilliseconds(140);
         var settle = compositor.CreateVector3KeyFrameAnimation();
@@ -450,11 +489,19 @@ internal sealed partial class DraftWindow
     {
         var buffer = new System.Text.StringBuilder();
         int displayed = 0;
+        long started = Environment.TickCount64;
+        bool waiting = false;
         streamTimer = DispatcherQueue.CreateTimer();
         streamTimer.Interval = TimeSpan.FromMilliseconds(60);
         streamTimer.Tick += (_, _) =>
         {
             if (pending != run || closed || !target.Permitted()) return;
+            if (!waiting && displayed == 0 && Environment.TickCount64 - started >= 3000)
+            {
+                waiting = true;
+                generating.Text = "Waiting for a response...";
+                AutomationProperties.SetName(busy, generating.Text);
+            }
             string text;
             lock (buffer)
             {
@@ -463,6 +510,12 @@ internal sealed partial class DraftWindow
                 text = buffer.ToString();
             }
             bool atEnd = streamScroll.ScrollableHeight - streamScroll.VerticalOffset < 3;
+            if (partialText.Text.Length == 0)
+            {
+                generating.Text = "Writing...";
+                AutomationProperties.SetName(busy, generating.Text);
+                target.Trace("DraftFirstText");
+            }
             partialText.Text = text;
             streamScroll.Visibility = divider.Visibility = Visibility.Visible;
             QueueFit();

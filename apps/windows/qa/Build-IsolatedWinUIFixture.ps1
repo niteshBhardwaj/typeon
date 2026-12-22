@@ -107,6 +107,8 @@ if ($Scenario -eq 'Writing') {
                         revision != input.Instruction.EndsWith("Make it a silent tracking shot.", StringComparison.Ordinal))
                         return new(null, "unexpected_video_request");
                     var text = revision ? "Silently track a bronze kite over a salt lake at dawn." : firstDraft;
+                    if (!revision && Environment.GetEnvironmentVariable("TYPEON_QA_SLOW_FIRST") == "1")
+                        await Task.Delay(4800, cancel);
                     emit(text);
                     await Task.Delay(180, cancel);
                     return new(new(1, input.ContextId, input.RequestId, input.Revision, [text]), null);
@@ -412,7 +414,7 @@ value =>
     $replace = 'DraftWindow.Inline.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")
     $trigger = 'more.Click += (_, _) => { details = !details; Refresh(); };'
-    $area = 'var work = screen.WorkingArea;'
+    $area = 'var work = BrowserWorkArea(screen.WorkingArea, DisplayDpi(screen, SurfaceHandle) / 96d);'
     foreach ($needle in $trigger,$area) {
         if ($source.Split([string[]]@($needle), [StringSplitOptions]::None).Length -ne 2) { throw 'Writer layout fixture needs updating.' }
     }

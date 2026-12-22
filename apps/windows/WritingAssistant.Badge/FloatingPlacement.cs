@@ -27,9 +27,8 @@ public static class FloatingPlacement
             if (field.Contains(point)) center = point;
         }
         if (!work.Contains(center)) return Rectangle.Empty;
-        // The resting dot has a 6 DIP radius. Leave 4 DIPs of daylight
-        // before the insertion point, mirrored for right-to-left writing.
-        int offset = (int)Math.Round(10 * dpi / 96d);
+        // Clear the expanded 15 DIP radius as well as the resting dot.
+        int offset = (int)Math.Round(17 * dpi / 96d);
         center.X += rtl ? offset : -offset;
         return Clamp(new(center.X - size / 2, center.Y - size / 2, size, size), work);
     }

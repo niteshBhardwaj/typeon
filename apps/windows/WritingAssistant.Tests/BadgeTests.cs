@@ -20,7 +20,7 @@ public sealed class BadgeTests
             var caret = new Rectangle(x, 203, width, 27);
             var dot = FloatingPlacement.WritingMarker(work, field, dpi, rtl, caret);
             Assert.AreEqual(new Size(dpi / 3, dpi / 3), dot.Size);
-            Assert.AreEqual(x + (rtl ? 1 : -1) * (int)Math.Round(10d * dpi / 96), dot.X + dot.Width / 2);
+            Assert.AreEqual(x + (rtl ? 1 : -1) * (int)Math.Round(17d * dpi / 96), dot.X + dot.Width / 2);
             Assert.AreEqual(216, dot.Y + dot.Height / 2);
         }
     }
@@ -110,7 +110,7 @@ public sealed class BadgeTests
         {
             var field = new Rectangle(300, 400, 600, height);
             var dot = FloatingPlacement.WritingMarker(work, field, 120, rtl);
-            Assert.AreEqual(rtl ? 911 : 288, dot.X + dot.Width / 2);
+            Assert.AreEqual(rtl ? 920 : 279, dot.X + dot.Width / 2);
             Assert.AreEqual(400 + Math.Min(height, 25) / 2, dot.Y + dot.Height / 2);
             Assert.AreEqual(dot, FloatingPlacement.WritingMarker(work, field, 120, rtl, new Rectangle(12, 14, 1, 20)));
         }
