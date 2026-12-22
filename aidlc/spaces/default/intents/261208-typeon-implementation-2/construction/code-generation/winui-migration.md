@@ -1187,3 +1187,11 @@ The in-memory probe passed six-format byte and order checks, unavailable data, l
 The clipboard probe now registers the actual Windows HTML and RTF format names and resolves their session IDs using the production lookup. Clipboard ownership and contents stay in memory. Injecting one rejected HTML write reproduced a missing format. Restore now retries only the rejected handle once before proceeding to the next format under the same lock. It never resends the editor paste. Persistent write failures can still prevent complete restoration.
 
 Native format lookup, six-format recovery and order, byte checks and newer-copy protection passed. Offline Release build and launcher check passed, 444 Windows tests passed. See evidence/build/feature-film/restore-*.log. Windows denied creation of a separate window station with error 5 before clipboard access. The prototype was removed. The desktop clipboard was left untouched. Actual Windows clipboard restoration and the intermittent live Flow replacement remain unverified. No quota-based model calls.
+
+### 2026-12-22 - Korean translation validation and late preview callbacks
+
+A local provider stub reproduced two short Latin-script replies accepted for Korean translation when language detection was uncertain. Selection and standalone translation now require Hangul for changed Korean output. Unchanged selection segments retain the existing validation. This is a script check only. It can reject unconventional Korean written entirely in Latin letters or Hanja, and cannot assess meaning or fluency.
+
+A mock provider also reproduced callbacks forwarded after cancellation and after completion. The selection engine ignores cancelled chunks and detaches the draft callback on exit, including failures. Existing window-level request identity checks remain in place.
+
+Eight added cases cover the two translation paths, protected names and numbers, and cancellation and completion. Offline Release build and launcher check passed. All 452 Windows tests passed. Logs include late-before.log, ko-release.log and ko-unit.log in evidence/build/feature-film. No remote requests or clipboard changes. Live provider latency, actual Korean quality, real Flow replacement and clipboard restoration remain unverified.

@@ -248,6 +248,75 @@ public sealed partial class InferenceTests
     }
 
     [TestMethod]
+    [DataRow("햇살이 내리쬐는 조용한 공원.", true)]
+    [DataRow("Quiet sunny park.", false)]
+    [DataRow("Parc calme.", false)]
+    public async Task ShortKoreanTranslationMustContainKoreanText(string candidate, bool valid)
+    {
+        var result = await SelectionWriting.Preview("A sunny day in a quiet park.", 1, "en-US", [],
+            new(RewriteStyle.Improve, null, "en-US", "ko", ""), (prompt, _, _, _) =>
+            {
+                StringAssert.Contains(prompt, "Korean (ko)");
+                var response = JsonSerializer.Serialize(new { paragraphs = new[] { new { number = 1, text = candidate } } });
+                return Task.FromResult<(string?, string?)>((response, null));
+            }, CancellationToken.None);
+        Assert.AreEqual(valid ? null : "details_changed", result.Failure);
+        Assert.AreEqual(valid ? candidate : null, result.WholeSelection);
+        var standalone = await MultilingualWriting.Preview("A sunny day in a quiet park.", 1, "en-US", [],
+            new(RewriteStyle.Improve, null, "en-US", "ko", ""), (request, _) =>
+            {
+                Assert.AreEqual("ko", request.TargetLocale);
+                return Task.FromResult(new InferenceAttempt(new InferencePreview(request.SchemaVersion,
+                    request.ContextId, request.RequestId, request.Revision, [candidate]), null));
+            }, CancellationToken.None);
+        Assert.AreEqual(valid ? null : "details_changed", standalone.Paragraphs.Single().Failure);
+        Assert.AreEqual(valid ? candidate : null, standalone.WholeSelection);
+    }
+
+    [TestMethod]
+    [DataRow("Mira 12개", true)]
+    [DataRow("Mira 13개", false)]
+    [DataRow("Mira 12 items", false)]
+    public async Task KoreanTranslationRetainsNamesAndNumbers(string candidate, bool valid)
+    {
+        var result = await SelectionWriting.Preview("12 units for Mira.", 1, "en-US", ["Mira"],
+            new(RewriteStyle.Improve, null, "en-US", "ko", ""), (_, _, _, _) =>
+            {
+                var response = JsonSerializer.Serialize(new { paragraphs = new[] { new { number = 1, text = candidate } } });
+                return Task.FromResult<(string?, string?)>((response, null));
+            }, CancellationToken.None);
+        Assert.AreEqual(valid ? candidate : null, result.WholeSelection);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task SelectionIgnoresProviderDeltasAfterCancellationOrCompletion(bool cancel)
+    {
+        using var stop = new CancellationTokenSource();
+        var drafts = new List<string>();
+        Action<string>? late = null;
+        const string response = """{"paragraphs":[{"number":1,"text":"A sunny afternoon."}]}""";
+        var task = SelectionWriting.Preview("A bright afternoon.", 1, "en-US", [],
+            new(RewriteStyle.Improve, null, null, null, ""), (_, _, delta, _) =>
+            {
+                late = delta;
+                if (cancel)
+                {
+                    stop.Cancel();
+                    delta!(response);
+                }
+                return Task.FromResult<(string?, string?)>((response, null));
+            }, stop.Token, drafts.Add);
+        if (cancel)
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => task);
+        else
+            Assert.AreEqual("A sunny afternoon.", (await task).WholeSelection);
+        late!(response);
+        Assert.IsEmpty(drafts);
+    }
+
+    [TestMethod]
     public async Task RephraseDetectsEachLanguageInALongerSelection()
     {
         const string english = "Please review the report before the meeting and send your comments to the team by tomorrow morning.";

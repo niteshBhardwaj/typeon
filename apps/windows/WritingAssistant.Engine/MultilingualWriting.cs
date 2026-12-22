@@ -105,7 +105,7 @@ public sealed class MultilingualWriting(InferenceClient inference)
                                     !SelectionTone.PreservesEnglishConstraints(original, candidate))
                                     return false;
                                 string? language = Detect(candidate);
-                                return language is null or "und" || language == outputLanguage;
+                                return MatchesOutput(candidate, language, outputLanguage, options.TargetLocale is not null);
                             }).ToArray();
                         if (alternatives.Length == 0)
                             failure = proofreading && response.Alternatives.All(text => text.Trim() == original)
@@ -138,6 +138,17 @@ public sealed class MultilingualWriting(InferenceClient inference)
         };
 
         string? Detect(string text) => DetectLanguage(checker, text, revision, preferredLocale);
+    }
+
+    internal static bool MatchesOutput(string candidate, string? detected, string expected, bool translated)
+    {
+        if (detected is not (null or "und") && detected != expected) return false;
+        // Short phrases often have no reliable language detection. A changed
+        // Korean translation should still include Hangul, including decomposed text.
+        return !translated || expected != "ko" || candidate.Any(c => c is
+            >= '\uAC00' and <= '\uD7A3' or >= '\u1100' and <= '\u11FF' or
+            >= '\u3131' and <= '\u318E' or >= '\uA960' and <= '\uA97C' or
+            >= '\uD7B0' and <= '\uD7C6' or >= '\uD7CB' and <= '\uD7FB');
     }
 
     internal static string RewriteOutput(string language) =>

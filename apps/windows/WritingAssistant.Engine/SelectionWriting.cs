@@ -87,8 +87,19 @@ internal static class SelectionWriting
             ? JsonSerializer.Serialize(new { paragraphs, termsToKeep = terms, customInstruction = options.Instruction }, Json)
             : JsonSerializer.Serialize(new { paragraphs, termsToKeep = terms }, Json);
         var draft = reportDraft is null ? null : new SelectionDraft(selection, spans, reportDraft);
-        var (text, requestFailure) = await send(Prompt(options.Style, destination), content,
-            draft is null ? null : draft.Append, token).ConfigureAwait(false);
+        // A transport can retain its callback after cancellation or completion.
+        // Detach the draft even on failure so late chunks cannot publish previews.
+        void Append(string delta)
+        {
+            if (!token.IsCancellationRequested) Volatile.Read(ref draft)?.Append(delta);
+        }
+        string? text, requestFailure;
+        try
+        {
+            (text, requestFailure) = await send(Prompt(options.Style, destination), content,
+                draft is null ? null : Append, token).ConfigureAwait(false);
+        }
+        finally { Interlocked.Exchange(ref draft, null); }
         token.ThrowIfCancellationRequested();
         if (text is null)
             return WritingPreview.Failed(requestFailure ?? "invalid_response");
@@ -125,7 +136,8 @@ internal static class SelectionWriting
                 if (!unchanged && (candidate.Any(char.IsControl) ||
                     ParagraphRewrite.Filter(paragraph.Text, [candidate], terms, protectEnglishNames).Length == 0))
                     return WritingPreview.Failed("details_changed");
-                if (!improving && Detect(candidate) is { } language && language != "und" && language != outputLocale)
+                if (!improving && !MultilingualWriting.MatchesOutput(candidate, Detect(candidate), outputLocale,
+                    translating && !unchanged))
                     return WritingPreview.Failed("details_changed");
 
                 var (start, length) = spans[i];
