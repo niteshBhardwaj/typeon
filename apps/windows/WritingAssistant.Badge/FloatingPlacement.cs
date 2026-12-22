@@ -11,53 +11,23 @@ public static class FloatingPlacement
     public static Point WritingStart(Rectangle field, bool rtl) =>
         new(rtl ? field.Right - 1 : field.Left, field.Top);
 
-    public static Rectangle CaretMarker(Rectangle work, Rectangle caret, int dpi, bool rtl)
-    {
-        if (dpi <= 0 || caret.Height <= 0) return Rectangle.Empty;
-        int size = (int)Math.Round(32 * dpi / 96d);
-        int gap = (int)Math.Ceiling(2 * dpi / 96d);
-        int y = Math.Clamp(caret.Top + (caret.Height - size) / 2, work.Top, Math.Max(work.Top, work.Bottom - size));
-        foreach (bool right in new[] { rtl, !rtl })
-        {
-            var candidate = new Rectangle(right ? caret.Right + gap : caret.Left - gap - size, y, size, size);
-            if (work.Contains(candidate)) return candidate;
-        }
-        return Rectangle.Empty;
-    }
-
-    public static Rectangle FlowMarker(Rectangle work, Rectangle field, int dpi, bool rtl, bool video = false,
+    public static Rectangle WritingMarker(Rectangle work, Rectangle field, int dpi, bool rtl,
         Rectangle? caret = null)
     {
-        var start = WritingStart(caret ?? field, rtl);
-        if (dpi <= 0 || field.Width <= 0 || field.Height <= 0 || !work.Contains(start))
-            return Rectangle.Empty;
+        if (dpi <= 0 || field.Width <= 0 || field.Height <= 0) return Rectangle.Empty;
         int size = (int)Math.Round(32 * dpi / 96d);
-        int gap = (int)Math.Ceiling(4 * dpi / 96d);
-        if (caret is { } line)
+        if (size <= 0 || size > work.Width || size > work.Height) return Rectangle.Empty;
+        // Use the insertion line itself, including zero-width collapsed ranges.
+        // Only estimate the first line if the provider exposes no caret.
+        var center = WritingStart(field, rtl);
+        center.Y += Math.Min(field.Height, (int)Math.Round(20 * dpi / 96d)) / 2;
+        if (caret is { Height: > 0 } line)
         {
-            // A padded or centered prompt can have an insertion point well
-            // inside its viewport. Prefer the free space before that line.
-            var beside = CaretMarker(work, line, dpi, rtl);
-            if (!beside.IsEmpty && field.Contains(beside) &&
-                (rtl ? beside.Left >= line.Right : beside.Right <= line.Left)) return beside;
+            var point = new Point(line.Left + line.Width / 2, line.Top + line.Height / 2);
+            if (field.Contains(point)) center = point;
         }
-        // The upload button is beside the line and the reference tile above it.
-        // Use their shared free corner, keeping the entire hover target clear.
-        int edge = rtl ? field.Right : field.Left;
-        int x = rtl ? edge + gap : edge - size - gap;
-        int top = field.Top - size - gap;
-        if (video && Math.Abs(start.X - edge) < size * 3)
-        {
-            var corner = new Rectangle(x, top, size, size);
-            if (work.Contains(corner)) return corner;
-        }
-        x = rtl ? start.X - size + 1 : start.X;
-        var above = new Rectangle(x, top, size, size);
-        if ((!video || Math.Abs(start.X - edge) >= size * 3) && work.Contains(above)) return above;
-        var outside = new Rectangle(rtl ? field.Left - size - gap : field.Right + gap, field.Top, size, size);
-        if (work.Contains(outside)) return outside;
-        var below = new Rectangle(x, field.Bottom + gap, size, size);
-        return work.Contains(below) ? below : Rectangle.Empty;
+        if (!work.Contains(center)) return Rectangle.Empty;
+        return Clamp(new(center.X - size / 2, center.Y - size / 2, size, size), work);
     }
 
     // Choose a side from the field geometry, independent of the changing card
@@ -79,38 +49,6 @@ public static class FloatingPlacement
                 return Clamp(new(fitsLeft && (rtl || !fitsRight) ? left : right, field.Top, size.Width, size.Height), work);
         }
         return Clamp(new(x, y, size.Width, size.Height), work);
-    }
-
-    public static Rectangle WritingMarker(Rectangle work, Rectangle field, int dpi, bool rtl,
-        bool blankWebEditor = false)
-    {
-        if (field.Width <= 0 || field.Height <= 0 || dpi <= 0 ||
-            !work.Contains(WritingStart(field, rtl))) return Rectangle.Empty;
-
-        double scale = dpi / 96d;
-        int size = (int)Math.Round(32 * scale);
-        int gap = (int)Math.Ceiling(3 * scale);
-        // A web editor's gutter may belong to another compose pane or the
-        // inbox. Leave the first 16 DIPs free for clicking the empty caret.
-        if (blankWebEditor)
-        {
-            int inset = (int)Math.Ceiling(16 * scale);
-            // Let a short composer use the available padding.
-            int topInset = Math.Clamp((field.Height - size) / 2, 0, gap);
-            var inside = new Rectangle(rtl ? field.Right - inset - size : field.Left + inset,
-                field.Top + topInset, size, size);
-            if (field.Width >= size + 2 * inset && field.Contains(inside) && work.Contains(inside))
-                return inside;
-        }
-        var gutter = new Rectangle(rtl ? field.Right + gap : field.Left - size - gap,
-            field.Top + (int)(3 * scale), size, size);
-        if (work.Contains(gutter)) return gutter;
-
-        // A narrow gutter or a low first line can leave too little room.
-        // Keep the fallback outside the editor on the starting display.
-        var above = new Rectangle(rtl ? field.Right - size : field.Left,
-            field.Top - size - gap, size, size);
-        return work.Contains(above) ? above : Rectangle.Empty;
     }
 
     // Keep the grabbed row under the pointer as the launcher changes height.

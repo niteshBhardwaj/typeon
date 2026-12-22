@@ -6,6 +6,21 @@ using System;
 using System.Runtime.InteropServices;
 public static class InlineProbe {
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct ThreadInfo {
+        public uint Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int Left, Top, Right, Bottom;
+    }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref ThreadInfo info);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Point p);
+    public static Point NativeCaret(int editor) {
+        var info = new ThreadInfo { Size=(uint)Marshal.SizeOf(typeof(ThreadInfo)) };
+        if (!GetGUIThreadInfo(0, ref info) || !Owned(info.Caret, editor))
+            throw new Exception("No native caret in the test editor");
+        var p = new Point { X=info.Left, Y=(info.Top+info.Bottom)/2 };
+        if (!ClientToScreen(info.Caret, ref p)) throw new Exception("Cannot map native caret");
+        return p;
+    }
     // WinUser.h POINTER_TYPE_INFO on x64. Only the common POINTER_INFO
     // fields below are supplied. All optional pen and touch data stays zero.
     [StructLayout(LayoutKind.Explicit, Size=152)]

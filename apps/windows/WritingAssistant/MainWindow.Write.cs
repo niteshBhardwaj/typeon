@@ -127,7 +127,7 @@ public sealed partial class MainWindow
             return;
         }
         var bounds = WritingDot.Placement(target.Bounds, snapshot.Field.Window.Handle,
-            destination.RightToLeft, snapshot.IsChromeComposer, snapshot.IsFlowComposer, snapshot.IsVideoComposer, target.Caret);
+            destination.RightToLeft, snapshot.IsFlowComposer, target.Caret);
         if (bounds.IsEmpty) { writingDot?.Hide(); return; }
         if (writingDot is null)
         {
@@ -180,8 +180,6 @@ public sealed partial class MainWindow
         bool visible = WritingDotToggle.IsOn && CanReviewInference && (text ?? Sample.Text).Length == 0 &&
             !draftCommandRunning && draftWindow is null;
         DeskWritingDot.Visibility = FloatingSurface.Display(visible);
-        var padding = new Thickness(visible ? 40 : 18, 16, 18, 16);
-        if (Sample.Padding.Left != padding.Left) Sample.Padding = padding;
     }
 
     private void OpenDeskWriter(object sender, RoutedEventArgs args) => OpenDeskWriter();

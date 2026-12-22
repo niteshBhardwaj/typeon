@@ -328,6 +328,8 @@ public sealed partial class NativeEditHost : IReviewHost
             (nativeWindow == 0 || nativeWindow == window.Handle) && GetAncestor(focused, 2) == window.Handle);
     }
 
+    internal static nint FocusedChild(HostWindow host) => GetFocusedChild(GetHostThread(host));
+
     private static nint GetFocusedChild(uint thread)
     {
         var state = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };

@@ -91,20 +91,18 @@ try {
     $center.Y = $rect.Y + $rect.Height / 2
     if ($Scenario -eq 'Flow') {
         $box = $editor.Current.BoundingRectangle
-        $radius = [Math]::Ceiling([InlineProbe]::GetDpiForWindow($fixture.MainWindowHandle) / 6)
-        if ($box.Width -lt 300 -or $center.Y + $radius -gt $box.Top) {
-            throw "Expanded pencil must clear the entire video line. Editor $box, marker $rect."
+        $scale = [InlineProbe]::GetDpiForWindow($fixture.MainWindowHandle) / 96.0
+        # The intercepted fixture has a one-pixel border. Exercise a real
+        # inset caret, independently of the field bounds reported by UIA.
+        $inset = if ($Frames) { 37 } else { 1 }
+        $line = if ($Frames) { 27 } else { 10 }
+        $expectedX = if ($Rtl) { $box.Right - $inset * $scale } else { $box.Left + $inset * $scale }
+        $dx = $center.X - $expectedX
+        $dy = $center.Y - ($box.Top + $line * $scale)
+        if ([Math]::Abs($dx) -gt 2 -or [Math]::Abs($dy) -gt 2) {
+            throw "Pencil missed the insertion point by ($dx,$dy) pixels. Field $box, marker $rect."
         }
-        if ($Rtl -ne ($center.X -gt $box.Left + $box.Width / 2)) {
-            throw "Video pencil is on the wrong side of the editor. RTL=$Rtl"
-        }
-        if ($Frames) {
-            $leading = if ($Rtl) { $box.Right - $center.X } else { $center.X - $box.Left }
-            if ($leading + $radius -gt 1 -or [Math]::Abs($leading) -gt 1.5 * $radius -or $box.Top - $center.Y -gt 1.5 * $radius) {
-                throw 'Expanded pencil must stay near the caret and clear the reference tile.'
-            }
-        }
-        Write-Output "PASS $Browser full pencil clears the video placeholder on the leading side (RTL=$Rtl)"
+        Write-Output "PASS $Browser caret alignment delta ($dx,$dy) pixels RTL=$Rtl"
     }
     Wait-InlineResult 'painted marker' { Test-WritingDotPaint $center } | Out-Null
     if ([InlineProbe]::GetForegroundWindow() -ne $fixture.MainWindowHandle) { throw 'Fixture lost focus.' }

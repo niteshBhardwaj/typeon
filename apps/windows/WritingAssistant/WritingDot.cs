@@ -164,7 +164,7 @@ internal sealed class WritingDot : Forms.Form
 
     internal void SetTheme(bool dark) => surface.SetTheme(dark);
 
-    internal static Rectangle Placement(Rectangle bounds, nint hwnd, bool rtl, bool blankWebEditor, bool flow, bool video, Rectangle? caret)
+    internal static Rectangle Placement(Rectangle bounds, nint hwnd, bool rtl, bool flow, Rectangle? caret)
     {
         var display = Forms.Screen.FromPoint(FloatingPlacement.WritingStart(caret ?? bounds, rtl));
         var work = display.WorkingArea;
@@ -172,15 +172,9 @@ internal sealed class WritingDot : Forms.Form
         {
             if (!GetWindowRect(hwnd, out var window)) return Rectangle.Empty;
             work.Intersect(Rectangle.FromLTRB(window.Left, window.Top, window.Right, window.Bottom));
-            return FloatingPlacement.FlowMarker(work, bounds, FloatingSurface.DisplayDpi(display, hwnd), rtl, video, caret);
-        }
-        if (caret is { } line)
-        {
-            var near = FloatingPlacement.CaretMarker(work, line, FloatingSurface.DisplayDpi(display, hwnd), rtl);
-            if (!near.IsEmpty) return near;
         }
         return FloatingPlacement.WritingMarker(work, bounds,
-            FloatingSurface.DisplayDpi(display, hwnd), rtl, blankWebEditor);
+            FloatingSurface.DisplayDpi(display, hwnd), rtl, caret);
     }
 
     internal void ShowAt(Rectangle position, bool dark, Action onClick)

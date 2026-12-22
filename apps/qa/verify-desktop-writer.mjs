@@ -66,7 +66,7 @@ try {
     await page.goto(url);
     await page.bringToFront();
     const field = page.locator("textarea, [contenteditable]");
-    if (frames) await page.addStyleTag({ content: "body { background: #508fbb }" +
+    if (frames) await page.addStyleTag({ content: "body { background: #508fbb } div[contenteditable] {padding: 16px 36px; line-height: 20px;}" +
       (bottom ? "div[contenteditable] { margin-top: calc(100vh - 90px) } button[title=Upload] { top: calc(100vh - 92px) !important }" : "") });
     if (resize) await page.addStyleTag({ content: "div[contenteditable] { margin-inline: auto }" });
     if (compact) {

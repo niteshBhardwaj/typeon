@@ -571,7 +571,7 @@ public sealed class FocusMonitor : IDisposable
                 };
                 (snapshot, paragraph) = NativeEditHost.CaptureParagraph(snapshot, paragraph);
                 captured = (snapshot, paragraph);
-                if (showTarget is not null && snapshot.Text.Length == 0 && tracked is { } blank && blank.Field == identity)
+                if (showTarget is not null && (snapshot.Text.Length == 0 || DraftInsertion.IsCandidate(snapshot)) && tracked is { } blank && blank.Field == identity)
                     ReadBounds(field, blank, currentRevision);
                 Publish(new(currentRevision, FocusState.Captured, host, snapshot));
                 if (showSelection is not null && IsCurrent(currentRevision))
@@ -874,9 +874,9 @@ public sealed class FocusMonitor : IDisposable
         Rectangle? caret = null;
         if (showTarget is not null && bounds is { Width: > 0, Height: > 0 } viewport && captured is { } current &&
             current.Snapshot.Revision == currentRevision && current.Snapshot.Field == active.Field &&
-            current.Snapshot.Text.Length == 0)
+            (current.Snapshot.Text.Length == 0 || DraftInsertion.IsCandidate(current.Snapshot)))
         {
-            try { caret = field.WritingCaret(viewport); }
+            try { caret = field.WritingCaret(active.Field.Window, viewport); }
             catch (Exception error) when (IsProviderFailure(error)) { }
         }
         ReportTarget(bounds is { Width: > 0, Height: > 0 } rect ?
@@ -1061,7 +1061,7 @@ internal interface IFocusField
     PreparedParagraph? PrepareDocument(int limit) => null;
     string? DescribeCapabilities() => null;
     string? ReadWritingSelection(int limit) => null;
-    Rectangle? WritingCaret(Rectangle viewport) => null;
+    Rectangle? WritingCaret(HostWindow host, Rectangle viewport) => null;
     Rectangle[] WritingSelectionBounds(Rectangle viewport) => [];
     PreparedParagraph? PrepareExcelFormulaBar() => null;
     PreparedParagraph? PrepareOneNoteOutline() => null;

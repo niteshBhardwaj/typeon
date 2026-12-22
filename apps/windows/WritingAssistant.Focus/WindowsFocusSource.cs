@@ -585,10 +585,15 @@ internal sealed class WindowsFocusSource : IFocusSource
 
         public string? ReadWritingSelection(int limit) => FindWritingSelection()?.GetText(limit);
 
-        public Rectangle? WritingCaret(Rectangle viewport)
+        public Rectangle? WritingCaret(HostWindow host, Rectangle viewport)
         {
-            if (!IsEditableControl || element.CurrentIsOffscreen != 0 || IsProtected is not false ||
-                element.GetCurrentPattern(UIA_PatternIds.UIA_TextPatternId) is not IUIAutomationTextPattern pattern ||
+            if ((!IsEditableControl && !IsWebGroup) || element.CurrentIsOffscreen != 0 || IsProtected is not false) return null;
+            try
+            {
+                if (BrowserWritingField.AccessibleCaret(host, viewport) is { } caret) return caret;
+            }
+            catch (Exception error) when (FocusMonitor.IsProviderFailure(error)) { }
+            if (element.GetCurrentPattern(UIA_PatternIds.UIA_TextPatternId) is not IUIAutomationTextPattern pattern ||
                 pattern.GetSelection() is not { Length: 1 } selection)
                 return null;
             var range = selection.GetElement(0);

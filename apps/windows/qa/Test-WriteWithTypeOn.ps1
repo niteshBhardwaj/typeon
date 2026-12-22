@@ -303,14 +303,15 @@ try {
             Write-Output 'PASS writing dot is painted and hit-testable'
             $dotHandle = [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($p),2)
             $scale = [InlineProbe]::GetDpiForWindow($dotHandle) / 96.0
-            $outward = if ($Rtl) { $p.X - $bounds.Right } else { $bounds.Left - $p.X }
-            # Both placements use a 32-DIP circle and a 3-DIP gap.
-            $expectedX = if ($AtEdge) { -16 } else { 19 }
-            $expectedY = if ($AtEdge) { -19 } else { 19 }
-            if ([Math]::Abs($outward - $expectedX * $scale) -gt 2 -or
-                [Math]::Abs($p.Y - $bounds.Top - $expectedY * $scale) -gt 2) {
-                throw "Unexpected marker placement. RTL=$Rtl, edge=$AtEdge, marker=$rect, field=$bounds."
+            $caret = [InlineProbe]::NativeCaret($fixture.Id)
+            $work = [Windows.Forms.Screen]::FromPoint([Drawing.Point]::new($caret.X, $caret.Y)).WorkingArea
+            $radius = [math]::Round(16 * $scale)
+            $dx = $p.X - [math]::Max($work.Left+$radius,[math]::Min($work.Right-$radius,$caret.X))
+            $dy = $p.Y - [math]::Max($work.Top+$radius,[math]::Min($work.Bottom-$radius,$caret.Y))
+            if ([Math]::Abs($dx) -gt 2 -or [Math]::Abs($dy) -gt 2) {
+                throw "Missed caret by ($dx,$dy) pixels. RTL=$Rtl, edge=$AtEdge, marker=$rect, field=$bounds."
             }
+            Write-Output "PASS native caret alignment delta ($dx,$dy) pixels"
             if ($Tap) {
                 if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -ne '') { throw 'Expected the blank editor.' }
                 [InlineProbe]::TapMarker($fixture.Id, $assistant.Id, $dotHandle, $p, $Tap -eq 'Pen')

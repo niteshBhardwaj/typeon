@@ -8,45 +8,20 @@ namespace WritingAssistant.Tests;
 public sealed class BadgeTests
 {
     [TestMethod]
-    public void CreateVideoPencilClearsReferenceTileIncludingHoverBounds()
+    public void DotCenterMatchesInsertionPointAcrossScalesAndDirections()
     {
-        foreach (int dpi in new[] { 96, 120, 144, 192, 288 })
-        foreach (bool rtl in new[] { true, false })
-        {
-            int Scale(int value) => (int)Math.Round(value * dpi / 96d);
-            var work = new Rectangle(-Scale(1024), 0, Scale(1024), Scale(576));
-            foreach (int width in new[] { 610, 175 })
-            {
-                var field = new Rectangle(-Scale(800), Scale(290), Scale(width), Scale(32));
-                var tile = new Rectangle(rtl ? field.Right - Scale(84) : field.Left,
-                    field.Top - Scale(100), Scale(84), Scale(84));
-                var pencil = FloatingPlacement.FlowMarker(work, field, dpi, rtl, video: true);
-                Assert.IsFalse(pencil.IsEmpty);
-                Assert.IsTrue(work.Contains(pencil));
-                Assert.IsFalse(tile.IntersectsWith(pencil));
-                Assert.IsFalse(field.IntersectsWith(pencil));
-                Assert.AreEqual(Scale(4), rtl ? pencil.Left - field.Right : field.Left - pencil.Right);
-                Assert.AreEqual(Scale(4), field.Top - pencil.Bottom);
-            }
-        }
-    }
-
-    [TestMethod]
-    public void PencilFollowsInsetCaretAndMirrorsAtDisplayEdge()
-    {
-        var work = new Rectangle(-1200, 0, 1200, 680);
+        var work = new Rectangle(-1920, -120, 1920, 1080);
+        var field = new Rectangle(-1350, 120, 930, 400);
+        foreach (int dpi in new[] { 96, 120, 144, 168, 192, 216, 288 })
         foreach (bool rtl in new[] { false, true })
+        foreach (int x in new[] { field.Left, field.Right - 1, -956 })
+        foreach (int width in new[] { 0, 1 })
         {
-            var caret = new Rectangle(-620, 315, 1, 25);
-            var marker = FloatingPlacement.CaretMarker(work, caret, 120, rtl);
-            Assert.AreEqual(caret.Top + caret.Height / 2, marker.Top + marker.Height / 2, 1);
-            Assert.AreEqual(3, rtl ? marker.Left - caret.Right : caret.Left - marker.Right);
-            var flow = FloatingPlacement.FlowMarker(work, new(-920, 290, 700, 100), 120, rtl, true, caret);
-            Assert.AreEqual(marker, flow);
-            caret.X = rtl ? -1 : work.Left;
-            marker = FloatingPlacement.CaretMarker(work, caret, 120, rtl);
-            Assert.IsTrue(work.Contains(marker));
-            Assert.IsFalse(marker.IntersectsWith(caret));
+            var caret = new Rectangle(x, 203, width, 27);
+            var dot = FloatingPlacement.WritingMarker(work, field, dpi, rtl, caret);
+            Assert.AreEqual(new Size(dpi / 3, dpi / 3), dot.Size);
+            Assert.AreEqual(x, dot.X + dot.Width / 2);
+            Assert.AreEqual(216, dot.Y + dot.Height / 2);
         }
     }
 
@@ -59,7 +34,7 @@ public sealed class BadgeTests
         foreach (bool up in new[] { false, true })
         {
             var field = new Rectangle(-950, up ? 483 : 165, 870, 42);
-            var marker = FloatingPlacement.FlowMarker(work, field, dpi, rtl);
+            var marker = FloatingPlacement.WritingMarker(work, field, dpi, rtl);
             int gap = (int)Math.Round(6d * dpi / 96);
             foreach (int height in new[] { 58, 120, 196 })
             {
@@ -80,7 +55,7 @@ public sealed class BadgeTests
         var field = new Rectangle(450, 240, 124, 90);
         foreach (bool rtl in new[] { false, true })
         {
-            var marker = FloatingPlacement.FlowMarker(work, field, 96, rtl);
+            var marker = FloatingPlacement.WritingMarker(work, field, 96, rtl);
             var card = FloatingPlacement.FlowPopover(work, field, marker, new(410, 500), 6, rtl);
             Assert.IsTrue(work.Contains(card));
             Assert.IsFalse(card.IntersectsWith(field));
@@ -90,59 +65,17 @@ public sealed class BadgeTests
     }
 
     [TestMethod]
-    public void ShortWebFieldKeepsMarkerInsideAt125Percent()
+    public void MissingOrStaleCaretUsesFirstLineWithoutGutterOffset()
     {
-        var field = new Rectangle(370, 460, 627, 41);
-        foreach (var rtl in new[] { true, false })
-        {
-            var marker = FloatingPlacement.WritingMarker(new(0, 0, 1920, 1080), field, 120, rtl, true);
-            Assert.AreEqual(40, marker.Height);
-            Assert.IsTrue(field.Contains(marker));
-            Assert.AreEqual(20, rtl ? field.Right - marker.Right : marker.Left - field.Left);
-        }
-    }
-
-    [TestMethod]
-    public void VideoPencilClearsPlaceholderAndStaysOnTheStartingDisplay()
-    {
-        var work = new Rectangle(-1920, 0, 1920, 1080);
-        foreach (int dpi in new[] { 96, 120, 144, 192, 288 })
+        var work = new Rectangle(0, 0, 1920, 1080);
+        foreach (int height in new[] { 14, 44, 300 })
         foreach (bool rtl in new[] { false, true })
         {
-            var field = new Rectangle(-1500, 460, 627, 41);
-            var marker = FloatingPlacement.FlowMarker(work, field, dpi, rtl);
-            Assert.AreEqual(dpi / 3, marker.Width);
-            Assert.IsTrue(work.Contains(marker));
-            Assert.IsFalse(field.IntersectsWith(marker));
-            Assert.IsLessThan(field.Top, marker.Bottom);
-            Assert.AreEqual(0, rtl ? field.Right - marker.Right : marker.Left - field.Left);
-            var upload = new Rectangle(rtl ? field.Right : field.Left - dpi / 2, field.Top - dpi / 8, dpi / 2, dpi / 2);
-            Assert.IsFalse(marker.IntersectsWith(upload));
-            field.Y = work.Top;
-            field.X = rtl ? work.Right - field.Width : work.Left;
-            var opposite = FloatingPlacement.FlowMarker(work, field, dpi, rtl);
-            Assert.IsTrue(work.Contains(opposite));
-            Assert.IsTrue(rtl ? opposite.Right < field.Left : opposite.Left > field.Right);
-        }
-    }
-
-    [TestMethod]
-    public void VideoPencilHasSafeFallbacksInNarrowWindows()
-    {
-        foreach (bool rtl in new[] { false, true })
-        {
-            var wide = new Rectangle(0, 100, 500, 40);
-            var end = FloatingPlacement.FlowMarker(new(0, 0, 500, 500), wide, 96, rtl);
-            Assert.IsLessThan(wide.Top, end.Bottom);
-            var work = new Rectangle(0, 0, 280, 500);
-            foreach (int top in new[] { 0, 100 })
-            {
-                var field = new Rectangle(0, top, work.Width, 40);
-                var marker = FloatingPlacement.FlowMarker(work, field, 96, rtl);
-                Assert.IsTrue(work.Contains(marker));
-                Assert.IsFalse(field.IntersectsWith(marker));
-            }
-            Assert.IsTrue(FloatingPlacement.FlowMarker(work, work, 96, rtl).IsEmpty);
+            var field = new Rectangle(300, 400, 600, height);
+            var dot = FloatingPlacement.WritingMarker(work, field, 120, rtl);
+            Assert.AreEqual(rtl ? 899 : 300, dot.X + dot.Width / 2);
+            Assert.AreEqual(400 + Math.Min(height, 25) / 2, dot.Y + dot.Height / 2);
+            Assert.AreEqual(dot, FloatingPlacement.WritingMarker(work, field, 120, rtl, new Rectangle(12, 14, 1, 20)));
         }
     }
 
@@ -160,64 +93,19 @@ public sealed class BadgeTests
     }
 
     [TestMethod]
-    public void BlankWebMarkerStaysInTheComposePaneAndClearsTheCaret()
+    public void WritingMarkerClampsOnlyAtScreenEdgesAndRejectsOffscreenAnchors()
     {
-        var work = new Rectangle(-1920, -120, 1920, 1040);
-        foreach (int dpi in new[] { 96, 120, 144, 192, 288 })
+        var work = new Rectangle(-1920, -120, 1920, 1080);
+        var field = new Rectangle(-1920, -120, 1920, 180);
         foreach (bool rtl in new[] { false, true })
         {
-            var field = new Rectangle(rtl ? -500 : -1920, -120, 500, 300);
-            var marker = FloatingPlacement.WritingMarker(work, field, dpi, rtl, true);
-            Assert.IsTrue(field.Contains(marker));
-            Assert.AreEqual(dpi / 3, marker.Width);
-            Assert.AreEqual(dpi / 6, rtl ? field.Right - marker.Right : marker.Left - field.Left);
-            field = new Rectangle(-1000, 200, 500, 24);
-            Assert.AreEqual(FloatingPlacement.WritingMarker(work, field, dpi, rtl),
-                FloatingPlacement.WritingMarker(work, field, dpi, rtl, true));
-        }
-    }
-
-    [TestMethod]
-    public void WritingMarkerUsesTheStartingMonitorEvenWhenMostOfTheFieldIsElsewhere()
-    {
-        var left = new Rectangle(-1920, -120, 1920, 1040);
-        var right = new Rectangle(0, 40, 2560, 1360);
-        var field = new Rectangle(-160, 160, 1400, 180);
-        Assert.IsTrue(left.Contains(FloatingPlacement.WritingStart(field, false)));
-        Assert.IsTrue(right.Contains(FloatingPlacement.WritingStart(field, true)));
-        Assert.AreEqual(new Rectangle(-195, 163, 32, 32), FloatingPlacement.WritingMarker(left, field, 96, false));
-        Assert.AreEqual(new Rectangle(1246, 166, 64, 64), FloatingPlacement.WritingMarker(right, field, 192, true));
-        Assert.AreEqual(Rectangle.Empty, FloatingPlacement.WritingMarker(right, field, 192, false));
-
-        var boundary = new Rectangle(-1000, 200, 1000, 120);
-        Assert.AreEqual(new Point(-1, 200), FloatingPlacement.WritingStart(boundary, true));
-        Assert.AreEqual(new Rectangle(-40, 156, 40, 40), FloatingPlacement.WritingMarker(left, boundary, 120, true));
-    }
-
-    [TestMethod]
-    public void WritingMarkerAvoidsTheFieldAndStaysInsideTheWorkAreaAcrossScales()
-    {
-        var work = new Rectangle(-1600, -900, 1600, 850);
-        foreach (int dpi in new[] { 96, 120, 144, 168, 192, 216, 288 })
-        foreach (bool rtl in new[] { false, true })
-        {
-            int size = dpi / 3;
-            var field = new Rectangle(rtl ? work.Right - 300 : work.Left, work.Top + 200, 300, 100);
-            var marker = FloatingPlacement.WritingMarker(work, field, dpi, rtl);
-            Assert.AreEqual(new Size(size, size), marker.Size);
-            Assert.IsTrue(work.Contains(marker));
-            Assert.IsLessThan(field.Top, marker.Bottom);
-            Assert.AreEqual(rtl ? field.Right : field.Left, rtl ? marker.Right : marker.Left);
-            var panel = FloatingPlacement.Panel(work, marker, new Size(420 * dpi / 96, 550 * dpi / 96), 10);
-            Assert.IsTrue(work.Contains(panel));
-            field.Y = work.Top;
-            Assert.AreEqual(Rectangle.Empty, FloatingPlacement.WritingMarker(work, field, dpi, rtl));
-            field.X = work.Left + 500;
-            field.Y = work.Bottom - 5;
-            marker = FloatingPlacement.WritingMarker(work, field, dpi, rtl);
-            Assert.IsTrue(work.Contains(marker) && marker.Bottom < field.Top);
-            field.Y = work.Top - 1;
-            Assert.AreEqual(Rectangle.Empty, FloatingPlacement.WritingMarker(work, field, dpi, rtl));
+            var dot = FloatingPlacement.WritingMarker(work, field, 120, rtl);
+            Assert.IsTrue(work.Contains(dot));
+            Assert.AreEqual(work.Top, dot.Top);
+            Assert.AreEqual(rtl ? work.Right : work.Left, rtl ? dot.Right : dot.Left);
+            Assert.IsTrue(FloatingPlacement.WritingMarker(new(0, 0, 300, 300), field, 120, rtl).IsEmpty);
+            Assert.IsTrue(FloatingPlacement.WritingMarker(work, field, 0, rtl).IsEmpty);
+            Assert.IsTrue(FloatingPlacement.WritingMarker(new(0, 0, 15, 10), field, 120, rtl).IsEmpty);
         }
     }
 

@@ -1454,7 +1454,7 @@ public sealed class FocusMonitorTests
         public TaskCompletionSource InitialSelection { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public volatile Rectangle[] SelectedBounds = [];
         public Rectangle? Caret { get; set; }
-        public Rectangle? WritingCaret(Rectangle viewport) => Caret;
+        public Rectangle? WritingCaret(HostWindow host, Rectangle viewport) => Caret;
         public Rectangle[] WritingSelectionBounds(Rectangle viewport)
         {
             SelectionGeometryCalls++;

@@ -132,6 +132,27 @@ internal static class BrowserWritingField
         return field;
     }
 
+    internal static System.Drawing.Rectangle? AccessibleCaret(HostWindow host, System.Drawing.Rectangle viewport)
+    {
+        const uint caretObject = unchecked((uint)-8); // OBJID_CARET
+        Guid id = typeof(IAccessible).GUID;
+        var focus = NativeEditHost.FocusedChild(host);
+        // Chromium publishes its caret on the top-level widget even when the
+        // renderer child owns keyboard focus. Native editors use the child.
+        if (focus == 0) return null;
+        return Locate(host.Handle) ?? (focus != host.Handle ? Locate(focus) : null);
+
+        System.Drawing.Rectangle? Locate(nint window)
+        {
+            if (AccessibleObjectFromWindow(window, caretObject, in id, out var caret) != 0 ||
+                caret is null) return null;
+            caret.accLocation(out int x, out int y, out int width, out int height, ChildIdSelf);
+            if (width is < 0 or > 8 || height <= 0 || height > viewport.Height ||
+                !viewport.Contains(x, y + height / 2)) return null;
+            return new(x, y, Math.Max(1, width), height);
+        }
+    }
+
     private static int QueryFirefoxInterface<T>(IAccessible element, out T? accessible) where T : class
     {
         accessible = null;
