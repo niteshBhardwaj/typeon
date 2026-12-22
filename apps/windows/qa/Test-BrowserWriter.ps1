@@ -1,7 +1,7 @@
 ﻿param([Parameter(Mandatory)][ValidateSet('msedge','chrome')][string]$Browser,
     [Parameter(Mandatory)][ValidatePattern('^TypeOn-fixture-[a-f0-9-]{36}$')][string]$Title,
     [Parameter(Mandatory)][ValidateSet('Flow','Other','Mail')][string]$Scenario,
-    [switch]$Resume, [switch]$Paste, [switch]$Outside, [switch]$Rtl, [switch]$SourceLoss, [switch]$Resize, [switch]$Typing,
+    [switch]$Resume, [switch]$Paste, [switch]$Outside, [switch]$Rtl, [switch]$SourceLoss, [switch]$Scroll, [switch]$Resize, [switch]$Typing,
     [switch]$Frames, [switch]$BottomField, [switch]$Reopen)
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot/Use-DesktopRuntime.ps1"
@@ -99,6 +99,34 @@ try {
         $dot = Get-WritingControl 'ExternalWritingDot'
         Write-Output "PASS $Browser hid the marker on typing and restored it after clearing"
     }
+    if ($Scroll) {
+        $initialField = $editor.Current.BoundingRectangle
+        $initialDot = $dot.Current.BoundingRectangle
+        foreach ($offset in -45,0,78,0,240,0) {
+            if ([InlineProbe]::GetForegroundWindow() -ne $fixture.MainWindowHandle -or !$editor.Current.HasKeyboardFocus) {
+                throw 'Scroll fixture lost keyboard focus.'
+            }
+            [Windows.Forms.SendKeys]::SendWait('{F8}')
+            try { Wait-InlineResult 'pencil followed scroll' {
+                $delta = $editor.Current.BoundingRectangle.Top - $initialField.Top
+                $current = Find-WritingControl 'ExternalWritingDot'
+                if ($offset -eq 240) { return !$current -and $editor.Current.IsOffscreen }
+                if ($offset -eq 0) { if ($delta -ne 0) { return $false } }
+                elseif ($offset -lt 0) { if ($delta -lt 30) { return $false } }
+                elseif ($delta -gt -70) { return $false }
+                if (!$current) { return $false }
+                $now = $current.Current.BoundingRectangle
+                $shift = $now.Top - $initialDot.Top + ($now.Height - $initialDot.Height) / 2
+                [Math]::Abs($shift - $delta) -le 2
+            } | Out-Null } catch {
+                $actual = Find-WritingControl 'ExternalWritingDot'
+                Write-Output "Field $initialField -> $($editor.Current.BoundingRectangle), pencil $initialDot -> $($actual.Current.BoundingRectangle)"
+                throw
+            }
+        }
+        $dot = Get-WritingControl 'ExternalWritingDot'
+        Write-Output "PASS $Browser pencil followed the field through scroll and return"
+    }
     if ($Resize) {
         Wait-InlineResult 'marker ready before resize' {
             Select-String -LiteralPath $trace -SimpleMatch 'WritingDotHittable' -Quiet
@@ -140,7 +168,8 @@ try {
         $expectedX = if ($Rtl) { $box.Right - $inset * $scale } else { $box.Left + $inset * $scale }
         $expectedX += $(if ($Rtl) { 1 } else { -1 }) * [Math]::Round(10 * $scale)
         $dx = $center.X - $expectedX
-        $dy = $center.Y - ($box.Top + $line * $scale)
+        $expectedY = $box.Top + $line * $scale
+        $dy = $center.Y - $expectedY
         if ([Math]::Abs($dx) -gt 2 -or [Math]::Abs($dy) -gt 2) {
             throw "Pencil missed the expected caret offset by ($dx,$dy) pixels. Field $box, marker $rect."
         }
@@ -158,6 +187,10 @@ try {
             $center.Y = $rect.Y + $rect.Height / 2
             [InlineProbe]::Hover($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y)
             Start-Sleep -Milliseconds 1200
+            if ($Scroll -and $Scenario -eq 'Flow' -and
+                ([Math]::Abs($center.X - $expectedX) -gt 2 -or [Math]::Abs($center.Y - $expectedY) -gt 2)) {
+                throw "Cycle $cycle pencil moved away from caret to $($center.X),$($center.Y). Expected $expectedX,$expectedY."
+            }
             $hold = @(0, 85, 220, 450, 850, 0)[$cycle - 1]
             if ($hold) {
                 [InlineProbe]::HoldClick($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $hold)

@@ -120,7 +120,7 @@ public sealed class FocusMonitor : IDisposable
     private bool retryCapture;
     private TrackedField? tracked;
     private FocusedTarget? reportedTarget;
-    private (long Revision, FieldIdentity Field, Rectangle Bounds, Rectangle Raw)? browserCaret;
+    private (long Revision, FieldIdentity Field, Rectangle Bounds, Rectangle Raw, Rectangle Displayed, long Time)? browserCaret;
     private WritingSelectionAnchor? reportedSelection;
     private long selectionCheckedAt;
     private (FocusedParagraph Snapshot, PreparedParagraph Source)? captured;
@@ -572,6 +572,7 @@ public sealed class FocusMonitor : IDisposable
                 };
                 (snapshot, paragraph) = NativeEditHost.CaptureParagraph(snapshot, paragraph);
                 captured = (snapshot, paragraph);
+                if (snapshot.Text.Length != 0 && !DraftInsertion.IsCandidate(snapshot)) browserCaret = null;
                 if (showTarget is not null && (snapshot.Text.Length == 0 || DraftInsertion.IsCandidate(snapshot)) && tracked is { } blank && blank.Field == identity)
                     ReadBounds(field, blank, currentRevision);
                 Publish(new(currentRevision, FocusState.Captured, host, snapshot));
@@ -873,10 +874,12 @@ public sealed class FocusMonitor : IDisposable
     {
         var bounds = TryBounds(field);
         Rectangle? caret = null;
+        bool queriedCaret = false;
         if (showTarget is not null && bounds is { Width: > 0, Height: > 0 } viewport && captured is { } current &&
             current.Snapshot.Revision == currentRevision && current.Snapshot.Field == active.Field &&
             (current.Snapshot.Text.Length == 0 || DraftInsertion.IsCandidate(current.Snapshot)))
         {
+            queriedCaret = true;
             try { caret = field.WritingCaret(active.Field.Window, viewport); }
             catch (Exception error) when (IsProviderFailure(error)) { }
         }
@@ -885,16 +888,22 @@ public sealed class FocusMonitor : IDisposable
         // provider reports a fresh caret. Never infer a new insertion range.
         if (caret is { } raw && bounds is { } box && IsBrowser(active.Executable))
         {
-            if (browserCaret is { } last && last.Revision == currentRevision && last.Field == active.Field &&
-                last.Raw == raw && Math.Abs(last.Bounds.Width - box.Width) <= 1 &&
+            // Closing the writer recaptures the editor. Reuse only visual
+            // geometry for the same unchanged field and still-stale caret.
+            // A new revision must independently verify that it is blank.
+            if (browserCaret is { } last && last.Field == active.Field && last.Raw == raw &&
+                (last.Revision == currentRevision || (last.Bounds == box &&
+                    Stopwatch.GetElapsedTime(last.Time) < TimeSpan.FromSeconds(30))) &&
+                Math.Abs(last.Bounds.Width - box.Width) <= 1 &&
                 Math.Abs(last.Bounds.Height - box.Height) <= 1)
             {
-                raw.Offset(box.Left - last.Bounds.Left, box.Top - last.Bounds.Top);
-                if (box.Contains(raw.Left, raw.Top + raw.Height / 2)) caret = raw;
+                var point = last.Displayed;
+                point.Offset(box.Left - last.Bounds.Left, box.Top - last.Bounds.Top);
+                if (box.Contains(point.Left, point.Top + point.Height / 2)) caret = point;
             }
-            else browserCaret = (currentRevision, active.Field, box, raw);
+            browserCaret = (currentRevision, active.Field, box, raw, caret.Value, Stopwatch.GetTimestamp());
         }
-        else browserCaret = null;
+        else if (queriedCaret || browserCaret?.Field != active.Field) browserCaret = null;
 
         ReportTarget(bounds is { Width: > 0, Height: > 0 } rect ?
             new FocusedTarget(active.Field, active.Executable, rect, active.DocumentHosts) { Caret = caret } : null,

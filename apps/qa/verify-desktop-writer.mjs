@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 const probe = fileURLToPath(new URL("../windows/qa/Test-BrowserWriter.ps1", import.meta.url));
 const channel = process.env.TYPEON_BROWSER || "msedge";
 const compact = process.env.TYPEON_VERIFY_COMPACT === "1";
+const scroll = process.env.TYPEON_VERIFY_SCROLL === "1";
 const resize = process.env.TYPEON_VERIFY_RESIZE === "1";
 const typing = process.env.TYPEON_VERIFY_TYPING === "1";
 const bottom = process.env.TYPEON_VERIFY_FRAMES === "bottom";
@@ -39,6 +40,12 @@ try {
   if (frames && !localized) {
     const url = "https://flow.google.com/create";
     pages.set(url, pages.get(url).replace("Describe the video you want", "Describe the video that you want"));
+  }
+  if (scroll) {
+    assert.ok(compact && frames && !bottom && !localized && !paste);
+    const url = "https://flow.google.com/create";
+    if (process.env.TYPEON_VERIFY_RTL === "1")
+      pages.set(url, pages.get(url).replace("<div ", '<div dir="rtl" '));
   }
   if (localized) {
     const create = pages.get("https://flow.google.com/create");
@@ -76,6 +83,17 @@ try {
       });
       console.log("Browser dimensions", await page.evaluate(() => [outerWidth, outerHeight, innerWidth, innerHeight, devicePixelRatio]));
     }
+    if (scroll) await page.evaluate(() => {
+      const start = scrollY;
+      window.scrollChecks = [];
+      const stops = [start - 45, start, start + 78, start, start + 240, start];
+      addEventListener("keydown", event => {
+        if (event.key !== "F8") return;
+        event.preventDefault();
+        scrollTo(0, stops.shift());
+        window.scrollChecks.push(scrollY - start);
+      });
+    });
     await field.click();
     await expectUnchanged();
     if (repeat || outside) await page.evaluate(() => {
@@ -119,7 +137,7 @@ try {
       "-Browser", channel, "-Title", title, "-Scenario", url.includes("/flow/") || url.endsWith("/create") ? "Flow" :
         url.includes("mail.google.com") ? "Mail" : "Other", ...(resume ? ["-Resume"] : []), ...(paste ? ["-Paste"] : []),
         ...(frames ? ["-Frames"] : []), ...(bottom ? ["-BottomField"] : []), ...(repeat ? ["-Reopen"] : []),
-        ...(resize ? ["-Resize"] : []), ...(typing ? ["-Typing"] : []), ...(outside ? ["-Outside"] : []),
+        ...(scroll ? ["-Scroll"] : []), ...(resize ? ["-Resize"] : []), ...(typing ? ["-Typing"] : []), ...(outside ? ["-Outside"] : []),
         ...(stale ? ["-SourceLoss"] : []), ...(editor.includes('dir="rtl"') ? ["-Rtl"] : [])],
         { stdio: "inherit", timeout: repeat ? 120000 : 60000 });
     } finally {
@@ -128,6 +146,12 @@ try {
         console.log(channel, "host pointer events", events);
         assert.deepEqual(events, outside ? ["pointerdown", "mousedown", "pointerup", "mouseup", "click"] : []);
       }
+    }
+    if (scroll) {
+      const offsets = await page.evaluate(() => window.scrollChecks);
+      assert.equal(offsets.length, 6);
+      for (const [i, expected] of [-45, 0, 78, 0, 240, 0].entries())
+        assert.ok(Math.abs(offsets[i] - expected) <= 1, "Unexpected page scroll " + offsets);
     }
     if (stale) {
       assert.equal(await field.count(), 0);

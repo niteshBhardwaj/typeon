@@ -393,6 +393,15 @@ public sealed class FocusMonitorTests
         Assert.AreEqual(new Rectangle(195, 265, 1, 25), (await targets.Reader.ReadAsync(timeout.Token))?.Caret);
         field.Bounds = new(130, 239, 843, 84);
         Assert.AreEqual(new Rectangle(176, 260, 1, 25), (await targets.Reader.ReadAsync(timeout.Token))?.Caret);
+        // Returning from the writer starts a fresh focus revision. The
+        // browser may still report the absolute caret from before resize.
+        Assert.AreEqual(reads, field.ReadCalls);
+        monitor.Invalidate();
+        await Expect(events, FocusState.Captured);
+        FocusedTarget? restored;
+        do { restored = await targets.Reader.ReadAsync(timeout.Token); } while (restored?.Caret is null);
+        Assert.AreEqual(new Rectangle(176, 260, 1, 25), restored.Value.Caret);
+        reads = field.ReadCalls;
         field.Caret = new(188, 260, 1, 25);
         Assert.AreEqual(field.Caret, (await targets.Reader.ReadAsync(timeout.Token))?.Caret);
         Assert.AreEqual(reads, field.ReadCalls);
