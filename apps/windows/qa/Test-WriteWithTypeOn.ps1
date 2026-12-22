@@ -368,6 +368,12 @@ try {
             Test-WritingPromptFront $prompt
         } | Out-Null
         Write-Output 'PASS writer is focused and unobscured across the prompt'
+        if ($Shortcut) {
+            Get-WritingControl 'WritingSession' | Out-Null
+            if (Find-WritingControl 'WritingMarkerSession') { throw 'Shortcut looked like a pencil session.' }
+        } elseif (!$Desk -and !$Launcher -and !$Standalone) {
+            Get-WritingControl 'WritingMarkerSession' | Out-Null
+        }
     }
     if ($Tap) {
         Wait-InlineResult 'single tap opening the writer' {

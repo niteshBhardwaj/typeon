@@ -177,6 +177,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             trace?.Policy("DesktopClosing", quitting ? "Quit" : "WindowClose");
+            Program.RecordLifetime(quitting ? Program.LifetimeEvent.Quit : Program.LifetimeEvent.WindowClose);
             Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemAppearanceChanged;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
             if (sessionFallback is not null)
@@ -215,6 +216,7 @@ public sealed partial class MainWindow : Window
             underline?.Dispose();
             tray?.Dispose();
             trace?.Policy("DesktopClosed");
+            Program.RecordLifetime(Program.LifetimeEvent.Closed);
             trace?.Dispose();
         };
 

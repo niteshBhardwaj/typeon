@@ -12,6 +12,11 @@ namespace WritingAssistant;
 
 internal static class Program
 {
+    // Separate from --focus-trace. Only fixed lifecycle events reach this sink.
+    internal enum LifetimeEvent { Starting, Ready, Quit, WindowClose, Closed, DispatcherReturned, StartupFailed, UnhandledException }
+    private static FocusTrace? lifetime;
+    internal static void RecordLifetime(LifetimeEvent phase) => lifetime?.Policy(phase.ToString());
+
     internal static string Storage => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TypeOn");
 
@@ -35,7 +40,27 @@ internal static class Program
             return;
         }
 
-        StartDesktop(reopen, preferencesPath, ownerName);
+        const string option = "--lifetime-log=";
+        if (arguments.FirstOrDefault(arg => arg.StartsWith(option, StringComparison.Ordinal)) is { } log)
+        {
+            try { lifetime = new FocusTrace(log[option.Length..]); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // Diagnostics must never prevent a launch or overwrite an existing file.
+            }
+        }
+        using (lifetime)
+        {
+            if (lifetime is not null)
+                AppDomain.CurrentDomain.UnhandledException += (_, _) =>
+                {
+                    RecordLifetime(LifetimeEvent.UnhandledException);
+                    lifetime?.Dispose();
+                };
+            RecordLifetime(LifetimeEvent.Starting);
+            StartDesktop(reopen, preferencesPath, ownerName);
+            RecordLifetime(LifetimeEvent.DispatcherReturned);
+        }
     }
 
     // Keep XAML initialization off the repeat-launch path. Main owns the

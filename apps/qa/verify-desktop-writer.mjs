@@ -35,6 +35,10 @@ try {
     ["https://labs.google/fx/tools/other?name=flow", "<textarea></textarea>"],
     ["https://mail.google.com/mail/u/0/", '<div contenteditable="true" role="textbox" aria-multiline="true"><br></div>']
   ]);
+  if (frames && !localized) {
+    const url = "https://flow.google.com/create";
+    pages.set(url, pages.get(url).replace("Describe the video you want", "Describe the video that you want"));
+  }
   if (localized) {
     const create = pages.get("https://flow.google.com/create");
     pages.clear();
@@ -73,10 +77,17 @@ try {
     }
     await field.click();
     await expectUnchanged();
-    if (frames && compact) await page.locator("button[title=Upload]").evaluate(button => {
+    if (frames && compact) await field.evaluate(el => {
+      const tile = document.createElement("button");
+      const bounds = el.getBoundingClientRect();
+      const x = el.dir === "rtl" ? bounds.right - 84 : bounds.left;
+      tile.textContent = "Add a reference";
+      tile.style.cssText = `position:fixed;left:${x}px;top:${bounds.top - 100}px;width:84px;height:84px`;
+      document.body.appendChild(tile);
       window.uploadEvents = [];
-      for (const type of ["pointerenter", "click", "focus"])
-        button.addEventListener(type, () => window.uploadEvents.push(type));
+      for (const button of [tile, document.querySelector("button[title=Upload]")])
+        for (const type of ["pointerenter", "click", "focus"])
+          button.addEventListener(type, () => window.uploadEvents.push([button.textContent, type]));
     });
     if (typing) await field.evaluate(el => {
       window.typingChecks = [];
@@ -112,7 +123,7 @@ try {
     if (outside) assert.equal(await field.evaluate(el => el === document.activeElement), true);
     if (frames && compact) {
       assert.deepEqual(await page.evaluate(() => window.uploadEvents), []);
-      console.log("PASS", channel, "no upload hover, focus or click");
+      console.log("PASS", channel, "no upload or reference tile hover, focus or click");
     }
     if (typing) assert.deepEqual(await page.evaluate(() => window.typingChecks), ["a", ""]);
     if (paste) {

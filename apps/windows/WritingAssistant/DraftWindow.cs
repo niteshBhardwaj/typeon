@@ -20,7 +20,8 @@ internal sealed record DraftProvider(string Name, Func<InferenceRequest, Cancell
     Func<InferenceRequest, CancellationToken, Action<string>, Task<InferenceAttempt>>? Stream = null);
 
 internal sealed record DraftDestination(string Name, DraftContext Context, string Locale, ulong Revision,
-    Func<bool> Permitted, Action<string> Trace, DraftInsertion? Insertion = null, Func<string, Task<EditOutcome>>? Desk = null);
+    Func<bool> Permitted, Action<string> Trace, DraftInsertion? Insertion = null, Func<string, Task<EditOutcome>>? Desk = null,
+    bool FromExternalMarker = false);
 
 // Navigation retains text only, never an editor handle, credentials or write permission.
 internal sealed record PausedWriting(string Prompt, string Preview, string Changes,
@@ -248,6 +249,8 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     internal void BeginSession(DraftDestination destination, IReadOnlyList<DraftProvider> services)
     {
         if (!closed) throw new InvalidOperationException("The previous writing session is still active.");
+        AutomationProperties.SetAutomationId(contentScroll,
+            destination.FromExternalMarker ? "WritingMarkerSession" : "WritingSession");
         Applied = detached = applying = reviewing = false;
         if (inline) ResetInline();
         context.SelectedIndex = (int)destination.Context;

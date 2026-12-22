@@ -295,7 +295,8 @@ public sealed partial class MainWindow
         string name = snapshot.IsGmailComposer ? "Gmail" : snapshot.IsChromeComposer ? (target.Executable.StartsWith("msedge", StringComparison.OrdinalIgnoreCase) ? "Edge" : "Chrome") :
             snapshot.UsesComposerPaste ? "T3 Code" : snapshot.NotepadCaret is not null ? "Notepad" : "editor";
         ShowWriter(new(name, context,
-            WritingLocale(), (ulong)snapshot.Revision, Permitted, kind => trace?.Review(kind, snapshot), capability),
+            WritingLocale(), (ulong)snapshot.Revision, Permitted, kind => trace?.Review(kind, snapshot), capability,
+            FromExternalMarker: requireBlank),
             target, anchor, popup is not null);
     }
 

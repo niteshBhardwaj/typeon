@@ -70,6 +70,7 @@ public partial class App : Application
                 });
             }, null, Timeout.Infinite, executeOnlyOnce: false);
             window.InitializeTray();
+            Program.RecordLifetime(Program.LifetimeEvent.Ready);
             if (arguments.Contains("--workspace", StringComparer.Ordinal))
                 window.OpenWorkspace();
             else if (arguments.Contains("--write", StringComparer.Ordinal))
@@ -77,6 +78,7 @@ public partial class App : Application
         }
         catch (Exception error)
         {
+            Program.RecordLifetime(Program.LifetimeEvent.StartupFailed);
             ReleaseInstance();
             trace?.Policy("AppLaunchFailed", error is Microsoft.UI.Xaml.Markup.XamlParseException
                 ? $"{error.GetType().Name}: {error.Message.Replace('\r', ' ').Replace('\n', ' ')}"

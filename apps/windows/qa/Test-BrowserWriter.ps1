@@ -99,6 +99,12 @@ try {
         if ($Rtl -ne ($center.X -gt $box.Left + $box.Width / 2)) {
             throw "Video pencil is on the wrong side of the editor. RTL=$Rtl"
         }
+        if ($Frames) {
+            $leading = if ($Rtl) { $box.Right - $center.X } else { $center.X - $box.Left }
+            if ($leading - $radius -lt 84 * [InlineProbe]::GetDpiForWindow($fixture.MainWindowHandle) / 96) {
+                throw 'Expanded pencil overlaps the reference tile.'
+            }
+        }
         Write-Output "PASS $Browser full pencil clears the video placeholder on the leading side (RTL=$Rtl)"
     }
     Wait-InlineResult 'painted marker' { Test-WritingDotPaint $center } | Out-Null
@@ -114,6 +120,8 @@ try {
         Write-Output "PASS $Browser writer opening $stats"
     }
     Wait-InlineResult 'focused unobscured prompt' { Test-WritingPromptFront (Find-WritingControl 'WritingPrompt') } | Out-Null
+    Get-WritingControl 'WritingMarkerSession' | Out-Null
+    Write-Output "PASS $Browser writer came from the external pencil"
     if ($SourceLoss) {
         Start-Sleep -Milliseconds 1100
         [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
