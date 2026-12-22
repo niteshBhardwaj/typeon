@@ -27,11 +27,18 @@ internal sealed partial class PasteBackup : IDisposable
         {
             if (sequence != GetClipboardSequenceNumber()) return null;
             int count = CountClipboardFormats();
-            if (count > 4) { blocked = false; return null; }
+            if (count > 6) { blocked = false; return null; }
             for (uint id = EnumClipboardFormats(0); id != 0; id = EnumClipboardFormats(id))
             {
-                // CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT and CF_LOCALE only.
-                if (id is not (1 or 7 or Unicode or 16)) { blocked = false; return null; }
+                // Registered IDs vary by session. Only accept known HGLOBAL
+                // text formats, never parse the HTML or RTF payload.
+                if (id is not (1 or 7 or Unicode or 16))
+                {
+                    if (id < 0xC000) { blocked = false; return null; }
+                    string? name = FormatName(id);
+                    if (name is null) return null;
+                    if (name is not ("HTML Format" or "Rich Text Format")) { blocked = false; return null; }
+                }
                 if (!backup.copies.TryAdd(id, 0)) return null;
             }
             if (count != backup.copies.Count) return null;
@@ -74,7 +81,9 @@ internal sealed partial class PasteBackup : IDisposable
             {
                 // Validate and replace under the same lock. Never roll back a newer copy.
                 if (GetClipboardSequenceNumber() != ownedSequence || !EmptyClipboard()) return;
-                foreach (uint id in copies.Keys.OrderByDescending(id => id == Unicode))
+                // Keep the source's preferred representation first for the
+                // next application that chooses among rich and plain text.
+                foreach (uint id in copies.Keys)
                     if (SetClipboardData(id, copies[id]) != 0) copies[id] = 0;
             }
             finally { CloseClipboard(); }

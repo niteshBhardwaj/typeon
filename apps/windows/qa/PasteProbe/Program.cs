@@ -7,7 +7,14 @@ namespace WritingAssistant.Focus;
 // memory operations and OleDuplicateData use Windows. No user32 clipboard calls.
 internal sealed partial class PasteBackup
 {
-    private static readonly SortedDictionary<uint, nint> data = [];
+    private static readonly Dictionary<uint, nint> data = [];
+    private static string? FormatName(uint id) => id switch
+    {
+        49161 => "HTML Format",
+        49163 => "Rich Text Format",
+        49164 => null,
+        _ => "HTML Format Extra"
+    };
     private static uint serial = 1;
     private static bool locked;
     private static bool race;
@@ -17,8 +24,13 @@ internal sealed partial class PasteBackup
     private static uint unavailable;
     private static int CountClipboardFormats() => data.Count;
     private static uint EnumClipboardFormats(uint previous) =>
-        incomplete && previous != 0 ? 0 : data.Keys.FirstOrDefault(id => id > previous);
-    private static nint GetClipboardData(uint id) => id == unavailable ? 0 : data[id];
+        previous == 0 ? data.Keys.FirstOrDefault() : incomplete ? 0 :
+            data.Keys.SkipWhile(id => id != previous).Skip(1).FirstOrDefault();
+    private static nint GetClipboardData(uint id)
+    {
+        if (id >= 0xC000 && id is not (49161 or 49163)) throw new Exception("Read unknown clipboard payload");
+        return id == unavailable ? 0 : data[id];
+    }
     private static bool OpenClipboard(nint owner)
     {
         if (locked) throw new Exception("Leaked clipboard lock");
@@ -73,6 +85,13 @@ internal sealed partial class PasteBackup
         string? actual = Marshal.PtrToStringUni(GlobalLock(data[13]));
         GlobalUnlock(data[13]);
         if (actual != text) throw new Exception("Unexpected clipboard contents");
+    }
+    private static void ExpectBytes(uint id, byte[] expected)
+    {
+        byte[] actual = new byte[expected.Length];
+        Marshal.Copy(GlobalLock(data[id]), actual, 0, actual.Length);
+        GlobalUnlock(data[id]);
+        if (!actual.SequenceEqual(expected)) throw new Exception("Changed rich clipboard bytes");
     }
     private static PasteBackup Save() => Capture(serial, out _) ?? throw new Exception("Failed to capture clipboard");
     static void Main()
@@ -149,6 +168,42 @@ internal sealed partial class PasteBackup
             if (Capture(serial, out blocked) != null || !blocked) throw new Exception("Oversized text permitted overwrite");
             Expect(large);
             Console.WriteLine("PASS text above backup limit remains intact");
+            byte[] html = Encoding.UTF8.GetBytes("<b>café 🎬</b>\0");
+            byte[] rtf = Encoding.ASCII.GetBytes("{\\rtf1\\b hello}\0");
+            OpenClipboard(1);
+            EmptyClipboard();
+            Put(49163, rtf);
+            Put(49161, html);
+            Put(13, Encoding.Unicode.GetBytes(original + "\0"));
+            Put(16, BitConverter.GetBytes(1033));
+            Put(1, [65, 0]);
+            Put(7, [65, 0]);
+            CloseClipboard();
+            uint[] order = data.Keys.ToArray();
+            using (var backup = Save())
+            {
+                Write("temporary");
+                backup.RestoreOnDispose(serial);
+            }
+            if (!order.SequenceEqual(data.Keys)) throw new Exception("Clipboard priority changed");
+            Expect(original);
+            ExpectBytes(49161, html);
+            ExpectBytes(49163, rtf);
+            unavailable = 49161;
+            if (Capture(serial, out blocked) != null || !blocked) throw new Exception("Missing HTML allowed overwrite");
+            unavailable = 0;
+            using (var backup = Save())
+            {
+                Write("temporary");
+                backup.RestoreOnDispose(serial);
+                Write("user copy");
+            }
+            Expect("user copy");
+            OpenClipboard(1);
+            Put(49164, [1]);
+            CloseClipboard();
+            if (Capture(serial, out blocked) != null || !blocked) throw new Exception("Failed format lookup allowed overwrite");
+            Console.WriteLine("PASS six formats, HTML and RTF bytes, format priority, missing rich data and newer copy");
         }
         finally { OpenClipboard(1); EmptyClipboard(); CloseClipboard(); }
     }

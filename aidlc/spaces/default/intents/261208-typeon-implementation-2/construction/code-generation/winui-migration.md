@@ -1175,3 +1175,9 @@ The previously failing test and a delayed wake regression passed. Offline Releas
 The in-memory probe reproduced a case where incomplete format enumeration allowed paste without a backup. Failed reads of supported text, an incomplete list, failed duplication, over-limit text and a changed sequence now stop before publishing the replacement. The popup reports a backup failure and keeps the existing recovery instructions. Known unsupported formats such as rich clipboard items still follow the existing warned path and may be replaced.
 
 The probe passed incomplete enumeration, unavailable Unicode after partial capture, oversized text, lock contention, stale and newer copies, empty and four-format restore. Offline Release build and launcher check passed, with all 444 Windows tests passing. See evidence/build/feature-film/backup-final-*.log. No system clipboard writes or remote AI requests. This test did not reproduce the live Flow symptom or verify real clipboard restoration.
+
+### 2026-12-22 - Preserve HTML and RTF with text during composer paste
+
+The old four-format backup skipped the synthetic six-format clipboard. Capture now recognizes registered HTML Format and Rich Text Format by exact name alongside Unicode and standard text formats. It preserves source order and copies opaque bytes without rendering them. Failed name lookup or missing rich data stops the paste. Unsupported combinations, including images and app-private formats, still follow the warned path and may be replaced.
+
+The in-memory probe passed six-format byte and order checks, unavailable data, lookup failure, unknown payload exclusion and newer-copy protection. The isolated Release build passed all 444 tests. Normal offline Release build and launcher check passed after tray exit. See evidence/build/feature-film/rich-*.log. Real clipboard dispatch, signed-in Flow and live model behavior remain unverified. No AI quota used.
