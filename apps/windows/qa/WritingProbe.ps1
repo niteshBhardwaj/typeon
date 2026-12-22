@@ -25,11 +25,14 @@ function Test-WritingPromptFront($prompt) {
 }
 function Test-WritingDotPaint($point) {
     if ([Windows.Forms.SystemInformation]::HighContrast) {
-        $highlight = [Drawing.ColorTranslator]::ToWin32([Drawing.SystemColors]::Highlight)
-        return [InlineProbe]::MarkerPainted($assistant.Id, $point, $highlight)
+        $mark = [Drawing.ColorTranslator]::ToWin32([Drawing.SystemColors]::WindowText)
+        return [InlineProbe]::MarkerPainted($assistant.Id, $point, $mark)
     }
-    # COLORREF stores BGR. Both themes use the same blue marker.
-    return [InlineProbe]::MarkerPainted($assistant.Id, $point, 0xeb6325)
+    # BGR COLORREF values mirror the Light and Default TypeOnBrand brushes.
+    if ($theme -eq 'Light') { return [InlineProbe]::MarkerPainted($assistant.Id, $point, 0x576800) }
+    if ($theme -eq 'Dark') { return [InlineProbe]::MarkerPainted($assistant.Id, $point, 0xc1e273) }
+    return [InlineProbe]::MarkerPainted($assistant.Id, $point, 0x576800) -or
+        [InlineProbe]::MarkerPainted($assistant.Id, $point, 0xc1e273)
 }
 function Invoke-WritingControl([string]$id) {
     if ($id -in 'WritingEdit','WritingIdeas','WritingShorter','WritingPrevious','WritingAlternative','WritingManual' -and

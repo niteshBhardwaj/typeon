@@ -9,6 +9,22 @@ public sealed partial class MainWindow
     private sealed record HostedTool(UIElement View, Action Unsubscribe);
 
     private readonly Dictionary<LauncherToolWindow, HostedTool> hostedTools = [];
+    private readonly HashSet<LauncherToolWindow> detachedTools = [];
+
+    private void ThemeDetachedTool(LauncherToolWindow window)
+    {
+        if (window.Content is FrameworkElement view) view.RequestedTheme = appearanceTheme;
+        if (window.Content is ScrollViewer scroll) scroll.Background = appearanceCanvas;
+    }
+
+    private void ForgetDetachedTool(object sender, WindowEventArgs args)
+    {
+        if (sender is LauncherToolWindow window)
+        {
+            detachedTools.Remove(window);
+            window.Closed -= ForgetDetachedTool;
+        }
+    }
     private readonly List<LauncherToolWindow> toolHistory = [];
     private Grid? launcherToolPage;
     private ContentControl? launcherToolContent;
@@ -21,10 +37,8 @@ public sealed partial class MainWindow
             OpenLauncherHome(LauncherDestination.WritingTools);
         if (launcherReview is not { HasLauncherPopup: true } popup)
         {
-            if (window.Content is FrameworkElement view)
-                view.RequestedTheme = appearanceTheme;
-            if (window.Content is ScrollViewer scroll)
-                scroll.Background = appearanceCanvas;
+            if (detachedTools.Add(window)) window.Closed += ForgetDetachedTool;
+            ThemeDetachedTool(window);
             window.Activate();
             SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
             return;
@@ -39,6 +53,7 @@ public sealed partial class MainWindow
             popup.SelectLauncherPage(LauncherDestination.WritingTools, focus: false);
         if (!hostedTools.TryGetValue(window, out var hosted))
         {
+            if (detachedTools.Remove(window)) window.Closed -= ForgetDetachedTool;
             var view = window.Content;
             if (view is FrameworkElement element)
                 element.RequestedTheme = ElementTheme.Default;

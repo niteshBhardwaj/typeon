@@ -95,6 +95,7 @@ public sealed partial class MainWindow
     {
         bool dark = DarkAppearance;
         appearanceCanvas.Color = InlineCardPalette.ToXamlColor(InlineCardPalette.For(dark).Canvas);
+        foreach (var tool in detachedTools) ThemeDetachedTool(tool);
         chatWindow?.SetTheme(dark);
         floatingLauncher?.SetTheme(dark);
         selectionTools?.SetTheme(dark);

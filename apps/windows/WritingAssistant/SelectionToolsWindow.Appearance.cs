@@ -19,11 +19,7 @@ internal sealed partial class SelectionToolsWindow
     internal void SetTheme(bool isDark)
     {
         dark = isDark;
-        island.SetTheme(dark || !WorkspaceLayout.HighContrast);
-        if (!WorkspaceLayout.HighContrast)
-            surface.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(InlineCardPalette.WritingSurface);
-        else
-            surface.ClearValue(Border.BackgroundProperty);
+        island.SetTheme(dark);
         foreach (var button in new[] { launcher, accept, connect })
             button.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
         HighlightTabs();

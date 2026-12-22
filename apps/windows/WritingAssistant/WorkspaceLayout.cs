@@ -151,6 +151,14 @@ internal static class WorkspaceLayout
         dialog.Style = Style("WorkspaceDialogStyle");
         dialog.RequestedTheme = owner.ActualTheme;
         dialog.XamlRoot = owner.XamlRoot;
+        // A dialog has its own popup root. Track the owner only while visible.
+        void FollowTheme(FrameworkElement element, object args) => dialog.RequestedTheme = element.ActualTheme;
+        dialog.Opened += (_, _) =>
+        {
+            dialog.RequestedTheme = owner.ActualTheme;
+            owner.ActualThemeChanged += FollowTheme;
+        };
+        dialog.Closed += (_, _) => owner.ActualThemeChanged -= FollowTheme;
         return dialog;
     }
 }

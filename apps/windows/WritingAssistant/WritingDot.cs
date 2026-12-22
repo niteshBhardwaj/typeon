@@ -1,7 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Hosting;
 using System.Numerics;
 using System.Drawing;
@@ -113,21 +112,14 @@ internal sealed class WritingDot : Forms.Form
         var icon = new FontIcon { Glyph = "\uE70F", FontSize = 15, Visibility = Visibility.Collapsed };
         var disk = new Border { Width = 30, Height = 30, CornerRadius = new(16), Child = icon,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        disk.Style = WorkspaceLayout.Style("BrandTileStyle");
+        icon.Style = WorkspaceLayout.Style("BrandGlyphStyle");
         button.Content = disk;
         var visual = ElementCompositionPreview.GetElementVisual(disk);
         visual.CenterPoint = new Vector3(15, 15, 0);
         float restScale = expand is null ? 1f / 3 : 12f / 30;
         var resting = new Vector3(restScale, restScale, 1);
         visual.Scale = resting;
-        void Theme()
-        {
-            var palette = InlineCardPalette.For(button.ActualTheme == ElementTheme.Dark);
-            disk.Background = new SolidColorBrush(InlineCardPalette.ToXamlColor(WorkspaceLayout.HighContrast
-                ? palette.Accent : Color.FromArgb(37, 99, 235)));
-            icon.Foreground = new SolidColorBrush(InlineCardPalette.ToXamlColor(WorkspaceLayout.HighContrast ? palette.OnAccent : Color.White));
-        }
-        button.ActualThemeChanged += (_, _) => Theme();
-        Theme();
         // Button handles pointer input internally. Observe handled events as
         // well, including a move delivered after the island first appears.
         button.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, _) => Expand(true)), true);

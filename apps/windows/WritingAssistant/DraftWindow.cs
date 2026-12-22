@@ -410,8 +410,8 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     {
         if (Content is Grid view)
         {
-            view.RequestedTheme = inline && !WorkspaceLayout.HighContrast || dark ? ElementTheme.Dark : ElementTheme.Light;
-            if (inline && !WorkspaceLayout.HighContrast) { view.Background = Slate; return; }
+            view.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+            if (inline) return;
             view.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(InlineCardPalette.ToXamlColor(InlineCardPalette.For(dark).Surface));
         }
     }

@@ -197,8 +197,8 @@ internal sealed partial class ChatWindow
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        emptyMarkInk.GradientStops.Add(new GradientStop { Offset = 0, Color = Color.FromArgb(255, 8, 137, 116) });
-        emptyMarkInk.GradientStops.Add(new GradientStop { Offset = 1, Color = Color.FromArgb(255, 75, 186, 175) });
+        emptyMarkInk.GradientStops.Add(new GradientStop { Offset = 0 });
+        emptyMarkInk.GradientStops.Add(new GradientStop { Offset = 1 });
         var content = new StackPanel
         {
             Spacing = 19, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -360,9 +360,12 @@ internal sealed partial class ChatWindow
     private void ApplyLayoutTheme(bool dark)
     {
         bool contrast = WorkspaceLayout.HighContrast;
-        connectionSurface.Color = contrast ? surface.Color : dark ? Color.FromArgb(255, 22, 52, 44) : Color.FromArgb(255, 235, 249, 242);
-        connectionStroke.Color = contrast ? stroke.Color : dark ? Color.FromArgb(255, 45, 99, 78) : Color.FromArgb(255, 165, 224, 196);
-        connectionInk.Color = contrast ? primary.Color : dark ? Color.FromArgb(255, 154, 229, 195) : Color.FromArgb(255, 15, 111, 74);
+        var colors = InlineCardPalette.For(dark);
+        connectionSurface.Color = contrast ? surface.Color : inset.Color;
+        connectionStroke.Color = stroke.Color;
+        connectionInk.Color = contrast ? primary.Color : accent.Color;
+        emptyMarkInk.GradientStops[0].Color = accent.Color;
+        emptyMarkInk.GradientStops[1].Color = InlineCardPalette.ToXamlColor(colors.AccentHover);
         shadowInk.Color = Color.FromArgb(contrast ? (byte)0 : dark ? (byte)65 : (byte)16, 0, 0, 0);
         emptyMark.Stroke = contrast ? primary : emptyMarkInk;
     }

@@ -16,9 +16,6 @@ internal sealed partial class DraftWindow
 {
     private readonly bool inline;
     private bool VideoMode => Context == DraftContext.Video;
-    private static SolidColorBrush Paint(byte r, byte g, byte b) =>
-        new(Windows.UI.Color.FromArgb(255, r, g, b));
-    private static SolidColorBrush Slate => new(InlineCardPalette.WritingSurface);
     private readonly Button more = ActionButton("WritingMore", "More");
     private readonly TextBlock partialText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 15, LineHeight = 23 };
     private ScrollViewer streamScroll = null!;
@@ -79,34 +76,19 @@ internal sealed partial class DraftWindow
         {
             if (box != preview) box.MinHeight = 38;
             box.Padding = new(4, 7, 4, 7);
-            if (WorkspaceLayout.HighContrast) continue;
-            box.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            box.Foreground = Paint(240, 243, 255);
-            box.PlaceholderForeground = Paint(190, 199, 224);
-            box.BorderThickness = new(0);
+            box.Style = WorkspaceLayout.Style("PopupInputStyle");
         }
-        if (!WorkspaceLayout.HighContrast)
-        {
-            foreach (var primary in new[] { insert, submit, revise })
-            {
-                primary.Background = Paint(166, 199, 255);
-                primary.Foreground = Paint(19, 39, 74);
-                primary.BorderThickness = new(0);
-            }
-            divider.Background = Paint(70, 77, 99);
-            partialText.Foreground = Paint(240, 243, 255);
-            foreach (var text in new[] { status, disclosure, budget, hint, keyboardHint, pasteWarning }) text.Foreground = Paint(202, 212, 235);
-        }
+        layout.Style = WorkspaceLayout.Style("PopupPanelStyle");
+        divider.Style = WorkspaceLayout.Style("PopupDividerStyle");
+        revise.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
+        foreach (var button in new[] { more, close, stop })
+            button.Style = WorkspaceLayout.Style("ShellActionStyle");
         foreach (Button chip in suggestions.Children)
         {
+            chip.Style = WorkspaceLayout.Style("PopupSuggestionStyle");
             chip.HorizontalAlignment = HorizontalAlignment.Left;
             chip.CornerRadius = new(12);
             chip.Padding = new(12, 6, 12, 6);
-            if (WorkspaceLayout.HighContrast) continue;
-            chip.BorderBrush = Paint(83, 92, 118);
-            chip.BorderThickness = new(1);
-            chip.Foreground = Paint(224, 231, 253);
-            chip.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         }
         suggestions.Spacing = 7;
         title.ColumnDefinitions.Add(new() { Width = GridLength.Auto });

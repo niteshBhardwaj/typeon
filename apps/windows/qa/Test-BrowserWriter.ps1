@@ -23,6 +23,8 @@ $exe = (Resolve-Path "$PSScriptRoot/../WritingAssistant/bin/Release/net10.0-wind
 $output = (New-Item -ItemType Directory -Path "$PSScriptRoot/../../../evidence/build/$Title-$Scenario-$PID").FullName
 $profilePath = (New-Item -ItemType Directory -Path "$output/profile").FullName
 '{"finished":true}' | Set-Content "$profilePath/first-use.json" -Encoding ascii
+$theme = if ($env:TYPEON_VERIFY_THEME -eq 'Light') { 'Light' } else { 'Dark' }
+@{mode=$theme} | ConvertTo-Json | Set-Content "$profilePath/appearance.json" -Encoding ascii
 $trace = "$output/focus.tsv"
 $dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $assistant = $null
@@ -197,8 +199,8 @@ try {
     Start-Sleep -Milliseconds 320
     [InlineProbe]::Move($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $true)
     if ($Frames) {
-        $stats = [InlineProbe]::OpeningFrames($assistant.Id, $center.Y, $BottomField.IsPresent)
-        Write-Output "PASS $Browser writer opening $stats"
+        $stats = [InlineProbe]::OpeningFrames($assistant.Id, $center.Y, $BottomField.IsPresent, ($theme -eq 'Dark'))
+        Write-Output "PASS $Browser $theme writer opening $stats"
         Test-WriterEdges
     }
     Wait-InlineResult 'focused unobscured prompt' { Test-WritingPromptFront (Find-WritingControl 'WritingPrompt') } | Out-Null

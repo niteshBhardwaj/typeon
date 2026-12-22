@@ -20,6 +20,7 @@ if ($CheckDisplayDrag -and ($CheckCorner -or $CheckSnippet -or $CustomFixture)) 
 }
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
 . (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
+Add-Type -AssemblyName System.Windows.Forms
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = 'bin/Release/net10.0-windows10.0.19041.0/win-x64'
@@ -333,6 +334,20 @@ try {
         $arrow = Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' }
         $arrowBounds = $arrow.Current.BoundingRectangle
         Invoke-TestButton $arrow
+        if ($action -eq 'Improve' -and $Theme -ne 'System' -and ![Windows.Forms.SystemInformation]::HighContrast) {
+            $first = Wait-InlineResult 'themed toolbar' { Find-OwnedElement $assistant 'Improve' }
+            $expectedSurface = if ($Theme -eq 'Dark') { 0x2b211b } else { 0xffffff }
+            Wait-InlineResult "$Theme selection surface" {
+                $rect = $first.Current.BoundingRectangle
+                $point = New-Object InlineProbe+Point
+                $point.X = $rect.Left + $rect.Width / 2
+                $point.Y = $rect.Top + $rect.Height / 2
+                $windowHandle = [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($point),2)
+                $point.Y = $rect.Top - [math]::Round(7 * [InlineProbe]::GetDpiForWindow($windowHandle) / 96)
+                [InlineProbe]::MarkerPainted($assistant.Id, $point, $expectedSurface)
+            } | Out-Null
+            Write-Output "Passed $Theme selection toolbar surface."
+        }
         if ($CheckCorner) {
             $first = Wait-InlineResult 'first action' { Find-OwnedElement $assistant 'Improve' }
             $actionBounds = $first.Current.BoundingRectangle

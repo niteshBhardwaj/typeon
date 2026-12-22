@@ -121,7 +121,7 @@ public static class InlineProbe {
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out FrameRect rect);
     // Only sample the outer padding of the foreground disposable TypeOn
     // window. The synthetic page is blue to distinguish it from a white flash.
-    public static string OpeningFrames(int pid, int dotY, bool expectAbove) {
+    public static string OpeningFrames(int pid, int dotY, bool expectAbove, bool expectDark) {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         int initialTop = 0, shift = 0, distance = 0;
         long first = 0, settled = 0;
@@ -144,7 +144,10 @@ public static class InlineProbe {
                 if (samples == 1) initialTop = r.Top;
                 shift = Math.Max(shift, Math.Abs(r.Top - initialTop));
                 if (samples == 1) first = watch.ElapsedMilliseconds;
-                if (dark > 0 && settled == 0 && red < 60 && green < 65 && blue < 85)
+                bool matchesSurface = expectDark
+                    ? Math.Abs(red-27) <= 3 && Math.Abs(green-33) <= 3 && Math.Abs(blue-43) <= 3
+                    : red >= 252 && green >= 252 && blue >= 252;
+                if (settled == 0 && matchesSurface)
                     settled = watch.ElapsedMilliseconds;
                 int current = r.Bottom <= dotY ? -1 : r.Top >= dotY ? 1 : 0;
                 distance = current < 0 ? dotY - r.Bottom : r.Top - dotY;
@@ -158,7 +161,7 @@ public static class InlineProbe {
         string summary = String.Format("samples={0} light={1} dark={2} overlaps={3} flips={4}",samples,light,dark,overlap,flips);
         summary += " dotToCard=" + distance + " firstSampleMs=" + first + " settledMs=" + settled + " shift=" + shift;
         summary += side < 0 ? " above" : " below";
-        if (settled == 0 || shift > 2 || dark < 3 || light > 0 || flips > 0 || overlap > 0 || (expectAbove && side != -1)) throw new Exception(summary);
+        if (settled == 0 || shift > 2 || (expectDark ? dark < 3 || light > 0 : light < 3 || dark > 0) || flips > 0 || overlap > 0 || (expectAbove && side != -1)) throw new Exception(summary);
         return summary;
     }
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);

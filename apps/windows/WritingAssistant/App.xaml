@@ -97,6 +97,29 @@
                                AutomationProperties.AutomationId="ReviewWording" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </DataTemplate>
+            <!-- Popup content inherits the same resources as the desk, including
+                 live theme changes and the system high-contrast dictionary. -->
+            <Style x:Key="PopupPanelStyle" TargetType="Grid">
+                <Setter Property="Background" Value="{ThemeResource TypeOnSurface}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TypeOnStroke}" />
+                <Setter Property="BorderThickness" Value="1" />
+            </Style>
+            <Style x:Key="PopupDividerStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource TypeOnStroke}" />
+            </Style>
+            <Style x:Key="PopupInputStyle" TargetType="TextBox">
+                <Setter Property="Background" Value="{ThemeResource TypeOnSurface}" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="PlaceholderForeground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TypeOnEditorStroke}" />
+                <Setter Property="BorderThickness" Value="0,0,0,1" />
+            </Style>
+            <Style x:Key="PopupSuggestionStyle" TargetType="Button">
+                <Setter Property="Background" Value="{ThemeResource TypeOnInset}" />
+                <Setter Property="Foreground" Value="{ThemeResource TypeOnBrand}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TypeOnStroke}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
             <Style x:Key="FloatingCard" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource TypeOnSurface}" />
                 <Setter Property="CornerRadius" Value="13" />
@@ -200,11 +223,28 @@
                 <Setter Property="Padding" Value="0,4,8,4" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             </Style>
+            <Style TargetType="MenuFlyoutPresenter">
+                <Setter Property="Background" Value="{ThemeResource TypeOnSurface}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TypeOnStroke}" />
+                <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+            </Style>
+            <Style TargetType="FlyoutPresenter">
+                <Setter Property="Background" Value="{ThemeResource TypeOnSurface}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TypeOnStroke}" />
+                <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+            </Style>
+            <Style TargetType="ToolTip">
+                <Setter Property="Background" Value="{ThemeResource TypeOnSurface}" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TypeOnStroke}" />
+                <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+            </Style>
             <Style x:Key="WorkspaceDialogStyle" TargetType="ContentDialog">
                 <Setter Property="Background" Value="{ThemeResource TypeOnSurface}" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource TypeOnStroke}" />
-                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+                <Setter Property="PrimaryButtonStyle" Value="{StaticResource PagePrimaryButtonStyle}" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>
