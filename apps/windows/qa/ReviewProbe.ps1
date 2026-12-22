@@ -123,7 +123,8 @@ public static class InlineProbe {
     // window. The synthetic page is blue to distinguish it from a white flash.
     public static string OpeningFrames(int pid, int dotY, bool expectAbove) {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        int initialTop = 0, shift = 0, corners = 0, distance = 0;
+        int initialTop = 0, shift = 0, distance = 0;
+        long first = 0, settled = 0;
         int samples = 0, light = 0, dark = 0, flips = 0, side = 0, overlap = 0;
         IntPtr dc = GetDC(IntPtr.Zero);
         try {
@@ -142,23 +143,9 @@ public static class InlineProbe {
                 if (red < 90 && green < 90 && blue < 110) dark++;
                 if (samples == 1) initialTop = r.Top;
                 shift = Math.Max(shift, Math.Abs(r.Top - initialTop));
-                if (corners == 0 && watch.ElapsedMilliseconds > 500) {
-                    int radius = (int)Math.Round(GetDpiForWindow(window) / 4.0);
-                    foreach (int dx in new[] { -1, 1 })
-                    foreach (int dy in new[] { -1, 1 }) {
-                        for (int i = 0; i <= radius; i++) {
-                            var edge = new Point { X = dx < 0 ? r.Left+i : r.Right-1-i,
-                                Y = dy < 0 ? r.Top+i : r.Bottom-1-i };
-                            if (GetAncestor(WindowFromPoint(edge),2) != window) continue;
-                            uint color = GetPixel(dc, edge.X, edge.Y);
-                            if (color == 0xffffffff) throw new Exception("Corner sampling failed");
-                            if ((color & 255) > 220 && ((color >> 8) & 255) > 220 && ((color >> 16) & 255) > 220)
-                                throw new Exception("White writer corner at inset " + i);
-                            corners++;
-                            break;
-                        }
-                    }
-                }
+                if (samples == 1) first = watch.ElapsedMilliseconds;
+                if (dark > 0 && settled == 0 && red < 60 && green < 65 && blue < 85)
+                    settled = watch.ElapsedMilliseconds;
                 int current = r.Bottom <= dotY ? -1 : r.Top >= dotY ? 1 : 0;
                 distance = current < 0 ? dotY - r.Bottom : r.Top - dotY;
                 if (Math.Abs(distance - 18 * GetDpiForWindow(window) / 96.0) > 2)
@@ -169,9 +156,9 @@ public static class InlineProbe {
             }
         } finally { ReleaseDC(IntPtr.Zero, dc); }
         string summary = String.Format("samples={0} light={1} dark={2} overlaps={3} flips={4}",samples,light,dark,overlap,flips);
-        summary += " dotToCard=" + distance + " corners=" + corners + " shift=" + shift;
+        summary += " dotToCard=" + distance + " firstSampleMs=" + first + " settledMs=" + settled + " shift=" + shift;
         summary += side < 0 ? " above" : " below";
-        if (corners != 4 || shift > 2 || dark < 3 || light > 0 || flips > 0 || overlap > 0 || (expectAbove && side != -1)) throw new Exception(summary);
+        if (settled == 0 || shift > 2 || dark < 3 || light > 0 || flips > 0 || overlap > 0 || (expectAbove && side != -1)) throw new Exception(summary);
         return summary;
     }
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);

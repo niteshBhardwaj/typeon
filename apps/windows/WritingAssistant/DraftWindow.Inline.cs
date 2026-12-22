@@ -109,7 +109,6 @@ internal sealed partial class DraftWindow
             chip.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         }
         suggestions.Spacing = 7;
-        suggestions.Loaded += (_, _) => WorkspaceLayout.Reveal(suggestions);
         title.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         title.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         foreach (var item in new FrameworkElement[] { prompt, changes, busy, submit, revise, more, close, stop })
@@ -247,14 +246,39 @@ internal sealed partial class DraftWindow
         QueueFit();
     }
 
+    // Prepare templates without activating the window, attaching a destination
+    // or consulting a provider. The real session still measures its own content.
+    internal void PrepareInlineLayout(bool dark)
+    {
+        if (!inline || !closed) return;
+        SetTheme(dark);
+        body.Measure(new Windows.Foundation.Size(410, double.PositiveInfinity));
+    }
+
     private Rectangle StartInline(Rectangle anchor, Rectangle work, double scale, Rectangle? editorBounds)
     {
+        // SetBorderAndTitleBar(false, false) can leave a classic raised
+        // dialog frame on fixed-size windows. Remove it before first paint.
+        const int style = -16, extended = -20;
+        const uint caption = 0x00C00000, popup = 0x80000000, edge = 0x100, noRedirection = 0x00200000;
+        uint current = GetWindowLongW(SurfaceHandle, style);
+        if ((current & (caption | popup)) != popup)
+            SetWindowLongW(SurfaceHandle, style, (current & ~caption) | popup);
+        uint extra = GetWindowLongW(SurfaceHandle, extended) & ~edge;
+        SetWindowLongW(SurfaceHandle, extended, transparentCard ? extra | noRedirection : extra);
+        SetWindowPos(SurfaceHandle, 0, 0, 0, 0, 0, 0x37); // FRAMECHANGED, no activation, move, resize or z-order change
+        if (transparentCard)
+        {
+            var margins = new FrameMargins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+            DwmExtendFrameIntoClientArea(SurfaceHandle, ref margins);
+        }
         uint disableTransitions = 1;
         DwmSetWindowAttribute(SurfaceHandle, 3, ref disableTransitions, sizeof(uint));
         if (!WorkspaceLayout.HighContrast)
         {
-            // Only the native region clips the opaque card. Avoid a second DWM edge.
-            DwmSetWindowAttribute(SurfaceHandle, 33, ref disableTransitions, sizeof(uint));
+            // The XAML surface owns the only rounded edge.
+            uint corners = transparentCard ? 1u : 2u;
+            DwmSetWindowAttribute(SurfaceHandle, 33, ref corners, sizeof(uint));
             uint noBorder = 0xfffffffe;
             DwmSetWindowAttribute(SurfaceHandle, 34, ref noBorder, sizeof(uint));
         }
@@ -304,15 +328,95 @@ internal sealed partial class DraftWindow
             if (AppWindow.Position.X == next.X && AppWindow.Position.Y == next.Y &&
                 AppWindow.Size.Width == next.Width && AppWindow.Size.Height == next.Height) return;
             AppWindow.MoveAndResize(new RectInt32(next.X, next.Y, next.Width, next.Height));
-            Clip(next);
         });
     }
 
-    private void Clip(Rectangle bounds)
+    // A transparent compositor backdrop lets XAML blend its rounded edge
+    // directly with the editor. A GDI window region has only binary coverage.
+    private bool transparentCard;
+    private void ConfigureCardSurface(Grid layout)
     {
-        int diameter = Math.Min(bounds.Height, (int)Math.Round(48 * dpiScale));
-        var region = CreateRoundRectRgn(0, 0, bounds.Width + 1, bounds.Height + 1, diameter, diameter);
-        if (region != 0 && SetWindowRgn(SurfaceHandle, region, true) == 0) DeleteObject(region);
+        try
+        {
+            SystemBackdrop = new CardBackdrop();
+            layout.CornerRadius = new(20);
+            transparentCard = true;
+        }
+        catch (Exception error) when (error is COMException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // Fall back to the window manager's antialiased corners.
+            SystemBackdrop = null;
+        }
+    }
+
+    private sealed class CardBackdrop : SystemBackdrop
+    {
+        // WinUI's dispatcher and the OS composition dispatcher are distinct.
+        // Keep the controller alive for the lifetime of the UI thread.
+        [ThreadStatic] private static Windows.System.DispatcherQueueController? controller;
+        private readonly Windows.UI.Composition.Compositor compositor;
+        private readonly Windows.UI.Composition.CompositionColorBrush brush;
+
+        internal CardBackdrop()
+        {
+            if (Windows.System.DispatcherQueue.GetForCurrentThread() is null && controller is null)
+            {
+                Marshal.ThrowExceptionForHR(CreateDispatcherQueueController(new QueueOptions(), out var pointer));
+                try { controller = Windows.System.DispatcherQueueController.FromAbi(pointer); }
+                finally { Marshal.Release(pointer); }
+            }
+            compositor = new();
+            brush = compositor.CreateColorBrush(Microsoft.UI.Colors.Transparent);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct QueueOptions
+        {
+            public int Size = 12, ThreadType = 2, ApartmentType = 2; // current thread, STA
+            public QueueOptions() { }
+        }
+
+        [DllImport("CoreMessaging.dll")]
+        private static extern int CreateDispatcherQueueController(QueueOptions options, out nint controller);
+
+        protected override void OnTargetConnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target, XamlRoot root)
+        {
+            base.OnTargetConnected(target, root);
+            target.SystemBackdrop = brush;
+        }
+
+        protected override void OnTargetDisconnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target)
+        {
+            target.SystemBackdrop = null;
+            base.OnTargetDisconnected(target);
+        }
+    }
+
+    private void RevealCard(Rectangle bounds)
+    {
+        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(Content);
+        visual.StopAnimation(nameof(visual.Opacity));
+        visual.StopAnimation(nameof(visual.Scale));
+        visual.Opacity = 1;
+        visual.Scale = System.Numerics.Vector3.One;
+        if (!transparentCard || !WorkspaceLayout.MotionEnabled) return;
+
+        var compositor = visual.Compositor;
+        var easing = compositor.CreateCubicBezierEasingFunction(new(0.2f, 0.8f), new(0.2f, 1));
+        // Animate from the edge nearest the pencil without moving the HWND
+        // or changing keyboard focus, layout or the final hit targets.
+        visual.CenterPoint = new((float)Math.Clamp((origin.Left + origin.Width / 2 - bounds.Left) / dpiScale,
+            0, bounds.Width / dpiScale), bounds.Bottom <= origin.Top ? (float)(bounds.Height / dpiScale) : 0, 0);
+        var fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0, 0.12f);
+        fade.InsertKeyFrame(1, 1, easing);
+        fade.Duration = TimeSpan.FromMilliseconds(140);
+        var settle = compositor.CreateVector3KeyFrameAnimation();
+        settle.InsertKeyFrame(0, new(0.985f, 0.985f, 1));
+        settle.InsertKeyFrame(1, System.Numerics.Vector3.One, easing);
+        settle.Duration = TimeSpan.FromMilliseconds(170);
+        visual.StartAnimation(nameof(visual.Opacity), fade);
+        visual.StartAnimation(nameof(visual.Scale), settle);
     }
 
     // Coalesce tokens on the UI thread. Partial output is read-only and
@@ -361,9 +465,12 @@ internal sealed partial class DraftWindow
         streamScroll.Visibility = Visibility.Collapsed;
     }
 
+    [DllImport("user32.dll")] private static extern uint GetWindowLongW(nint hwnd, int index);
+    [DllImport("user32.dll")] private static extern uint SetWindowLongW(nint hwnd, int index, uint value);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FrameMargins { public int Left, Right, Top, Bottom; }
+    [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(nint window, ref FrameMargins margins);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint window, int attribute, ref uint value, int length);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
-    [DllImport("gdi32.dll")] private static extern nint CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
-    [DllImport("user32.dll")] private static extern int SetWindowRgn(nint window, nint region, bool redraw);
-    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint value);
 }

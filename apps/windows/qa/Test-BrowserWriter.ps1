@@ -14,6 +14,7 @@ $fixture = @(Get-Process $Browser | Where-Object { $_.MainWindowTitle.StartsWith
 if ($fixture.Count -ne 1) { throw 'Expected one disposable test browser.' }
 $fixture = $fixture[0]
 Add-Type 'using System.Runtime.InteropServices; public static class BrowserProbe {
+    [DllImport("user32.dll")] public static extern int GetWindowLong(System.IntPtr h,int index);
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint flags);
 }'
@@ -25,6 +26,44 @@ $profilePath = (New-Item -ItemType Directory -Path "$output/profile").FullName
 $trace = "$output/focus.tsv"
 $dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $assistant = $null
+function Test-WriterEdges {
+    $card = [Windows.Automation.AutomationElement]::FromHandle([InlineProbe]::GetForegroundWindow()).Current
+    if ($card.ProcessId -ne $assistant.Id) { throw 'Writer lost foreground before edge check.' }
+    $win = [InlineProbe]::GetForegroundWindow()
+    if (([BrowserProbe]::GetWindowLong($win,-16) -band 0x00C00000) -or
+        ([BrowserProbe]::GetWindowLong($win,-20) -band 0x100)) { throw 'Raised dialog border on writing card.' }
+    $area = $card.BoundingRectangle
+    $radius = [int][Math]::Round(20 * $scale)
+    $patch = [Drawing.Bitmap]::new($radius, $radius)
+    $graphics = [Drawing.Graphics]::FromImage($patch)
+    try {
+        foreach ($right in $false,$true) {
+            foreach ($bottom in $false,$true) {
+                $x = if ($right) { $area.Right - $radius } else { $area.Left }
+                $y = if ($bottom) { $area.Bottom - $radius } else { $area.Top }
+                $graphics.CopyFromScreen([int]$x,[int]$y,0,0,$patch.Size)
+                $colors = @{}
+                for ($i = 0; $i -lt $radius; $i++) {
+                    for ($j = 0; $j -lt $radius; $j++) {
+                        $u = if ($right) { $radius - 1 - $i } else { $i }
+                        $v = if ($bottom) { $radius - 1 - $j } else { $j }
+                        $distance = [Math]::Sqrt([Math]::Pow($radius-$i-0.5,2)+[Math]::Pow($radius-$j-0.5,2))
+                        if ([Math]::Abs($distance - $radius) -le 1.5) {
+                            $colors[$patch.GetPixel($u,$v).ToArgb()] = 1
+                        }
+                    }
+                }
+                # Hard regions have only two colors at the boundary. The
+                # outside can be the blue page or a white fixture control.
+                $cornerPixel = $patch.GetPixel([int]$right*($radius-1),[int]$bottom*($radius-1))
+                if ($colors.Count -lt 8 -or $cornerPixel.ToArgb() -eq [Drawing.Color]::Black.ToArgb()) {
+                    throw "Unblended writer edge at right=$right bottom=$bottom ($($colors.Count) shades, $cornerPixel)"
+                }
+                Write-Output "PASS rounded edge right=$right bottom=$bottom shades=$($colors.Count)"
+            }
+        }
+    } finally { $graphics.Dispose(); $patch.Dispose() }
+}
 try {
     [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
     $browserRoot = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
@@ -131,6 +170,7 @@ try {
             }
             if ((Get-WritingControl 'WritingStarter0').Current.Name -ne 'Describe the video you want' -or
                 (Get-WritingControl 'WritingStarter1').Current.Name -ne 'Give a reference or idea') { throw 'Missing starters.' }
+            if ($Frames -and $cycle -in 1,6) { Test-WriterEdges }
             $close = (Get-WritingControl 'WritingClose').Current.BoundingRectangle
             $point = New-Object InlineProbe+Point
             $point.X = $close.Left + $close.Width / 2
@@ -159,6 +199,7 @@ try {
     if ($Frames) {
         $stats = [InlineProbe]::OpeningFrames($assistant.Id, $center.Y, $BottomField.IsPresent)
         Write-Output "PASS $Browser writer opening $stats"
+        Test-WriterEdges
     }
     Wait-InlineResult 'focused unobscured prompt' { Test-WritingPromptFront (Find-WritingControl 'WritingPrompt') } | Out-Null
     Get-WritingControl 'WritingMarkerSession' | Out-Null

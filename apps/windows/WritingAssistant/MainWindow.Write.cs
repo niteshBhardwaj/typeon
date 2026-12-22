@@ -163,8 +163,11 @@ public sealed partial class MainWindow
     {
         // Prepare only the empty shell. Activation, binding and watching the
         // editor require an explicit click and a fresh capture.
-        if (!quitting && draftWindow is null && dotTarget is { } destination)
+        if (!quitting && draftWindow is null && floatingWriter is null && dotTarget is { } destination)
+        {
             PrepareFloatingWriter(destination.Snapshot);
+            floatingWriter?.PrepareInlineLayout(DarkAppearance);
+        }
     }
 
     private void PrepareFloatingWriter(FocusedParagraph snapshot)

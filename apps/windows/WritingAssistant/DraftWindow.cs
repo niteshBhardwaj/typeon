@@ -179,8 +179,17 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         actions.Margin = new Thickness(18, 4, 18, 16);
         Grid.SetRow(actions, 1);
         layout.Children.Add(actions);
-        if (inline) ConfigureInline(layout, title, actions);
+        if (inline)
+        {
+            ConfigureInline(layout, title, actions);
+            ConfigureCardSurface(layout);
+        }
         Content = layout;
+        if (inline && AppWindow.Presenter is OverlappedPresenter card)
+        {
+            card.IsMaximizable = card.IsMinimizable = card.IsResizable = false;
+            card.SetBorderAndTitleBar(false, false);
+        }
         body.Loaded += (_, _) => { if (!inline) WorkspaceLayout.Reveal(body); FocusHostedTool(); };
         foreach (var editor in new[] { prompt, preview, changes })
         {
@@ -336,8 +345,11 @@ internal sealed partial class DraftWindow : LauncherToolWindow
             // A nonactivating marker leaves the editor in the foreground.
             // Raise the writer before showing it, including on a warm reuse.
             presenter.IsAlwaysOnTop = target?.Desk is not null || editorBounds.HasValue;
-            presenter.IsMaximizable = presenter.IsMinimizable = presenter.IsResizable = false;
-            presenter.SetBorderAndTitleBar(!inline, false);
+            if (!inline)
+            {
+                presenter.IsMaximizable = presenter.IsMinimizable = presenter.IsResizable = false;
+                presenter.SetBorderAndTitleBar(true, false);
+            }
         }
         var display = System.Windows.Forms.Screen.FromRectangle(anchor);
         double scale = DisplayDpi(display, SurfaceHandle) / 96d;
@@ -346,7 +358,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         if (inline) bounds = StartInline(anchor, display.WorkingArea, scale, editorBounds);
         AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
         if (!inline && body.IsLoaded) WorkspaceLayout.Reveal(body);
-        if (inline) Clip(bounds);
+        if (inline) RevealCard(bounds);
         Activate();
         if (inline) WatchEditorCapture();
         FocusHostedTool();
