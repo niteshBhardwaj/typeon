@@ -163,6 +163,22 @@ public static class FloatingPlacement
         return Clamp(arrow, work);
     }
 
+    // Pick the side using the selection and available space, independent
+    // of streaming text length. The card already has a scroll viewer.
+    public static Rectangle StableSelectionPanel(Rectangle work, Rectangle selection, Rectangle arrow,
+        int left, Size preferred, int gap)
+    {
+        int top = Math.Min(selection.Top, arrow.Top) - gap;
+        int bottom = Math.Max(selection.Bottom, arrow.Bottom) + gap;
+        int above = top - work.Top, below = work.Bottom - bottom;
+        int room = Math.Max(above, below);
+        if (room < Math.Max(1, gap * 24))
+            return SelectionPanel(work, selection, arrow, left, preferred, gap);
+        var size = Fit(work, preferred);
+        int height = Math.Min(size.Height, room);
+        return Clamp(new(left, below >= above ? bottom : top - height, size.Width, height), work);
+    }
+
     public static Rectangle SelectionPanel(Rectangle work, Rectangle selection, Rectangle arrow,
         int left, Size preferred, int gap)
     {

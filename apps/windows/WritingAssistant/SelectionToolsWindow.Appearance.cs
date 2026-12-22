@@ -103,7 +103,7 @@ internal sealed partial class SelectionToolsWindow
             int width = Math.Min(work.Width, Px(536));
             body.Measure(new Windows.Foundation.Size(Math.Max(1, width / scale - 12), double.PositiveInfinity));
             int height = Math.Min(work.Height, Math.Min(Px(550), (int)Math.Ceiling((body.DesiredSize.Height + 6) * scale)));
-            var bounds = FloatingPlacement.SelectionPanel(work, selection.Bounds, arrow,
+            var bounds = FloatingPlacement.StableSelectionPanel(work, selection.Bounds, arrow,
                 selection.FirstLine.Left, new Size(width, height), Px(8));
             frame = Rectangle.Union(arrow, bounds);
             card = Relative(bounds, frame.Location);

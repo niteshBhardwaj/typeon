@@ -260,6 +260,16 @@ try {
             $button = Wait-InlineResult 'accept after explanation' { Find-OwnedElement $assistant 'Accept replacement' }
             Write-Output 'Passed inline explanation and collapse without moving editor focus.'
         }
+        if ($original -eq 'teh') {
+            Invoke-TestButton (Wait-InlineResult 'explain spelling' { Find-OwnedElement $assistant 'Explain this fix' })
+            Wait-InlineResult 'inline dictionary action' {
+                $dictionary = Find-OwnedElement $assistant 'Add to personal dictionary'
+                $dictionary -and !$dictionary.Current.IsOffscreen -and $dictionary.Current.IsEnabled
+            } | Out-Null
+            Invoke-TestButton (Wait-InlineResult 'collapse spelling' { Find-OwnedElement $assistant 'Hide explanation' })
+            $button = Wait-InlineResult 'spelling choice after explanation' { Find-OwnedElement $assistant "Replace with $replacement" }
+            Write-Output 'Passed visible inline dictionary action without adding a word.'
+        }
         Invoke-TestButton $button
         $expected = $text.Replace($original, $replacement)
         Wait-InlineResult 'exact correction' { $value.Current.Value -ceq $expected } | Out-Null
@@ -299,6 +309,12 @@ try {
         }
         foreach ($attempt in 1..2) {
             Invoke-CustomTab 'Slow edit'
+            if ($env:TYPEON_QA_SLOW_SELECTION -eq '1') {
+                Wait-InlineResult 'elapsed feedback' {
+                    Find-OwnedElement $assistant 'Preparing Custom preview (2s). You can cancel.' -TextBlock
+                } | Out-Null
+                Write-Output 'Passed elapsed time and cancellation guidance before first text.'
+            }
             Wait-InlineResult 'streamed custom preview' {
                 @(Get-Content -LiteralPath $trace | Where-Object { $_ -match '\tSelectionCustomFirstText\t' }).Count -ge $attempt
             } | Out-Null
@@ -585,6 +601,27 @@ try {
     [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
     if ($value.Current.Value -cne $repeated -or $neighbor.Current.Value -cne $before) { throw 'Repeated-word Undo or isolation failed.' }
     Write-Output 'Passed second identical spelling correction after emoji, caret, isolation and one Undo.'
+
+    # Dismissing one of two identical occurrences should repaint immediately,
+    # even when a nonactivating hover card never moved keyboard focus.
+    $value.SetValue('Use teh box. Carry teh bag.')
+    $mark = Wait-InlineResult 'two marks for dismissal' {
+        $line = Get-Content -LiteralPath $trace | Where-Object { $_ -match 'UnderlinePainted' } | Select-Object -Last 1
+        if ($line -and ($line -split "\t")[6] -ne ($paint -split "\t")[6] -and (($line -split "\t")[6] -split ';').Count -eq 2 -and
+            [long]($line -split "\t")[1] -gt [long]($paint -split "\t")[1]) { $line }
+    }
+    $boxes = ($mark -split "\t")[6] -split ';'
+    $x,$y,$w,$h = [int[]]($boxes[0] -split ',')
+    [InlineProbe]::Move($fixture.Id, $fixture.Id, $edit, $x+$w/2, $y+$h/2, $false)
+    $dismiss = Wait-InlineResult 'dismiss first spelling' { Find-OwnedElement $assistant 'Dismiss' }
+    $count = @(Get-Content -LiteralPath $trace).Count
+    Invoke-TestButton $dismiss
+    Wait-InlineResult 'only second spelling remains marked' {
+        $line = Get-Content -LiteralPath $trace | Select-Object -Skip $count | Where-Object { $_ -match 'UnderlinePainted' } | Select-Object -Last 1
+        $line -and ($line -split "\t")[6] -eq $boxes[1]
+    } | Out-Null
+    if ($value.Current.Value -cne 'Use teh box. Carry teh bag.') { throw 'Dismiss changed the text.' }
+    Write-Output 'Passed immediate dismissal of only one repeated spelling underline.'
 
     # Grammar fixes at a sentence boundary and after a non-BMP prefix.
     foreach ($sample in @(

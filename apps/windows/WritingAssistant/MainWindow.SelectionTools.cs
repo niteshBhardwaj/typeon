@@ -136,7 +136,7 @@ public sealed partial class MainWindow
                     return await Task.Run(() => chatGpt.PreviewSelection(clientId, source.Passage, revision, locale,
                         prefs.Options.PersonalWords, options, policy, token, reportDraft, preferredModel: model), token);
                 }
-                var send = ChatGptSender(clientId);
+                var send = ChatGptSender(clientId, preferLuna: true);
                 return await Task.Run(() => MultilingualWriting.Preview(source.Passage, revision, locale,
                     prefs.Options.PersonalWords, options, send, token), token);
             }
@@ -145,6 +145,11 @@ public sealed partial class MainWindow
 
         trace?.Review("SelectionDropdownOpened", snapshot);
         return new(source, clientId is not null, Permitted, Generate, kind => trace?.Review(kind, snapshot),
-            editPermitted);
+            editPermitted, () =>
+            {
+                if (currentTarget?.Field != snapshot.Field) return;
+                underline?.Update(null);
+                focusMonitor.NotifyEditApplied();
+            });
     }
 }

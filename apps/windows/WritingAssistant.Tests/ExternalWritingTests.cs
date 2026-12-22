@@ -26,6 +26,19 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void DelayedInlineAlternativeRequiresUninterruptedSelection(bool moved)
+    {
+        int requests = 0, ticks = 0;
+        bool confirmed = ComposerEdit.ConfirmRange(null, (4, 14), () => true,
+            () => ticks >= 12 ? (4, 14) : moved && ticks >= 5 ? (1, 2) : (20, 20),
+            () => new(() => requests++, () => ticks >= 12), () => ticks++);
+        Assert.AreEqual(!moved, confirmed);
+        Assert.AreEqual(1, requests);
+    }
+
+    [TestMethod]
     public void ComposerRestoredCaretAllowsOneFreshRangeRequest()
     {
         int requests = 0;

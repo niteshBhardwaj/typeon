@@ -93,10 +93,21 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
             if (original is not null && (read() != original || !active()))
                 return false;
             range.Select();
-            for (int attempt = 0; attempt < 8; attempt++)
+            // Inline corrections have no saved selection and cannot reselect.
+            // Allow a slow browser to acknowledge the one range request. Stop
+            // as soon as we observe an intervening selection or lost access.
+            int polls = original is null ? 24 : 8;
+            (int Start, int End)? observed = null;
+            for (int attempt = 0; attempt < polls; attempt++)
             {
                 if (!active()) return false;
                 var current = read();
+                if (original is null)
+                {
+                    if (current is null || observed is not null && current != observed && current != target)
+                        return false;
+                    observed = current;
+                }
                 if (current == target && range.IsSelected() && active())
                     return true;
                 // A later acknowledgement must not override an intervening

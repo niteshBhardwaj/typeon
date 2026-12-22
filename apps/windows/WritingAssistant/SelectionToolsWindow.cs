@@ -20,7 +20,7 @@ namespace WritingAssistant;
 
 internal sealed record SelectionPreviewContext(RewriteSelection Source, bool UsesChatGpt, Func<bool> Permitted,
     Func<SelectionAction, WritingRequest, Action<string>?, CancellationToken, Task<WritingPreview>> Generate,
-    Action<string> Trace, Func<bool> EditPermitted);
+    Action<string> Trace, Func<bool> EditPermitted, Action RefreshEditor);
 
 internal sealed partial class SelectionToolsWindow : Forms.Form
 {
@@ -484,6 +484,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             ? sources[index].Tag : null;
         TonePreset? tone = action == SelectionAction.Tone ? selectedTone : null;
         IProgress<string>? progress = StreamingAction ? new Progress<string>(ShowDraft) : null;
+        Microsoft.UI.Dispatching.DispatcherQueueTimer? feedback = null;
         string? completed = null;
         SetResult(null, active.UsesChatGpt && action != SelectionAction.Tone ? "Waiting for ChatGPT…" : "Preparing suggestion…");
         try
@@ -499,6 +500,16 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             }
 
             active.Trace($"Selection{action}Requested");
+            feedback = status.DispatcherQueue.CreateTimer();
+            feedback.Interval = TimeSpan.FromSeconds(1);
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            feedback.Tick += (_, _) =>
+            {
+                if (!IsCurrent() || receivingText || started.Elapsed.TotalSeconds < 2) return;
+                status.Text = $"Preparing {tone?.ToString() ?? action.ToString()} preview ({(int)started.Elapsed.TotalSeconds}s). You can cancel.";
+                LayoutCard();
+            };
+            feedback.Start();
             var result = await active.Generate(action, new(style, tab.Prompt, source, target, "") { Tone = tone },
                 progress is null ? null : progress.Report, run.Token);
             if (!IsCurrent())
@@ -538,6 +549,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         }
         finally
         {
+            feedback?.Stop();
             if (ReferenceEquals(request, run))
             {
                 request = null;
@@ -608,6 +620,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 outcome = await pending.ApplyFromReviewAsync(active.EditPermitted);
             }
             active.Trace($"Selection{selectedAction}{outcome}");
+            if (outcome is EditOutcome.Applied or EditOutcome.Unconfirmed) active.RefreshEditor();
         }
         finally
         {

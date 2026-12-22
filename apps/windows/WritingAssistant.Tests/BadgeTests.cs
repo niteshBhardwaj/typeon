@@ -159,6 +159,22 @@ public sealed class BadgeTests
     }
 
     [TestMethod]
+    public void GrowingSelectionPanelRemainsOnOneSideAndScrolls()
+    {
+        var work = new Rectangle(0, 0, 1024, 576);
+        foreach (int y in new[] { 90, 310, 420 })
+        {
+            var line = new Rectangle(180, y, 260, 22);
+            var arrow = FloatingPlacement.SelectionArrow(work, line, 28, 6);
+            Rectangle Place(int height) => FloatingPlacement.StableSelectionPanel(work, line, arrow, 180, new(536, height), 8);
+            var initial = Place(90);
+            var result = Place(550);
+            Assert.IsTrue(work.Contains(result) && !result.IntersectsWith(arrow) && !result.IntersectsWith(line));
+            Assert.IsTrue(initial.Top == result.Top || initial.Bottom == result.Bottom);
+        }
+    }
+
+    [TestMethod]
     public void SelectionPanelPreservesNormalPlacementAndAvoidsCoveringTheLauncher()
     {
         var work = new Rectangle(0, 0, 1920, 1080);

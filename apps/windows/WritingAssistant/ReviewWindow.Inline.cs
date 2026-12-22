@@ -26,6 +26,8 @@ internal sealed partial class ReviewWindow
     private readonly Button inlineReplacement = ActionButton("InlineReplacement", "");
     private readonly Button inlineMove = ActionButton("InlineMove", "Move aside");
     private bool inlineAside;
+    private Rectangle inlineField;
+    private readonly Button inlineDictionary = ActionButton("InlineDictionary", "Add to personal dictionary");
     private long inlineMoveTime;
     private readonly Button inlineExplain = ActionButton("InlineExplain", "Explain this fix");
     private readonly TextBlock inlineExplanation = Label("InlineExplanation");
@@ -78,17 +80,19 @@ internal sealed partial class ReviewWindow
         var actions = WorkspaceLayout.Actions(inlineDismiss, inlineAccept);
         actions.HorizontalAlignment = HorizontalAlignment.Right;
         foreach (var item in new FrameworkElement[] { inlineCategory, inlineOriginal, inlineReplacement, inlineAlternatives,
-            WorkspaceLayout.Actions(inlineExplain, inlineMove), inlineExplanation, inlineStatus, actions })
+            WorkspaceLayout.Actions(inlineExplain, inlineMove), inlineExplanation, inlineDictionary, inlineStatus, actions })
             inlineBody.Children.Add(item);
-        foreach (var button in new[] { inlineReplacement, inlineExplain, inlineMove, inlineDismiss, inlineAccept })
+        foreach (var button in new[] { inlineReplacement, inlineExplain, inlineMove, inlineDictionary, inlineDismiss, inlineAccept })
             button.AllowFocusOnInteraction = false;
         inlineAccept.Click += (_, _) => ApplyInlineChoice(inlineSelection);
         inlineReplacement.Click += (_, _) => ApplyInlineChoice(inlineSelection);
+        inlineDictionary.Click += (_, _) => AddToDictionary();
         inlineDismiss.Click += (_, _) => DismissReview();
         inlineExplain.Click += (_, _) =>
         {
             bool expand = inlineExplanation.Visibility != Visibility.Visible;
             inlineExplanation.Visibility = Display(expand);
+            inlineDictionary.Visibility = Display(expand && inlineIssue is { } item && IsDictionarySuggestion(item));
             if (expand) Announce(inlineExplanation.Text);
             inlineExplain.Content = expand ? "Hide explanation" : "Explain this fix";
             LayoutInline();
@@ -190,7 +194,10 @@ internal sealed partial class ReviewWindow
         inlineExplanation.Visibility = Visibility.Collapsed;
         inlineExplain.Content = "Explain this fix";
         inlineExplain.Visibility = Display(!string.IsNullOrWhiteSpace(issue.Explanation));
-        inlineExplanation.Text = issue.Explanation;
+        inlineDictionary.Visibility = Visibility.Collapsed;
+        inlineDictionary.IsEnabled = true;
+        inlineExplanation.Text = issue.Category == "spelling" && !IsDictionarySuggestion(issue)
+            ? "Check the spelling and choose the word that fits this sentence." : issue.Explanation;
         inlineCategory.Text = CategoryLabel.Text;
         inlineOriginal.Text = issue.Original;
         multilineInline = new UnderlineSpan(issue.Start, issue.End, issue.Original, issue.Category).IsWritingSuggestion ||
@@ -227,16 +234,28 @@ internal sealed partial class ReviewWindow
         if (!inline || inlineIssue is null) return;
         int width = Math.Min(inlineWorkArea.Width, InlineScale(multilineInline ? 390 : 320));
         int gap = InlineScale(5);
-        int right = inlineWorkArea.Right - inlineAnchor.Right - gap;
-        int left = inlineAnchor.Left - gap - inlineWorkArea.Left;
-        bool canMove = Math.Max(left, right) >= width;
+        var avoid = Rectangle.Union(inlineAnchor, inlineField);
+        int right = inlineWorkArea.Right - avoid.Right - gap;
+        int left = avoid.Left - gap - inlineWorkArea.Left;
+        int roomAbove = avoid.Top - gap - inlineWorkArea.Top;
+        int roomBelow = inlineWorkArea.Bottom - avoid.Bottom - gap;
+        bool sideFits = Math.Max(left, right) >= width;
+        bool canMove = sideFits || Math.Max(roomAbove, roomBelow) >= InlineScale(150);
         inlineMove.Visibility = Display(canMove);
         double scale = inlineDpi / 96d;
         inlineBody.Measure(new Windows.Foundation.Size(Math.Max(1, width / scale - 8), double.PositiveInfinity));
         int height = Math.Min(InlineScale(450), (int)Math.Ceiling((inlineBody.DesiredSize.Height + 6) * scale));
         if (inlineAside && canMove)
         {
-            int side = right >= left ? inlineAnchor.Right + gap : inlineAnchor.Left - gap - width;
+            if (!sideFits)
+            {
+                bool down = roomBelow >= roomAbove;
+                height = Math.Min(height, down ? roomBelow : roomAbove);
+                Bounds = new(Math.Clamp(inlineAnchor.Left, inlineWorkArea.Left, inlineWorkArea.Right - width),
+                    down ? avoid.Bottom + gap : avoid.Top - gap - height, width, height);
+                return;
+            }
+            int side = right >= left ? avoid.Right + gap : avoid.Left - gap - width;
             height = Math.Clamp(height, 1, inlineWorkArea.Height);
             int top = Math.Clamp(inlineAnchor.Top, inlineWorkArea.Top, inlineWorkArea.Bottom - height);
             Bounds = new(side, top, width, height);
@@ -294,7 +313,8 @@ internal sealed partial class ReviewWindow
 
         if (key == VirtualKey.Enter)
         {
-            if (inlineDismiss.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused || inlineExplain.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused ||
+            if (inlineDictionary.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused ||
+                inlineMove.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused || inlineDismiss.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused || inlineExplain.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused ||
                 inlineOptions.Any(item => item.Button.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused))
                 return false;
             ApplyInlineChoice(inlineSelection);
@@ -406,7 +426,7 @@ internal sealed partial class ReviewWindow
 
     private void EnableInlineChoices(bool enabled)
     {
-        inlineAccept.IsEnabled = inlineReplacement.IsEnabled = inlineExplain.IsEnabled = inlineMove.IsEnabled = inlineDismiss.IsEnabled = enabled;
+        inlineDictionary.IsEnabled = inlineAccept.IsEnabled = inlineReplacement.IsEnabled = inlineExplain.IsEnabled = inlineMove.IsEnabled = inlineDismiss.IsEnabled = enabled;
         foreach (var (option, _) in inlineOptions)
             option.IsEnabled = enabled;
     }

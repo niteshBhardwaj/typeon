@@ -202,7 +202,10 @@ internal sealed partial class ReviewWindow : Form
             ReviewStatus.Text = failure;
         AutomationProperties.SetName(ExcludeApp, $"Exclude {target.Executable}");
         if (anchor is { } location && selected is { } issue)
+        {
+            inlineField = target.Bounds;
             PrepareInline(issue, location, pointerInline);
+        }
         else
             Place(target, tones.Length, impact is not null);
         if (popup is not null)
@@ -388,11 +391,11 @@ internal sealed partial class ReviewWindow : Form
         if (!open || accepting || targetChanged || selected is not { } suggestion || !IsDictionarySuggestion(suggestion))
             return;
         long activeSession = session;
-        AddWord.IsEnabled = false;
+        inlineDictionary.IsEnabled = AddWord.IsEnabled = false;
         bool saved = await addWord(suggestion.Original);
         if (!open || activeSession != session)
             return;
-        AddWord.IsEnabled = !targetChanged;
+        inlineDictionary.IsEnabled = AddWord.IsEnabled = !targetChanged;
         if (!saved)
             ReviewStatus.Text = "TypeOn couldn’t save the word.";
         else
@@ -461,7 +464,7 @@ internal sealed partial class ReviewWindow : Form
         {
             Primary.IsEnabled = AcceptAll.IsEnabled = Dismiss.IsEnabled = false;
             Alternatives.IsEnabled = JumpToText.IsEnabled = ReviewDocument.IsEnabled = false;
-            AddWord.IsEnabled = false;
+            inlineDictionary.IsEnabled = AddWord.IsEnabled = false;
             Rewrite.IsEnabled = Improve.IsEnabled = false;
             Chat.IsEnabled = false;
             ReviewStatus.Text = "The draft changed. Return to the editor and open a fresh suggestion.";
@@ -591,7 +594,11 @@ internal sealed partial class ReviewWindow : Form
 
         returningFocus = true;
         bool restored = (pointerInline && NativeEditHost.IsActive(snapshot)) || NativeEditHost.TryRestore(snapshot, Handle);
-        if (restored && popup is null)
+        // Browser range confirmation and clipboard preparation can take time.
+        // Keep the nonactivating card visible until the edit is confirmed.
+        if (restored && inline && snapshot.UsesComposerPaste)
+            ReviewStatus.Text = "Checking the selection and applying the correction...";
+        else if (restored && popup is null)
             Hide();
         EditOutcome outcome = EditOutcome.Stale;
         if (restored)
@@ -627,14 +634,14 @@ internal sealed partial class ReviewWindow : Form
         edit?.Revoke();
         edit = null;
         selected = null;
-        inlineIssue = null;
         ReviewStatus.Text = outcome switch
         {
             EditOutcome.Unconfirmed => "TypeOn couldn’t confirm the change. Check the draft.",
             EditOutcome.Unavailable when snapshot.UsesComposerPaste =>
-                "No paste was sent. Check the draft and clipboard, then reopen the suggestion.",
+                "No paste was sent. " + (action.ComposerFailureHint ?? "Check the draft and clipboard.") + " Reopen to retry.",
             _ => "The draft changed or is unavailable. Reopen the suggestion to try again.",
         };
+        inlineIssue = null;
         SetExplanationExpanded(false);
         Dismiss.Content = "Close";
         Dismiss.IsEnabled = true;

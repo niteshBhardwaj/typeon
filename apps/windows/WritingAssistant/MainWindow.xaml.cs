@@ -852,10 +852,16 @@ public sealed partial class MainWindow : Window
         void DismissSuggestions(IReadOnlyCollection<string> occurrences)
         {
             dismissed.AddMany(item.Snapshot, occurrences);
-            if (launcherPopup is not null && candidate is { } current && current.Snapshot == item.Snapshot)
+            if (candidate is { } current && current.Snapshot.Field == item.Snapshot.Field &&
+                current.Snapshot.Text == item.Snapshot.Text)
             {
                 candidate = current with { Suggestions = current.Suggestions.Where(suggestion =>
                     !occurrences.Contains(suggestion.OccurrenceId)).ToArray() };
+                if (!ChecksNotepadDocument(current.Snapshot, target))
+                {
+                    underline?.Update(null);
+                    TrackParagraphUnderlines(current.Snapshot, candidate.Suggestions);
+                }
                 UpdateFloatingLauncher();
             }
         }
