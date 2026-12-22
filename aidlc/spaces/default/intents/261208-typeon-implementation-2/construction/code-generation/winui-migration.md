@@ -1169,3 +1169,9 @@ Reproduced a missed confirmation with fast simulated UI Automation reads and a 7
 Keep the first six checks at 20 ms intervals and space subsequent checks 48 ms apart. Check the deadline again after waking. The 24-read limit, one-second budget and single dispatch remain. Confirmation allows restoration only for a matching replacement while the clipboard sequence is still owned.
 
 The previously failing test and a delayed wake regression passed. Offline Release build passed without warnings, launcher current, 444 Windows tests passed. Disposable Chrome and Edge accepted a 750 ms simulated browser insertion after the exact second spelling range was selected, including emoji, one applied event, one remaining underline, neighboring field isolation and one Undo. Logs in evidence/build/feature-film include range-before.log and delay-*.log. No Windows paste, clipboard writes or provider requests. Live Flow, actual restoration, provider latency and translation quality remain unverified.
+
+### 2026-12-22 - Stop composer paste on failed text backup
+
+The in-memory probe reproduced a case where incomplete format enumeration allowed paste without a backup. Failed reads of supported text, an incomplete list, failed duplication, over-limit text and a changed sequence now stop before publishing the replacement. The popup reports a backup failure and keeps the existing recovery instructions. Known unsupported formats such as rich clipboard items still follow the existing warned path and may be replaced.
+
+The probe passed incomplete enumeration, unavailable Unicode after partial capture, oversized text, lock contention, stale and newer copies, empty and four-format restore. Offline Release build and launcher check passed, with all 444 Windows tests passing. See evidence/build/feature-film/backup-final-*.log. No system clipboard writes or remote AI requests. This test did not reproduce the live Flow symptom or verify real clipboard restoration.

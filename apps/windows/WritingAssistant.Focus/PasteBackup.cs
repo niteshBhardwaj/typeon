@@ -10,9 +10,11 @@ internal sealed partial class PasteBackup : IDisposable
     private uint ownedSequence;
     private const uint Unicode = 13;
 
-    internal static PasteBackup? Capture(uint sequence, out bool busy)
+    internal static PasteBackup? Capture(uint sequence, out bool blocked)
     {
-        busy = true;
+        // Only deliberately unsupported formats may use the warned paste
+        // path without a backup. A failed read of supported data must stop.
+        blocked = true;
         if (sequence == 0) return null;
         for (int attempt = 0; !OpenClipboard(0); attempt++)
         {
@@ -24,16 +26,16 @@ internal sealed partial class PasteBackup : IDisposable
         try
         {
             if (sequence != GetClipboardSequenceNumber()) return null;
-            busy = false;
             int count = CountClipboardFormats();
-            if (count > 4) return null;
+            if (count > 4) { blocked = false; return null; }
             for (uint id = EnumClipboardFormats(0); id != 0; id = EnumClipboardFormats(id))
             {
                 // CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT and CF_LOCALE only.
-                if (id is not (1 or 7 or Unicode or 16)) return null;
-                backup.copies.Add(id, 0);
+                if (id is not (1 or 7 or Unicode or 16)) { blocked = false; return null; }
+                if (!backup.copies.TryAdd(id, 0)) return null;
             }
-            if (count != backup.copies.Count || count != 0 && !backup.copies.ContainsKey(Unicode)) return null;
+            if (count != backup.copies.Count) return null;
+            if (count != 0 && !backup.copies.ContainsKey(Unicode)) { blocked = false; return null; }
             foreach (uint id in backup.copies.Keys)
             {
                 nint data = GetClipboardData(id);
@@ -41,6 +43,7 @@ internal sealed partial class PasteBackup : IDisposable
                 if ((backup.copies[id] = OleDuplicateData(data, id, 2)) == 0) return null;
             }
             complete = sequence == GetClipboardSequenceNumber();
+            blocked = !complete;
             return complete ? backup : null;
         }
         finally

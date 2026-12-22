@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace WritingAssistant.Focus;
@@ -13,9 +13,12 @@ internal sealed partial class PasteBackup
     private static bool race;
     private static int denied;
     private static uint GetClipboardSequenceNumber() => serial;
+    private static bool incomplete;
+    private static uint unavailable;
     private static int CountClipboardFormats() => data.Count;
-    private static uint EnumClipboardFormats(uint previous) => data.Keys.FirstOrDefault(id => id > previous);
-    private static nint GetClipboardData(uint id) => data[id];
+    private static uint EnumClipboardFormats(uint previous) =>
+        incomplete && previous != 0 ? 0 : data.Keys.FirstOrDefault(id => id > previous);
+    private static nint GetClipboardData(uint id) => id == unavailable ? 0 : data[id];
     private static bool OpenClipboard(nint owner)
     {
         if (locked) throw new Exception("Leaked clipboard lock");
@@ -102,10 +105,19 @@ internal sealed partial class PasteBackup
             }
             Expect(original);
             denied = 6;
-            if (Capture(serial, out bool busy) != null || !busy) throw new Exception("Missed clipboard contention");
+            if (Capture(serial, out bool blocked) != null || !blocked) throw new Exception("Missed clipboard contention");
             Expect(original);
             Console.WriteLine("PASS bounded retries on capture and restore, persistent lock reported");
             Console.WriteLine("PASS Unicode, text formats, stale capture");
+            incomplete = true;
+            if (Capture(serial, out blocked) != null || !blocked) throw new Exception("Incomplete enumeration permitted overwrite");
+            incomplete = false;
+            unavailable = 13;
+            if (Capture(serial, out blocked) != null || !blocked) throw new Exception("Failed Unicode read permitted overwrite");
+            unavailable = 0;
+            Expect(original);
+            using (Save()) { }
+            Console.WriteLine("PASS incomplete enumeration and unavailable Unicode data block overwrite and release lock");
             using (var backup = Save())
             {
                 Write("temporary");
@@ -130,8 +142,13 @@ internal sealed partial class PasteBackup
             OpenClipboard(1);
             Put(49170, [1, 2, 3]);
             CloseClipboard();
-            if (Capture(serial, out busy) != null || busy) throw new Exception("Accepted unknown data");
+            if (Capture(serial, out blocked) != null || blocked) throw new Exception("Accepted unknown data");
             Console.WriteLine("PASS concurrent copy, lock race, pending paste, unsupported formats");
+            string large = new('x', 524288);
+            Write(large);
+            if (Capture(serial, out blocked) != null || !blocked) throw new Exception("Oversized text permitted overwrite");
+            Expect(large);
+            Console.WriteLine("PASS text above backup limit remains intact");
         }
         finally { OpenClipboard(1); EmptyClipboard(); CloseClipboard(); }
     }

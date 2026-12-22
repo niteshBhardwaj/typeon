@@ -134,10 +134,10 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         if (Dispatched || selected is not { } range || !HasSelection(range.Start, range.End) || !ModifiersReleased())
             return;
         FailureHint = "Check that the clipboard is available.";
-        using var backup = PasteBackup.Capture(before, out bool busy);
-        if (busy)
+        using var backup = PasteBackup.Capture(before, out bool blocked);
+        if (blocked)
         {
-            FailureHint = "The clipboard is busy or changed. Wait a moment and try again.";
+            FailureHint = "TypeOn couldn’t back up the clipboard safely.";
             return;
         }
         var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
