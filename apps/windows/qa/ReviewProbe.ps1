@@ -121,9 +121,9 @@ public static class InlineProbe {
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out FrameRect rect);
     // Only sample the outer padding of the foreground disposable TypeOn
     // window. The synthetic page is blue to distinguish it from a white flash.
-    public static string OpeningFrames(int pid, int fieldTop, int fieldBottom, bool expectAbove) {
+    public static string OpeningFrames(int pid, int dotY, bool expectAbove) {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        int initialTop = 0, shift = 0, corners = 0;
+        int initialTop = 0, shift = 0, corners = 0, distance = 0;
         int samples = 0, light = 0, dark = 0, flips = 0, side = 0, overlap = 0;
         IntPtr dc = GetDC(IntPtr.Zero);
         try {
@@ -159,14 +159,17 @@ public static class InlineProbe {
                         }
                     }
                 }
-                int current = r.Bottom <= fieldTop ? -1 : r.Top >= fieldBottom ? 1 : 0;
+                int current = r.Bottom <= dotY ? -1 : r.Top >= dotY ? 1 : 0;
+                distance = current < 0 ? dotY - r.Bottom : r.Top - dotY;
+                if (Math.Abs(distance - 18 * GetDpiForWindow(window) / 96.0) > 2)
+                    throw new Exception("Unexpected dot center to card distance: " + distance);
                 if (current == 0) overlap++;
                 if (side != 0 && side != current) flips++;
                 side = current;
             }
         } finally { ReleaseDC(IntPtr.Zero, dc); }
         string summary = String.Format("samples={0} light={1} dark={2} overlaps={3} flips={4}",samples,light,dark,overlap,flips);
-        summary += " corners=" + corners + " shift=" + shift;
+        summary += " dotToCard=" + distance + " corners=" + corners + " shift=" + shift;
         summary += side < 0 ? " above" : " below";
         if (corners != 4 || shift > 2 || dark < 3 || light > 0 || flips > 0 || overlap > 0 || (expectAbove && side != -1)) throw new Exception(summary);
         return summary;

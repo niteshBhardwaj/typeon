@@ -275,7 +275,8 @@ internal sealed partial class DraftWindow
     private Rectangle Place(double height)
     {
         var size = new System.Drawing.Size((int)Math.Round(410 * dpiScale), (int)Math.Ceiling(height * dpiScale));
-        int gap = (int)Math.Round(6 * dpiScale);
+        // The marker already includes 16 DIPs on either side of its center.
+        int gap = (int)Math.Round((origin.Height > 1 ? 2 : 6) * dpiScale);
         bool rtl = target?.Insertion?.RightToLeft == true;
         return flowField is { Width: > 0, Height: > 0 } field
             ? FloatingPlacement.FlowPopover(workArea, field, origin, size, gap, rtl)

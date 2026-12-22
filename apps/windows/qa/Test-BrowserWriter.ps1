@@ -97,12 +97,13 @@ try {
         $inset = if ($Frames) { 37 } else { 1 }
         $line = if ($Frames) { 27 } else { 10 }
         $expectedX = if ($Rtl) { $box.Right - $inset * $scale } else { $box.Left + $inset * $scale }
+        $expectedX += $(if ($Rtl) { 1 } else { -1 }) * [Math]::Round(10 * $scale)
         $dx = $center.X - $expectedX
         $dy = $center.Y - ($box.Top + $line * $scale)
         if ([Math]::Abs($dx) -gt 2 -or [Math]::Abs($dy) -gt 2) {
-            throw "Pencil missed the insertion point by ($dx,$dy) pixels. Field $box, marker $rect."
+            throw "Pencil missed the expected caret offset by ($dx,$dy) pixels. Field $box, marker $rect."
         }
-        Write-Output "PASS $Browser caret alignment delta ($dx,$dy) pixels RTL=$Rtl"
+        Write-Output "PASS $Browser caret offset error ($dx,$dy) pixels RTL=$Rtl"
     }
     Wait-InlineResult 'painted marker' { Test-WritingDotPaint $center } | Out-Null
     if ([InlineProbe]::GetForegroundWindow() -ne $fixture.MainWindowHandle) { throw 'Fixture lost focus.' }
@@ -156,7 +157,7 @@ try {
     Start-Sleep -Milliseconds 320
     [InlineProbe]::Move($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $true)
     if ($Frames) {
-        $stats = [InlineProbe]::OpeningFrames($assistant.Id, $box.Top, $box.Bottom, $BottomField.IsPresent)
+        $stats = [InlineProbe]::OpeningFrames($assistant.Id, $center.Y, $BottomField.IsPresent)
         Write-Output "PASS $Browser writer opening $stats"
     }
     Wait-InlineResult 'focused unobscured prompt' { Test-WritingPromptFront (Find-WritingControl 'WritingPrompt') } | Out-Null

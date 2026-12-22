@@ -306,12 +306,13 @@ try {
             $caret = [InlineProbe]::NativeCaret($fixture.Id)
             $work = [Windows.Forms.Screen]::FromPoint([Drawing.Point]::new($caret.X, $caret.Y)).WorkingArea
             $radius = [math]::Round(16 * $scale)
-            $dx = $p.X - [math]::Max($work.Left+$radius,[math]::Min($work.Right-$radius,$caret.X))
+            $offset = $(if ($Rtl) { 1 } else { -1 }) * [math]::Round(10 * $scale)
+            $dx = $p.X - [math]::Max($work.Left+$radius,[math]::Min($work.Right-$radius,$caret.X+$offset))
             $dy = $p.Y - [math]::Max($work.Top+$radius,[math]::Min($work.Bottom-$radius,$caret.Y))
             if ([Math]::Abs($dx) -gt 2 -or [Math]::Abs($dy) -gt 2) {
-                throw "Missed caret by ($dx,$dy) pixels. RTL=$Rtl, edge=$AtEdge, marker=$rect, field=$bounds."
+                throw "Missed caret offset by ($dx,$dy) pixels. RTL=$Rtl, edge=$AtEdge, marker=$rect, field=$bounds."
             }
-            Write-Output "PASS native caret alignment delta ($dx,$dy) pixels"
+            Write-Output "PASS native caret offset error ($dx,$dy) pixels"
             if ($Tap) {
                 if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -ne '') { throw 'Expected the blank editor.' }
                 [InlineProbe]::TapMarker($fixture.Id, $assistant.Id, $dotHandle, $p, $Tap -eq 'Pen')

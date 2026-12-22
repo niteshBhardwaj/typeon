@@ -126,7 +126,7 @@
                                                TextWrapping="Wrap" FontSize="17" Padding="18,16" Visibility="Collapsed"
                                                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                 <Button x:Name="DeskWritingDot" Visibility="Collapsed" VerticalAlignment="Top"
-                                        HorizontalAlignment="Left" Margin="3,12,0,0" Padding="0" Width="32" Height="32"
+                                        HorizontalAlignment="Left" Margin="-7,12,0,0" Padding="0" Width="32" Height="32"
                                         MinWidth="0" CornerRadius="16" Background="Transparent" BorderThickness="0"
                                         AutomationProperties.Name="Write with TypeOn" ToolTipService.ToolTip="Write with TypeOn"
                                         Click="OpenDeskWriter" />

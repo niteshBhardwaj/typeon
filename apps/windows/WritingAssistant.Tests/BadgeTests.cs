@@ -8,7 +8,7 @@ namespace WritingAssistant.Tests;
 public sealed class BadgeTests
 {
     [TestMethod]
-    public void DotCenterMatchesInsertionPointAcrossScalesAndDirections()
+    public void DotLeavesSmallGapBeforeCaretAcrossScalesAndDirections()
     {
         var work = new Rectangle(-1920, -120, 1920, 1080);
         var field = new Rectangle(-1350, 120, 930, 400);
@@ -20,30 +20,30 @@ public sealed class BadgeTests
             var caret = new Rectangle(x, 203, width, 27);
             var dot = FloatingPlacement.WritingMarker(work, field, dpi, rtl, caret);
             Assert.AreEqual(new Size(dpi / 3, dpi / 3), dot.Size);
-            Assert.AreEqual(x, dot.X + dot.Width / 2);
+            Assert.AreEqual(x + (rtl ? 1 : -1) * (int)Math.Round(10d * dpi / 96), dot.X + dot.Width / 2);
             Assert.AreEqual(216, dot.Y + dot.Height / 2);
         }
     }
 
     [TestMethod]
-    public void FlowExpansionHoldsOneEdgeAndClearsTheWholeField()
+    public void FlowExpansionStaysAttachedToMarkerRegardlessOfEditorHeight()
     {
         var work = new Rectangle(-1024, 40, 1024, 576);
         foreach (int dpi in new[] { 96, 120, 144, 192 })
         foreach (bool rtl in new[] { false, true })
         foreach (bool up in new[] { false, true })
         {
-            var field = new Rectangle(-950, up ? 483 : 165, 870, 42);
+            var field = new Rectangle(-950, up ? 483 : 165, 870, up ? 42 : 390);
             var marker = FloatingPlacement.WritingMarker(work, field, dpi, rtl);
-            int gap = (int)Math.Round(6d * dpi / 96);
+            int gap = (int)Math.Round(2d * dpi / 96);
             foreach (int height in new[] { 58, 120, 196 })
             {
                 var size = new Size(410 * dpi / 96, height * dpi / 96);
                 var card = FloatingPlacement.FlowPopover(work, field, marker, size, gap, rtl);
                 Assert.IsTrue(work.Contains(card));
-                Assert.IsFalse(card.IntersectsWith(field));
-                if (up) Assert.AreEqual(field.Top - gap, card.Bottom);
-                else Assert.AreEqual(field.Bottom + gap, card.Top);
+                Assert.IsFalse(card.IntersectsWith(marker));
+                if (up) Assert.AreEqual(marker.Top - gap, card.Bottom);
+                else Assert.AreEqual(marker.Bottom + gap, card.Top);
             }
         }
     }
@@ -65,7 +65,7 @@ public sealed class BadgeTests
     }
 
     [TestMethod]
-    public void MissingOrStaleCaretUsesFirstLineWithoutGutterOffset()
+    public void MissingOrStaleCaretUsesSameGapAtFirstLine()
     {
         var work = new Rectangle(0, 0, 1920, 1080);
         foreach (int height in new[] { 14, 44, 300 })
@@ -73,7 +73,7 @@ public sealed class BadgeTests
         {
             var field = new Rectangle(300, 400, 600, height);
             var dot = FloatingPlacement.WritingMarker(work, field, 120, rtl);
-            Assert.AreEqual(rtl ? 899 : 300, dot.X + dot.Width / 2);
+            Assert.AreEqual(rtl ? 911 : 288, dot.X + dot.Width / 2);
             Assert.AreEqual(400 + Math.Min(height, 25) / 2, dot.Y + dot.Height / 2);
             Assert.AreEqual(dot, FloatingPlacement.WritingMarker(work, field, 120, rtl, new Rectangle(12, 14, 1, 20)));
         }

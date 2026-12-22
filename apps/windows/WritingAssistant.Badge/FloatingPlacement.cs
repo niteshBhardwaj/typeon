@@ -27,19 +27,23 @@ public static class FloatingPlacement
             if (field.Contains(point)) center = point;
         }
         if (!work.Contains(center)) return Rectangle.Empty;
+        // The resting dot has a 6 DIP radius. Leave 4 DIPs of daylight
+        // before the insertion point, mirrored for right-to-left writing.
+        int offset = (int)Math.Round(10 * dpi / 96d);
+        center.X += rtl ? offset : -offset;
         return Clamp(new(center.X - size / 2, center.Y - size / 2, size, size), work);
     }
 
-    // Choose a side from the field geometry, independent of the changing card
-    // height. The pencil vanishes on click, so its space is available if needed.
+    // Keep the card attached to the pencil as the editor grows or scrolls.
+    // Only use the full field for the tall result's sideways fallback.
     public static Rectangle FlowPopover(Rectangle work, Rectangle field, Rectangle marker, Size size, int gap, bool rtl)
     {
         size = Fit(work, size);
         int x = rtl ? marker.Right - size.Width : marker.Left;
-        int above = field.Top - work.Top - gap;
-        int below = work.Bottom - field.Bottom - gap;
+        int above = marker.Top - work.Top - gap;
+        int below = work.Bottom - marker.Bottom - gap;
         bool up = above >= below;
-        int y = up ? field.Top - gap - size.Height : field.Bottom + gap;
+        int y = up ? marker.Top - gap - size.Height : marker.Bottom + gap;
         if (Math.Max(above, below) < size.Height)
         {
             // On a short display a narrow editor can still leave room beside it.
