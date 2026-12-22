@@ -1,0 +1,82 @@
+param([Parameter(Mandatory)][ValidateSet('chrome','msedge')][string]$Browser,
+    [Parameter(Mandatory)][ValidatePattern('^TypeOn-range-[a-f0-9-]{36}$')][string]$Title)
+$ErrorActionPreference = 'Stop'
+& "$PSScriptRoot/Use-DesktopRuntime.ps1"
+. "$PSScriptRoot/ReviewProbe.ps1"
+if (Get-Process WritingAssistant -ErrorAction SilentlyContinue) { throw 'Quit TypeOn before the isolated check.' }
+$folder = (New-Item -ItemType Directory "$PSScriptRoot/../../../evidence/build/$Title").FullName
+$code = (Resolve-Path "$PSScriptRoot/../WritingAssistant").Path
+$source = [IO.File]::ReadAllText("$code.Focus/ComposerEdit.cs")
+$start = $source.IndexOf('uint before = GetClipboardSequenceNumber();')
+$end = $source.IndexOf('internal static bool ConfirmedPaste(')
+if ($start -lt 0 -or $end -le $start) { throw 'Composer boundary changed.' }
+# No clipboard or dispatch code in this copy. Only report a verified range.
+$stub = @'
+if (replacement == "beautifully" && selected is { } span && HasSelection(span.Start, span.End))
+            System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "confirmed.txt"), "verified");
+    }
+
+'@
+[IO.File]::WriteAllText("$folder/ComposerEdit.cs", $source.Substring(0,$start) + $stub + $source.Substring($end))
+@'
+<Project>
+  <Target Name="RangeFixture" BeforeTargets="CoreCompile" Condition="'$(MSBuildProjectName)' == 'WritingAssistant.Focus'">
+    <ItemGroup>
+      <Compile Remove="ComposerEdit.cs" />
+      <Compile Include="$(MSBuildThisFileDirectory)ComposerEdit.cs" />
+    </ItemGroup>
+  </Target>
+</Project>
+'@ | Set-Content "$folder/range.targets" -Encoding utf8
+dotnet build "$code.Focus/WritingAssistant.Focus.csproj" -c Release --no-restore `
+    "-p:CustomAfterMicrosoftCommonTargets=$folder/range.targets" "-p:IntermediateOutputPath=$folder/obj/" "-p:OutputPath=$folder/probe/" > "$folder/build.log"
+if ($LASTEXITCODE) { throw "Fixture build failed. See $folder/build.log" }
+Copy-Item -LiteralPath "$code/bin/Release/net10.0-windows10.0.19041.0/win-x64" -Destination "$folder/bin" -Recurse
+$dll = 'WritingAssistant.Focus.dll'
+Copy-Item -LiteralPath "$folder/probe/$dll" -Destination "$folder/bin/$dll" -Force
+$bytes = [IO.File]::ReadAllBytes("$folder/bin/$dll")
+if (![Text.Encoding]::Unicode.GetString($bytes).Contains('confirmed.txt') -and
+    ![Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1).Contains('confirmed.txt')) {
+    throw 'Range-only assembly missing.'
+}
+Add-Type 'using System.Runtime.InteropServices; public class RangeProbe {
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+}'
+$seq = [RangeProbe]::GetClipboardSequenceNumber()
+$fixture = @(Get-Process $Browser | Where-Object { $_.MainWindowTitle.StartsWith($Title) })
+if ($fixture.Count -ne 1) { throw 'Missing disposable browser.' }
+$fixture = $fixture[0]
+$trace = "$folder/focus.tsv"
+$profile = (New-Item -ItemType Directory "$folder/profile").FullName
+'{"finished":true}' | Set-Content "$profile/first-use.json" -Encoding ascii
+$dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
+try {
+    [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
+    $assistant = Start-Process "$folder/bin/WritingAssistant.exe" -WindowStyle Hidden -PassThru -ArgumentList @(
+        ('"--preferences-dir=' + $profile + '"'), ('"--focus-trace=' + $trace + '"'))
+    $line = Wait-InlineResult 'browser spelling underline' {
+        if (Test-Path $trace) { Get-Content $trace | Where-Object { $_ -match 'UnderlinePainted' } | Select-Object -Last 1 }
+    }
+    $boxes = ($line -split "\t")[6] -split ';'
+    if ($boxes.Count -ne 2) { throw 'Expected two distinct spelling underlines.' }
+    $box = $boxes[1]
+    $x,$y,$w,$h = [int[]]($box -split ',')
+    $point = New-Object InlineProbe+Point
+    $point.X = $x+$w/2
+    $point.Y = $y+$h/2
+    [InlineProbe]::Hover($fixture.Id,$fixture.Id,[InlineProbe]::WindowFromPoint($point),$point.X,$point.Y)
+    $choice = Wait-InlineResult 'beautifully alternative' { Find-OwnedElement $assistant 'Copy and replace with beautifully' }
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    Invoke-TestButton $choice
+    Wait-InlineResult 'verified browser range' { Test-Path "$folder/bin/confirmed.txt" } | Out-Null
+    Write-Output "PASS $Browser selection confirmed in $($watch.ElapsedMilliseconds) ms including click guard"
+} finally {
+    [void][InlineProbe]::SetThreadDpiAwarenessContext($dpi)
+    if ($assistant -and !$assistant.HasExited) { $assistant.Kill(); $assistant.WaitForExit(5000) | Out-Null }
+    if (!$seq -or $seq -ne [RangeProbe]::GetClipboardSequenceNumber()) { throw 'Clipboard changed.' }
+    # Only the newly created disposable binaries are expendable. Retain logs.
+    if (!$assistant -or $assistant.HasExited) {
+        $bin = (Resolve-Path -LiteralPath "$folder/bin").Path
+        if ($bin -eq [IO.Path]::Combine($folder, 'bin')) { Remove-Item -LiteralPath $bin -Recurse -Force }
+    }
+}

@@ -1045,6 +1045,19 @@ mod tests {
     }
 
     #[test]
+    fn repeated_spelling_alternatives_retain_both_ranges() {
+        let mut input = request("She sings beautifull. He sings beautifull.");
+        input.language_mode = Some("auto".into());
+        let changes = analyze(input).unwrap().suggestions;
+        let ranges: Vec<_> = changes
+            .iter()
+            .filter(|s| s.replacements.iter().any(|value| value == "beautifully"))
+            .map(|s| (s.start, s.end))
+            .collect();
+        assert_eq!(ranges, [(10, 20), (31, 41)]);
+    }
+
+    #[test]
     fn spelling_cache_keeps_case_and_occurrences_independent() {
         let changes = analyze(request(
             "Maintanance takes alot of time. Teh team sent teh recipts.",

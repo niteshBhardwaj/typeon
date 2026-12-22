@@ -424,6 +424,15 @@ fn detect(text: &str) -> Option<Language> {
             let (a, b) = (&pair[0], &pair[1]);
             crate::text::horizontal(&text[a.end..b.start])
                 && ((a.lower == "i" && crate::punctuation::pronoun_context(&b.lower))
+                    // "He" alone is ambiguous (including Spanish "he").
+                    // Use an adjacent English predicate, not the previous
+                    // sentence's language or an arbitrary word ending in s.
+                    || (matches!(a.lower.as_str(), "he" | "she" | "it")
+                        && matches!(
+                            b.lower.as_str(),
+                            "sings" | "dances" | "plays" | "runs" | "walks" | "speaks"
+                                | "writes" | "reads" | "looks" | "sounds" | "works" | "moves"
+                        ))
                     || (matches!(a.lower.as_str(), "do" | "am" | "has")
                         && crate::grammar::direct_question(text, &tokens, index))
                     || crate::context::question_contraction(text, &tokens, index)
@@ -481,6 +490,14 @@ fn detect(text: &str) -> Option<Language> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_english_predicates_need_a_connected_subject() {
+        assert!(detect("He sings.").is_some_and(|lang| lang == Language::English));
+        assert!(detect("She dances.").is_some_and(|lang| lang == Language::English));
+        assert!(detect("He comprado dos libros.") != Some(Language::English));
+        assert!(detect("He. Sings.") != Some(Language::English));
+    }
 
     #[test]
     fn accents_need_language_context() {

@@ -524,3 +524,7 @@ For the complementary stale-target check, remove TYPEON_VERIFY_REOPEN and use TY
 The six REOPEN cycles now use a quick press, holds of 85, 220, 450 and 850 ms and another quick press. The synthetic page listens for pointerdown, mousedown, pointerup, mouseup, click and dblclick in capture phase, starting after the fixture has received focus. No event may reach the page during pencil or X clicks. For the positive control, replace TYPEON_VERIFY_REOPEN=1 with TYPEON_VERIFY_OUTSIDE=1. One deliberate click in the test editor must produce one complete click sequence and dismiss the preview. Do not set both modes together.
 
 Check focus.tsv for DraftOutsidePress (pressed during deactivation), DraftOutsideCapture (editor capture paired with deactivation), DraftReturnedToEditor (empty browser writer lost focus), DraftActivationDenied (foreground activation failed), or DraftEmptySourceLost (destination invalidated). A blank panel disappearing by itself does not establish which occurred.
+
+### Browser alternative selection without paste
+
+After a Release build, quit the normal tray app and run `node apps/qa/verify-browser-range.mjs` with TYPEON_BROWSER set to msedge or chrome. Repeat with TYPEON_RANGE_EMOJI=1 for a non-BMP prefix. The script renders a synthetic intercepted page. Test-BrowserRange.ps1 builds a separate focus assembly without the composer paste path. The test verifies two underlines and the exact second selection before dispatch, including unchanged text and clipboard sequence. It cannot verify insertion or Undo.
