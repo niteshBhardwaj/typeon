@@ -483,6 +483,9 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         string? source = chooseSource && index >= 0 && index < sources.Count
             ? sources[index].Tag : null;
         TonePreset? tone = action == SelectionAction.Tone ? selectedTone : null;
+        long lastChunk = 0;
+        bool waitingForChunk = false;
+        int nextElapsedUpdate = 2;
         IProgress<string>? progress = StreamingAction ? new Progress<string>(ShowDraft) : null;
         Microsoft.UI.Dispatching.DispatcherQueueTimer? feedback = null;
         string? completed = null;
@@ -505,8 +508,21 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             var started = System.Diagnostics.Stopwatch.StartNew();
             feedback.Tick += (_, _) =>
             {
-                if (!IsCurrent() || receivingText || started.Elapsed.TotalSeconds < 2) return;
-                status.Text = $"Preparing {tone?.ToString() ?? action.ToString()} preview ({(int)started.Elapsed.TotalSeconds}s). You can cancel.";
+                if (!IsCurrent()) return;
+                if (receivingText)
+                {
+                    if (waitingForChunk || Stopwatch.GetElapsedTime(lastChunk).TotalSeconds < 3) return;
+                    waitingForChunk = true;
+                    status.Text = "Waiting for more text. You can cancel.";
+                }
+                else
+                {
+                    int seconds = (int)started.Elapsed.TotalSeconds;
+                    if (seconds < nextElapsedUpdate) return;
+                    // Avoid relayout and live-region announcements every second.
+                    nextElapsedUpdate = seconds + 5;
+                    status.Text = $"Preparing {tone?.ToString() ?? action.ToString()} preview ({seconds}s). You can cancel.";
+                }
                 LayoutCard();
             };
             feedback.Start();
@@ -575,13 +591,18 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             if (!Visible || more || !IsCurrent() || replacement is not null)
                 return;
             bool first = !receivingText;
+            lastChunk = Stopwatch.GetTimestamp();
             receivingText = true;
             preview.Text = text.ReplaceLineEndings(Environment.NewLine);
-            if (first)
+            if (first || waitingForChunk)
             {
+                waitingForChunk = false;
                 preview.IsEnabled = false;
                 status.Text = "Preview in progress…";
                 LayoutCard();
+            }
+            if (first)
+            {
                 preview.UpdateLayout();
                 active.Trace($"Selection{action}FirstText");
             }

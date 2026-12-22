@@ -98,6 +98,8 @@ foreach ($theme in 'Light','Dark') {
 
 The standard disconnected run opens a custom tab under More and checks the connection prompt. The disposable build replaces the selection provider with a local substitute. It verifies the selected passage and saved instruction, streams partial text and deliberately returns after cancellation. The probe switches prompts, waits for late results and checks that only the newest result can be accepted. It checks one Undo and isolation of a second draft. Keep this fixture out of release packages. Live account and model behavior require separate verification.
 
+For the slow selection scenario, set both `$env:TYPEON_QA_SLOW_SELECTION='1'` and `$env:TYPEON_QA_STALLED_SELECTION='1'` in the disposable test shell before running the theme loop. The provider waits 4.2 seconds before first text and 5.2 seconds before its next update. The test checks elapsed feedback, the stalled status, Cancel availability, hidden Copy and Accept actions and a return to streaming. These delays are synthetic.
+
 ### Optional clipboard failure and retry checks
 
 The correction fixture supplies two synthetic versions to the draft preview. It also simulates a masked response. Build it in a fresh directory after the standard Release build.

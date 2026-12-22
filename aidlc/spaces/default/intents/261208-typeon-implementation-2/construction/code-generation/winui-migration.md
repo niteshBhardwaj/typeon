@@ -1195,3 +1195,11 @@ A local provider stub reproduced two short Latin-script replies accepted for Kor
 A mock provider also reproduced callbacks forwarded after cancellation and after completion. The selection engine ignores cancelled chunks and detaches the draft callback on exit, including failures. Existing window-level request identity checks remain in place.
 
 Eight added cases cover the two translation paths, protected names and numbers, and cancellation and completion. Offline Release build and launcher check passed. All 452 Windows tests passed. Logs include late-before.log, ko-release.log and ko-unit.log in evidence/build/feature-film. No remote requests or clipboard changes. Live provider latency, actual Korean quality, real Flow replacement and clipboard restoration remain unverified.
+
+### 2026-12-22 - Waiting feedback during a paused selection stream
+
+Before first text the selection card shows elapsed time after two seconds, then updates at five-second intervals to reduce live region and layout churn. If a stream pauses for three seconds, it reports that more text is pending and Cancel remains available. The next update restores the progress label. This does not reduce remote service latency.
+
+The offline Release build and launcher check passed with 452 Windows tests. The isolated WinUI CustomSelection fixture delayed the first response by 4.2 seconds and the next chunk by 5.2 seconds. Light and Dark passed two pause and resume cycles each, Cancel availability, disabled edit actions, late response isolation, acceptance and one Undo. The same runs passed move aside, inline explanation and dictionary availability, grammar, spelling and clarity replacement with Undo. Evidence under evidence/build/feature-film includes stall-Light-175258 and stall-Dark-175335, stall-build.log and stall-unit.log.
+
+Synthetic editor and provider only. No desktop clipboard writes or paid AI calls. The live Flow failure, Windows clipboard restoration, live provider latency and model routing and Korean translation quality remain unverified.

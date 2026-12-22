@@ -318,6 +318,18 @@ try {
             Wait-InlineResult 'streamed custom preview' {
                 @(Get-Content -LiteralPath $trace | Where-Object { $_ -match '\tSelectionCustomFirstText\t' }).Count -ge $attempt
             } | Out-Null
+            if ($env:TYPEON_QA_STALLED_SELECTION -eq '1') {
+                Wait-InlineResult 'stalled stream feedback' {
+                    Find-OwnedElement $assistant 'Waiting for more text. You can cancel.' -TextBlock
+                } | Out-Null
+                if ((Find-OwnedElement $assistant 'Accept') -or (Find-OwnedElement $assistant 'Copy') -or
+                    !(Find-OwnedElement $assistant 'Cancel')) { throw 'Unsafe actions during a stalled reply.' }
+                Wait-InlineResult 'stream resumed' {
+                    @(Select-String -LiteralPath $trace -SimpleMatch 'SelectionCustomStreamTextUpdated').Count -ge $attempt -and
+                        (Find-OwnedElement $assistant ("Preview in progress" + [char]0x2026) -TextBlock)
+                } | Out-Null
+                Write-Output 'Passed stalled preview, safe actions and resumed streaming.'
+            }
             if ((Find-OwnedElement $assistant 'Accept') -or (Find-OwnedElement $assistant 'Copy')) {
                 throw 'Partial reply exposed an edit action.'
             }

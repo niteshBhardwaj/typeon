@@ -204,6 +204,11 @@ value =>
                 if (slow && Environment.GetEnvironmentVariable("TYPEON_QA_SLOW_SELECTION") == "1")
                     await Task.Delay(4200, token);
                 reportDraft?.Invoke("I am trying");
+                if (slow && Environment.GetEnvironmentVariable("TYPEON_QA_STALLED_SELECTION") == "1")
+                {
+                    await Task.Delay(5200, token);
+                    reportDraft?.Invoke("I am trying to fix");
+                }
                 // Simulate a provider that does not stop delivery after cancellation.
                 await Task.Delay(slow ? 2200 : 200);
                 reportDraft?.Invoke(slow ? "Late text" : "I am trying to fix");
