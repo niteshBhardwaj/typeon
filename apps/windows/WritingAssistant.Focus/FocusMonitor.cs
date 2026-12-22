@@ -23,7 +23,10 @@ public enum FocusState
 
 public readonly record struct HostWindow(nint Handle, int ProcessId);
 public readonly record struct FieldIdentity(HostWindow Window, string RuntimeId);
-public readonly record struct FocusedTarget(FieldIdentity Field, string Executable, Rectangle Bounds, string[]? DocumentHosts = null);
+public readonly record struct FocusedTarget(FieldIdentity Field, string Executable, Rectangle Bounds, string[]? DocumentHosts = null)
+{
+    public Rectangle? Caret { get; init; }
+}
 public readonly record struct WritingSelectionAnchor(FieldIdentity Field, long Revision, Rectangle Bounds, Rectangle FirstLine);
 public sealed record FocusedParagraph(FieldIdentity Field, long Revision, string Text, nint NativeWindow = 0,
     int? NotepadCaret = null)
@@ -568,6 +571,8 @@ public sealed class FocusMonitor : IDisposable
                 };
                 (snapshot, paragraph) = NativeEditHost.CaptureParagraph(snapshot, paragraph);
                 captured = (snapshot, paragraph);
+                if (showTarget is not null && snapshot.Text.Length == 0 && tracked is { } blank && blank.Field == identity)
+                    ReadBounds(field, blank, currentRevision);
                 Publish(new(currentRevision, FocusState.Captured, host, snapshot));
                 if (showSelection is not null && IsCurrent(currentRevision))
                     RefreshWritingSelection(field, identity, currentRevision, TryBounds(field));
@@ -866,7 +871,16 @@ public sealed class FocusMonitor : IDisposable
     private Rectangle? ReadBounds(IFocusField field, TrackedField active, long currentRevision)
     {
         var bounds = TryBounds(field);
-        ReportTarget(bounds is { Width: > 0, Height: > 0 } rect ? new(active.Field, active.Executable, rect, active.DocumentHosts) : null,
+        Rectangle? caret = null;
+        if (showTarget is not null && bounds is { Width: > 0, Height: > 0 } viewport && captured is { } current &&
+            current.Snapshot.Revision == currentRevision && current.Snapshot.Field == active.Field &&
+            current.Snapshot.Text.Length == 0)
+        {
+            try { caret = field.WritingCaret(viewport); }
+            catch (Exception error) when (IsProviderFailure(error)) { }
+        }
+        ReportTarget(bounds is { Width: > 0, Height: > 0 } rect ?
+            new FocusedTarget(active.Field, active.Executable, rect, active.DocumentHosts) { Caret = caret } : null,
             currentRevision);
         return bounds;
     }
@@ -1047,6 +1061,7 @@ internal interface IFocusField
     PreparedParagraph? PrepareDocument(int limit) => null;
     string? DescribeCapabilities() => null;
     string? ReadWritingSelection(int limit) => null;
+    Rectangle? WritingCaret(Rectangle viewport) => null;
     Rectangle[] WritingSelectionBounds(Rectangle viewport) => [];
     PreparedParagraph? PrepareExcelFormulaBar() => null;
     PreparedParagraph? PrepareOneNoteOutline() => null;

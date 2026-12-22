@@ -374,6 +374,27 @@ public sealed class FocusMonitorTests
     }
 
     [TestMethod]
+    public async Task EmptyFieldCaretTracksMovementAndFallsBackWithoutReadingTextAgain()
+    {
+        var field = new Field(200, "draft", "") { Bounds = new(0, 0, 300, 80), Caret = new(12, 8, 1, 21) };
+        var source = new Source(field, "editor", 201);
+        var events = Channel.CreateUnbounded<FocusObservation>();
+        var targets = Channel.CreateUnbounded<FocusedTarget?>();
+        using var monitor = Open(source, events, showTarget: target => targets.Writer.TryWrite(target));
+        monitor.Configure(true, []);
+        await Expect(events, FocusState.Captured);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        Assert.IsNull((await targets.Reader.ReadAsync(timeout.Token))?.Caret);
+        Assert.AreEqual(field.Caret, (await targets.Reader.ReadAsync(timeout.Token))?.Caret);
+        int reads = field.ReadCalls;
+        field.Caret = new(115, 29, 1, 21);
+        Assert.AreEqual(field.Caret, (await targets.Reader.ReadAsync(timeout.Token))?.Caret);
+        field.Caret = null;
+        Assert.AreEqual(field.Bounds, (await targets.Reader.ReadAsync(timeout.Token))?.Bounds);
+        Assert.AreEqual(reads, field.ReadCalls);
+    }
+
+    [TestMethod]
     public async Task MissedSelectionEventsRecoverAndClearWithoutReadingTheParagraphAgain()
     {
         var draft = new Field(200, "draft", "Selected draft.") { Bounds = new(0, 0, 100, 100) };
@@ -1432,6 +1453,8 @@ public sealed class FocusMonitorTests
         public int SelectionGeometryCalls { get; private set; }
         public TaskCompletionSource InitialSelection { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public volatile Rectangle[] SelectedBounds = [];
+        public Rectangle? Caret { get; set; }
+        public Rectangle? WritingCaret(Rectangle viewport) => Caret;
         public Rectangle[] WritingSelectionBounds(Rectangle viewport)
         {
             SelectionGeometryCalls++;

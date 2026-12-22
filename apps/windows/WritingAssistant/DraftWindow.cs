@@ -181,7 +181,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         layout.Children.Add(actions);
         if (inline) ConfigureInline(layout, title, actions);
         Content = layout;
-        body.Loaded += (_, _) => { WorkspaceLayout.Reveal(body); FocusHostedTool(); };
+        body.Loaded += (_, _) => { if (!inline) WorkspaceLayout.Reveal(body); FocusHostedTool(); };
         foreach (var editor in new[] { prompt, preview, changes })
         {
             editor.TextCompositionStarted += (_, _) => composing = editor;
@@ -345,10 +345,10 @@ internal sealed partial class DraftWindow : LauncherToolWindow
             new((int)(420 * scale), (int)(550 * scale)), (int)(10 * scale));
         if (inline) bounds = StartInline(anchor, display.WorkingArea, scale, editorBounds);
         AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
-        if (body.IsLoaded) WorkspaceLayout.Reveal(body);
+        if (!inline && body.IsLoaded) WorkspaceLayout.Reveal(body);
         if (inline) Clip(bounds);
         Activate();
-        if (inline) ExpandInline();
+        if (inline) WatchEditorCapture();
         FocusHostedTool();
     }
 

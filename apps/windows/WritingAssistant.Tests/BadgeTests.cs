@@ -25,9 +25,28 @@ public sealed class BadgeTests
                 Assert.IsTrue(work.Contains(pencil));
                 Assert.IsFalse(tile.IntersectsWith(pencil));
                 Assert.IsFalse(field.IntersectsWith(pencil));
-                if (width == 610)
-                    Assert.AreEqual(Scale(96), rtl ? field.Right - pencil.Right : pencil.Left - field.Left);
+                Assert.AreEqual(Scale(4), rtl ? pencil.Left - field.Right : field.Left - pencil.Right);
+                Assert.AreEqual(Scale(4), field.Top - pencil.Bottom);
             }
+        }
+    }
+
+    [TestMethod]
+    public void PencilFollowsInsetCaretAndMirrorsAtDisplayEdge()
+    {
+        var work = new Rectangle(-1200, 0, 1200, 680);
+        foreach (bool rtl in new[] { false, true })
+        {
+            var caret = new Rectangle(-620, 315, 1, 25);
+            var marker = FloatingPlacement.CaretMarker(work, caret, 120, rtl);
+            Assert.AreEqual(caret.Top + caret.Height / 2, marker.Top + marker.Height / 2, 1);
+            Assert.AreEqual(3, rtl ? marker.Left - caret.Right : caret.Left - marker.Right);
+            var flow = FloatingPlacement.FlowMarker(work, new(-920, 290, 700, 100), 120, rtl, true, caret);
+            Assert.AreEqual(marker, flow);
+            caret.X = rtl ? -1 : work.Left;
+            marker = FloatingPlacement.CaretMarker(work, caret, 120, rtl);
+            Assert.IsTrue(work.Contains(marker));
+            Assert.IsFalse(marker.IntersectsWith(caret));
         }
     }
 
@@ -96,7 +115,7 @@ public sealed class BadgeTests
             Assert.IsTrue(work.Contains(marker));
             Assert.IsFalse(field.IntersectsWith(marker));
             Assert.IsLessThan(field.Top, marker.Bottom);
-            Assert.AreEqual(dpi / 2, rtl ? field.Right - marker.Right : marker.Left - field.Left);
+            Assert.AreEqual(0, rtl ? field.Right - marker.Right : marker.Left - field.Left);
             var upload = new Rectangle(rtl ? field.Right : field.Left - dpi / 2, field.Top - dpi / 8, dpi / 2, dpi / 2);
             Assert.IsFalse(marker.IntersectsWith(upload));
             field.Y = work.Top;

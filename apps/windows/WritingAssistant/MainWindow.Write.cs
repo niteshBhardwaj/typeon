@@ -127,7 +127,7 @@ public sealed partial class MainWindow
             return;
         }
         var bounds = WritingDot.Placement(target.Bounds, snapshot.Field.Window.Handle,
-            destination.RightToLeft, snapshot.IsChromeComposer, snapshot.IsFlowComposer, snapshot.IsVideoComposer);
+            destination.RightToLeft, snapshot.IsChromeComposer, snapshot.IsFlowComposer, snapshot.IsVideoComposer, target.Caret);
         if (bounds.IsEmpty) { writingDot?.Hide(); return; }
         if (writingDot is null)
         {

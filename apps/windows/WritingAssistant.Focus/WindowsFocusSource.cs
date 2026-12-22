@@ -585,6 +585,24 @@ internal sealed class WindowsFocusSource : IFocusSource
 
         public string? ReadWritingSelection(int limit) => FindWritingSelection()?.GetText(limit);
 
+        public Rectangle? WritingCaret(Rectangle viewport)
+        {
+            if (!IsEditableControl || element.CurrentIsOffscreen != 0 || IsProtected is not false ||
+                element.GetCurrentPattern(UIA_PatternIds.UIA_TextPatternId) is not IUIAutomationTextPattern pattern ||
+                pattern.GetSelection() is not { Length: 1 } selection)
+                return null;
+            var range = selection.GetElement(0);
+            if (range.CompareEndpoints(TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start, range,
+                    TextPatternRangeEndpoint.TextPatternRangeEndpoint_End) != 0 ||
+                range.GetBoundingRectangles() is not [var x, var y, var width, var height] ||
+                !(width >= 0 && width <= 8 && height > 0 && height <= viewport.Height &&
+                  x >= viewport.Left && x <= viewport.Right && y >= viewport.Top && y < viewport.Bottom))
+                return null;
+            // Collapsed UIA ranges commonly have zero width. Keep the line height.
+            return Rectangle.Intersect(viewport, new(Math.Min(viewport.Right - 1, (int)Math.Round(x)),
+                (int)y, 1, (int)Math.Ceiling(height)));
+        }
+
         public Rectangle[] WritingSelectionBounds(Rectangle viewport) =>
             FindWritingSelection() is { } range ? UnderlineRanges.ParseRectangles(range.GetBoundingRectangles())
                 .Select(bounds => Rectangle.Intersect(bounds, viewport))

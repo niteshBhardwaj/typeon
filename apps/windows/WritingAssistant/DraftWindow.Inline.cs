@@ -109,6 +109,7 @@ internal sealed partial class DraftWindow
             chip.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         }
         suggestions.Spacing = 7;
+        suggestions.Loaded += (_, _) => WorkspaceLayout.Reveal(suggestions);
         title.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         title.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         foreach (var item in new FrameworkElement[] { prompt, changes, busy, submit, revise, more, close, stop })
@@ -189,10 +190,11 @@ internal sealed partial class DraftWindow
     private void StopInline()
     {
         if (captureHook != 0) UnhookWinEvent(captureHook);
+        layoutVersion++;
         captureHook = 0;
         captureCallback = null;
         outsideDeactivation = null;
-        layoutVersion++;
+
         expanded = false;
         progress.IsActive = false;
         ClearReveal();
@@ -251,6 +253,8 @@ internal sealed partial class DraftWindow
         DwmSetWindowAttribute(SurfaceHandle, 3, ref disableTransitions, sizeof(uint));
         if (!WorkspaceLayout.HighContrast)
         {
+            // Only the native region clips the opaque card. Avoid a second DWM edge.
+            DwmSetWindowAttribute(SurfaceHandle, 33, ref disableTransitions, sizeof(uint));
             uint noBorder = 0xfffffffe;
             DwmSetWindowAttribute(SurfaceHandle, 34, ref noBorder, sizeof(uint));
         }
@@ -261,7 +265,11 @@ internal sealed partial class DraftWindow
         preview.MaxHeight = Math.Clamp(work.Height / scale - 260, 80, 255);
         // Scroll only the growing text so the generating row and Stop stay reachable.
         streamScroll.MaxHeight = Math.Clamp(work.Height / scale - 120, 48, 300);
-        return Place(58);
+        // Size the opaque window before activation. A second resize used to move
+        // the focused input when opening upwards and expose the HWND background.
+        expanded = true;
+        Refresh();
+        return MeasureInline();
     }
 
     private Rectangle Place(double height)
@@ -274,29 +282,13 @@ internal sealed partial class DraftWindow
             : FloatingPlacement.WritingPopover(workArea, origin, size, gap, reviewing || partialText.Text.Length > 0, rtl);
     }
 
-    private async void ExpandInline()
+    private Rectangle MeasureInline()
     {
-        int version = ++layoutVersion;
-        Clip(Place(58));
-        if (WorkspaceLayout.MotionEnabled) await Task.Delay(220);
-        if (closed || version != layoutVersion) return;
-        expanded = true;
-        WatchEditorCapture();
-        Refresh();
-        WorkspaceLayout.Reveal(suggestions);
-    }
-
-    private void AnimateExpansion(double growth)
-    {
-        if (!WorkspaceLayout.MotionEnabled || growth <= 16 || Content is not Grid panel) return;
-        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(panel);
-        var clip = visual.Compositor.CreateInsetClip();
-        visual.Clip = clip;
-        var reveal = visual.Compositor.CreateScalarKeyFrameAnimation();
-        reveal.InsertKeyFrame(0, (float)growth);
-        reveal.InsertKeyFrame(1, 0);
-        reveal.Duration = TimeSpan.FromMilliseconds(160);
-        clip.StartAnimation(nameof(clip.BottomInset), reveal);
+        var width = Math.Min(410, workArea.Width / dpiScale);
+        var available = new Windows.Foundation.Size(width, double.PositiveInfinity);
+        body.Measure(available);
+        footer.Measure(available);
+        return Place(Math.Clamp(body.DesiredSize.Height + footer.DesiredSize.Height + 6, 58, 530));
     }
 
     private void QueueFit()
@@ -307,15 +299,9 @@ internal sealed partial class DraftWindow
         {
             positioning = false;
             if (!expanded || closed) return;
-            var width = Math.Min(410, workArea.Width / dpiScale);
-            var available = new Windows.Foundation.Size(width, double.PositiveInfinity);
-            body.Measure(available);
-            footer.Measure(available);
-            var next = Place(Math.Clamp(body.DesiredSize.Height + footer.DesiredSize.Height + 6, 58, 530));
+            var next = MeasureInline();
             if (AppWindow.Position.X == next.X && AppWindow.Position.Y == next.Y &&
                 AppWindow.Size.Width == next.Width && AppWindow.Size.Height == next.Height) return;
-            if (AppWindow.Size.Height <= 62 * dpiScale && next.Y == AppWindow.Position.Y)
-                AnimateExpansion((next.Height - AppWindow.Size.Height) / dpiScale);
             AppWindow.MoveAndResize(new RectInt32(next.X, next.Y, next.Width, next.Height));
             Clip(next);
         });

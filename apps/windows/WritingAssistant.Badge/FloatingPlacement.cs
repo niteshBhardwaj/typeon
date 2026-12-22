@@ -11,21 +11,49 @@ public static class FloatingPlacement
     public static Point WritingStart(Rectangle field, bool rtl) =>
         new(rtl ? field.Right - 1 : field.Left, field.Top);
 
-    public static Rectangle FlowMarker(Rectangle work, Rectangle field, int dpi, bool rtl, bool video = false)
+    public static Rectangle CaretMarker(Rectangle work, Rectangle caret, int dpi, bool rtl)
     {
-        if (dpi <= 0 || field.Width <= 0 || field.Height <= 0 || !work.Contains(WritingStart(field, rtl)))
-            return Rectangle.Empty;
-        // Flow places upload and attachment controls in the leading gutter.
-        // Stay clear of both that gutter and the full editable rectangle.
+        if (dpi <= 0 || caret.Height <= 0) return Rectangle.Empty;
         int size = (int)Math.Round(32 * dpi / 96d);
-        int gap = (int)Math.Ceiling(6 * dpi / 96d);
-        // Create Video puts an 84 DIP reference tile above the first line.
-        // Leave the entire hover target clear of the tile, even in RTL.
-        int inset = (int)Math.Round((video ? 96 : 48) * dpi / 96d);
-        int offset = Math.Min(inset, Math.Max(0, (field.Width - size) / 2));
-        int x = rtl ? field.Right - size - offset : field.Left + offset;
-        var above = new Rectangle(x, field.Top - size - gap, size, size);
-        if ((!video || offset == inset) && work.Contains(above)) return above;
+        int gap = (int)Math.Ceiling(2 * dpi / 96d);
+        int y = Math.Clamp(caret.Top + (caret.Height - size) / 2, work.Top, Math.Max(work.Top, work.Bottom - size));
+        foreach (bool right in new[] { rtl, !rtl })
+        {
+            var candidate = new Rectangle(right ? caret.Right + gap : caret.Left - gap - size, y, size, size);
+            if (work.Contains(candidate)) return candidate;
+        }
+        return Rectangle.Empty;
+    }
+
+    public static Rectangle FlowMarker(Rectangle work, Rectangle field, int dpi, bool rtl, bool video = false,
+        Rectangle? caret = null)
+    {
+        var start = WritingStart(caret ?? field, rtl);
+        if (dpi <= 0 || field.Width <= 0 || field.Height <= 0 || !work.Contains(start))
+            return Rectangle.Empty;
+        int size = (int)Math.Round(32 * dpi / 96d);
+        int gap = (int)Math.Ceiling(4 * dpi / 96d);
+        if (caret is { } line)
+        {
+            // A padded or centered prompt can have an insertion point well
+            // inside its viewport. Prefer the free space before that line.
+            var beside = CaretMarker(work, line, dpi, rtl);
+            if (!beside.IsEmpty && field.Contains(beside) &&
+                (rtl ? beside.Left >= line.Right : beside.Right <= line.Left)) return beside;
+        }
+        // The upload button is beside the line and the reference tile above it.
+        // Use their shared free corner, keeping the entire hover target clear.
+        int edge = rtl ? field.Right : field.Left;
+        int x = rtl ? edge + gap : edge - size - gap;
+        int top = field.Top - size - gap;
+        if (video && Math.Abs(start.X - edge) < size * 3)
+        {
+            var corner = new Rectangle(x, top, size, size);
+            if (work.Contains(corner)) return corner;
+        }
+        x = rtl ? start.X - size + 1 : start.X;
+        var above = new Rectangle(x, top, size, size);
+        if ((!video || Math.Abs(start.X - edge) >= size * 3) && work.Contains(above)) return above;
         var outside = new Rectangle(rtl ? field.Left - size - gap : field.Right + gap, field.Top, size, size);
         if (work.Contains(outside)) return outside;
         var below = new Rectangle(x, field.Bottom + gap, size, size);

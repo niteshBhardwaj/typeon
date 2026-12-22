@@ -108,6 +108,7 @@ public static class InlineProbe {
     // window. The synthetic page is blue to distinguish it from a white flash.
     public static string OpeningFrames(int pid, int fieldTop, int fieldBottom, bool expectAbove) {
         var watch = System.Diagnostics.Stopwatch.StartNew();
+        int initialTop = 0, shift = 0, corners = 0;
         int samples = 0, light = 0, dark = 0, flips = 0, side = 0, overlap = 0;
         IntPtr dc = GetDC(IntPtr.Zero);
         try {
@@ -124,6 +125,25 @@ public static class InlineProbe {
                 int red = (int)(rgb & 255), green = (int)((rgb >> 8) & 255), blue = (int)((rgb >> 16) & 255);
                 if (red > 220 && green > 220 && blue > 220) light++;
                 if (red < 90 && green < 90 && blue < 110) dark++;
+                if (samples == 1) initialTop = r.Top;
+                shift = Math.Max(shift, Math.Abs(r.Top - initialTop));
+                if (corners == 0 && watch.ElapsedMilliseconds > 500) {
+                    int radius = (int)Math.Round(GetDpiForWindow(window) / 4.0);
+                    foreach (int dx in new[] { -1, 1 })
+                    foreach (int dy in new[] { -1, 1 }) {
+                        for (int i = 0; i <= radius; i++) {
+                            var edge = new Point { X = dx < 0 ? r.Left+i : r.Right-1-i,
+                                Y = dy < 0 ? r.Top+i : r.Bottom-1-i };
+                            if (GetAncestor(WindowFromPoint(edge),2) != window) continue;
+                            uint color = GetPixel(dc, edge.X, edge.Y);
+                            if (color == 0xffffffff) throw new Exception("Corner sampling failed");
+                            if ((color & 255) > 220 && ((color >> 8) & 255) > 220 && ((color >> 16) & 255) > 220)
+                                throw new Exception("White writer corner at inset " + i);
+                            corners++;
+                            break;
+                        }
+                    }
+                }
                 int current = r.Bottom <= fieldTop ? -1 : r.Top >= fieldBottom ? 1 : 0;
                 if (current == 0) overlap++;
                 if (side != 0 && side != current) flips++;
@@ -131,8 +151,9 @@ public static class InlineProbe {
             }
         } finally { ReleaseDC(IntPtr.Zero, dc); }
         string summary = String.Format("samples={0} light={1} dark={2} overlaps={3} flips={4}",samples,light,dark,overlap,flips);
+        summary += " corners=" + corners + " shift=" + shift;
         summary += side < 0 ? " above" : " below";
-        if (dark < 3 || light > 0 || flips > 0 || overlap > 0 || (expectAbove && side != -1)) throw new Exception(summary);
+        if (corners != 4 || shift > 2 || dark < 3 || light > 0 || flips > 0 || overlap > 0 || (expectAbove && side != -1)) throw new Exception(summary);
         return summary;
     }
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
