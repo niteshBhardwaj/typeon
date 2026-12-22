@@ -83,18 +83,15 @@ public sealed partial class MainWindow
         dotRequest++;
         dotTarget?.Revoke();
         dotTarget = null;
-        writingDot?.Hide();
         if (measured is not null)
-        {
             trace?.Review("WritingDotInvalidated", measured, notified);
-            trace?.Review("WritingDotHidden", measured);
-        }
+        writingDot?.HideAfterPress(measured is null ? null : () => trace?.Review("WritingDotHidden", measured));
     }
 
     private async void ScheduleWritingDot(FocusObservation observation)
     {
         HideWritingDot();
-        if (!WritingDotToggle.IsOn || draftWindow is not null || quitting ||
+        if (!WritingDotToggle.IsOn || draftWindow is not null || openingMarker || quitting ||
             observation.Paragraph is not { } snapshot || !DraftInsertion.IsCandidate(snapshot) ||
             currentTarget is not { } target || target.Field != snapshot.Field ||
             !CanImprove(target) || !ShowDotIn(target)) return;
@@ -262,6 +259,8 @@ public sealed partial class MainWindow
             // UI Automation Invoke can briefly activate the island even though
             // physical clicks never do. Let that invocation finish before
             // checking the editor. Never take focus back from an unrelated app.
+            if (writingDot is not { IsDisposed: false } pressedMarker || !await pressedMarker.WaitForReleaseAsync())
+                return;
             await Task.Delay(40);
             if (request != rewriteCapture || !allowed() || !Permitted() || !ShowDotIn(target) ||
                 writingDot is not { IsDisposed: false } marker) return;

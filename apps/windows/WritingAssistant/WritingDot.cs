@@ -24,6 +24,7 @@ internal sealed class WritingDot : Forms.Form
     private bool expanded;
     private int initialChecks;
     private int size;
+    private int visibilityVersion;
 
     private Action? open;
 
@@ -179,6 +180,7 @@ internal sealed class WritingDot : Forms.Form
 
     internal void ShowAt(Rectangle position, bool dark, Action onClick)
     {
+        visibilityVersion++;
         open = onClick;
         if (position.IsEmpty) { Hide(); return; }
         if (Bounds != position)
@@ -193,6 +195,36 @@ internal sealed class WritingDot : Forms.Form
         SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
         initialChecks = 5;
         SchedulePointerCheck();
+    }
+
+    private static bool Pressed => GetAsyncKeyState(Forms.SystemInformation.MouseButtonsSwapped ? 2 : 1) < 0;
+
+    // Focus invalidation can arrive before the island's PointerPressed handler.
+    // Keep this hit target in place for the matching release, without retaining
+    // the editor capability or letting a delayed hide affect a new marker.
+    internal async void HideAfterPress(Action? hidden)
+    {
+        if (IsDisposed || !Visible) return;
+        int version = ++visibilityVersion;
+        if (Pressed && PointerOverMarker())
+        {
+            await WaitForReleaseAsync();
+            if (IsDisposed || version != visibilityVersion) return;
+        }
+        Hide();
+        hidden?.Invoke();
+    }
+
+    internal async Task<bool> WaitForReleaseAsync()
+    {
+        if (!Pressed) return true; // Keyboard, automation, or an already completed click.
+        long start = Environment.TickCount64;
+        while (Pressed)
+        {
+            if (IsDisposed || Environment.TickCount64 - start > 2000) return false;
+            await Task.Delay(12);
+        }
+        return !IsDisposed && Bounds.Contains(Forms.Cursor.Position);
     }
 
     private void SchedulePointerCheck()
@@ -255,6 +287,7 @@ internal sealed class WritingDot : Forms.Form
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out WindowRect bounds);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(Point point);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool IsChild(nint parent, nint child);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 

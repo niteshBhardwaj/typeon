@@ -33,7 +33,11 @@ internal sealed partial class DraftWindow
             {
                 if (session == layoutVersion && outsideDeactivation is { } lost &&
                     Math.Abs(captured - lost) <= 250 && GetForegroundWindow() == editor.Handle &&
-                    CanDismissOutside()) EndSession();
+                    CanDismissOutside())
+                {
+                    target?.Trace("DraftOutsideCapture");
+                    EndSession();
+                }
             });
         };
         captureHook = SetWinEventHook(captureStart, captureStart, 0, captureCallback, (uint)editor.ProcessId, 0, 0);

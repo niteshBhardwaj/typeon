@@ -78,6 +78,11 @@ try {
     }
     await field.click();
     await expectUnchanged();
+    if (repeat || outside) await page.evaluate(() => {
+      window.hostPointerEvents = [];
+      for (const name of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"])
+        document.addEventListener(name, () => window.hostPointerEvents.push(name), true);
+    });
     if (frames && compact) await field.evaluate(el => {
       const tile = document.createElement("button");
       const bounds = el.getBoundingClientRect();
@@ -109,13 +114,21 @@ try {
       });
     }
     if (localized) console.log("Checking synthetic locale", url.split("/")[3], url.split("/")[4]);
-    execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
+    try {
+      execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
       "-Browser", channel, "-Title", title, "-Scenario", url.includes("/flow/") || url.endsWith("/create") ? "Flow" :
         url.includes("mail.google.com") ? "Mail" : "Other", ...(resume ? ["-Resume"] : []), ...(paste ? ["-Paste"] : []),
         ...(frames ? ["-Frames"] : []), ...(bottom ? ["-BottomField"] : []), ...(repeat ? ["-Reopen"] : []),
         ...(resize ? ["-Resize"] : []), ...(typing ? ["-Typing"] : []), ...(outside ? ["-Outside"] : []),
         ...(stale ? ["-SourceLoss"] : []), ...(editor.includes('dir="rtl"') ? ["-Rtl"] : [])],
         { stdio: "inherit", timeout: repeat ? 120000 : 60000 });
+    } finally {
+      if (repeat || outside) {
+        const events = await page.evaluate(() => window.hostPointerEvents);
+        console.log(channel, "host pointer events", events);
+        assert.deepEqual(events, outside ? ["pointerdown", "mousedown", "pointerup", "mouseup", "click"] : []);
+      }
+    }
     if (stale) {
       assert.equal(await field.count(), 0);
       assert.equal(await page.locator("input").inputValue(), "untouched");

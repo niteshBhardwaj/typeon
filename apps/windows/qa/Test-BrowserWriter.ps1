@@ -119,7 +119,12 @@ try {
             $center.Y = $rect.Y + $rect.Height / 2
             [InlineProbe]::Hover($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y)
             Start-Sleep -Milliseconds 1200
-            [InlineProbe]::Move($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $true)
+            $hold = @(0, 85, 220, 450, 850, 0)[$cycle - 1]
+            if ($hold) {
+                [InlineProbe]::HoldClick($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $hold)
+            } else {
+                [InlineProbe]::Move($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $true)
+            }
             Wait-InlineResult 'reopened prompt' { Test-WritingPromptFront (Find-WritingControl 'WritingPrompt') } | Out-Null
             Get-WritingControl 'WritingMarkerSession' | Out-Null
             foreach ($sample in 1..8) {
@@ -136,7 +141,7 @@ try {
             Wait-InlineResult 'X returned focus' {
                 [InlineProbe]::GetForegroundWindow() -eq $fixture.MainWindowHandle -and !(Find-WritingControl 'WritingPrompt')
             } | Out-Null
-            Write-Output "PASS $Browser pencil cycle $cycle stayed focused until X"
+            Write-Output "PASS $Browser pencil cycle $cycle (hold $hold ms) stayed focused until X"
         }
         foreach ($event in 'WritingDotClicked','DraftOpened') {
             if (@(Select-String -LiteralPath $trace -SimpleMatch $event).Count -ne 6) {

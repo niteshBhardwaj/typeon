@@ -155,6 +155,10 @@ public static class InlineProbe {
             throw new InvalidOperationException("The popup click was not delivered.");
     }
     public static void ClickOutside(int editor, int target, IntPtr control, int x, int y) {
+        HoldClick(editor, target, control, x, y, 85);
+    }
+    public static void HoldClick(int editor, int target, IntPtr control, int x, int y, int milliseconds) {
+        if (milliseconds < 1 || milliseconds > 1500) throw new ArgumentOutOfRangeException("milliseconds");
         Move(editor, target, control, x, y, false);
         Point current;
         if (GetAsyncKeyState(1) < 0 || !Owned(GetForegroundWindow(), editor) ||
@@ -165,7 +169,7 @@ public static class InlineProbe {
         mouse[0].Mouse.Flags = 2;
         if (SendInput(1, mouse, Marshal.SizeOf(typeof(Input))) != 1)
             throw new InvalidOperationException("Unable to press the editor.");
-        try { System.Threading.Thread.Sleep(85); }
+        try { System.Threading.Thread.Sleep(milliseconds); }
         finally {
             mouse[0].Mouse.Flags = 4;
             if (SendInput(1, mouse, Marshal.SizeOf(typeof(Input))) != 1)

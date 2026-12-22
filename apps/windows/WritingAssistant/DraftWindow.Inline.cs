@@ -160,7 +160,11 @@ internal sealed partial class DraftWindow
             if (EmptyWriter && target?.Insertion?.Snapshot.IsChromeComposer == true)
                 CheckEmptyHandoff(target);
             if (!CanDismissOutside()) return;
-            if ((GetAsyncKeyState(1) & 0x8000) != 0) EndSession();
+            if ((GetAsyncKeyState(1) & 0x8000) != 0)
+            {
+                target?.Trace("DraftOutsidePress");
+                EndSession();
+            }
             else outsideDeactivation = Environment.TickCount64;
         };
     }
@@ -170,7 +174,10 @@ internal sealed partial class DraftWindow
         await Task.Delay(300);
         if (ReferenceEquals(target, session) && EmptyWriter && composing is null &&
             session.Insertion is { } insertion && FloatingLauncher.IsForeground(insertion.Snapshot.Field.Window.Handle))
+        {
+            session.Trace("DraftReturnedToEditor");
             EndSession();
+        }
     }
 
     private void ResetInline()
