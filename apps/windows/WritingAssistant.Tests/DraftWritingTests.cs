@@ -227,6 +227,23 @@ public sealed class DraftWritingTests
     }
 
     [TestMethod]
+    public void ChromiumHandoffRequiresTheOriginalBrowserAndForegroundWriter()
+    {
+        var browser = Blank with { NativeWindow = 0, UsesComposerPaste = true, ChromeHosts = ["flow.google.com"] };
+        var insertion = new DraftInsertion(browser, () => true, true, 120);
+        var lost = new FocusObservation(17, FocusState.Unavailable, browser.Field.Window)
+            { FieldDiagnostic = "MissingProtectionStatus" };
+        Assert.IsTrue(insertion.IsOpeningHandoff(lost, true));
+        Assert.IsTrue(insertion.IsOpeningHandoff(lost with { FieldDiagnostic = null }, true));
+        Assert.IsFalse(insertion.IsOpeningHandoff(lost, false));
+        Assert.IsFalse(insertion.IsOpeningHandoff(lost with { Window = new HostWindow(2, 2) }, true));
+        Assert.IsFalse(insertion.IsOpeningHandoff(lost with { Window = null }, true));
+        Assert.IsFalse(insertion.IsOpeningHandoff(lost with { Paragraph = browser with { Text = "changed" } }, true));
+        foreach (var state in Enum.GetValues<FocusState>().Where(s => s is not (FocusState.NoEditableField or FocusState.Unavailable)))
+            Assert.IsFalse(insertion.IsOpeningHandoff(lost with { State = state }, true), state.ToString());
+    }
+
+    [TestMethod]
     public void WriterHandoffOnlyCoversLossOfFocusFromTheOriginalWindow()
     {
         var target = new DraftInsertion(Blank, () => true, true, 120);

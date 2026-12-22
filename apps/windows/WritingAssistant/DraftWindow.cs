@@ -380,6 +380,9 @@ internal sealed partial class DraftWindow : LauncherToolWindow
                     prompt.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
             }
             if (!ReferenceEquals(target, destination)) return;
+            // Bound the handoff even if UIA never posts SelfOwned. Later
+            // loss of the field must still invalidate this session.
+            opening = false;
             if (EmptyWriter && !NativeEditHost.IsReviewForeground(SurfaceHandle))
             {
                 destination.Trace("DraftActivationDenied");
@@ -623,7 +626,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         }
         if (opening && insertion.IsOpeningHandoff(observation, NativeEditHost.IsReviewForeground(SurfaceHandle)))
         {
-            opening = false;
+            if (!insertion.Snapshot.IsChromeComposer) opening = false;
             target.Trace("DraftFocusHandoff");
             return;
         }

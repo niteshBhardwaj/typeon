@@ -1045,3 +1045,13 @@ The reusable writer now exposes the actual external marker entry path on its scr
 Physical pen, touch and mixed-display checks remain hardware-dependent. Live clipboard replacement and AI calls were skipped per user preferences.
 
 The two-minute hosted Edge probe timed out with no foreground Edge observation. This is an unverified live check. It does not invalidate the previous manual pencil confirmation or establish a failure to open. TypeOn was still responding at the end of the probe.
+
+### 2026-12-22 — Writer disappeared after repeated Edge pencil clicks
+
+The user reported five brief openings in six attempts in live Edge Flow. Reproduced the same symptom on the second click in a disposable Edge Create Video page after closing the first writer with X. In TypeOn-fixture-c3d9a2a4-c117-4de2-8579-1ed079899c34-Flow-1588/focus.tsv under evidence/build, DraftOpened was followed 23 ms later by Unavailable / MissingProtectionStatus from the previous browser window, then DraftEmptySourceLost. The old browser field temporarily lost UI Automation properties during focus transfer. This was a writer dismissal, independent of process shutdown.
+
+Bound the opening exception to the activation interval. A transient unavailable observation must have no paragraph, match the original browser window and arrive while the exact writer is foreground. A SelfOwned observation or completion of activation ends the exception. No access, field protection, cancellation or paste validation was relaxed. Explicit protection and a changed field still invalidate the destination.
+
+The offline Release build had no warnings or errors. Launcher and all 431 Windows tests passed. The new repeated-click fixture passed 6/6 compact Edge, 6/6 compact Chrome and 6/6 maximized Edge cycles with both starters, prompt focus and X returning to the same editor. Five MissingProtectionStatus transitions were followed by DraftFocusHandoff and SelfOwned without losing the writer. Separate Edge and Chrome source removal checks still dismissed the empty writer. Clipboard sequences and synthetic fields were unchanged. No live provider requests, typing, pasting or submissions. Evidence in evidence/build/feature-film includes reopen-msedge-before, reopen-msedge, reopen-chrome, reopen-low-msedge, removed-after-*, repeat-build and repeat-unit logs.
+
+Run-TypeOn.cmd launched the updated normal instance. desktop-lifetime-20261222-103323.tsv recorded Starting and Ready. The fix has not yet been retested on the signed-in Flow page.

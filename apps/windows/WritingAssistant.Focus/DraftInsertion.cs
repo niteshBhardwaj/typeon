@@ -47,11 +47,13 @@ public sealed class DraftInsertion
     public IDisposable? Watch(Action changed) => NativeEditHost.Watch(Snapshot, changed, true, tab is not null);
     public void Revoke() => Volatile.Write(ref revoked, 1);
 
-    // UI Automation can finish inspecting the old editor after the writer
-    // takes focus. This exception applies only while opening the writer.
+    // On Chromium the losing field can stop reporting its UIA properties
+    // before the writer's own focus notification arrives. This is only a
+    // dismissal decision. It grants no access and never authorizes a paste.
     public bool IsOpeningHandoff(FocusObservation observation, bool writerForeground) =>
-        writerForeground && observation.State == FocusState.NoEditableField &&
-        observation.Paragraph is null && observation.Window == Snapshot.Field.Window;
+        writerForeground && observation.Paragraph is null && observation.Window == Snapshot.Field.Window &&
+        (observation.State == FocusState.NoEditableField ||
+         observation.State == FocusState.Unavailable && Snapshot.IsChromeComposer);
 
     public bool Fits(string text) => Prepare(text) is not null;
     private string? Prepare(string text)

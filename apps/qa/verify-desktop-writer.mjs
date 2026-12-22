@@ -15,6 +15,7 @@ const typing = process.env.TYPEON_VERIFY_TYPING === "1";
 const bottom = process.env.TYPEON_VERIFY_FRAMES === "bottom";
 const frames = bottom || process.env.TYPEON_VERIFY_FRAMES === "1";
 const stale = process.env.TYPEON_VERIFY_SOURCE_LOSS === "1";
+const repeat = process.env.TYPEON_VERIFY_REOPEN === "1";
 assert.ok(["chrome", "msedge"].includes(channel));
 const browser = await chromium.launch({ channel, headless: false,
   args: ["--force-renderer-accessibility", "--disable-background-networking",
@@ -27,7 +28,7 @@ try {
   const resume = process.env.TYPEON_VERIFY_RESUME === "1";
   const paste = process.env.TYPEON_VERIFY_PASTE === "1";
   const outside = process.env.TYPEON_VERIFY_OUTSIDE === "1";
-  assert.ok([localized, resume, paste, outside, stale, typing].filter(Boolean).length <= 1);
+  assert.ok([localized, resume, paste, outside, stale, typing, repeat].filter(Boolean).length <= 1);
   const pages = new Map([
     ["https://flow.google.com/create", '<div contenteditable="true" role="textbox" aria-multiline="true" aria-label="Describe the video you want" style="height: 33px"><br></div>'],
     ["https://flow.google.com/", '<textarea aria-label="Ask anything"></textarea>'],
@@ -61,7 +62,7 @@ try {
       html + '<input value="untouched">' });
   });
   for (const [url, editor] of pages) {
-    if ((resume || paste || outside || stale || resize || typing || frames) && !url.endsWith("/create")) continue;
+    if ((resume || paste || outside || stale || resize || typing || frames || repeat) && !url.endsWith("/create")) continue;
     await page.goto(url);
     await page.bringToFront();
     const field = page.locator("textarea, [contenteditable]");
@@ -111,10 +112,10 @@ try {
     execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", probe,
       "-Browser", channel, "-Title", title, "-Scenario", url.includes("/flow/") || url.endsWith("/create") ? "Flow" :
         url.includes("mail.google.com") ? "Mail" : "Other", ...(resume ? ["-Resume"] : []), ...(paste ? ["-Paste"] : []),
-        ...(frames ? ["-Frames"] : []), ...(bottom ? ["-BottomField"] : []),
+        ...(frames ? ["-Frames"] : []), ...(bottom ? ["-BottomField"] : []), ...(repeat ? ["-Reopen"] : []),
         ...(resize ? ["-Resize"] : []), ...(typing ? ["-Typing"] : []), ...(outside ? ["-Outside"] : []),
         ...(stale ? ["-SourceLoss"] : []), ...(editor.includes('dir="rtl"') ? ["-Rtl"] : [])],
-        { stdio: "inherit", timeout: 60000 });
+        { stdio: "inherit", timeout: repeat ? 120000 : 60000 });
     if (stale) {
       assert.equal(await field.count(), 0);
       assert.equal(await page.locator("input").inputValue(), "untouched");

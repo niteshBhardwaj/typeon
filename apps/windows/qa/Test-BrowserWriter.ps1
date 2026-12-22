@@ -2,7 +2,7 @@
     [Parameter(Mandatory)][ValidatePattern('^TypeOn-fixture-[a-f0-9-]{36}$')][string]$Title,
     [Parameter(Mandatory)][ValidateSet('Flow','Other','Mail')][string]$Scenario,
     [switch]$Resume, [switch]$Paste, [switch]$Outside, [switch]$Rtl, [switch]$SourceLoss, [switch]$Resize, [switch]$Typing,
-    [switch]$Frames, [switch]$BottomField)
+    [switch]$Frames, [switch]$BottomField, [switch]$Reopen)
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot/Use-DesktopRuntime.ps1"
 . "$PSScriptRoot/ReviewProbe.ps1"
@@ -112,6 +112,44 @@ try {
     Wait-InlineResult 'marker accepts pointer input' {
         Select-String -LiteralPath $trace -SimpleMatch 'WritingDotHittable' -Quiet
     } | Out-Null
+    if ($Reopen) {
+        foreach ($cycle in 1..6) {
+            $rect = (Get-WritingControl 'ExternalWritingDot').Current.BoundingRectangle
+            $center.X = $rect.X + $rect.Width / 2
+            $center.Y = $rect.Y + $rect.Height / 2
+            [InlineProbe]::Hover($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y)
+            Start-Sleep -Milliseconds 1200
+            [InlineProbe]::Move($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $true)
+            Wait-InlineResult 'reopened prompt' { Test-WritingPromptFront (Find-WritingControl 'WritingPrompt') } | Out-Null
+            Get-WritingControl 'WritingMarkerSession' | Out-Null
+            foreach ($sample in 1..8) {
+                Start-Sleep -Milliseconds 180
+                if (!(Test-WritingPromptFront (Find-WritingControl 'WritingPrompt'))) { throw "Lost writer in cycle $cycle" }
+            }
+            if ((Get-WritingControl 'WritingStarter0').Current.Name -ne 'Describe the video you want' -or
+                (Get-WritingControl 'WritingStarter1').Current.Name -ne 'Give a reference or idea') { throw 'Missing starters.' }
+            $close = (Get-WritingControl 'WritingClose').Current.BoundingRectangle
+            $point = New-Object InlineProbe+Point
+            $point.X = $close.Left + $close.Width / 2
+            $point.Y = $close.Top + $close.Height / 2
+            [InlineProbe]::Move($assistant.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($point), $point.X, $point.Y, $true)
+            Wait-InlineResult 'X returned focus' {
+                [InlineProbe]::GetForegroundWindow() -eq $fixture.MainWindowHandle -and !(Find-WritingControl 'WritingPrompt')
+            } | Out-Null
+            Write-Output "PASS $Browser pencil cycle $cycle stayed focused until X"
+        }
+        foreach ($event in 'WritingDotClicked','DraftOpened') {
+            if (@(Select-String -LiteralPath $trace -SimpleMatch $event).Count -ne 6) {
+                throw "Expected exactly six $event events."
+            }
+        }
+        if (Select-String -LiteralPath $trace -Pattern 'DraftRequested|DraftApplied|DraftEmptySourceLost|DraftActivationDenied' -Quiet) {
+            throw 'Unexpected edit, loss of source or failed activation during reopen.'
+        }
+        $handoffs = @(Select-String -LiteralPath $trace -SimpleMatch 'DraftFocusHandoff').Count
+        Write-Output "PASS six pencil sessions, $handoffs transient focus observations handled"
+        return
+    }
     [InlineProbe]::Hover($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y)
     Start-Sleep -Milliseconds 320
     [InlineProbe]::Move($fixture.Id, $assistant.Id, [InlineProbe]::WindowFromPoint($center), $center.X, $center.Y, $true)
