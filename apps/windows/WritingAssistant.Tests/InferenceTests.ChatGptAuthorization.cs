@@ -149,11 +149,12 @@ public sealed partial class InferenceTests
                     Assert.Contains("Preserve who does what", systemInstruction!);
                 }
                 bool frenchSelection = systemInstruction!.StartsWith("Translate", StringComparison.Ordinal);
+                bool shortening = systemInstruction.StartsWith("Shorten", StringComparison.Ordinal);
                 return Response("completed", "output_text", JsonSerializer.Serialize(new
                 {
                     paragraphs = new[]
                     {
-                        new { number = 1, text = frenchSelection ? french : reworded },
+                        new { number = 1, text = frenchSelection ? french : shortening ? passage : reworded },
                         new { number = 2, text = frenchSelection ? secondFrench : secondRewrite },
                     },
                 }), """{"paragraphs":[{"number":1,"text":"Mira liv""", reportedSelectionModel);
@@ -264,6 +265,20 @@ public sealed partial class InferenceTests
             Assert.AreEqual(selectedImprove.WholeSelection, selectedCustom.WholeSelection);
             Assert.AreEqual(1, customSelectionRequests);
             Assert.AreEqual(4, selectionRequests);
+            foreach (var action in new[] { SelectionAction.Shorten, SelectionAction.Tone })
+            {
+                Assert.IsTrue(SelectionTabs.StreamsPreview(action));
+                var options = action == SelectionAction.Shorten ? selectionOptions with { Style = RewriteStyle.Shorter }
+                    : selectionOptions with { Tone = TonePreset.Friendly };
+                int before = selectionRequests;
+                drafts.Clear();
+                var result = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"], options,
+                    policy, stop.Token, drafts.Add);
+                Assert.AreEqual(before + 1, selectionRequests);
+                Assert.AreEqual("gpt-6-luna", result.Model);
+                CollectionAssert.AreEqual(new[] { "\t- Mira liv" }, drafts);
+                Assert.AreEqual($"\t- {(action == SelectionAction.Shorten ? passage : reworded)}\r\n\r\n  2. {secondRewrite}\n", result.WholeSelection);
+            }
             Assert.AreEqual(catalogBeforeWarmup + 1, catalogRequests);
             var revokedSelection = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"], selectionOptions,
                 policy with { IsCurrent = () => false }, stop.Token);
@@ -277,7 +292,7 @@ public sealed partial class InferenceTests
             var emptyPrompt = await restarted.PreviewSelection(id, selection, 1, "en-US",
                 [], customOptions with { Instruction = "" }, policy, stop.Token);
             Assert.AreEqual("invalid_request", emptyPrompt.Failure);
-            Assert.AreEqual(4, selectionRequests);
+            Assert.AreEqual(6, selectionRequests);
 
             Task<InferenceAttempt> SendRewrite(InferenceRequest input, CancellationToken token) =>
                 restarted.Preview(id, input, policy, token, preferLuna: true);
@@ -353,7 +368,7 @@ public sealed partial class InferenceTests
                 policy, stop.Token, preferredModel: "fixture-hidden");
             Assert.AreEqual("chatgpt_model_unavailable", modelUnavailable.Failure);
             Assert.IsNull(modelUnavailable.Model);
-            Assert.AreEqual(7, selectionRequests);
+            Assert.AreEqual(9, selectionRequests);
 
             var chat = new DesktopChat();
             chat.Attach(new("Fixture editor", passage, 27));

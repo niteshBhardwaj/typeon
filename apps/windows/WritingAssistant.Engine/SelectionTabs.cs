@@ -11,6 +11,10 @@ public static class SelectionTabs
     public const int VisibleCount = 4;
     public const int NameLimit = 24;
 
+    public static bool StreamsPreview(SelectionAction action) => action is
+        SelectionAction.Improve or SelectionAction.Rephrase or SelectionAction.Translate or
+        SelectionAction.Custom or SelectionAction.Shorten or SelectionAction.Tone;
+
     public static IReadOnlyList<SelectionTab> Default { get; } = Array.AsReadOnly<SelectionTab>(
     [
         new(SelectionAction.Tone, "Tone"),
@@ -66,10 +70,10 @@ public static class SelectionTabs
         SelectionAction.Rephrase => SelectionWriting.Prompt(RewriteStyle.Rephrase, null),
         SelectionAction.Translate => SelectionWriting.Prompt(RewriteStyle.Improve, "the selected language"),
         SelectionAction.Proofread => ParagraphRewrite.Instruction(RewriteStyle.Proofread, null) + MultilingualWriting.RewriteOutput("its original language"),
-        SelectionAction.Shorten => ParagraphRewrite.Instruction(RewriteStyle.Shorter, null) + MultilingualWriting.RewriteOutput("its original language"),
+        SelectionAction.Shorten => SelectionWriting.Prompt(RewriteStyle.Shorter, null),
         SelectionAction.Tone => string.Join(Environment.NewLine + Environment.NewLine,
-            Enum.GetValues<TonePreset>().Select(tone => tone + Environment.NewLine + SelectionTone.Instruction(tone) +
-                MultilingualWriting.RewriteOutput("its original language"))),
+            Enum.GetValues<TonePreset>().Select(tone => tone + Environment.NewLine +
+                SelectionWriting.Prompt(RewriteStyle.Improve, null, tone))),
         _ => "",
     };
 }

@@ -80,7 +80,7 @@ public sealed class ParagraphRewrite(InferenceClient inference)
                 text.IndexOfAny(['\r', '\n', '\t', '\u2028', '\u2029']) < 0 &&
                 Numbers.Matches(text).Select(match => match.Value).SequenceEqual(numbers, StringComparer.Ordinal) &&
                 LinkValues(text).SequenceEqual(links, StringComparer.Ordinal) &&
-                NamesRemain(names, text) &&
+                NamesRemain(names, text, source) &&
                 terms.All(term => TermCount(text, term.Term) == term.Count))
             .Distinct(StringComparer.Ordinal).ToArray();
     }
@@ -118,7 +118,7 @@ public sealed class ParagraphRewrite(InferenceClient inference)
         return [.. names];
     }
 
-    private static bool NamesRemain(string[] names, string text)
+    private static bool NamesRemain(string[] names, string text, string source)
     {
         var words = Words.Matches(text);
         int next = 0;
@@ -138,7 +138,11 @@ public sealed class ParagraphRewrite(InferenceClient inference)
             for (int i = 0; i < parts.Length; i++)
             {
                 Match part = words[start + i];
-                if (part.Value != parts[i])
+                if (part.Value != parts[i] && !(parts.Length == 1 && start == 1 &&
+                    words[0].Value.Equals("Please", StringComparison.OrdinalIgnoreCase) &&
+                    parts[i] is "Deliver" or "Send" or "Review" or "Confirm" or "Share" or "Check" &&
+                    source.TrimStart().StartsWith(parts[i] + " ", StringComparison.Ordinal) &&
+                    part.Value == parts[i].ToLowerInvariant()))
                     return false;
                 if (i > 0)
                 {

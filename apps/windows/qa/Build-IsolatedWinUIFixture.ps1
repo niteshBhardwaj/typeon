@@ -218,6 +218,18 @@ value =>
 '@
     $source = $source.Substring(0,$start) + $local + [Environment]::NewLine + $source.Substring($end)
     $source = $source.Replace('new(source, clientId is not null, Permitted, Generate,', 'new(source, true, Permitted, Generate,')
+    $batch = @'
+            if (source.Passage == "Deliver 12 units before Friday." && reportDraft is not null &&
+                (options.Tone == TonePreset.Friendly || options.Style == RewriteStyle.Shorter))
+            {
+                reportDraft("Deliver 12");
+                await Task.Delay(1800, token);
+                string text = options.Tone == TonePreset.Friendly ? "Please deliver 12 units before Friday." : "Deliver 12 before Friday.";
+                return new([new(1, source.Passage, "en-US", [text])], text) { Model = "Local stream fixture" };
+            }
+'@
+    $source = $source.Replace('if (clientId is null && LocalWriting.Supports(action))',
+        $batch + [Environment]::NewLine + 'if (clientId is null && LocalWriting.Supports(action))')
     if ($source.Contains('chatGpt.PreviewSelection(') -or !$source.Contains('new(source, true, Permitted, Generate,')) {
         throw 'Unexpected selection provider in custom fixture.'
     }

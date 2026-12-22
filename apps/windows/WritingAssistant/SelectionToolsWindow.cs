@@ -288,8 +288,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             SetResult(null, selectedAction == SelectionAction.Translate ? "Choose a target language." :
                 "Select a tab to preview a rewrite with ChatGPT.");
     }
-    private bool StreamingAction => context?.UsesChatGpt == true &&
-        selectedAction is SelectionAction.Improve or SelectionAction.Rephrase or SelectionAction.Translate or SelectionAction.Custom;
+    private bool StreamingAction => context?.UsesChatGpt == true && SelectionTabs.StreamsPreview(selectedAction);
 
     internal void UpdateAnchor(WritingSelectionAnchor? next, bool toneEnabled = false)
     {

@@ -8,6 +8,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
     [string]$AppPath,
     [string]$CustomFixture,
     [switch]$CheckSourceLanguage,
+    [switch]$CheckStreamActions,
     [switch]$CheckOfflineCustom,
     [ValidateSet('System','Dark','Light')][string]$Theme = 'System',
     [string]$EditorPath)
@@ -37,6 +38,7 @@ $appPath = if ($AppPath) { (Resolve-Path -LiteralPath $AppPath).Path } else {
 }
 if ($CustomFixture -and $CheckOfflineCustom) { throw 'Run the offline and simulated provider scenarios separately.' }
 if ($CheckSourceLanguage -and !$CustomFixture) { throw 'Source recovery requires the isolated CustomSelection fixture.' }
+if ($CheckStreamActions -and (!$CustomFixture -or $CheckSourceLanguage)) { throw 'Run stream checks separately using CustomSelection.' }
 if ($CustomFixture) {
     $appPath = (Resolve-Path -LiteralPath $CustomFixture).Path
     $patched = Join-Path (Split-Path (Split-Path $appPath)) 'MainWindow.SelectionTools.cs'
@@ -48,6 +50,10 @@ if ($CustomFixture) {
         @{ action=6; name='Plain language'; prompt='Use short sentences.' }
         @{ action=1; name='Rephrase' }
     ) | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
+    if ($CheckStreamActions) {
+        @(@{ action=5; name='Tone' }, @{ action=4; name='Shorten' }) |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
+    }
 } elseif ($CheckOfflineCustom) {
     $tabs = @(5,0,1,2,3,4 | ForEach-Object { @{ action=$_; name='Built-in' } })
     $tabs += @{ action=6; name='Plain language'; prompt='Use short sentences.' }
@@ -88,6 +94,30 @@ try {
     Wait-InlineResult 'the test editor owning keyboard focus' {
         $fixture.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow() -and $field.Current.HasKeyboardFocus
     } | Out-Null
+    if ($CheckStreamActions) {
+        $text = 'Deliver 12 units before Friday.'
+        $value.SetValue($text)
+        foreach ($action in 'Tone','Shorten') {
+            [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, 0, $text.Length)
+            Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+            Invoke-TestButton (Wait-InlineResult $action { Find-OwnedElement $assistant $action })
+            if ($action -eq 'Tone') {
+                Invoke-TestButton (Wait-InlineResult 'Friendly' { Find-OwnedElement $assistant 'Friendly' })
+            }
+            Wait-InlineResult "$action first text" {
+                Select-String -LiteralPath $trace -SimpleMatch "Selection${action}FirstText" -Quiet
+            } | Out-Null
+            if (!(Find-OwnedElement $assistant 'Cancel') -or (Find-OwnedElement $assistant 'Accept') -or
+                (Find-OwnedElement $assistant 'Copy') -or $value.Current.Value -cne $text) { throw 'Unsafe partial preview.' }
+            Invoke-TestButton (Wait-InlineResult 'accept result' { Find-OwnedElement $assistant 'Accept' })
+            $expected = if ($action -eq 'Tone') { 'Please deliver 12 units before Friday.' } else { 'Deliver 12 before Friday.' }
+            Wait-InlineResult "$action applied" { $value.Current.Value -ceq $expected } | Out-Null
+            [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
+            if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Undo or isolation failed.' }
+            Write-Output "Passed $Theme $action streaming, action gating, acceptance and Undo."
+        }
+        return
+    }
     if ($CheckSourceLanguage) {
         $text = 'A sunny day in a quiet park.'
         $value.SetValue($text)

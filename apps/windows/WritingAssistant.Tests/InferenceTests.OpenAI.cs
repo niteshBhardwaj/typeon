@@ -317,6 +317,53 @@ public sealed partial class InferenceTests
     }
 
     [TestMethod]
+    [DataRow("Please deliver 12 units before Friday.", true)]
+    [DataRow("Please deliver 12 units after Friday.", false)]
+    [DataRow("Please deliver 13 units before Friday.", false)]
+    public async Task StreamedFriendlySelectionChecksDatesAndAmounts(string candidate, bool accepted)
+    {
+        var drafts = new List<string>();
+        var result = await SelectionWriting.Preview("Deliver 12 units before Friday.", 1, "en-US", [],
+            new(RewriteStyle.Improve, null, "en-US", null, "") { Tone = TonePreset.Friendly },
+            (prompt, _, delta, _) =>
+            {
+                StringAssert.Contains(prompt, SelectionTone.Instruction(TonePreset.Friendly));
+                delta!("""{"paragraphs":[{"number":1,"text":"Please deliver""");
+                var response = JsonSerializer.Serialize(new { paragraphs = new[] { new { number = 1, text = candidate } } });
+                return Task.FromResult<(string?, string?)>((response, null));
+            }, CancellationToken.None, drafts.Add);
+        CollectionAssert.AreEqual(new[] { "Please deliver" }, drafts);
+        Assert.AreEqual(accepted ? candidate : null, result.WholeSelection);
+        Assert.AreEqual(accepted ? null : "details_changed", result.Failure);
+    }
+
+    [TestMethod]
+    [DataRow("Please send it before Friday.", null)]
+    [DataRow("Please send it after Friday.", "details_changed")]
+    [DataRow("Please make sure you send it before Friday.", "not_shorter")]
+    public async Task ShortenRequiresShorterTextWithTheSameDeadline(string candidate, string? failure)
+    {
+        const string suffix = "\r\n\r\n  ";
+        var result = await SelectionWriting.Preview("Please be sure to send it before Friday." + suffix, 1, "en-US", [],
+            new(RewriteStyle.Shorter, null, "en-US", null, ""), (prompt, _, _, _) =>
+            {
+                StringAssert.Contains(prompt, "Shorten each paragraph");
+                var response = JsonSerializer.Serialize(new { paragraphs = new[] { new { number = 1, text = candidate } } });
+                return Task.FromResult<(string?, string?)>((response, null));
+            }, CancellationToken.None);
+        Assert.AreEqual(failure, result.Failure);
+        Assert.AreEqual(failure is null ? candidate + suffix : null, result.WholeSelection);
+    }
+
+    [TestMethod]
+    public void PoliteImperativesDoNotRelaxNameProtection()
+    {
+        Assert.IsEmpty(ParagraphRewrite.Filter("Deliver the order to Mira.", ["Please deliver the order to mira."]));
+        Assert.IsEmpty(ParagraphRewrite.Filter("Review Board approved it.", ["Please review Board approved it."]));
+        Assert.IsEmpty(ParagraphRewrite.Filter("Check the eBay order.", ["Please check the ebay order."]));
+    }
+
+    [TestMethod]
     public async Task RephraseDetectsEachLanguageInALongerSelection()
     {
         const string english = "Please review the report before the meeting and send your comments to the team by tomorrow morning.";

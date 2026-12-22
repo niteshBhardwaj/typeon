@@ -129,7 +129,7 @@ public sealed partial class MainWindow
                 options = options with { SourceLocale = WritingLanguages.Resolve(WritingLanguages.Base(locale), locale) };
             if (clientId is not null)
             {
-                if (action is SelectionAction.Improve or SelectionAction.Rephrase or SelectionAction.Translate or SelectionAction.Custom)
+                if (SelectionTabs.StreamsPreview(action))
                 {
                     var policy = ChatGptCorrectionPolicy(clientId);
                     string? model = options.TargetLocale is null ? writingModels.Rewrite : writingModels.Translation;

@@ -17,13 +17,17 @@ internal static class SelectionWriting
 
     private sealed record Paragraph(int Number, string Locale, string Text);
 
-    internal static string Prompt(RewriteStyle style, string? destination)
+    internal static string Prompt(RewriteStyle style, string? destination, TonePreset? tone = null)
     {
         string task = destination is not null
             ? $"Translate each paragraph from its listed locale into {destination}. " +
                 "Keep dates and deadline boundaries equivalent in the translation. "
+            : tone is { } preset
+            ? SelectionTone.Instruction(preset) + " Keep each paragraph in its original language. "
             : style switch
             {
+                RewriteStyle.Shorter => "Shorten each paragraph in its original language. Keep deadline phrases exactly as written. " +
+                    "Return it unchanged if it cannot be shortened without losing meaning. ",
                 RewriteStyle.Custom => "Revise each paragraph according to customInstruction, within the constraints below. " +
                     "Keep its original language and meaning. Return it unchanged if no revision is needed. ",
                 RewriteStyle.Improve => "Improve clarity, flow, and natural wording in each paragraph. Keep the original language and meaning. " +
@@ -50,9 +54,10 @@ internal static class SelectionWriting
 
         bool translating = options.TargetLocale is not null;
         bool custom = options.Style == RewriteStyle.Custom;
-        bool improving = !translating && options.Style is RewriteStyle.Improve or RewriteStyle.Custom;
-        if (custom && (translating || !SelectionTabs.IsValidPrompt(options.Instruction)) ||
-            !translating && options.Style is not (RewriteStyle.Improve or RewriteStyle.Rephrase or RewriteStyle.Custom))
+        bool improving = !translating && options.Tone is null && options.Style is RewriteStyle.Improve or RewriteStyle.Custom;
+        if (options.Tone is { } tone && (translating || options.Style != RewriteStyle.Improve || !Enum.IsDefined(tone)) ||
+            custom && (translating || !SelectionTabs.IsValidPrompt(options.Instruction)) ||
+            !translating && options.Style is not (RewriteStyle.Improve or RewriteStyle.Rephrase or RewriteStyle.Custom or RewriteStyle.Shorter))
             return WritingPreview.Failed("invalid_request");
         var spans = MultilingualWriting.ParagraphBodies(selection);
         if (spans.Length == 0)
@@ -96,7 +101,7 @@ internal static class SelectionWriting
         string? text, requestFailure;
         try
         {
-            (text, requestFailure) = await send(Prompt(options.Style, destination), content,
+            (text, requestFailure) = await send(Prompt(options.Style, destination, options.Tone), content,
                 draft is null ? null : Append, token).ConfigureAwait(false);
         }
         finally { Interlocked.Exchange(ref draft, null); }
@@ -134,6 +139,8 @@ internal static class SelectionWriting
                 string outputLocale = WritingLanguages.Base(options.TargetLocale ?? paragraph.Locale);
                 bool protectEnglishNames = !translating && (improving || outputLocale == "en");
                 if (!unchanged && (candidate.Any(char.IsControl) ||
+                    (options.Tone is not null || !translating && options.Style == RewriteStyle.Shorter) &&
+                        outputLocale == "en" && !SelectionTone.PreservesEnglishConstraints(paragraph.Text, candidate) ||
                     ParagraphRewrite.Filter(paragraph.Text, [candidate], terms, protectEnglishNames).Length == 0))
                     return WritingPreview.Failed("details_changed");
                 if (!improving && !MultilingualWriting.MatchesOutput(candidate, Detect(candidate), outputLocale,
@@ -149,9 +156,11 @@ internal static class SelectionWriting
                 changed |= !unchanged;
             }
 
+            complete.Append(selection, next, selection.Length - next);
+            if (!translating && options.Style == RewriteStyle.Shorter && changed && complete.Length >= selection.Length)
+                return WritingPreview.Failed("not_shorter");
             if (!changed && translating)
                 return WritingPreview.Failed("details_changed");
-            complete.Append(selection, next, selection.Length - next);
             return new(results, changed ? complete.ToString() : null);
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException)

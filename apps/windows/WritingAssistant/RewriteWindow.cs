@@ -274,6 +274,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
         "embedded_object" => "Select text outside embedded objects.",
         "invalid_glossary" or "glossary_too_long" => "Use up to 20 short glossary terms. Shorten the glossary or custom instruction if needed.",
         "details_changed" => "No option preserved the requested language and protected details.",
+        "not_shorter" => "The suggestion wasn’t shorter. Select a longer passage or try again.",
         "no_corrections" => "The service suggested no corrections.",
         "no_improvement" => "The original already reads well.",
         "local_passage_too_long" => "Select up to 24,000 characters for a local preview.",
