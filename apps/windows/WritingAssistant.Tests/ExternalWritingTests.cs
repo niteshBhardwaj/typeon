@@ -31,9 +31,35 @@ public sealed class ExternalWritingTests
         reads = 0;
         ComposerEdit.DispatchOnce(4, () => { sends++; return 4; }, _ => { },
             value => Assert.AreEqual(0u, value), 7, "teh", (0, 3), "the",
-            () => { reads++; clock.Milliseconds += 500; return "teh"; }, () => { }, clock);
+            () => { reads++; clock.Milliseconds += 500; return "teh"; }, _ => { }, clock);
         Assert.AreEqual(1, sends);
         Assert.AreEqual(2, reads);
+    }
+
+    [TestMethod]
+    public void FastAutomationReadsStillAllowDelayedBrowserConfirmation()
+    {
+        var clock = new EditorClock();
+        int sends = 0, reads = 0;
+        uint restore = 0;
+        ComposerEdit.DispatchOnce(4, () => { sends++; return 4; }, _ => { },
+            value => restore = value, 7, "teh", (0, 3), "the",
+            () => { reads++; return clock.Milliseconds >= 750 ? "the" : "teh"; },
+            ms => clock.Milliseconds += ms, clock);
+        Assert.AreEqual(1, sends);
+        Assert.AreEqual(7u, restore);
+        Assert.IsTrue(reads <= 24 && clock.Milliseconds < 1000);
+    }
+
+    [TestMethod]
+    public void DelayedWakeDoesNotStartAnotherAutomationRead()
+    {
+        var clock = new EditorClock();
+        int reads = 0;
+        ComposerEdit.DispatchOnce(4, () => 4, _ => { }, value => Assert.AreEqual(0u, value),
+            7, "teh", (0, 3), "the", () => { reads++; return "the"; },
+            _ => clock.Milliseconds += 1000, clock);
+        Assert.AreEqual(0, reads);
     }
 
     private static readonly WritingPreferences English = new("en-US", new(true, true, true, []), "en");
@@ -71,7 +97,7 @@ public sealed class ExternalWritingTests
                 "lost" => null,
                 _ => draft
             };
-        }, () => { });
+        }, _ => { });
         Assert.AreEqual(1, sends);
         Assert.AreEqual(expectedReads, reads);
         Assert.AreEqual(expectedDispatch, dispatched);

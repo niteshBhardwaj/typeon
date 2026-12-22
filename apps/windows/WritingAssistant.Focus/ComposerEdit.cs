@@ -165,14 +165,14 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         DispatchOnce((uint)paste.Length,
             () => SendInput((uint)paste.Length, paste, Marshal.SizeOf<Input>()),
             sent => Dispatched = sent, sequence => backup?.RestoreOnDispose(sequence), copiedSequence,
-            snapshot.ComposerText, range, replacement, Read, () => Thread.Sleep(20));
+            snapshot.ComposerText, range, replacement, Read, Thread.Sleep);
     }
 
     // Zero events means no paste can be pending. A partial send is ambiguous.
     // Never resend input, and never restore over a newer clipboard sequence.
     internal static void DispatchOnce(uint count, Func<uint> send, Action<bool> dispatched,
         Action<uint> restore, uint sequence, string draft, (int Start, int End) range,
-        string replacement, Func<string?> read, Action wait, TimeProvider? clock = null)
+        string replacement, Func<string?> read, Action<int> wait, TimeProvider? clock = null)
     {
         restore(0);
         dispatched(true);
@@ -190,7 +190,10 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         long started = clock.GetTimestamp();
         for (int i = 0; i < 24 && clock.GetElapsedTime(started).TotalSeconds < 1; i++)
         {
-            wait();
+            // Fast UIA reads previously exhausted all 24 polls in 480 ms.
+            // Keep common edits responsive and spread the rest across the budget.
+            wait(i < 6 ? 20 : 48);
+            if (clock.GetElapsedTime(started).TotalSeconds >= 1) return;
             string? actual = read();
             if (actual == draft) continue;
             if (ConfirmedPaste(draft, range, replacement, actual)) restore(sequence);

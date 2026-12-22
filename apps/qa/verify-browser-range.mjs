@@ -42,7 +42,9 @@ try {
     if (simulate) {
       while (!finished && !existsSync(marker)) await delay(15);
       if (finished) throw await result || Error("Missing range marker");
-      await delay(180);
+      const delayMs = Number(process.env.TYPEON_RANGE_DELAY_MS ?? 180);
+      assert.ok(Number.isInteger(delayMs) && delayMs >= 0 && delayMs <= 2000);
+      await delay(delayMs);
     } else {
       assert.ifError(await result);
     }

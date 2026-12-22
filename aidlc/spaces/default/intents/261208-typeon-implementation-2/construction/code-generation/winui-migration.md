@@ -1161,3 +1161,11 @@ Aligned the standalone Rewrite window with the selection toolbar for ChatGPT rew
 The range fixture now supports a delayed browser edit with no Windows clipboard dispatch. Both the original selection-only check and delayed mode passed in disposable Chrome and Edge. The final Release rerun selected the second beautifull after an emoji in 1018 ms and 1081 ms respectively including the click guard. After 180 ms the fixture inserted beautifully through browser input. TypeOn confirmed the change once and repainted only the first underline. One browser Undo restored the text. The adjacent field stayed unchanged. Logs are in evidence/build/feature-film under range-unit.log, range-release.log and final-range-*.log.
 
 The live Flow failure remains unreproduced. No real paste or clipboard restore, remote model calls, provider latency measurement or Korean linguistic evaluation in this run.
+
+### 2026-12-22 - Delayed composer confirmation
+
+Reproduced a missed confirmation with fast simulated UI Automation reads and a 750 ms browser edit. The previous 24 waits of 20 ms ran out at 480 ms with negligible read costs. Real Edge passed the pre-change simulation, so this does not establish why the original live Flow replacement failed.
+
+Keep the first six checks at 20 ms intervals and space subsequent checks 48 ms apart. Check the deadline again after waking. The 24-read limit, one-second budget and single dispatch remain. Confirmation allows restoration only for a matching replacement while the clipboard sequence is still owned.
+
+The previously failing test and a delayed wake regression passed. Offline Release build passed without warnings, launcher current, 444 Windows tests passed. Disposable Chrome and Edge accepted a 750 ms simulated browser insertion after the exact second spelling range was selected, including emoji, one applied event, one remaining underline, neighboring field isolation and one Undo. Logs in evidence/build/feature-film include range-before.log and delay-*.log. No Windows paste, clipboard writes or provider requests. Live Flow, actual restoration, provider latency and translation quality remain unverified.

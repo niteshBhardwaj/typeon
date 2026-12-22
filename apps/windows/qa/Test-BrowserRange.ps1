@@ -21,7 +21,7 @@ if (replacement != "beautifully" || selected is not { } span || !HasSelection(sp
         }
         DispatchOnce(4, () => { Mark("confirmed.txt"); return 4u; },
             sent => Dispatched = sent, seq => { if (seq == 1) Mark("observed.txt"); }, 1,
-            snapshot.ComposerText, span, replacement, Read, () => Thread.Sleep(20));
+            snapshot.ComposerText, span, replacement, Read, Thread.Sleep);
     }
 
 '@
