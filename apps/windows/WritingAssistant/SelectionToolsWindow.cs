@@ -609,6 +609,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             request is not null || applying || !active.Permitted())
             return;
         applying = true;
+        string? failureHint = null;
         LayoutCard();
         EditOutcome outcome = EditOutcome.Stale;
         try
@@ -618,6 +619,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 edit = active.Source.Replacement(text);
                 var pending = edit;
                 outcome = await pending.ApplyFromReviewAsync(active.EditPermitted);
+                failureHint = pending.ComposerFailureHint;
             }
             active.Trace($"Selection{selectedAction}{outcome}");
             if (outcome is EditOutcome.Applied or EditOutcome.Unconfirmed) active.RefreshEditor();
@@ -632,7 +634,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         if (outcome == EditOutcome.Applied)
             Dismiss();
         else if (outcome == EditOutcome.Unavailable && active.Source.Snapshot.UsesComposerPaste)
-            SetResult(text, "No paste was sent. Check the selection or use Copy.", model: previewModel.Text);
+            SetResult(text, $"No paste was sent. {failureHint ?? "Check the selection."} You can also use Copy.", model: previewModel.Text);
         else
             SetResult(null, outcome == EditOutcome.Unconfirmed
                 ? "TypeOn couldn’t confirm the change. Check the draft."

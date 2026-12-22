@@ -11,6 +11,7 @@ internal sealed partial class PasteBackup
     private static uint serial = 1;
     private static bool locked;
     private static bool race;
+    private static int denied;
     private static uint GetClipboardSequenceNumber() => serial;
     private static int CountClipboardFormats() => data.Count;
     private static uint EnumClipboardFormats(uint previous) => data.Keys.FirstOrDefault(id => id > previous);
@@ -18,6 +19,7 @@ internal sealed partial class PasteBackup
     private static bool OpenClipboard(nint owner)
     {
         if (locked) throw new Exception("Leaked clipboard lock");
+        if (denied > 0) { denied--; return false; }
         if (race) { serial++; race = false; }
         return locked = true;
     }
@@ -69,7 +71,7 @@ internal sealed partial class PasteBackup
         GlobalUnlock(data[13]);
         if (actual != text) throw new Exception("Unexpected clipboard contents");
     }
-    private static PasteBackup Save() => Capture(serial) ?? throw new Exception("Failed to capture clipboard");
+    private static PasteBackup Save() => Capture(serial, out _) ?? throw new Exception("Failed to capture clipboard");
     static void Main()
     {
         try
@@ -90,7 +92,19 @@ internal sealed partial class PasteBackup
                 backup.RestoreOnDispose(serial);
             }
             Expect(original);
-            if (data.Count != 4 || Capture(stale) != null) throw new Exception("Format or stale check failed");
+            if (data.Count != 4 || Capture(stale, out _) != null) throw new Exception("Format or stale check failed");
+            denied = 3;
+            using (var backup = Save())
+            {
+                Write("temporary");
+                backup.RestoreOnDispose(serial);
+                denied = 2;
+            }
+            Expect(original);
+            denied = 6;
+            if (Capture(serial, out bool busy) != null || !busy) throw new Exception("Missed clipboard contention");
+            Expect(original);
+            Console.WriteLine("PASS bounded retries on capture and restore, persistent lock reported");
             Console.WriteLine("PASS Unicode, text formats, stale capture");
             using (var backup = Save())
             {
@@ -116,7 +130,7 @@ internal sealed partial class PasteBackup
             OpenClipboard(1);
             Put(49170, [1, 2, 3]);
             CloseClipboard();
-            if (Capture(serial) != null) throw new Exception("Accepted unknown data");
+            if (Capture(serial, out busy) != null || busy) throw new Exception("Accepted unknown data");
             Console.WriteLine("PASS concurrent copy, lock race, pending paste, unsupported formats");
         }
         finally { OpenClipboard(1); EmptyClipboard(); CloseClipboard(); }

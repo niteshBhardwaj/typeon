@@ -734,8 +734,13 @@ internal sealed partial class DraftWindow : LauncherToolWindow
         else
         {
             if (pastePresenter != null) pastePresenter.IsAlwaysOnTop = false;
-            Detach(outcome == EditOutcome.Unconfirmed ? "Check the field before trying again. TypeOn couldn’t confirm the edit." :
-            "The field is no longer available. Copy the draft instead.");
+            Detach(outcome switch
+            {
+                EditOutcome.Unconfirmed => "Check the field before trying again. TypeOn couldn’t confirm the edit.",
+                EditOutcome.Unavailable when destination.Insertion?.ComposerFailureHint is { } hint =>
+                    $"No paste was sent. {hint} You can still copy your draft.",
+                _ => "The field is no longer available. Copy the draft instead."
+            });
         }
     }
 

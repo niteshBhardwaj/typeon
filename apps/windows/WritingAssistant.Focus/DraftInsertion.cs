@@ -10,6 +10,7 @@ public sealed class DraftInsertion
     public FocusedParagraph Snapshot { get; }
     public bool Multiline { get; }
     public bool Paste => Snapshot.UsesComposerPaste;
+    public string? ComposerFailureHint { get; private set; }
     public bool RightToLeft => Snapshot.IsVideoComposer && Snapshot.VideoRightToLeft is bool rtl
         ? rtl : NativeEditHost.RightToLeft(Snapshot.NativeWindow);
     public int Limit { get; }
@@ -95,6 +96,11 @@ public sealed class DraftInsertion
             {
                 return composer?.Dispatched == true || editor?.ReplaceDispatched == true
                     ? EditOutcome.Unconfirmed : EditOutcome.Unavailable;
+            }
+            finally
+            {
+                if (composer is { Dispatched: false })
+                    ComposerFailureHint = composer.FailureHint;
             }
         }
     }

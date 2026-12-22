@@ -10,9 +10,73 @@ namespace WritingAssistant.Tests;
 [TestClass]
 public sealed class ExternalWritingTests
 {
+    private sealed class EditorClock : TimeProvider
+    {
+        public long Milliseconds;
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() => Milliseconds;
+    }
+
+    [TestMethod]
+    public void SlowAutomationReadsStopPollingWithoutResending()
+    {
+        var clock = new EditorClock();
+        int reads = 0, selections = 0, sends = 0;
+        bool confirmed = ComposerEdit.ConfirmRange(null, (0, 3), () => true,
+            () => { reads++; clock.Milliseconds += 500; return (0, 0); },
+            () => new(() => selections++, () => false), () => { }, clock);
+        Assert.IsFalse(confirmed);
+        Assert.AreEqual(1, selections);
+        Assert.AreEqual(2, reads);
+        reads = 0;
+        ComposerEdit.DispatchOnce(4, () => { sends++; return 4; }, _ => { },
+            value => Assert.AreEqual(0u, value), 7, "teh", (0, 3), "the",
+            () => { reads++; clock.Milliseconds += 500; return "teh"; }, () => { }, clock);
+        Assert.AreEqual(1, sends);
+        Assert.AreEqual(2, reads);
+    }
+
     private static readonly WritingPreferences English = new("en-US", new(true, true, true, []), "en");
     private static FocusedParagraph Composer(string text) => new(new(new(11, 23), "composer"), 5, text)
         { UsesComposerPaste = true };
+
+    [TestMethod]
+    [DataRow(0, "rejected", false, true, 0)]
+    [DataRow(2, "partial", true, false, 0)]
+    [DataRow(4, "late", true, true, 14)]
+    [DataRow(4, "timeout", true, false, 24)]
+    [DataRow(4, "wrong", true, false, 1)]
+    [DataRow(4, "lost", true, false, 1)]
+    public void InlineAlternativeDispatchIsNeverRepeated(int sent, string scenario,
+        bool expectedDispatch, bool expectedRestore, int expectedReads)
+    {
+        const string draft = "She sings beautifull. He sings beautifull.";
+        const uint sequence = 42;
+        int sends = 0, reads = 0;
+        bool dispatched = false;
+        uint restore = sequence;
+        ComposerEdit.DispatchOnce(4, () =>
+        {
+            Assert.AreEqual(0u, restore);
+            sends++;
+            return (uint)sent;
+        }, value => dispatched = value, value => restore = value, sequence, draft, (31, 41), "beautifully",
+        () =>
+        {
+            reads++;
+            return scenario switch
+            {
+                "late" when reads >= 14 => "She sings beautifull. He sings beautifully.",
+                "wrong" => "She sings beautifully. He sings beautifull.",
+                "lost" => null,
+                _ => draft
+            };
+        }, () => { });
+        Assert.AreEqual(1, sends);
+        Assert.AreEqual(expectedReads, reads);
+        Assert.AreEqual(expectedDispatch, dispatched);
+        Assert.AreEqual(expectedRestore ? sequence : 0u, restore);
+    }
 
     [TestMethod]
     public void InlineCorrectionWaitsForPendingSelectionWithoutReselecting()

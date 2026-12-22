@@ -10,14 +10,21 @@ internal sealed partial class PasteBackup : IDisposable
     private uint ownedSequence;
     private const uint Unicode = 13;
 
-    internal static PasteBackup? Capture(uint sequence)
+    internal static PasteBackup? Capture(uint sequence, out bool busy)
     {
-        if (sequence == 0 || !OpenClipboard(0)) return null;
+        busy = true;
+        if (sequence == 0) return null;
+        for (int attempt = 0; !OpenClipboard(0); attempt++)
+        {
+            if (attempt >= 5 || GetClipboardSequenceNumber() != sequence) return null;
+            Thread.Sleep(10);
+        }
         var backup = new PasteBackup();
         bool complete = false;
         try
         {
             if (sequence != GetClipboardSequenceNumber()) return null;
+            busy = false;
             int count = CountClipboardFormats();
             if (count > 4) return null;
             for (uint id = EnumClipboardFormats(0); id != 0; id = EnumClipboardFormats(id))
