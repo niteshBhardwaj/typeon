@@ -340,6 +340,24 @@ try {
         if ($box.Current.ItemStatus -ne 'Local fixture') { throw 'Use the isolated Chat fixture.' }
         $value = $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
         $box.SetFocus()
+        if ($CheckChatSizes -and $Theme -ne 'System') {
+            . (Join-Path $PSScriptRoot 'ReviewProbe.ps1')
+            Add-Type -AssemblyName System.Windows.Forms
+            $previousDpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
+            try {
+                if (![Windows.Forms.SystemInformation]::HighContrast) {
+                    $expectedSurface = if ($Theme -eq 'Dark') { 0x2b211b } else { 0xffffff }
+                    Wait-InlineResult "$Theme chat composer surface" {
+                        $rect = $box.Current.BoundingRectangle
+                        $point = New-Object InlineProbe+Point
+                        $point.X = $rect.Left + $rect.Width * 0.75
+                        $point.Y = $rect.Top + $rect.Height / 2
+                        [InlineProbe]::MarkerPainted($app.Id, $point, $expectedSurface)
+                    } | Out-Null
+                    Write-Output "Passed $Theme chat composer surface."
+                }
+            } finally { [InlineProbe]::SetThreadDpiAwarenessContext($previousDpi) | Out-Null }
+        }
         $value.SetValue('Local test')
         Invoke-ReviewControl ChatSend
         Assert-AccessibleControl ChatCancel 'Cancel response' -Focused

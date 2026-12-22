@@ -111,6 +111,10 @@ Use `-CheckCopy` with `-CheckCorrection` to verify the exact text of each versio
 
 The same optional switch on `Test-InlineReview.ps1` checks Improve, Proofread, Shorten and the paragraph rewrite. On `Test-WindowsEditorReview.ps1 -Editor WordPad` it checks Copy across a formatting boundary. The default runs of both scripts avoid the clipboard.
 
+Run `apps/qa/verify-workspace-source.ps1` to verify shared popup styles, their theme bindings and contrast ratios. Use explicit `-Theme Light` and `-Theme Dark` runs of the Chat fixture with `-CheckChatSizes` to check the rendered composer surface. Keep the test window unobscured for pixel checks. The probe checks process ownership and samples only the empty composer.
+
+`Test-WriteWithTypeOn.ps1` checks the writer surface against Light, `-Dark` or the current Windows high-contrast window color. It leaves desktop settings unchanged. The isolated HighContrast fixture exercises application logic and keyboard focus without changing Windows. A real contrast theme is needed to validate how Windows resolves system brushes.
+
 Use `-CheckChatSizes` with Test-DraftReview.ps1 and the disposable Chat build to check the newest reply's Copy button against the composer at four window sizes and verify Jump to latest. Use `-CheckRunningApps` on a desktop with another window open to test the Privacy picker at both navigation widths. The test does not record process names.
 
 Add `-CheckCopy` to a `Test-DraftReview.ps1` run with `-CheckChat` or `-CheckGuided` on the corresponding disposable build. On a regular Release build, `-CheckCopy` enables navigation and checks the saved test snippet. Without this switch, these tests leave the clipboard alone.

@@ -370,6 +370,20 @@ try {
             Test-WritingPromptFront $prompt
         } | Out-Null
         Write-Output 'PASS writer is focused and unobscured across the prompt'
+        Add-Type -AssemblyName System.Windows.Forms
+        $surface = if ([Windows.Forms.SystemInformation]::HighContrast) {
+            [Drawing.ColorTranslator]::ToWin32([Drawing.SystemColors]::Window)
+        } elseif ($Dark) { 0x2b211b } else { 0xffffff }
+        Wait-InlineResult 'writer matches the active surface color' {
+            $card = [Windows.Automation.AutomationElement]::FromHandle([InlineProbe]::GetForegroundWindow()).Current
+            if ($card.ProcessId -ne $assistant.Id) { return $false }
+            $rect = $card.BoundingRectangle
+            $point = New-Object InlineProbe+Point
+            $point.X = $rect.Left + $rect.Width / 2
+            $point.Y = $rect.Top + [Math]::Round(7 * [InlineProbe]::GetDpiForWindow([IntPtr]$card.NativeWindowHandle) / 96)
+            [InlineProbe]::MarkerPainted($assistant.Id, $point, $surface)
+        } | Out-Null
+        Write-Output "PASS writer uses the expected surface with theme $theme and high contrast $([Windows.Forms.SystemInformation]::HighContrast)"
         if ($Shortcut) {
             Get-WritingControl 'WritingSession' | Out-Null
             if (Find-WritingControl 'WritingMarkerSession') { throw 'Shortcut looked like a pencil session.' }

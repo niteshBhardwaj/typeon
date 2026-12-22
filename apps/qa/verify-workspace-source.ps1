@@ -91,3 +91,38 @@ foreach ($theme in 'Light','Default') {
         Write-Output ("{0} {1} against {2} {3:N2} to 1" -f $theme,$fg,$bg,$ratio)
     }
 }
+
+# Check the resources actually used by the popup styles. Testing the palette
+# alone cannot detect a control that overrides a brush with a fixed color.
+$popupStyles = @{
+    PopupPanelStyle = @{Background='TypeOnSurface';BorderBrush='TypeOnStroke'}
+    PopupInputStyle = @{Background='TypeOnSurface';Foreground='TextFillColorPrimaryBrush';PlaceholderForeground='TextFillColorSecondaryBrush'}
+    PopupSuggestionStyle = @{Background='TypeOnInset';Foreground='TypeOnBrand'}
+    PopupDividerStyle = @{Background='TypeOnStroke'}
+    FloatingCard = @{Background='TypeOnSurface';BorderBrush='TypeOnStroke'}
+    BrandTileStyle = @{Background='TypeOnBrand'}
+    BrandGlyphStyle = @{Foreground='TypeOnOnBrand'}
+    PagePrimaryButtonStyle = @{Background='TypeOnBrand';Foreground='TypeOnOnBrand'}
+    WorkspaceDialogStyle = @{Background='TypeOnSurface';BorderBrush='TypeOnStroke'}
+    MenuFlyoutPresenter = @{Background='TypeOnSurface';BorderBrush='TypeOnStroke'}
+    FlyoutPresenter = @{Background='TypeOnSurface';BorderBrush='TypeOnStroke'}
+    ToolTip = @{Background='TypeOnSurface';BorderBrush='TypeOnStroke'}
+}
+$seen = @{}
+foreach ($style in $app.SelectNodes('//*[local-name()="Style"]')) {
+    $key = $style.GetAttribute('x:Key')
+    if (!$key) { $key = $style.GetAttribute('TargetType') }
+    if (!$popupStyles.ContainsKey($key)) { continue }
+    foreach ($property in $popupStyles[$key].Keys) {
+        $setter = $style.SelectSingleNode("./*[local-name()='Setter' and @Property='$property']")
+        $resource = $popupStyles[$key][$property]
+        if (!$setter -or $setter.GetAttribute('Value') -cne "{ThemeResource $resource}") {
+            throw "$key.$property should follow $resource."
+        }
+    }
+    $seen[$key] = $true
+}
+foreach ($key in $popupStyles.Keys) {
+    if (!$seen[$key]) { throw "Missing popup style $key." }
+}
+Write-Output "Checked theme bindings for $($seen.Count) popup styles."
