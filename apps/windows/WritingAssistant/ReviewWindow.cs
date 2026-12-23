@@ -634,11 +634,15 @@ internal sealed partial class ReviewWindow : Form
         edit?.Revoke();
         edit = null;
         selected = null;
+        bool offerCopy = inline && restored && outcome == EditOutcome.Unavailable &&
+            snapshot.UsesComposerPaste && action.Replacement.Length > 0 && !targetChanged && currentRequest();
+        if (offerCopy) OfferInlineCopy(action.Replacement, requiresGuide);
         ReviewStatus.Text = outcome switch
         {
             EditOutcome.Unconfirmed => "TypeOn couldn’t confirm the change. Check the draft.",
             EditOutcome.Unavailable when snapshot.UsesComposerPaste =>
-                "No paste was sent. " + (action.ComposerFailureHint ?? "Check the draft and clipboard.") + " Reopen to retry.",
+                "No paste was sent. " + (action.ComposerFailureHint ?? "Check the draft and clipboard.") +
+                (offerCopy ? " Copy instead replaces clipboard contents." : " Reopen to retry."),
             _ => "The draft changed or is unavailable. Reopen the suggestion to try again.",
         };
         inlineIssue = null;

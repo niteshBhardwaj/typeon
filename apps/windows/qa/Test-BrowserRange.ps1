@@ -78,6 +78,16 @@ if (![Text.Encoding]::Unicode.GetString($bytes).Contains('confirmed.txt') -and
     ![Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1).Contains('confirmed.txt')) {
     throw 'Range-only assembly missing.'
 }
+$testCopy = ![string]::IsNullOrWhiteSpace($env:TYPEON_RANGE_COPY_FIXTURE)
+if ($testCopy) {
+    $app = "$folder/bin/WritingAssistant.dll"
+    Copy-Item -LiteralPath "$env:TYPEON_RANGE_COPY_FIXTURE/WritingAssistant.dll" -Destination $app -Force
+    $bytes = [IO.File]::ReadAllBytes($app)
+    if (![Text.Encoding]::Unicode.GetString($bytes).Contains('fixture-copy-only.txt') -and
+        ![Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1).Contains('fixture-copy-only.txt')) {
+        throw 'Refusing to test Copy without the isolated clipboard stub.'
+    }
+}
 Add-Type 'using System.Runtime.InteropServices; public class RangeProbe {
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
 }'
@@ -112,8 +122,22 @@ try {
             'Windows could not verify the clipboard.'
         } else { 'The clipboard changed during selection.' }
         Wait-InlineResult 'visible paste refusal' {
-            Find-OwnedElement $assistant "No paste was sent. $reason Reopen to retry." -TextBlock
+            Find-OwnedElement $assistant "No paste was sent. $reason Copy instead replaces clipboard contents." -TextBlock
         } | Out-Null
+        $copy = Wait-InlineResult 'manual copy' { Find-OwnedElement $assistant 'Copy instead' }
+        if ($testCopy) {
+            $marker = "$folder/bin/fixture-copy-only.txt"
+            if (Test-Path $marker) { throw 'Copy ran without permission.' }
+            Invoke-TestButton $copy
+            Wait-InlineResult 'retry feedback' {
+                Find-OwnedElement $assistant 'Could not copy. Try again when the clipboard is available.' -TextBlock
+            } | Out-Null
+            if ([IO.File]::ReadAllText($marker) -ne '1') { throw 'Unexpected initial copy count.' }
+            Invoke-TestButton (Wait-InlineResult 'copy retry' { Find-OwnedElement $assistant 'Copy instead' })
+            Wait-InlineResult 'copy confirmation' { Select-String -LiteralPath $trace -SimpleMatch 'ReviewCopied' -Quiet } | Out-Null
+            if ([IO.File]::ReadAllText($marker) -ne '11') { throw 'Unexpected retry count.' }
+            Write-Output "PASS $Browser exact alternative copied on explicit retry using the stub"
+        }
         if ((Test-Path "$folder/bin/confirmed.txt") -or (Select-String -LiteralPath $trace -SimpleMatch 'ReviewApplied' -Quiet)) {
             throw 'Blocked paste reached dispatch.'
         }

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','WriterReflow','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection','SlowTheme','Writing')][string]$Scenario,
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','WriterReflow','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection','SlowTheme','Writing','InlineCopy')][string]$Scenario,
     [switch]$CompactWriter)
 if ($CompactWriter -and $Scenario -ne 'Writing') { throw 'CompactWriter requires the isolated Writing scenario.' }
 
@@ -16,7 +16,22 @@ foreach ($file in 'TypeOn.Preferences.dll','WritingAssistant.Badge.dll','Writing
     Copy-Item -LiteralPath "$src/$file" -Destination "$folder/obj/ref"
 }
 
-if ($Scenario -eq 'Writing') {
+if ($Scenario -eq 'InlineCopy') {
+    $replace = 'WritingClipboard.cs'
+    @'
+namespace WritingAssistant;
+internal static class WritingClipboard
+{
+    public static bool TryCopy(string text, bool privateContent = false)
+    {
+        if (text != "beautifully" || !privateContent) return false;
+        var marker = System.IO.Path.Combine(AppContext.BaseDirectory, "fixture-copy-only.txt");
+        System.IO.File.AppendAllText(marker, "1");
+        return System.IO.File.ReadAllText(marker) == "11";
+    }
+}
+'@ | Set-Content -LiteralPath "$folder/$replace" -Encoding utf8
+} elseif ($Scenario -eq 'Writing') {
     $replace = 'MainWindow.Write.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")
     $marker = 'var providers = new List<DraftProvider>();'

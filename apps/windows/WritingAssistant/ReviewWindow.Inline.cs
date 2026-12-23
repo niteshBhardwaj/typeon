@@ -35,6 +35,8 @@ internal sealed partial class ReviewWindow
     private readonly ActionRow inlineAlternatives = new();
     private readonly Button inlineAccept = ActionButton("InlineAccept", "Accept", true);
     private readonly Button inlineDismiss = ActionButton("InlineDismiss", "Dismiss");
+    private ActionRow inlineFooter = null!;
+    private Button? inlineCopy;
     private readonly System.Windows.Forms.Timer pointerReviewTimer = new() { Interval = 40 };
     private readonly List<(Button Button, int Index)> inlineOptions = [];
     private Suggestion? inlineIssue;
@@ -77,10 +79,10 @@ internal sealed partial class ReviewWindow
         };
         inlineExplain.Style = WorkspaceLayout.Style("ToolBackButtonStyle");
         AutomationProperties.SetLiveSetting(inlineStatus, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        var actions = WorkspaceLayout.Actions(inlineDismiss, inlineAccept);
-        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        inlineFooter = WorkspaceLayout.Actions(inlineDismiss, inlineAccept);
+        inlineFooter.HorizontalAlignment = HorizontalAlignment.Right;
         foreach (var item in new FrameworkElement[] { inlineCategory, inlineOriginal, inlineReplacement, inlineAlternatives,
-            WorkspaceLayout.Actions(inlineExplain, inlineMove), inlineExplanation, inlineDictionary, inlineStatus, actions })
+            WorkspaceLayout.Actions(inlineExplain, inlineMove), inlineExplanation, inlineDictionary, inlineStatus, inlineFooter })
             inlineBody.Children.Add(item);
         foreach (var button in new[] { inlineReplacement, inlineExplain, inlineMove, inlineDictionary, inlineDismiss, inlineAccept })
             button.AllowFocusOnInteraction = false;
@@ -178,6 +180,7 @@ internal sealed partial class ReviewWindow
 
     private void SetInlineSuggestion(Suggestion issue, Rectangle anchor)
     {
+        ClearInlineCopy();
         inlineIssue = issue;
         inlineAnchor = anchor;
         inlineAside = false;
@@ -231,7 +234,7 @@ internal sealed partial class ReviewWindow
 
     private void LayoutInline()
     {
-        if (!inline || inlineIssue is null) return;
+        if (!inline || inlineIssue is null && inlineCopy is null) return;
         int width = Math.Min(inlineWorkArea.Width, InlineScale(multilineInline ? 390 : 320));
         int gap = InlineScale(5);
         var avoid = Rectangle.Union(inlineAnchor, inlineField);
@@ -426,9 +429,56 @@ internal sealed partial class ReviewWindow
 
     private void EnableInlineChoices(bool enabled)
     {
+        if (inlineCopy is not null) inlineCopy.IsEnabled = enabled;
         inlineDictionary.IsEnabled = inlineAccept.IsEnabled = inlineReplacement.IsEnabled = inlineExplain.IsEnabled = inlineMove.IsEnabled = inlineDismiss.IsEnabled = enabled;
         foreach (var (option, _) in inlineOptions)
             option.IsEnabled = enabled;
+    }
+
+    private void ClearInlineCopy()
+    {
+        if (inlineCopy is null) return;
+        inlineFooter.Children.Remove(inlineCopy);
+        inlineCopy = null;
+        inlineAccept.Visibility = Visibility.Visible;
+    }
+
+    private void OfferInlineCopy(string replacement, bool requiresGuide)
+    {
+        // A separate button prevents a queued Accept click from becoming Copy.
+        var button = ActionButton("InlineCopyInstead", "Copy instead", true);
+        inlineCopy = button;
+        inlineAccept.Visibility = Visibility.Collapsed;
+        button.AllowFocusOnInteraction = false;
+        AutomationProperties.SetHelpText(button, "Replace clipboard contents with the chosen suggestion. The editor stays unchanged.");
+        inlineFooter.Children.Add(button);
+        button.Click += async (_, _) =>
+        {
+            if (!open || accepting || targetChanged || inlineCopy != button || !currentRequest()) return;
+            cancelPointerSwitch?.Invoke();
+            if (requiresGuide)
+            {
+                accepting = true;
+                button.IsEnabled = false;
+                bool allowed = verifyGuide is { } verify && await verify();
+                if (!open || inlineCopy != button) return;
+                accepting = false;
+                if (!allowed || targetChanged || !currentRequest())
+                {
+                    MarkTargetChanged();
+                    return;
+                }
+                button.IsEnabled = true;
+            }
+            if (!WritingClipboard.TryCopy(replacement, privateContent: true))
+            {
+                ReviewStatus.Text = "Could not copy. Try again when the clipboard is available.";
+                return;
+            }
+            trace?.Invoke("ReviewCopied");
+            Announce("Suggestion copied.");
+            CloseCard(restoreEditor: true);
+        };
     }
 
     private void ClearInline()
@@ -436,6 +486,7 @@ internal sealed partial class ReviewWindow
         if (!inline)
             return;
         pointerReviewTimer.Stop();
+        ClearInlineCopy();
         if (pointerInline)
         {
             pointerWindow?.Invoke(Handle, false);
