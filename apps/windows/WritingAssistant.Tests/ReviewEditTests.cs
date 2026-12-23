@@ -271,11 +271,26 @@ public sealed class ReviewEditTests
         Assert.AreEqual(0, racing.Replacements);
     }
 
+    [TestMethod]
+    [DataRow(true, EditOutcome.Applied)]
+    [DataRow(false, EditOutcome.Unconfirmed)]
+    public void OnlyBrowserReviewAcceptsConvertedNewlines(bool composer, EditOutcome outcome)
+    {
+        var snapshot = Draft with { UsesComposerPaste = composer };
+        var edit = new ReviewEdit(snapshot, 6, 9, "was", "are\nnow") { AllowMultiline = true };
+        var editor = new Editor(snapshot.Text) { WindowsNewlines = true };
+        Assert.AreEqual(outcome, edit.Apply(editor));
+        Assert.AreEqual("😀 We are\r\nnow ready. I was ready.", editor.Text);
+        Assert.AreEqual(EditOutcome.AlreadyUsed, edit.Apply(editor));
+        Assert.AreEqual(1, editor.Replacements);
+    }
+
     private sealed class Editor(string text) : IReviewHost
     {
         private (int Start, int End) selection;
         public bool IsCurrent { get; init; } = true;
         public bool ChangeConfirmed { get; init; } = true;
+        public bool WindowsNewlines { get; init; }
         public Action<Editor>? AfterSelect { get; init; }
         public string Text { get; set; } = text;
         public int Reads { get; private set; }
@@ -299,6 +314,7 @@ public sealed class ReviewEditTests
         public void Replace(string replacement)
         {
             Replacements++;
+            if (WindowsNewlines) replacement = replacement.ReplaceLineEndings("\r\n");
             if (ChangeConfirmed)
                 Text = Text[..selection.Start] + replacement + Text[selection.End..];
         }

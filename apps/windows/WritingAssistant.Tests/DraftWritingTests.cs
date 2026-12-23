@@ -9,6 +9,19 @@ namespace WritingAssistant.Tests;
 public sealed class DraftWritingTests
 {
     [TestMethod]
+    [DataRow("one\ntwo", "one\r\ntwo")]
+    [DataRow("one\r\ntwo", "one\ntwo")]
+    public void MultilineComposerConfirmsOnlyTheInsertedLineEndings(string replacement, string rendered)
+    {
+        const string draft = "🎬\nold old.";
+        var range = (7, 10);
+        Assert.IsTrue(ComposerEdit.ConfirmedPaste(draft, range, replacement, $"🎬\nold {rendered}."));
+        foreach (string wrong in new[] { $"🎬\r\nold {rendered}.", $"🎬\n{rendered} old.",
+            $"🎬\nold {rendered}!", "🎬\nold one\n\ntwo.", "🎬\nold one\u2028two.", draft })
+            Assert.IsFalse(ComposerEdit.ConfirmedPaste(draft, range, replacement, wrong));
+    }
+
+    [TestMethod]
     public void ClipboardRestoreRequiresTheConfirmedDraftWithoutStructuralPlaceholder()
     {
         foreach (string blank in new[] { "", "\n", "\uFFFC", "\u200B\uFEFF" })

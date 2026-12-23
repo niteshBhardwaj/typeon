@@ -229,7 +229,17 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         // marker or Gmail placeholder is not a suffix of the inserted draft.
         if (range == (0, 0))
             return actual.ReplaceLineEndings("\n") == replacement.ReplaceLineEndings("\n");
-        return actual == string.Concat(draft.AsSpan(0, range.Start), replacement, draft.AsSpan(range.End));
+        // The browser can convert CRLF to LF or vice versa. Only the pasted
+        // range can change representation. Both neighbors must match exactly.
+        var prefix = draft.AsSpan(0, range.Start);
+        var suffix = draft.AsSpan(range.End);
+        var text = actual.AsSpan();
+        if (text.Length < prefix.Length + suffix.Length || !text.StartsWith(prefix) || !text.EndsWith(suffix))
+            return false;
+        var inserted = text[prefix.Length..(text.Length - suffix.Length)];
+        if (inserted.SequenceEqual(replacement)) return true;
+        return replacement.Contains('\n') &&
+            inserted.ToString().Replace("\r\n", "\n") == replacement.Replace("\r\n", "\n");
     }
 
     // Another application can replace the data before Flush returns. A

@@ -189,7 +189,6 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
             return EditOutcome.Stale;
 
         string inserted = host is NativeEditHost editor ? editor.EditorText(replacement) : replacement;
-        string expected = string.Concat(current.AsSpan(0, from), inserted, current.AsSpan(to));
         if (!Allowed())
             return EditOutcome.Stale;
         // A timed-out call may already have been dispatched. Verify only
@@ -197,8 +196,14 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
         host.Replace(inserted);
         if (host is ComposerEdit { Dispatched: false } or NativeEditHost { ReplaceDispatched: false })
             return EditOutcome.Unavailable;
-        if (!Allowed() || host.Read() != expected)
+        if (!Allowed())
             return EditOutcome.Unconfirmed;
+        string? actual = host.Read();
+        if (snapshot.UsesComposerPaste)
+            return ComposerEdit.ConfirmedPaste(current, (from, to), inserted, actual)
+                ? EditOutcome.Applied : EditOutcome.Unconfirmed;
+        string expected = string.Concat(current.AsSpan(0, from), inserted, current.AsSpan(to));
+        if (actual != expected) return EditOutcome.Unconfirmed;
         if (WholeNotepadDocument || snapshot.NotepadCaret is not null)
             NotepadAcceptance = new(expected, start + replacement.Length, WholeNotepadDocument);
         return EditOutcome.Applied;
