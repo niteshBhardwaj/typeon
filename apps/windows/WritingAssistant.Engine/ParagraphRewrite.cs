@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using TypeOn.Inference;
 using TypeOn.Preferences;
@@ -88,9 +90,33 @@ public sealed class ParagraphRewrite(InferenceClient inference)
     internal static int TermCount(string text, string term)
     {
         if (string.IsNullOrEmpty(term)) return 0;
-        const string word = @"[\p{L}\p{M}\p{N}_]";
-        return Regex.Matches(text, $"(?<!{word}){Regex.Escape(term)}(?!{word})",
-            RegexOptions.CultureInvariant).Count;
+        // Literal dictionary entries need no per-word regex. Inspect complete
+        // Unicode scalars on both sides, including non-BMP letters and marks.
+        int count = 0, offset = 0;
+        while (offset <= text.Length - term.Length)
+        {
+            int start = text.IndexOf(term, offset, StringComparison.Ordinal);
+            if (start < 0) break;
+            int end = start + term.Length;
+            if (IsWordAt(start - 1) || IsWordAt(end))
+            {
+                offset = start + 1;
+                continue;
+            }
+            count++;
+            offset = end;
+        }
+        return count;
+
+        bool IsWordAt(int index)
+        {
+            if ((uint)index >= (uint)text.Length) return false;
+            if (index > 0 && char.IsSurrogatePair(text, index - 1)) index--;
+            return Rune.TryGetRuneAt(text, index, out var rune) &&
+                (rune.Value == '_' || Rune.IsLetter(rune) || Rune.IsNumber(rune) ||
+                 Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or
+                     UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark);
+        }
     }
 
     private static string[] LinkValues(string text) =>

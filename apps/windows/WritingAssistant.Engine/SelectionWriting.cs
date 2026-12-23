@@ -69,6 +69,7 @@ internal static class SelectionWriting
         var paragraphs = new Paragraph[spans.Length];
         for (int i = 0; i < spans.Length; i++)
         {
+            token.ThrowIfCancellationRequested();
             var (start, length) = spans[i];
             if (length > (improving ? ImproveWriting.PassageLimit : MultilingualWriting.ParagraphLimit))
                 return WritingPreview.Failed(improving ? "improve_passage_too_long" : "paragraph_too_long");
@@ -86,8 +87,7 @@ internal static class SelectionWriting
         }
 
         string? destination = options.TargetLocale is { } target ? $"{WritingLanguages.Label(target)} ({target})" : null;
-        var terms = glossary.Concat(personalWords).Distinct(StringComparer.Ordinal)
-            .Where(term => ParagraphRewrite.TermCount(selection, term) > 0).ToArray();
+        var terms = MultilingualWriting.MatchingTerms(selection, glossary.Concat(personalWords), token);
         string content = custom
             ? JsonSerializer.Serialize(new { paragraphs, termsToKeep = terms, customInstruction = options.Instruction }, Json)
             : JsonSerializer.Serialize(new { paragraphs, termsToKeep = terms }, Json);
@@ -101,6 +101,7 @@ internal static class SelectionWriting
         string? text, requestFailure;
         try
         {
+            token.ThrowIfCancellationRequested();
             (text, requestFailure) = await send(Prompt(options.Style, destination, options.Tone), content,
                 draft is null ? null : Append, token).ConfigureAwait(false);
         }

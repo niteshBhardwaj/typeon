@@ -10,6 +10,85 @@ namespace WritingAssistant.Tests;
 public sealed class RewriteTests
 {
     [TestMethod]
+    [DataRow("𐐀Atlas Atlas𐐀 Atlas", "Atlas", 1)]
+    [DataRow("𝟙Atlas Atlas𝟙", "Atlas", 0)]
+    [DataRow("Atlas\U000E0100", "Atlas", 0)]
+    [DataRow("🎬Atlas🎬 Atlas_Pro Atlas2 atlas", "Atlas", 1)]
+    [DataRow("Atlas\u0301 Atlas", "Atlas", 1)]
+    [DataRow("A+B, A+B. A+B_s", "A+B", 2)]
+    [DataRow("x... ...", "..", 2)]
+    [DataRow("Atlas", "", 0)]
+    public void ProtectedTermsRespectUnicodeWordBoundaries(string text, string term, int count) =>
+        Assert.AreEqual(count, ParagraphRewrite.TermCount(text, term));
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task MixedLanguageShorteningKeepsTermsInTheirOriginalParagraph(bool moveTerm)
+    {
+        const string first = "Please review the atlaspro report before the meeting and send your comments to the team by tomorrow morning.";
+        const string second = "Merci de lire le rapport avant la réunion et de transmettre vos commentaires à toute notre équipe demain matin.";
+        string english = "Please review the " + (moveTerm ? "" : "atlaspro ") + "report before the meeting and send comments to the team by tomorrow morning.";
+        string french = "Merci de lire le rapport " + (moveTerm ? "atlaspro " : "") + "avant la réunion et de transmettre vos commentaires à notre équipe demain matin.";
+        var result = await SelectionWriting.Preview(first + "\r\n\r\n" + second, 1, "en-US",
+            ["atlaspro", "privateword", "atlaspro"], new(RewriteStyle.Shorter, null, null, null, ""),
+            (_, content, _, _) =>
+            {
+                using var request = System.Text.Json.JsonDocument.Parse(content);
+                var parts = request.RootElement.GetProperty("paragraphs");
+                Assert.AreEqual("en-US", parts[0].GetProperty("locale").GetString());
+                Assert.AreEqual("fr", parts[1].GetProperty("locale").GetString());
+                var terms = request.RootElement.GetProperty("termsToKeep");
+                Assert.AreEqual(1, terms.GetArrayLength());
+                Assert.AreEqual("atlaspro", terms[0].GetString());
+                var response = System.Text.Json.JsonSerializer.Serialize(new { paragraphs = new[] {
+                    new { number = 1, text = english }, new { number = 2, text = french }
+                }});
+                return Task.FromResult<(string?, string?)>((response, null));
+            }, CancellationToken.None);
+        Assert.AreEqual(moveTerm ? "details_changed" : null, result.Failure);
+        Assert.AreEqual(moveTerm ? null : english + "\r\n\r\n" + french, result.WholeSelection);
+    }
+
+    [TestMethod]
+    [DataRow("Please review it by tomorrow morning.", false)]
+    [DataRow("Review it after the meeting by tomorrow morning.", false)]
+    [DataRow("Review it before the meeting by tomorrow evening.", false)]
+    [DataRow("Review it before the meeting by tomorrow morning.", true)]
+    public void ToneAndShorteningKeepMeetingAndTimeOfDay(string candidate, bool valid) =>
+        Assert.AreEqual(valid, SelectionTone.PreservesEnglishConstraints(
+            "Please review it before the meeting by tomorrow morning.", candidate));
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task CancelDuringDictionaryScanStopsBeforeProviderDispatch(bool streaming)
+    {
+        using var stop = new CancellationTokenSource();
+        IEnumerable<string> Terms()
+        {
+            yield return "Atlas";
+            stop.Cancel();
+            yield return "Pro";
+        }
+        int sends = 0;
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => streaming ?
+            SelectionWriting.Preview("Atlas Pro is ready.", 1, "en-US", Terms(),
+                new(RewriteStyle.Improve, null, "en-US", null, ""), (_, _, _, _) =>
+                {
+                    sends++;
+                    return Task.FromResult<(string?, string?)>((null, "unexpected"));
+                }, stop.Token) :
+            MultilingualWriting.Preview("Atlas Pro is ready.", 1, "en-US", Terms(),
+                new(RewriteStyle.Improve, null, "en-US", null, ""), (_, _) =>
+                {
+                    sends++;
+                    return Task.FromResult(new InferenceAttempt(null, "unexpected"));
+                }, stop.Token));
+        Assert.AreEqual(0, sends);
+    }
+
+    [TestMethod]
     [DataRow("Could you check this for me?", "Friendly")]
     [DataRow("Thanks so much!", "Appreciative")]
     [DataRow("The meeting starts tomorrow.", "Neutral")]

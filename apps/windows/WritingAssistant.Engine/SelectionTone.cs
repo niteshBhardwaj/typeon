@@ -12,7 +12,12 @@ public sealed record SelectionTone(ToneFinding[] Findings, string? DiplomaticRew
         """
         \b(?:
             (?:no\ later\ than|on\ or\ before|by|before|after|on|until)\s+(?:(?:next|this)\s+)?
-            (?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|noon|midnight|\d+)
+            (?:
+                (?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)
+                (?:\s+(?:morning|afternoon|evening|night))?
+              | noon|midnight|morning|afternoon|evening|tonight|\d+
+              | (?:the|our|your)\s+(?:next\s+)?(?:meeting|call|deadline|appointment|launch|release)
+            )
           | (?:even\ if|only\ if|if|unless|provided\ that|as\ long\ as|only\ when|except\ when)\s+[^,.;!?\r\n]+
           | do\ not|must\ not|cannot|can't|never
         )\b

@@ -1217,3 +1217,11 @@ Moved ChatGPT tone presets and Shorten from sequential paragraph requests to the
 The isolated WinUI fixture passed Friendly and Shorten in Light and Dark with simulated partial text, Cancel available, Copy and Accept gated, exact replacement, one Undo and adjacent field isolation. Evidence under evidence/build/feature-film includes batch-Light-180537, batch-Dark-180550, batch-build.log and batch-unit.log. After the UI checks a trailing-whitespace comparison was corrected and covered by the final offline Release build and all 459 Windows tests. The launcher check passed.
 
 These checks establish local behavior and request counts. They do not measure live AI latency. The live Flow replacement, real clipboard restoration, provider behavior and Korean quality remain deferred. No clipboard contents or AI account were used.
+
+### 2026-12-23 - Protected terms, cancellation and deadline checks
+
+Reproduced incorrect word boundaries next to supplementary letters, digits and variation selectors. The shared term matcher now uses ordinal literal search and Unicode scalar boundaries. Both selection paths check cancellation during dictionary scanning and immediately before dispatch. Local mock tests verify that a mixed English/French selection retains paragraph breaks, excludes unrelated personal terms, deduplicates matches and rejects moving a protected term between paragraphs.
+
+English tone and shortening checks now recognize common event references and times of day. Regression tests reproduced dropped or reversed meeting boundaries and a morning-to-evening change. This remains a phrase-based safeguard, not comprehensive semantic validation.
+
+Offline Release build and launcher check passed. All 475 Windows tests passed. A synthetic comparison of the old and new counting functions over 1,000 entries and 3,500 characters found 210 matches in both. Median of five warmed runs was 11.52 ms versus 1.26 ms for the matcher only. Logs under evidence/build/feature-film include term-before.log, deadline-before.log, terms-local.log, term-build.log and term-unit.log. Live Flow, system paste, account behavior and Korean fluency remain deferred. No account or clipboard used.

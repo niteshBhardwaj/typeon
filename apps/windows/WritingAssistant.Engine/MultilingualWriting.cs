@@ -55,7 +55,7 @@ public sealed class MultilingualWriting(InferenceClient inference)
         bool proofreading = options.TargetLocale is null && options.Style == RewriteStyle.Proofread;
 
         using var checker = new CheckerClient();
-        var terms = glossary.Concat(personalWords).Distinct(StringComparer.Ordinal).ToArray();
+        var terms = MatchingTerms(selection, glossary.Concat(personalWords), token);
         var results = new List<WritingParagraph>(parts.Length);
         var usedModels = new HashSet<string>(StringComparer.Ordinal);
         var complete = new StringBuilder(selection.Length);
@@ -87,6 +87,7 @@ public sealed class MultilingualWriting(InferenceClient inference)
                     var request = new InferenceRequest(InferenceRequest.Version, Guid.NewGuid(), Guid.NewGuid(), revision,
                         options.TargetLocale is not null ? "translate" : proofreading ? "correct" : "rewrite", locale, original, instruction,
                         TargetLocale: options.TargetLocale);
+                    token.ThrowIfCancellationRequested();
                     var outcome = await send(request, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
                     failure = outcome.Failure;
@@ -149,6 +150,17 @@ public sealed class MultilingualWriting(InferenceClient inference)
             >= '\uAC00' and <= '\uD7A3' or >= '\u1100' and <= '\u11FF' or
             >= '\u3131' and <= '\u318E' or >= '\uA960' and <= '\uA97C' or
             >= '\uD7B0' and <= '\uD7C6' or >= '\uD7CB' and <= '\uD7FB');
+    }
+
+    internal static string[] MatchingTerms(string selection, IEnumerable<string> entries, CancellationToken token)
+    {
+        var matches = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string term in entries)
+        {
+            token.ThrowIfCancellationRequested();
+            if (ParagraphRewrite.TermCount(selection, term) > 0) matches.Add(term);
+        }
+        return [.. matches];
     }
 
     internal static string RewriteOutput(string language) =>
