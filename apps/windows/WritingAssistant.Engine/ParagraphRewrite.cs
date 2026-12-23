@@ -51,6 +51,9 @@ public sealed class ParagraphRewrite(InferenceClient inference)
         if (style == RewriteStyle.Proofread && preview.Alternatives.All(text => text.Trim() == passage.Trim()))
             return new([], "no_corrections");
         string[] accepted = Filter(passage, preview.Alternatives);
+        if (style != RewriteStyle.Proofread && WritingLanguages.Base(locale) == "en")
+            accepted = accepted.Where(text => SelectionTone.PreservesEnglishConstraints(
+                passage, text, style is RewriteStyle.Shorter or RewriteStyle.Friendly)).ToArray();
         token.ThrowIfCancellationRequested();
         return accepted.Length == 0 ? new([], "details_changed") : new(accepted, Voice: voice);
     }

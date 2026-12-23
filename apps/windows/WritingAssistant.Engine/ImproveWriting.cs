@@ -74,6 +74,9 @@ public static class ImproveWriting
                 return Failed("invalid_response");
             if (rewrite == passage)
                 return new(number, passage, null, [], "no_improvement", explanation);
+            if (WritingLanguages.Base(locale) == "en" &&
+                !SelectionTone.PreservesEnglishConstraints(passage, rewrite, keepConditions: false))
+                return Failed("details_changed");
             var alternatives = ParagraphRewrite.Filter(passage, [rewrite], personalWords);
             return alternatives.Length > 0
                 ? new(number, passage, null, alternatives, Explanation: explanation)

@@ -10,6 +10,17 @@ namespace WritingAssistant.Tests;
 public sealed class RewriteTests
 {
     [TestMethod]
+    [DataRow("Send it by 5 pm.", "Send it by 5 am.", false)]
+    [DataRow("Send it by 5:30 p.m.", "Send it by 5:30 a.m.", false)]
+    [DataRow("Send it by 5 pm.", "Send it by 5 p.m.", true)]
+    [DataRow("We don’t accept returns.", "We accept returns.", false)]
+    [DataRow("We do not accept returns.", "We don't accept returns.", true)]
+    [DataRow("We must not proceed.", "We must proceed.", false)]
+    [DataRow("We can’t proceed.", "We cannot proceed.", true)]
+    public void EnglishRewritesProtectClockTimesAndNegation(string source, string candidate, bool expected) =>
+        Assert.AreEqual(expected, SelectionTone.PreservesEnglishConstraints(source, candidate));
+
+    [TestMethod]
     [DataRow("𐐀Atlas Atlas𐐀 Atlas", "Atlas", 1)]
     [DataRow("𝟙Atlas Atlas𝟙", "Atlas", 0)]
     [DataRow("Atlas\U000E0100", "Atlas", 0)]

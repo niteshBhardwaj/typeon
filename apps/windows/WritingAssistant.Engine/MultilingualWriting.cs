@@ -102,8 +102,8 @@ public sealed class MultilingualWriting(InferenceClient inference)
                         alternatives = ParagraphRewrite.Filter(original, response.Alternatives, protectedTerms, protectEnglishNames)
                             .Where(candidate =>
                             {
-                                if (options.Tone is not null && outputLanguage == "en" &&
-                                    !SelectionTone.PreservesEnglishConstraints(original, candidate))
+                                if (protectEnglishNames && !proofreading && !SelectionTone.PreservesEnglishConstraints(
+                                    original, candidate, options.Tone is not null || options.Style == RewriteStyle.Shorter))
                                     return false;
                                 string? language = Detect(candidate);
                                 return MatchesOutput(candidate, language, outputLanguage, options.TargetLocale is not null);

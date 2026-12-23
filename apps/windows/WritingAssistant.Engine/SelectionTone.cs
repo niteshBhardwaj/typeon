@@ -15,14 +15,20 @@ public sealed record SelectionTone(ToneFinding[] Findings, string? DiplomaticRew
             (?:
                 (?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)
                 (?:\s+(?:morning|afternoon|evening|night))?
-              | noon|midnight|morning|afternoon|evening|tonight|\d+
+              | noon|midnight|morning|afternoon|evening|tonight|\d+(?::\d{2})?(?:\s*[ap]\.?m)?
               | (?:the|our|your)\s+(?:next\s+)?(?:meeting|call|deadline|appointment|launch|release)
             )
-          | (?:even\ if|only\ if|if|unless|provided\ that|as\ long\ as|only\ when|except\ when)\s+[^,.;!?\r\n]+
-          | do\ not|must\ not|cannot|can't|never
+          | \d{1,2}(?::\d{2})?\s*[ap]\.?m
+          | (?:do|does|did|must|can|will|would|should|could|may|might|is|are|was|were|have|has|had)\s+not
+          | cannot|(?:do|does|did|must|ca|wo|would|should|could|might|is|are|was|were|have|has|had)n['’]t|never|not
         )\b
         """,
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace);
+    private static readonly Regex Conditions = new(
+        @"\b(?:even if|only if|if|unless|provided that|as long as|only when|except when)\s+[^,.;!?\r\n]+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex Meridiem = new(@"(?<=\d)\s*([ap])\.?m\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static SelectionTone Analyze(string passage, ulong revision, WritingPreferences preferences)
     {
@@ -52,7 +58,21 @@ public sealed record SelectionTone(ToneFinding[] Findings, string? DiplomaticRew
             _ => throw new ArgumentOutOfRangeException(nameof(preset)),
         });
 
-    internal static bool PreservesEnglishConstraints(string original, string candidate) =>
-        EnglishConstraints.Matches(original).Select(match => match.Value.Trim()).SequenceEqual(
-            EnglishConstraints.Matches(candidate).Select(match => match.Value.Trim()), StringComparer.OrdinalIgnoreCase);
+    internal static bool PreservesEnglishConstraints(string original, string candidate, bool keepConditions = true) =>
+        EnglishConstraints.Matches(original).Select(Normalize).SequenceEqual(
+            EnglishConstraints.Matches(candidate).Select(Normalize), StringComparer.OrdinalIgnoreCase) &&
+        (!keepConditions || Conditions.Matches(original).Select(m => m.Value.Trim()).SequenceEqual(
+            Conditions.Matches(candidate).Select(m => m.Value.Trim()), StringComparer.OrdinalIgnoreCase));
+
+    private static string Normalize(Match match)
+    {
+        string value = match.Value.ToLowerInvariant().Replace('’', '\'');
+        return value switch
+        {
+            "can't" or "cannot" => "can not",
+            "won't" => "will not",
+            _ when value.EndsWith("n't", StringComparison.Ordinal) => value[..^3] + " not",
+            _ => Meridiem.Replace(value, "$1m")
+        };
+    }
 }

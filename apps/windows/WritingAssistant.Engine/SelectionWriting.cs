@@ -140,8 +140,8 @@ internal static class SelectionWriting
                 string outputLocale = WritingLanguages.Base(options.TargetLocale ?? paragraph.Locale);
                 bool protectEnglishNames = !translating && (improving || outputLocale == "en");
                 if (!unchanged && (candidate.Any(char.IsControl) ||
-                    (options.Tone is not null || !translating && options.Style == RewriteStyle.Shorter) &&
-                        outputLocale == "en" && !SelectionTone.PreservesEnglishConstraints(paragraph.Text, candidate) ||
+                    !translating && outputLocale == "en" && !SelectionTone.PreservesEnglishConstraints(
+                        paragraph.Text, candidate, options.Tone is not null || options.Style == RewriteStyle.Shorter) ||
                     ParagraphRewrite.Filter(paragraph.Text, [candidate], terms, protectEnglishNames).Length == 0))
                     return WritingPreview.Failed("details_changed");
                 if (!improving && !MultilingualWriting.MatchesOutput(candidate, Detect(candidate), outputLocale,

@@ -148,6 +148,7 @@ public sealed partial class InferenceTests
     [TestMethod]
     [DataRow("{\"rewrite\":\"If Mira approves, send 13 kits to Leo by Friday.\",\"explanation\":\"Shorter.\"}", "details_changed")]
     [DataRow("{\"rewrite\":\"If Leo approves, send 12 kits to Mira by Friday.\",\"explanation\":\"Shorter.\"}", "details_changed")]
+    [DataRow("{\"rewrite\":\"If Mira approves, send 12 kits to Leo after Friday.\",\"explanation\":\"Shorter.\"}", "details_changed")]
     [DataRow("{\"rewrite\":\"If Mira approves, send Leo 12 kits by Friday.\"}", "invalid_response")]
     [DataRow("{\"rewrite\":\"If Mira approves, send 12 kits to Leo by Friday.\",\"explanation\":\"The condition is already clear.\"}", "no_improvement")]
     public async Task ImproveWritingWithholdsUnusableReplacements(string response, string failure)
@@ -158,6 +159,22 @@ public sealed partial class InferenceTests
 
         Assert.AreEqual(failure, result.Failure ?? result.Paragraphs.Single().Failure);
         Assert.IsFalse(result.Paragraphs.Any(paragraph => paragraph.Alternatives.Length > 0));
+    }
+
+    [TestMethod]
+    [DataRow(RewriteStyle.Improve, "Please send the file after Friday.", false)]
+    [DataRow(RewriteStyle.Rephrase, "Please send the file before Friday.", true)]
+    [DataRow(RewriteStyle.Rephrase, "Please send the file by Friday.", false)]
+    public async Task SelectionRewritesKeepDeadlineBoundaries(RewriteStyle style, string candidate, bool valid)
+    {
+        var result = await SelectionWriting.Preview("Please send the file to me before Friday.", 1, "en-US", [],
+            new(style, null, "en-US", null, ""), (_, _, _, _) =>
+            {
+                var response = JsonSerializer.Serialize(new { paragraphs = new[] { new { number = 1, text = candidate } } });
+                return Task.FromResult<(string?, string?)>((response, null));
+            }, CancellationToken.None);
+        Assert.AreEqual(valid ? null : "details_changed", result.Failure);
+        Assert.AreEqual(valid ? candidate : null, result.WholeSelection);
     }
 
     [TestMethod]
