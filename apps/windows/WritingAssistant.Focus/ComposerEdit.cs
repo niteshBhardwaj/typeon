@@ -10,6 +10,7 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
 {
     private readonly IUIAutomation2 automation = WindowsFocusSource.CreateAutomation();
     private (int Start, int End)? selected;
+    private uint? selectionSequence;
     internal bool Dispatched { get; private set; }
     internal string FailureHint { get; private set; } = "Check that the original editor is active.";
 
@@ -67,15 +68,29 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
 
     public bool Select(int start, int end)
     {
+        // A zero sequence cannot establish ownership, even on an apparently
+        // empty clipboard. Do not move the caret for a paste we must refuse.
+        selectionSequence = GetClipboardSequenceNumber();
+        if (!ClipboardStillCurrent(selectionSequence.Value)) return false;
         FailureHint = "The editor did not confirm the selected passage.";
         string draft = snapshot.ComposerText;
         var span = new UnderlineSpan(start, end, draft[start..end]);
-        bool Active() => permitted?.Invoke() != false && NativeEditHost.IsActive(snapshot);
+        bool Active() => permitted?.Invoke() != false && NativeEditHost.IsActive(snapshot) &&
+            ClipboardStillCurrent(GetClipboardSequenceNumber());
         if (!ConfirmRange(originalSelection, (start, end), Active, Selection,
             () => Current()?.PrepareSelection?.Invoke(draft, span), Thread.Sleep))
             return false;
         selected = (start, end);
         return true;
+    }
+
+    private bool ClipboardStillCurrent(uint current)
+    {
+        if (current != 0 && (selectionSequence is null || selectionSequence == current)) return true;
+        FailureHint = current == 0
+            ? "Windows could not verify the clipboard."
+            : "The clipboard changed during selection.";
+        return false;
     }
 
     internal static bool ConfirmRange((int Start, int End)? original, (int Start, int End) target,
@@ -135,6 +150,7 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
     public void Replace(string replacement)
     {
         uint before = GetClipboardSequenceNumber();
+        if (!ClipboardStillCurrent(before)) return;
         FailureHint = "Check the selection and release any shortcut keys.";
         if (Dispatched || selected is not { } range || !HasSelection(range.Start, range.End) || !ModifiersReleased())
             return;

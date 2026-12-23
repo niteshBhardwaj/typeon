@@ -26,7 +26,14 @@ try {
   await page.goto(url);
   await page.bringToFront();
   await page.locator("div").click();
-  const simulate = process.env.TYPEON_RANGE_SIMULATE === "1";
+  const blocked = ["zero", "changed"].includes(process.env.TYPEON_RANGE_BLOCK);
+  const simulate = !blocked && process.env.TYPEON_RANGE_SIMULATE === "1";
+  const readRange = () => page.evaluate(() => {
+    const range = getSelection().getRangeAt(0);
+    return [range.startOffset, range.endOffset, range.toString()];
+  });
+  const original = await readRange();
+  assert.equal(original[0], original[1]);
   const marker = new URL(`../../evidence/build/${title}/bin/confirmed.txt`, import.meta.url);
   let finished = false;
   const result = new Promise(resolve => {
@@ -48,11 +55,8 @@ try {
     } else {
       assert.ifError(await result);
     }
-    const selected = await page.evaluate(() => {
-      const range = getSelection().getRangeAt(0);
-      return [range.startOffset, range.endOffset, range.toString()];
-    });
-    assert.deepEqual(selected, [text.lastIndexOf("beautifull"), text.length - 1, "beautifull"]);
+    const selected = await readRange();
+    assert.deepEqual(selected, blocked ? original : [text.lastIndexOf("beautifull"), text.length - 1, "beautifull"]);
     assert.equal(await page.locator("div").textContent(), text);
     assert.equal(await page.locator("input").inputValue(), "untouched");
     if (simulate) {
@@ -64,8 +68,10 @@ try {
       assert.equal(await page.locator("div").textContent(), text);
       assert.equal(await page.locator("input").inputValue(), "untouched");
       console.log("PASS", channel, "delayed browser edit and one Undo, no clipboard dispatch");
+    } else if (blocked) {
+      console.log("PASS", channel, "original caret, editor and neighboring input unchanged");
     } else {
-    console.log("PASS", channel, "second occurrence selected, no edit");
+      console.log("PASS", channel, "second occurrence selected, no edit");
     }
   } finally {
     // Let the disposable process check the clipboard sequence and clean up even on assertion failure.

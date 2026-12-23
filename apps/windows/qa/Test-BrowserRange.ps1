@@ -7,7 +7,7 @@ if (Get-Process WritingAssistant -ErrorAction SilentlyContinue) { throw 'Quit Ty
 $folder = (New-Item -ItemType Directory "$PSScriptRoot/../../../evidence/build/$Title").FullName
 $code = (Resolve-Path "$PSScriptRoot/../WritingAssistant").Path
 $source = [IO.File]::ReadAllText("$code.Focus/ComposerEdit.cs")
-$start = $source.IndexOf('uint before = GetClipboardSequenceNumber();')
+$start = $source.IndexOf('FailureHint = "Check the selection and release any shortcut keys.";')
 $end = $source.IndexOf('internal static void DispatchOnce(')
 if ($start -lt 0 -or $end -le $start) { throw 'Composer boundary changed.' }
 # No clipboard or dispatch code in this copy. Only report a verified range.
@@ -25,7 +25,20 @@ if (replacement != "beautifully" || selected is not { } span || !HasSelection(sp
     }
 
 '@
-$fixtureSource = $source.Substring(0,$start) + $stub + $source.Substring($end)
+$prefix = $source.Substring(0,$start)
+if (!$prefix.Contains('selectionSequence = GetClipboardSequenceNumber();')) { throw 'Missing clipboard preflight.' }
+$prefix = $prefix.Replace('GetClipboardSequenceNumber()', 'FixtureSequence()')
+$sequenceStub = @'
+    private int sequenceReads;
+    private uint FixtureSequence() => Environment.GetEnvironmentVariable("TYPEON_RANGE_BLOCK") switch
+    {
+        "zero" => 0u,
+        "changed" => ++sequenceReads == 1 ? 1u : 2u,
+        _ => 1u
+    };
+
+'@
+$fixtureSource = $prefix + $stub + $sequenceStub + $source.Substring($end)
 if ($env:TYPEON_RANGE_SLOW_ACK -eq '1') {
     # Model a cached caret before exposing the real browser selection.
     # Only the disposable assembly has this delay. Never fabricate success.
@@ -94,6 +107,19 @@ try {
     $choice = Wait-InlineResult 'beautifully alternative' { Find-OwnedElement $assistant 'Copy and replace with beautifully' }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     Invoke-TestButton $choice
+    if ($env:TYPEON_RANGE_BLOCK -in 'zero','changed') {
+        $reason = if ($env:TYPEON_RANGE_BLOCK -eq 'zero') {
+            'Windows could not verify the clipboard.'
+        } else { 'The clipboard changed during selection.' }
+        Wait-InlineResult 'visible paste refusal' {
+            Find-OwnedElement $assistant "No paste was sent. $reason Reopen to retry." -TextBlock
+        } | Out-Null
+        if ((Test-Path "$folder/bin/confirmed.txt") -or (Select-String -LiteralPath $trace -SimpleMatch 'ReviewApplied' -Quiet)) {
+            throw 'Blocked paste reached dispatch.'
+        }
+        Write-Output "PASS $Browser blocked $env:TYPEON_RANGE_BLOCK sequence and showed the reason"
+        return
+    }
     Wait-InlineResult 'verified browser range' { Test-Path "$folder/bin/confirmed.txt" } | Out-Null
     if ($env:TYPEON_RANGE_SLOW_ACK -eq '1' -and $watch.ElapsedMilliseconds -lt 750) {
         throw 'Selection confirmed before the simulated acknowledgement.'

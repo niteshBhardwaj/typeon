@@ -543,6 +543,8 @@ Set TYPEON_RANGE_SLOW_ACK=1 to simulate a cached caret for 750 ms before the fix
 
 The probe fails if clipboard sequence numbers differ. Two zero readings mean that Windows did not provide a usable sequence. The probe reports that check as inconclusive even if the selection and Undo tests pass. Production clipboard protection still refuses a zero sequence.
 
+The disposable focus assembly supplies a stable synthetic sequence for normal range tests. Set TYPEON_RANGE_BLOCK to zero or changed to simulate an unavailable sequence or a new copy before selection. Both cases require a visible refusal, no dispatch, and the original browser caret and field contents. These modes take precedence over TYPEON_RANGE_SIMULATE. The separate desktop sequence check only observes metadata and cannot prove that restoration works.
+
 ### Friendly and Shorten streaming
 
 Build the isolated CustomSelection fixture and run Test-InlineReview.ps1 with -CustomFixture pointing to its WritingAssistant.exe, -CheckStreamActions, a fresh -OutputDirectory and -Theme Light or Dark. The disposable provider returns partial text and waits 1.8 seconds before completing. The check requires Cancel while streaming, no usable Accept or Copy until completion, an exact edit, one Undo and an unchanged neighboring field. Run Measure-SelectionLatency.ps1 on the resulting focus.tsv to inspect UI timing. The mock transport tests separately exercise request count, model preference, paragraph structure and final validation.
