@@ -25,7 +25,25 @@ if (replacement != "beautifully" || selected is not { } span || !HasSelection(sp
     }
 
 '@
-[IO.File]::WriteAllText("$folder/ComposerEdit.cs", $source.Substring(0,$start) + $stub + $source.Substring($end))
+$fixtureSource = $source.Substring(0,$start) + $stub + $source.Substring($end)
+if ($env:TYPEON_RANGE_SLOW_ACK -eq '1') {
+    # Model a cached caret before exposing the real browser selection.
+    # Only the disposable assembly has this delay. Never fabricate success.
+    $needle = 'if (!ConfirmRange(originalSelection, (start, end), Active, Selection,'
+    if (!$fixtureSource.Contains($needle)) { throw 'Selection fixture boundary changed.' }
+    $delayed = @'
+        var delay = new System.Diagnostics.Stopwatch();
+        (int Start, int End)? ReadDelayed()
+        {
+            if (!delay.IsRunning) delay.Start();
+            if (delay.ElapsedMilliseconds < 750) return (0, 0);
+            return Selection();
+        }
+        if (!ConfirmRange(originalSelection, (start, end), Active, ReadDelayed,
+'@
+    $fixtureSource = $fixtureSource.Replace($needle, $delayed)
+}
+[IO.File]::WriteAllText("$folder/ComposerEdit.cs", $fixtureSource)
 @'
 <Project>
   <Target Name="RangeFixture" BeforeTargets="CoreCompile" Condition="'$(MSBuildProjectName)' == 'WritingAssistant.Focus'">
@@ -77,6 +95,9 @@ try {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     Invoke-TestButton $choice
     Wait-InlineResult 'verified browser range' { Test-Path "$folder/bin/confirmed.txt" } | Out-Null
+    if ($env:TYPEON_RANGE_SLOW_ACK -eq '1' -and $watch.ElapsedMilliseconds -lt 750) {
+        throw 'Selection confirmed before the simulated acknowledgement.'
+    }
     Write-Output "PASS $Browser selection confirmed in $($watch.ElapsedMilliseconds) ms including click guard"
     if ($env:TYPEON_RANGE_SIMULATE -eq '1') {
         Wait-InlineResult 'desktop acknowledgement and remaining underline' {
@@ -91,10 +112,13 @@ try {
 } finally {
     [void][InlineProbe]::SetThreadDpiAwarenessContext($dpi)
     if ($assistant -and !$assistant.HasExited) { $assistant.Kill(); $assistant.WaitForExit(5000) | Out-Null }
-    if (!$seq -or $seq -ne [RangeProbe]::GetClipboardSequenceNumber()) { throw 'Clipboard changed.' }
+    $finalSequence = [RangeProbe]::GetClipboardSequenceNumber()
     # Only the newly created disposable binaries are expendable. Retain logs.
     if (!$assistant -or $assistant.HasExited) {
         $bin = (Resolve-Path -LiteralPath "$folder/bin").Path
         if ($bin -eq [IO.Path]::Combine($folder, 'bin')) { Remove-Item -LiteralPath $bin -Recurse -Force }
     }
+    if ($seq -ne $finalSequence) { throw 'Clipboard sequence changed.' }
+    if (!$seq) { Write-Warning 'Clipboard sequence unavailable at both checks. Clipboard verification inconclusive.' }
+    else { Write-Output 'PASS clipboard sequence unchanged during desktop probe' }
 }

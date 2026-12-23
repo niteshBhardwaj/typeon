@@ -539,7 +539,9 @@ After a Release build, quit the normal tray app and run `node apps/qa/verify-bro
 
 Set TYPEON_RANGE_SIMULATE=1 to exercise confirmation after a delayed browser edit. The fixture signals a verified range in place of sending Ctrl+V. After 180 ms Playwright checks the focused element and exact second occurrence, then inserts text directly into the disposable editor. The test requires one dispatch, one applied event, an exact text match, only the first underline remaining, an unchanged neighboring field and one browser Undo restoring the original. The clipboard sequence must stay unchanged during the desktop probe. This mode does not test Windows paste, clipboard backup or restoration, or a signed-in website.
 
-For slow acknowledgement coverage set TYPEON_RANGE_DELAY_MS=750 with TYPEON_RANGE_SIMULATE=1. The default delay is 180 ms. Delays at or beyond the one-second confirmation budget are expected to time out.
+Set TYPEON_RANGE_SLOW_ACK=1 to simulate a cached caret for 750 ms before the fixture reads the real browser selection. This is independent of TYPEON_RANGE_DELAY_MS, which delays the subsequent browser edit in simulation mode (default 180 ms). Delays at or beyond the one-second confirmation budget are expected to time out.
+
+The probe fails if clipboard sequence numbers differ. Two zero readings mean that Windows did not provide a usable sequence. The probe reports that check as inconclusive even if the selection and Undo tests pass. Production clipboard protection still refuses a zero sequence.
 
 ### Friendly and Shorten streaming
 

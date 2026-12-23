@@ -72,14 +72,14 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         var span = new UnderlineSpan(start, end, draft[start..end]);
         bool Active() => permitted?.Invoke() != false && NativeEditHost.IsActive(snapshot);
         if (!ConfirmRange(originalSelection, (start, end), Active, Selection,
-            () => Current()?.PrepareSelection?.Invoke(draft, span), () => Thread.Sleep(15)))
+            () => Current()?.PrepareSelection?.Invoke(draft, span), Thread.Sleep))
             return false;
         selected = (start, end);
         return true;
     }
 
     internal static bool ConfirmRange((int Start, int End)? original, (int Start, int End) target,
-        Func<bool> active, Func<(int Start, int End)?> read, Func<PreparedSelection?> prepare, Action wait,
+        Func<bool> active, Func<(int Start, int End)?> read, Func<PreparedSelection?> prepare, Action<int> wait,
         TimeProvider? clock = null)
     {
         // Chromium can restore the caret asynchronously after the popup yields
@@ -87,15 +87,17 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         // Both prepare and read validate the full document against the snapshot.
         clock ??= TimeProvider.System;
         long started = clock.GetTimestamp();
+        bool Expired() => clock.GetElapsedTime(started).TotalSeconds >= 1;
         for (int request = 0; request < 2; request++)
         {
-            if (clock.GetElapsedTime(started).TotalSeconds >= 1) return false;
+            if (Expired()) return false;
             if (!active() || prepare() is not { } range || !active())
                 return false;
             // Preparing a UIA range can yield to a caret move. Recheck the
             // saved selection even on the first request, before changing it.
             if (original is not null && (read() != original || !active()))
                 return false;
+            if (Expired()) return false;
             range.Select();
             // Inline corrections have no saved selection and cannot reselect.
             // Allow a slow browser to acknowledge the one range request. Stop
@@ -104,9 +106,9 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
             (int Start, int End)? observed = null;
             for (int attempt = 0; attempt < polls; attempt++)
             {
-                if (attempt > 0 && clock.GetElapsedTime(started).TotalSeconds >= 1) return false;
-                if (!active()) return false;
+                if (Expired() || !active()) return false;
                 var current = read();
+                if (Expired()) return false;
                 if (original is null)
                 {
                     if (current is null || observed is not null && current != observed && current != target)
@@ -114,12 +116,15 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
                     observed = current;
                 }
                 if (current == target && range.IsSelected() && active())
-                    return true;
+                    return !Expired();
                 // A later acknowledgement must not override an intervening
                 // user selection. Inline suggestions have no saved caret.
                 if (original is not null && current != original && current != target)
                     return false;
-                wait();
+                // Keep the first checks quick. A fast UIA provider can still
+                // take most of the budget to acknowledge an inline selection.
+                if (attempt + 1 < polls || original is { } point && point.Start == point.End && request == 0)
+                    wait(original is null && attempt >= 6 ? 50 : 15);
             }
             if (original is not { } caret || caret.Start != caret.End)
                 return false;

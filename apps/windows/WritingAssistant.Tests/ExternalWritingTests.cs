@@ -24,7 +24,7 @@ public sealed class ExternalWritingTests
         int reads = 0, selections = 0, sends = 0;
         bool confirmed = ComposerEdit.ConfirmRange(null, (0, 3), () => true,
             () => { reads++; clock.Milliseconds += 500; return (0, 0); },
-            () => new(() => selections++, () => false), () => { }, clock);
+            () => new(() => selections++, () => false), _ => { }, clock);
         Assert.IsFalse(confirmed);
         Assert.AreEqual(1, selections);
         Assert.AreEqual(2, reads);
@@ -105,12 +105,57 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    public void InlineRangeAllowsSlowAcknowledgementWithFastReads()
+    {
+        var clock = new EditorClock();
+        int requests = 0, reads = 0;
+        bool confirmed = ComposerEdit.ConfirmRange(null, (4, 14), () => true,
+            () => { reads++; return clock.Milliseconds >= 750 ? (4, 14) : (20, 20); },
+            () => new(() => requests++, () => true), ms => clock.Milliseconds += ms, clock);
+        Assert.IsTrue(confirmed);
+        Assert.AreEqual(1, requests);
+        Assert.IsTrue(reads <= 24 && clock.Milliseconds < 1000);
+    }
+
+    [TestMethod]
+    public void ExpiredPreparationNeverMovesTheCaret()
+    {
+        var clock = new EditorClock();
+        int requests = 0;
+        bool confirmed = ComposerEdit.ConfirmRange(null, (4, 14), () => true, () => (4, 14),
+            () => { clock.Milliseconds += 1050; return new(() => requests++, () => true); },
+            _ => { }, clock);
+        Assert.AreEqual(0, requests);
+        Assert.IsFalse(confirmed);
+    }
+
+    [TestMethod]
+    [DataRow("select")]
+    [DataRow("read")]
+    [DataRow("confirm")]
+    public void ExpiredSelectionCannotAuthorizePaste(string stage)
+    {
+        var clock = new EditorClock();
+        int requests = 0;
+        void Delay(string step)
+        {
+            if (step == stage) clock.Milliseconds += 1050;
+        }
+        bool confirmed = ComposerEdit.ConfirmRange(null, (4, 14), () => true,
+            () => { Delay("read"); return (4, 14); },
+            () => new(() => { requests++; Delay("select"); }, () => { Delay("confirm"); return true; }),
+            ms => clock.Milliseconds += ms, clock);
+        Assert.AreEqual(1, requests);
+        Assert.IsFalse(confirmed);
+    }
+
+    [TestMethod]
     public void InlineCorrectionWaitsForPendingSelectionWithoutReselecting()
     {
         int requests = 0, ticks = 0;
         bool success = ComposerEdit.ConfirmRange(null, (8, 11), () => true,
             () => ticks < 2 ? (15, 15) : (8, 11),
-            () => new(() => requests++, () => ticks >= 2), () => ticks++);
+            () => new(() => requests++, () => ticks >= 2), _ => ticks++);
         Assert.IsTrue(success);
         Assert.AreEqual(1, requests);
     }
@@ -123,7 +168,7 @@ public sealed class ExternalWritingTests
         int requests = 0, ticks = 0;
         bool confirmed = ComposerEdit.ConfirmRange(null, (4, 14), () => true,
             () => ticks >= 12 ? (4, 14) : moved && ticks >= 5 ? (1, 2) : (20, 20),
-            () => new(() => requests++, () => ticks >= 12), () => ticks++);
+            () => new(() => requests++, () => ticks >= 12), _ => ticks++);
         Assert.AreEqual(!moved, confirmed);
         Assert.AreEqual(1, requests);
     }
@@ -134,7 +179,7 @@ public sealed class ExternalWritingTests
         int requests = 0;
         bool success = ComposerEdit.ConfirmRange((5, 5), (0, 12), () => true,
             () => requests == 2 ? (0, 12) : (5, 5),
-            () => new(() => requests++, () => requests == 2), () => { });
+            () => new(() => requests++, () => requests == 2), _ => { });
         Assert.IsTrue(success);
         Assert.AreEqual(2, requests);
     }
@@ -148,7 +193,7 @@ public sealed class ExternalWritingTests
             bool prepared = false;
             bool success = ComposerEdit.ConfirmRange(original, (0, 12), () => true,
                 () => requests > 0 ? (0, 12) : prepared ? (9, 9) : original,
-                () => { prepared = true; return new(() => requests++, () => true); }, () => { });
+                () => { prepared = true; return new(() => requests++, () => true); }, _ => { });
             Assert.IsFalse(success);
             Assert.AreEqual(0, requests);
         }
@@ -160,7 +205,7 @@ public sealed class ExternalWritingTests
         int requests = 0, ticks = 0;
         bool success = ComposerEdit.ConfirmRange((5, 5), (0, 12), () => true,
             () => requests == 0 ? (5, 5) : ticks == 0 ? (8, 10) : (0, 12),
-            () => new(() => requests++, () => true), () => ticks++);
+            () => new(() => requests++, () => true), _ => ticks++);
         Assert.IsFalse(success);
         Assert.AreEqual(1, requests);
     }
@@ -176,7 +221,7 @@ public sealed class ExternalWritingTests
                 () => requests == 0 || change != "focus",
                 () => requests == 0 ? original : change switch { "caret" => (4, 4), "revoked" => null, _ => original },
                 () => requests > 0 && change == "text" ? null : new(() => requests++, () => false),
-                () => { });
+                _ => { });
             Assert.IsFalse(success, change);
             Assert.AreEqual(change == "timeout" ? 2 : 1, requests, change);
         }

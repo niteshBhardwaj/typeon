@@ -65,7 +65,7 @@ try {
       assert.equal(await page.locator("input").inputValue(), "untouched");
       console.log("PASS", channel, "delayed browser edit and one Undo, no clipboard dispatch");
     } else {
-      console.log("PASS", channel, "second occurrence selected, no edit or clipboard change");
+    console.log("PASS", channel, "second occurrence selected, no edit");
     }
   } finally {
     // Let the disposable process check the clipboard sequence and clean up even on assertion failure.
