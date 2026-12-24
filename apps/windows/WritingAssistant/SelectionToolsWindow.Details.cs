@@ -16,16 +16,20 @@ internal sealed partial class SelectionToolsWindow
     private readonly TextBox question = Identify(new TextBox
     {
         PlaceholderText = "Ask about this selection…", TextWrapping = TextWrapping.Wrap,
-        AcceptsReturn = true, MaxHeight = 96, MaxLength = 1024
+        AcceptsReturn = true, MinHeight = 40, MaxHeight = 90, MaxLength = 1024,
+        VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(11, 8, 11, 8)
     }, "SelectionQuestion", "Ask about this selection");
     private readonly TextBlock disclosure = WorkspaceLayout.Note("");
     private Button sendQuestion = null!;
-    private readonly TextBlock tracked = new() { TextWrapping = TextWrapping.Wrap, FontSize = 16, IsTextSelectionEnabled = true };
-    private readonly ScrollViewer changes = new() { MaxHeight = 188, Padding = new Thickness(4, 6, 4, 6) };
+    private readonly TextBlock tracked = new() { TextWrapping = TextWrapping.Wrap, FontSize = 16, LineHeight = 26, IsTextSelectionEnabled = true };
+    private readonly ScrollViewer changes = new() { MaxHeight = 188, Padding = new Thickness(0) };
 
     private void InitializeSelectionDetails()
     {
         changes.Content = tracked;
+        disclosure.FontSize = 12;
+        fixes.MinHeight = 32;
+        fixes.FontSize = 13;
         fixes.HorizontalAlignment = HorizontalAlignment.Left;
         fixes.Padding = new Thickness(10, 4, 10, 4);
         question.GotFocus += (_, _) => { if (IsAsk && !CardHasFocus) FocusQuestion(); };

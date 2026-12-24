@@ -1521,3 +1521,9 @@ Extended the isolated CustomSelection provider with two simulated models. Choosi
 The offline kit now includes the synthetic API profile test and checks Explorer icon registration. All 912 extracted files matched the originals. SHA256 of TypeOn-Offline-QA-f492211.zip is 5df408f02f39f51526d6690a0f18a0438ed9c1518c5ed4f4c6c69dd6d03d4817. Six damaged-copy checks and the full extracted desktop smoke suite passed. All eight deployment checks across 613 app files passed with upgrade from portable-tone and rollback. Both draft versions, exact text, appearance, Rust and tray lifecycle survived. Temporary installation removed. Normal Release relaunched and Explorer confirmed the branded icon.
 
 Evidence under evidence/build/portable-f492211 including popup-Light, popup-Dark, source.log, smoke.log, screens, native-negative.log and upgrade/verification.json. Runs on this development PC do not establish clean-PC, touch, pen, mixed-DPI or remote-session results. Live provider and hosted paste checks remain separate.
+
+### December 24 — Selection popup design review
+
+A separate design agent reviewed the earlier popup captures and produced a paired Tone and Ask concept. The WinUI implementation groups results on a tinted surface, moves the model picker beside the actions, suppresses redundant model labels while keeping automation metadata, and gives tracked changes more line spacing. Ask retains multiline editing and compact single-line input.
+
+Offline Release built without warnings and all 581 tests passed. Light and dark desktop checks passed for local priority fixes, selected range, neighbor isolation, Undo and offline Ask. The synthetic provider covered Tone, Shorten, Ask, model labels, keyboard input, cancel, retry and stale responses. No live provider, hosted paste or clipboard checks. Release relaunched and responding. Local evidence in evidence/build/popup-polish includes concept.png, final-light, final-dark, fixes-light and fixes-dark.

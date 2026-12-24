@@ -187,9 +187,9 @@ try {
                 $expand.Collapse()
                 if ($selection.Current.GetSelection()[0].Current.Name -ne 'Second test model') { throw 'Selection override failed.' }
                 (Wait-InlineResult 'Direct' { Find-OwnedElement $assistant 'Direct' }).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-                Wait-InlineResult 'direct result' { Find-OwnedElement $assistant 'Model used Second test model' -TextBlock } | Out-Null
+                Wait-InlineResult 'direct result' { $picker.Current.ItemStatus -eq 'Model used Second test model' } | Out-Null
                 Wait-InlineResult 'independent direct assessment' {
-                    Find-OwnedElement $assistant ('Direct preview ' + [char]183 + ' Detected: Direct') -TextBlock
+                    Find-OwnedElement $assistant ('Direct ' + [char]183 + ' Detected: Direct') -TextBlock
                 } | Out-Null
                 (Wait-InlineResult 'Friendly' { Find-OwnedElement $assistant 'Friendly' }).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             }
@@ -200,15 +200,16 @@ try {
                 (Find-OwnedElement $assistant 'Copy') -or $value.Current.Value -cne $text) { throw 'Unsafe partial preview.' }
             $expectedModel = if ($action -eq 'Tone') { 'Second test model' } else { 'First test model' }
             Wait-InlineResult "$action model label" {
-                Find-OwnedElement $assistant "Model used $expectedModel" -TextBlock
+                $picker.Current.ItemStatus -eq "Model used $expectedModel"
             } | Out-Null
             if ($action -eq 'Tone') {
                 # The simulated provider only adds Please. Do not echo the target preset as the detected tone.
                 Wait-InlineResult 'neutral result despite requested friendly tone' {
-                    Find-OwnedElement $assistant ('Friendly preview ' + [char]183 + ' Detected: Neutral') -TextBlock
+                    Find-OwnedElement $assistant ('Friendly ' + [char]183 + ' Detected: Neutral') -TextBlock
                 } | Out-Null
                 Save-SelectionImage (Find-OwnedElement $assistant 'Accept') 'tone'
             }
+            else { Save-SelectionImage (Find-OwnedElement $assistant 'Accept') 'shorten' }
             $accept = Wait-InlineResult 'accept result' { Find-OwnedElement $assistant 'Accept' }
             # Choosing a model moves focus from the editor into the WinUI island.
             if ($action -eq 'Tone') { $accept.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
@@ -245,7 +246,7 @@ try {
         }
         Send-QuestionKey '{ENTER}'
         Wait-InlineResult 'answer model' { Find-OwnedElement $assistant 'Model used Local answer fixture' -TextBlock } | Out-Null
-        Save-SelectionImage (Find-OwnedElement $assistant 'Copy') 'ask'
+        Save-SelectionImage (Find-OwnedElement $assistant 'Copy') 'ask-multiline'
         $answer = Find-OwnedElement $assistant 'Suggested text' -Edit
         if ($answer.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne '12 units.' -or
             (Find-OwnedElement $assistant 'Accept') -or !(Find-OwnedElement $assistant 'Copy') -or
@@ -269,6 +270,7 @@ try {
         Wait-InlineResult 'ready to retry' { Find-OwnedElement $assistant 'Send' } | Out-Null
         Send-QuestionKey '{ENTER}'
         Wait-InlineResult 'retried answer' { Find-OwnedElement $assistant 'Model used Local answer fixture' -TextBlock } | Out-Null
+        Save-SelectionImage (Find-OwnedElement $assistant 'Copy') 'ask'
         Start-Sleep -Milliseconds 2100
         $answer = Find-OwnedElement $assistant 'Suggested text' -Edit
         if ($answer.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne '12 units.' -or

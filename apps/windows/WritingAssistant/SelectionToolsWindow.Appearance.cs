@@ -29,19 +29,22 @@ internal sealed partial class SelectionToolsWindow
     private void HighlightTabs()
     {
         var active = more || extras.Children.Contains(tabButtons[selectedTab]) ? moreButton : tabButtons[selectedTab];
-        var current = WorkspaceLayout.Style("ShellCurrentStyle");
+        var current = WorkspaceLayout.Style("SelectionActiveStyle");
         var idle = WorkspaceLayout.Style("ShellActionStyle");
         foreach (var button in tabButtons.Values.Append(moreButton))
         {
             bool selected = showingFixes ? more && button == moreButton :
                 button == active || (more && button == tabButtons[selectedTab]);
             button.Style = selected ? current : idle;
-            button.MinHeight = 35;
+            button.MinHeight = 33;
+            button.Padding = new Thickness(9, 5, 9, 5);
             AutomationProperties.SetItemStatus(button, selected ? "Selected" : "");
         }
         foreach (var (tone, button) in toneChoices)
         {
-            button.Style = selectedTone == tone ? current : idle;
+            button.Style = selectedTone == tone ? current : WorkspaceLayout.Style("SelectionChipStyle");
+            button.MinHeight = 32;
+            button.FontSize = 13;
             AutomationProperties.SetItemStatus(button, selectedTone == tone ? "Selected" : "");
         }
     }
@@ -51,7 +54,7 @@ internal sealed partial class SelectionToolsWindow
         HighlightTabs();
         fixes.Visibility = Display(localFixes is not null);
         fixes.IsEnabled = !applying;
-        fixes.Style = WorkspaceLayout.Style(showingFixes ? "ShellCurrentStyle" : "ShellActionStyle");
+        fixes.Style = WorkspaceLayout.Style(showingFixes ? "SelectionActiveStyle" : "ShellActionStyle");
         AutomationProperties.SetItemStatus(fixes, showingFixes ? "Selected" : "");
         extras.Visibility = Display(more);
         tonePanel.Visibility = Display(!showingFixes && !more && selectedAction == SelectionAction.Tone);
@@ -61,14 +64,19 @@ internal sealed partial class SelectionToolsWindow
         sourceLanguage.Visibility = Display(!more && !needsConnection && chooseSource);
         sourceLanguage.IsEnabled = !applying && request is null;
         status.Visibility = Display(!more && status.Text.Length > 0);
-        status.Style = WorkspaceLayout.Style(positive ? "EyebrowStyle" : "SupportingTextStyle");
+        bool result = receivingText || replacement is not null;
+        status.Style = WorkspaceLayout.Style(positive || result ? "EyebrowStyle" : "SupportingTextStyle");
+        status.FontSize = result ? 13 : 14;
+        status.CharacterSpacing = 0;
+        resultPanel.Visibility = Display(!more && (result || status.Text.Length > 0));
+        divider.Visibility = Display(!more);
         bool asking = IsAsk && !more;
         question.Visibility = disclosure.Visibility = Display(asking);
         if (asking)
             disclosure.Text = needsConnection || context?.UsesChatGpt != true
                 ? "Save your question before opening Connections. Sending requires an AI connection."
                 : request is not null ? "Editing your question cancels the pending answer."
-                : replacement is not null ? "Edit the question to ask again about this selection."
+                : replacement is not null ? "Edit your question to ask again."
                 : $"{context.Provider} receives your question and the selected text.\nEnter to send · Shift+Enter for a new line";
         sendQuestion.Visibility = Display(asking && !needsConnection && request is null && replacement is null);
         sendQuestion.IsEnabled = asking && context?.UsesChatGpt == true && request is null && replacement is null &&
@@ -76,7 +84,11 @@ internal sealed partial class SelectionToolsWindow
         bool showChanges = tracked.Inlines.Count > 0;
         changes.Visibility = Display(!more && showChanges);
         preview.Visibility = Display(!more && !showChanges && (receivingText || replacement is not null));
-        previewModel.Visibility = Display(!more && previewModel.Text.Length > 0);
+        bool sameModel = aiModel.Visibility == Visibility.Visible && context?.Choices is { } options &&
+            aiModel.SelectedIndex >= 0 && aiModel.SelectedIndex < options.Length &&
+            (options[aiModel.SelectedIndex].Model ?? options[aiModel.SelectedIndex].Label) == previewModel.Text;
+        previewModel.Visibility = Display(!more && !sameModel && previewModel.Text.Length > 0);
+        AutomationProperties.SetItemStatus(aiModel, sameModel ? $"Model used {previewModel.Text}" : "");
         bool retry = chooseSource && !needsConnection && request is null && replacement is null && !positive;
         retrySource.Visibility = Display(retry);
         retrySource.IsEnabled = !applying && sourceLanguage.SelectedIndex >= 0;
@@ -96,6 +108,8 @@ internal sealed partial class SelectionToolsWindow
         AutomationProperties.SetHelpText(preview, !accept.IsEnabled ? "" : paste
             ? "Choose Copy and replace to paste the suggestion over the selection."
             : "Click to apply this suggestion to the selected text.");
+        copy.Style = WorkspaceLayout.Style(IsAsk ? "PagePrimaryButtonStyle" : "SelectionChipStyle");
+        copy.MinWidth = 68;
         copy.Visibility = Display(replacement is not null);
         copy.IsEnabled = !busy;
         cancel.Visibility = Display(request is not null);

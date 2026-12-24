@@ -25,7 +25,7 @@ internal sealed partial class SelectionToolsWindow
     {
         var tones = new ActionRow();
         tonePanel.Children.Add(toneSummary);
-        tonePanel.Children.Add(WorkspaceLayout.Note("Rewrite as"));
+        toneSummary.FontSize = 13;
         tonePanel.Children.Add(tones);
         foreach (TonePreset preset in Enum.GetValues<TonePreset>())
         {

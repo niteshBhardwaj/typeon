@@ -39,7 +39,9 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 40 };
     private readonly FloatingSurface island;
     private readonly Canvas canvas = new();
-    private readonly StackPanel body = new() { Spacing = 8, Padding = new Thickness(14) };
+    private readonly StackPanel body = new() { Spacing = 10, Padding = new Thickness(15, 12, 15, 14) };
+    private readonly Border resultPanel = new() { Style = WorkspaceLayout.Style("SelectionResultStyle") };
+    private readonly Border divider = new() { Height = 1, Style = WorkspaceLayout.Style("PopupDividerStyle") };
     private readonly Border surface = new() { Style = WorkspaceLayout.Style("FloatingCard") };
     private readonly ActionRow actions = new();
     private readonly ActionRow extras = new();
@@ -52,11 +54,13 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private readonly TextBox preview = Identify(new TextBox
     {
         IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
-        AllowFocusOnInteraction = false, MaxHeight = 188, MinHeight = 50,
+        AllowFocusOnInteraction = false, MaxHeight = 188, MinHeight = 25, FontSize = 15,
+        VerticalContentAlignment = VerticalAlignment.Top, BorderThickness = new Thickness(0),
+        Padding = new Thickness(0), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
     }, "SelectionPreview", "Suggested text");
     private readonly ComboBox aiModel = Identify(new ComboBox
     {
-        HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 220,
+        HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 220, FontSize = 13, MaxWidth = 260,
     }, "SelectionAiModel", "AI model for this selection");
     private readonly ComboBox language = Identify(new ComboBox
     {
@@ -137,6 +141,9 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 FloatingSurface.Focus(first);
         });
         close = MakeButton("Close writing tools", CloseDropdown);
+        close.Style = WorkspaceLayout.Style("ShellActionStyle");
+        close.Width = close.Height = 32;
+        close.Padding = new Thickness(0);
         fixes = MakeButton("Review fixes", ShowLocalFixes);
         close.Content = new FontIcon { Glyph = "\uE8BB", FontSize = 13 };
         ToolTipService.SetToolTip(close, "Close writing tools (Esc)");
@@ -181,7 +188,11 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         footer.HorizontalAlignment = HorizontalAlignment.Right;
         var bottom = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
         previewModel.VerticalAlignment = VerticalAlignment.Center;
-        bottom.Children.Add(previewModel);
+        bottom.ColumnSpacing = 8;
+        previewModel.FontSize = 12;
+        aiModel.HorizontalAlignment = HorizontalAlignment.Left;
+        var identity = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { aiModel, previewModel } };
+        bottom.Children.Add(identity);
         Grid.SetColumn(footer, 1);
         bottom.Children.Add(footer);
         var top = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
@@ -191,7 +202,9 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         close.VerticalAlignment = VerticalAlignment.Top;
         top.Children.Add(close);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        foreach (var element in new FrameworkElement[] { top, extras, aiModel, tonePanel, language, question, disclosure, status, sourceLanguage, changes, preview, pasteNotice, bottom })
+        var results = new StackPanel { Spacing = 5, Children = { status, changes, preview } };
+        resultPanel.Child = results;
+        foreach (var element in new FrameworkElement[] { top, extras, divider, tonePanel, language, question, disclosure, resultPanel, sourceLanguage, pasteNotice, bottom })
             body.Children.Add(element);
         aiModel.SelectionChanged += (_, _) =>
         {
@@ -351,6 +364,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     {
         if (context is null)
             SetResult(null, "Select editable text to use writing tools.");
+        else if (IsAsk)
+            SetResult(null, "", connectRequired: !context.UsesChatGpt);
         else if (selectedAction == SelectionAction.Tone)
             SetResult(null, "Choose a tone to preview.");
         else if (!context.UsesChatGpt && LocalWriting.Supports(selectedAction))
@@ -529,7 +544,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         ResetSourceLanguage();
         language.SelectedIndex = -1;
         active.Trace("SelectionLocalFixesReady");
-        SetResult(text, "Removed text is struck through. Additions are underlined.", model: result.Model);
+        SetResult(text, "Suggested changes", model: result.Model);
     }
 
     private void ResetSourceLanguage()
@@ -786,7 +801,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         receivingText = false;
         preview.IsEnabled = true;
         preview.Text = (text ?? "").ReplaceLineEndings(Environment.NewLine);
-        status.Text = message;
+        status.Text = selectedAction == SelectionAction.Tone ? message.Replace(" preview · Detected:", " · Detected:") : message;
+        AutomationProperties.SetHelpText(status, showingFixes ? "Removed text is struck through. Additions are underlined." : "");
         positive = success;
         previewModel.Text = model == "Local Rust engine" ? "On device" : model ?? "";
         AutomationProperties.SetName(previewModel, model is null ? "" : $"Model used {model}");
