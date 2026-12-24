@@ -203,9 +203,13 @@ try {
         $inputValue = $question.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
         $inputValue.SetValue('How many units?')
         Wait-InlineResult 'Send' { Find-OwnedElement $assistant 'Send' } | Out-Null
-        Send-QuestionKey '+{ENTER}'
-        Wait-InlineResult 'multiline question' { $inputValue.Current.Value -match '[\r\n]' } | Out-Null
-        if (Select-String -LiteralPath $trace -SimpleMatch 'SelectionAskRequested' -Quiet) { throw 'Shift+Enter sent a question.' }
+        foreach ($line in 1..5) {
+            Send-QuestionKey '+{ENTER}'
+            Wait-InlineResult 'multiline question' {
+                if (Select-String -LiteralPath $trace -SimpleMatch 'SelectionAskRequested' -Quiet) { throw 'Shift+Enter sent a question.' }
+                [regex]::Matches($inputValue.Current.Value, '\r\n|\r|\n').Count -eq $line
+            } | Out-Null
+        }
         Send-QuestionKey '{ENTER}'
         Wait-InlineResult 'answer model' { Find-OwnedElement $assistant 'Model used Local answer fixture' -TextBlock } | Out-Null
         Save-SelectionImage (Find-OwnedElement $assistant 'Copy') 'ask'

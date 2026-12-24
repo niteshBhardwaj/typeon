@@ -39,7 +39,9 @@ internal sealed partial class SelectionToolsWindow
         };
         question.PreviewKeyDown += async (_, args) =>
         {
-            if (args.Key != VirtualKey.Enter || GetAsyncKeyState((int)VirtualKey.Shift) < 0) return;
+            // Read Shift for the queued Enter event, even if the keys have since been released.
+            if (args.Key != VirtualKey.Enter || Microsoft.UI.Input.InputKeyboardSource
+                .GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
             args.Handled = true;
             if (sendQuestion.IsEnabled) await GeneratePreview();
         };
