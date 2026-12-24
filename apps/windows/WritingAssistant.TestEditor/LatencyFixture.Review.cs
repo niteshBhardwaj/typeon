@@ -138,7 +138,10 @@ internal sealed partial class LatencyFixture
         if (LauncherTarget(owner) is not { } target || !SetCursorPos(target.Center.X, target.Center.Y))
             throw new InvalidOperationException("The floating launcher is covered.");
 
-        Input[] click = [new() { MouseFlags = 2 }, new() { MouseFlags = 4 }];
+        // SendInput takes physical buttons. Keep down and up paired even if
+        // Windows changes the primary button while the probe is running.
+        bool swapped = SystemInformation.MouseButtonsSwapped;
+        Input[] click = [new() { MouseFlags = swapped ? 8u : 2u }, new() { MouseFlags = swapped ? 16u : 4u }];
         EnsureForeground(host);
         if (!GetCursorPos(out var actual) || actual != target.Center || GetAncestor(WindowFromPoint(actual), 2) != target.Window)
             throw new InvalidOperationException("The floating launcher or pointer moved before the click.");

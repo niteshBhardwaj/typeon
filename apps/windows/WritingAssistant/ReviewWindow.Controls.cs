@@ -100,9 +100,11 @@ internal sealed partial class ReviewWindow
         header.Children.Add(close);
         DocumentFilter.ItemsSource = Enum.GetValues<DocumentSuggestionFilter>()
             .Select(filter => filter == DocumentSuggestionFilter.All ? "All suggestions" : filter.ToString()).ToArray();
+        // Keep the first Tab from a suggestion on its replacement or Accept,
+        // regardless of whether the surrounding text needs expansion.
         Preview = WorkspaceLayout.Card(null, WorkspaceLayout.Actions(CategoryLabel, suggestionPosition), popupOriginal,
-            Change, suggestionContext, expandContext, Alternatives, WorkspaceLayout.Actions(Primary, AcceptAll, Dismiss, ExplainFix),
-            Explanation);
+            Change, suggestionContext, Alternatives, WorkspaceLayout.Actions(Primary, AcceptAll, Dismiss, ExplainFix),
+            Explanation, expandContext);
         expandContext.Visibility = Visibility.Collapsed;
         expandContext.Click += (_, _) => ToggleSuggestionContext();
         ExtraActions.Children.Add(WorkspaceLayout.Actions(JumpToText, ReviewDocument, DismissAll, AddWord));
@@ -143,7 +145,7 @@ internal sealed partial class ReviewWindow
         AutomationProperties.SetHelpText(AcceptAll, "Apply the listed replacements as one undoable change.");
         AutomationProperties.SetHelpText(DismissAll, "Hide the listed suggestions for this draft without editing it.");
         foreach (Control control in new Control[] { Occurrences, DocumentOccurrences, DocumentFilter, Alternatives, Primary,
-            AcceptAll, Dismiss, DismissAll, UndoDismissAll, MoreActions, JumpToText, ReviewDocument, ExplainFix, Improve,
+            AcceptAll, Dismiss, DismissAll, UndoDismissAll, MoreActions, JumpToText, ReviewDocument, ExplainFix, expandContext, Improve,
             AddWord, Rewrite, Chat, Pause, ExcludeApp })
             control.GotFocus += (_, _) => trace?.Invoke($"ReviewFocus{AutomationProperties.GetAutomationId(control)}");
         surface.Root.KeyDown += (_, args) =>

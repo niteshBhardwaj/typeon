@@ -449,6 +449,9 @@ try {
             Write-Output "Corner arrow $arrowBounds cleared first action $actionBounds."
         }
         if ($action -eq 'Improve') {
+            # Automatic fixes take precedence over the default Tone tab.
+            Wait-InlineResult 'first automatic fixes' { Find-OwnedElement $assistant 'Fix all' } | Out-Null
+            Invoke-TestButton (Wait-InlineResult 'tone tab' { Find-OwnedElement $assistant 'Tone' })
             Wait-InlineResult 'available tone presets' { Find-OwnedElement $assistant 'Diplomatic' } | Out-Null
             if ($CheckOfflineCustom) {
                 Invoke-TestButton (Wait-InlineResult 'More actions' { Find-OwnedElement $assistant 'More' })
