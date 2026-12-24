@@ -1415,3 +1415,11 @@ Reproduced Ask losing keyboard focus after Enter when selection validation resto
 Both light and dark checks passed Shift+Enter newline, Enter submission, retention of keyboard focus, Cancel and retry, stale answer rejection, editing during generation without submission, Escape restoring editor focus and unchanged neighboring fields. The fixtures also passed Tone and Shorten streaming, replacement and Undo. All 539 Windows tests passed. Offline Release and fixture builds reported no warnings or errors. Launcher check passed and the normal app was relaunched responsive. See evidence/build/selection-ux/key1 (reproduction), key3 and key4 (passing), ask-build.log and ask-tests.log.
 
 Chrome and Edge passed the synthetic Fix all range probe with an emoji prefix, delayed direct browser input, one Undo and unchanged clipboard sequence. No hosted Flow paste or live AI calls were made. Real provider wording and hosted clipboard behavior remain unverified by request.
+
+### December 24 — Portable kit and Ask send safety, f2b4d51
+
+Exited the normal Release process through its verified tray Quit menu. No forced termination was needed. Added both-theme selection checks to kits with the test editor. Disconnected Ask no longer advertises Enter to send. The disclosure distinguishes disconnected, pending, answered and ready states.
+
+An isolated retest reproduced Shift+Enter submitting an unintended simulated question. Changed the keyboard handler to read the queued modifier state. With a simulated provider, five consecutive Shift+Enter presses in each theme added lines without sending. Enter, cancellation, retry, stale replies, editing, Escape, tone switching, Shorten and Undo passed. All 539 Windows tests passed, offline Release build clean and launcher current. Normal Release relaunched responsive.
+
+Evidence under evidence/build/portable-f2b4d51. TypeOn-Offline-QA-f2b4d51.zip has 911 verified files and SHA256 b34985a1e55f74ac41c937b7ddc0692ceb2a5e23af7cceff656b51f6eb3b5f8b. Extracted kit passed self-contained desktop checks including local runtimes, startup recovery, tray shutdown, packaged Rust, draft lifecycle, selection fixes and disconnected Ask. See smoke.log and screens. This development PC cannot establish clean-PC or physical touch, pen and mixed-monitor results. No live AI or clipboard paste checks.
