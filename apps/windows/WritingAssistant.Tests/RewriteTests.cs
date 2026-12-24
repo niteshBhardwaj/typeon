@@ -10,6 +10,49 @@ namespace WritingAssistant.Tests;
 public sealed class RewriteTests
 {
     [TestMethod]
+    [DataRow("\r\n")]
+    [DataRow("\n")]
+    [DataRow("\u2029")]
+    public void SelectedBrowserParagraphBoundaryStaysOutsideThePaste(string boundary)
+    {
+        string draft = "We was ready." + boundary + "Next.";
+        var snapshot = new FocusedParagraph(new(new(11, 22), "composer"), 1, draft) { UsesComposerPaste = true };
+        var span = (0, draft.Length - 5);
+        var source = RewriteSelection.ForComposerRange(snapshot, span)!;
+        var edit = source.Replacement("We were ready.");
+        Assert.AreEqual("We was ready.", edit.Original);
+        var editor = new Editor(draft, span);
+        Assert.AreEqual(EditOutcome.Applied, edit.Apply(editor));
+        Assert.AreEqual("We were ready." + boundary + "Next.", editor.Text);
+    }
+
+    [TestMethod]
+    [DataRow("", " ")]
+    [DataRow("  ", "  ")]
+    [DataRow("\u00a0", "\t")]
+    public void BrowserFixReusesTheUsersPaddedSelection(string before, string after)
+    {
+        const string prefix = "😀 Keep.";
+        const string suffix = "Next.";
+        string selected = before + "We was ready." + after;
+        string draft = prefix + selected + suffix;
+        var snapshot = new FocusedParagraph(new(new(11, 22), "composer"), 1, draft) { UsesComposerPaste = true };
+        var span = (prefix.Length, prefix.Length + selected.Length);
+        var source = RewriteSelection.ForComposerRange(snapshot, span)!;
+        Assert.AreEqual("We was ready.", source.Passage);
+        var edit = source.Replacement("We were ready.");
+        Assert.AreEqual(selected, edit.Original);
+        Assert.AreEqual(before + "We were ready." + after, edit.Replacement);
+        var editor = new Editor(draft, span);
+        Assert.AreEqual(EditOutcome.Applied, edit.Apply(editor));
+        Assert.AreEqual(prefix + before + "We were ready." + after + suffix, editor.Text);
+        Assert.AreEqual(1, editor.Writes);
+        var moved = new Editor(draft, (span.Item1, span.Item2 - 1));
+        Assert.AreEqual(EditOutcome.Stale, source.Replacement("We were ready.").Apply(moved));
+        Assert.AreEqual(0, moved.Writes);
+    }
+
+    [TestMethod]
     [DataRow("Send it by 5 pm.", "Send it by 5 am.", false)]
     [DataRow("Send it by 5:30 p.m.", "Send it by 5:30 a.m.", false)]
     [DataRow("Send it by 5 pm.", "Send it by 5 p.m.", true)]

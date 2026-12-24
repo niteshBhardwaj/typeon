@@ -269,16 +269,29 @@ public sealed record RewriteSelection(FocusedParagraph Snapshot, int Start, int 
 
     public ReviewEdit Replacement(string text)
     {
-        if (WholeNotepadDocument && EditorSelection is { } selection)
+        if (EditorSelection is { } selection && (WholeNotepadDocument || ReuseComposerSelection(selection, text)))
         {
-            // Keep selected whitespace, including Notepad's paragraph terminator, in the same native edit.
+            // Check only the passage, then put the selected padding back into
+            // the same edit. Only Notepad can include a paragraph terminator.
             string replacement = string.Concat(Snapshot.Text.AsSpan(selection.Start, Start - selection.Start), text,
                 Snapshot.Text.AsSpan(End, selection.End - End));
             return new(Snapshot, selection.Start, selection.End, Snapshot.Text[selection.Start..selection.End], replacement, selection)
-                { WholeNotepadDocument = true };
+                { WholeNotepadDocument = this.WholeNotepadDocument };
         }
         return new(Snapshot with { CopyOnly = !CanApply }, Start, End, Passage, text, EditorSelection)
             { AllowMultiline = IsMultiline };
+    }
+
+    private bool ReuseComposerSelection((int Start, int End) selection, string replacement)
+    {
+        if (!Snapshot.UsesComposerPaste || !IsSelection || !CanApply || Snapshot.Formatting is not null ||
+            Snapshot.CopyOnly || string.IsNullOrEmpty(replacement) || selection == (Start, End) ||
+            selection.Start < 0 || selection.Start > Start || selection.End < End || selection.End > Snapshot.Text.Length)
+            return false;
+        // A browser may include the following space on double click. Preserve
+        // horizontal padding without pasting structural breaks across blocks.
+        return !Snapshot.Text.AsSpan(selection.Start, Start - selection.Start).ContainsAnyExcept(" \t\u00a0") &&
+            !Snapshot.Text.AsSpan(End, selection.End - End).ContainsAnyExcept(" \t\u00a0");
     }
 
     public static string? ReadSelectedText(FocusedParagraph snapshot, int limit) =>

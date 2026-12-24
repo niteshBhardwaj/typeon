@@ -28,7 +28,8 @@ if (replacement != "beautifully" || selected is not { } span || !HasSelection(sp
 $popup = $env:TYPEON_RANGE_POPUP -in 'fixes','improve'
 if ($popup) {
     if ($env:TYPEON_RANGE_SIMULATE -ne '1' -or $env:TYPEON_RANGE_BLOCK -in 'zero','changed') { throw 'Use simulated confirmation for popup tests.' }
-    $stub = $stub.Replace('"beautifully"', '"We were ready. Use the box to go."')
+    $padding = if ($env:TYPEON_RANGE_POPUP -eq 'improve') { ' ' } else { '' }
+    $stub = $stub.Replace('"beautifully"', ('"We were ready. Use the box to go.' + $padding + '"'))
 }
 $prefix = $source.Substring(0,$start)
 if (!$prefix.Contains('selectionSequence = GetClipboardSequenceNumber();')) { throw 'Missing clipboard preflight.' }
