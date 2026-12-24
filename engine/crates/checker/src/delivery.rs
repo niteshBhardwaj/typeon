@@ -270,6 +270,13 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
                 "sincerely",
                 "i am writing to",
                 "i am writing regarding",
+                "we are writing to",
+                "we are writing regarding",
+                "we are pleased to confirm",
+                "we regret to inform",
+                "i regret to inform",
+                "i look forward to hearing from you",
+                "we look forward to hearing from you",
                 "we are pleased to inform",
                 "i would like to request",
                 "we would like to request",
@@ -294,45 +301,61 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
                 ]);
             // Courtesy by itself is common to every register. Look at how the
             // request is framed and at the surrounding sentences as well.
-            let collaborative = cue(&[
-                "could we",
-                "would you be able to",
-                "would it be possible",
-                "would you mind",
-                "may i suggest",
-                "perhaps we could",
-                "it would help if",
-                "it would be helpful",
-                "i would appreciate it if",
-                "we would appreciate it if",
-            ]);
+            // Past possibilities ("could we have missed ...?") aren't requests.
+            // Keep noun phrases like "could we have a minute?" eligible.
+            let retrospective = cue(&["could we have", "could you have", "would you have"])
+                && tokens.get(3).is_some_and(|word| {
+                    let verb = word.lower.as_str();
+                    (verb.len() > 3 && verb.ends_with("ed"))
+                        || (verb.len() > 4 && verb.ends_with("en"))
+                        || matches!(
+                            verb,
+                            "left"
+                                | "seen"
+                                | "lost"
+                                | "sent"
+                                | "gone"
+                                | "done"
+                                | "read"
+                                | "met"
+                                | "said"
+                                | "found"
+                                | "heard"
+                        )
+                });
+            let collaborative = !retrospective
+                && cue(&[
+                    "could we",
+                    "would you be able to",
+                    "would it be possible",
+                    "would you mind",
+                    "may i suggest",
+                    "perhaps we could",
+                    "it would help if",
+                    "it would be helpful",
+                    "i would appreciate it if",
+                    "we would appreciate it if",
+                ]);
             diplomatic |= collaborative && tokens.len() >= 4;
-            polite_request |= courteous && tokens.len() >= 3 && !formal;
+            polite_request |= courteous && tokens.len() >= 3 && !formal && !retrospective;
             conversational |= lower.split_whitespace().any(|word| {
                 matches!(
                     word,
-                    "we're"
-                        | "we’re"
-                        | "i'm"
-                        | "i’m"
-                        | "let's"
-                        | "let’s"
-                        | "don't"
-                        | "don’t"
-                        | "you'll"
-                        | "you’ll"
+                    "we're" | "we’re" | "i'm" | "i’m" | "let's" | "let’s" | "you'll" | "you’ll"
                 )
             });
-            firm_status |= [
-                " is still outstanding",
-                " remains outstanding",
-                " is overdue",
-                " is required",
-                " is due today",
-            ]
-            .iter()
-            .any(|phrase| lower.contains(phrase));
+            firm_status |= !cue(&["no", "nothing", "neither"])
+                && [
+                    " is still outstanding",
+                    " remains outstanding",
+                    " is overdue",
+                    " is required",
+                    " is due today",
+                ]
+                .iter()
+                .any(|phrase| lower.contains(phrase));
             friendly |= !collaborative
+                && !retrospective
                 && cue(&["could you", "can you", "would you"])
                 && utterance.ends_with('?')
                 && tokens.len() >= 4
@@ -351,6 +374,9 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
                 ]);
 
             let command = request(utterance, &lower).is_some_and(|request| request.imperative)
+                || tokens.len() >= 3
+                    && cue(&["stop sending", "call me", "tell me", "reply to"])
+                    && !utterance.ends_with('?')
                 || english
                     && tokens.len() >= 3
                     && cue(&[

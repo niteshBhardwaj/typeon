@@ -1771,6 +1771,48 @@ mod tests {
     }
 
     #[test]
+    fn selection_tone_distinguishes_requests_from_questions_and_negation() {
+        for (text, expected) in [
+            ("Please don't share confidential information.", "Neutral"),
+            ("We don't have the file. Please upload it.", "Neutral"),
+            (
+                "Please submit your application. No fee is required.",
+                "Neutral",
+            ),
+            ("Could we have missed the train?", "Neutral"),
+            ("Could you have left your phone here?", "Neutral"),
+            ("Could we have a minute to discuss this?", "Diplomatic"),
+            ("Could we reschedule our call?", "Diplomatic"),
+            ("Could we have ten minutes to talk?", "Diplomatic"),
+            (
+                "We are writing to confirm your appointment.",
+                "Professional",
+            ),
+            (
+                "We regret to inform you that the event has been cancelled.",
+                "Professional",
+            ),
+            ("I look forward to hearing from you.", "Professional"),
+            ("Stop sending me these reminders.", "Direct"),
+            ("Call me tomorrow.", "Direct"),
+        ] {
+            let mut snapshot = communication_request(text, true, false);
+            snapshot.language_mode = Some("auto".into());
+            snapshot.selection_tone_only = true;
+            let result = analyze(snapshot).unwrap();
+            assert_eq!(
+                result
+                    .tones
+                    .iter()
+                    .map(|tone| tone.label)
+                    .collect::<Vec<_>>(),
+                [expected],
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
     fn selection_tone_abstains_on_weak_or_unsupported_text_and_respects_the_setting() {
         for (text, mode, enabled) in [
             ("The updated report", "auto", true),
