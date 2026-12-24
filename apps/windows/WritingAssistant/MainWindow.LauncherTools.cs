@@ -153,7 +153,7 @@ public sealed partial class MainWindow
         WorkspaceRoot.Visibility = Visibility.Collapsed;
         launcherToolPage.Visibility = Visibility.Visible;
         WorkspaceLayout.Reveal(launcherToolPage);
-        if (window is not SnippetWindow)
+        if (window is not (SnippetWindow or WritingAgentWindow))
             WorkspaceLayout.FocusAfterLayout(launcherToolBack, () => currentLauncherTool == window);
         window.FocusHostedTool();
     }

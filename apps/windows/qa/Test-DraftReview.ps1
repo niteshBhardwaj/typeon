@@ -918,12 +918,18 @@ public static class TypeOnFilePicker {
                             $value = $field.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
                             $original = 'In the event that Amina approves, ship 12 crates prior to June 15.'
                             Add-Type -AssemblyName System.Windows.Forms
-                            $field.SetFocus()
-                            Start-Sleep -Milliseconds 150
-                            if (!$field.Current.HasKeyboardFocus -or $field.Current.ProcessId -ne $app.Id -or
+                            # Verify the product's initial focus without moving it from the test.
+                            $focusWait = [Diagnostics.Stopwatch]::StartNew()
+                            while (!$field.Current.HasKeyboardFocus -and $focusWait.Elapsed.TotalSeconds -lt 4) {
+                                Start-Sleep -Milliseconds 50
+                            }
+                            if (!$field.Current.HasKeyboardFocus -or $field.Current.IsOffscreen -or $field.Current.ProcessId -ne $app.Id -or
                                 ![Windows.Automation.Automation]::Compare($field,[Windows.Automation.AutomationElement]::FocusedElement) -or
                                 $value.DocumentRange.GetText(-1).Trim().Length -ne 0) {
-                                throw 'The isolated writing agent editor must be focused and empty.'
+                                $focused = [Windows.Automation.AutomationElement]::FocusedElement
+                                $sameProcess = $focused -and $focused.Current.ProcessId -eq $app.Id
+                                $empty = $value.DocumentRange.GetText(-1).Trim().Length -eq 0
+                                throw "The isolated writing agent editor must be focused and empty. Focused=$($field.Current.HasKeyboardFocus), app active=$sameProcess, empty=$empty, offscreen=$($field.Current.IsOffscreen)."
                             }
                             [System.Windows.Forms.SendKeys]::SendWait($original)
                             foreach ($verb in 'Preview','Accept','Undo') {

@@ -86,14 +86,17 @@ internal sealed class WritingAgentWindow : LauncherToolWindow
 
         page.Loaded += (_, _) =>
         {
+            UpdateHint();
+            UpdateScope();
+            // A hosted agent shares the desk's size and focus lifecycle.
+            if (LauncherHost != 0) return;
             var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
             double scale = page.XamlRoot.RasterizationScale;
             int width = Math.Min((int)(690 * scale), work.Width);
             int height = Math.Min((int)(760 * scale), work.Height);
             AppWindow.MoveAndResize(new RectInt32(work.X + (work.Width - width) / 2, work.Y + (work.Height - height) / 2,
                 width, height));
-            UpdateHint();
-            UpdateScope();
+            WorkspaceLayout.FocusAfterLayout(editor, () => !closed && LauncherHost == 0);
         };
         editor.TextChanged += (_, _) =>
         {
@@ -136,6 +139,9 @@ internal sealed class WritingAgentWindow : LauncherToolWindow
             pending?.Cancel();
         };
     }
+
+    internal override void FocusHostedTool() =>
+        WorkspaceLayout.FocusAfterLayout(editor, () => !closed && LauncherHost != 0 && canUse());
 
     private static TextBox ReadOnlyText(string header) => new()
     {
