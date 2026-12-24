@@ -74,10 +74,11 @@ public sealed class ParagraphRewrite(InferenceClient inference)
     });
 
     internal static string[] Filter(string source, IEnumerable<string> alternatives,
-        IEnumerable<string>? protectedTerms = null, bool checkCapitalizedNames = true, bool koreanTranslation = false)
+        IEnumerable<string>? protectedTerms = null, bool checkCapitalizedNames = true, bool koreanTranslation = false,
+        bool englishConstraintsChecked = false)
     {
         string[] numbers = Numbers.Matches(source).Select(match => match.Value).ToArray();
-        string[] names = checkCapitalizedNames ? ProtectedNames(source) : [];
+        string[] names = checkCapitalizedNames ? ProtectedNames(source, englishConstraintsChecked) : [];
         string[] links = LinkValues(source);
         var terms = protectedTerms?.Select(term => (Term: term, Count: TermCount(source, term))).ToArray() ?? [];
         return alternatives.Select(text => text.Trim())
@@ -138,14 +139,17 @@ public sealed class ParagraphRewrite(InferenceClient inference)
     private static string[] LinkValues(string text) =>
         Links.Matches(text).Select(link => link.Value.TrimEnd('.', ',', ';', '!', '?')).ToArray();
 
-    private static string[] ProtectedNames(string text)
+    private static string[] ProtectedNames(string text, bool englishConstraintsChecked)
     {
         var names = new List<string>();
         Match? previous = null;
         foreach (Match word in Words.Matches(text))
         {
             string token = word.Value;
-            if (!token.Any(char.IsUpper) || CommonOpeners.Contains(token) || PronounContractions.IsMatch(token))
+            // SelectionTone already requires equivalent negation. Keep standalone names like "Do" protected.
+            bool negation = englishConstraintsChecked && (token is "Don't" or "Don’t" ||
+                token == "Do" && Regex.IsMatch(text.AsSpan(word.Index + word.Length), @"^\s+not\b"));
+            if (negation || !token.Any(char.IsUpper) || CommonOpeners.Contains(token) || PronounContractions.IsMatch(token))
             {
                 previous = null;
                 continue;

@@ -162,6 +162,35 @@ public sealed partial class InferenceTests
     }
 
     [TestMethod]
+    [DataRow("Do not", "Don't", false, true)]
+    [DataRow("Do not", "Don’t", true, true)]
+    [DataRow("Don’t", "Do not", true, true)]
+    [DataRow("Do not", "Please", false, false)]
+    public async Task SelectionNegationRetainsNames(string original, string replacement, bool friendly, bool valid)
+    {
+        string candidate = $"Please send the report by Friday. {replacement} include customer names.";
+        string source = $"Please send the report by Friday. {original} include customer names.";
+        var result = await SelectionWriting.Preview(source, 1, "en-US", [],
+            new WritingRequest(friendly ? RewriteStyle.Improve : RewriteStyle.Rephrase, null, "en-US", null, "")
+            { Tone = friendly ? TonePreset.Friendly : null }, (_, _, _, _) =>
+            {
+                var response = JsonSerializer.Serialize(new { paragraphs = new[] { new { number = 1, text = candidate } } });
+                return Task.FromResult<(string?, string?)>((response, null));
+            }, CancellationToken.None);
+        Assert.AreEqual(valid ? null : "details_changed", result.Failure);
+        Assert.AreEqual(valid ? candidate : null, result.WholeSelection);
+    }
+
+    [TestMethod]
+    public void NegationExceptionKeepsStandaloneNamesAndRequiresConstraintCheck()
+    {
+        const string source = "Please send the report to Do. Do not include names.";
+        Assert.IsEmpty(ParagraphRewrite.Filter(source, ["Please send the report to Mira. Don't include names."],
+            englishConstraintsChecked: true));
+        Assert.IsEmpty(ParagraphRewrite.Filter(source, ["Please send the report to Do. Include names."]));
+    }
+
+    [TestMethod]
     [DataRow(RewriteStyle.Improve, "Please send the file after Friday.", false)]
     [DataRow(RewriteStyle.Rephrase, "Please send the file before Friday.", true)]
     [DataRow(RewriteStyle.Rephrase, "Please send the file by Friday.", false)]
