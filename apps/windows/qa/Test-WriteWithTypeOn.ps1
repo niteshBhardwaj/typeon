@@ -623,7 +623,12 @@ try {
             return
         }
         if ($HeldClick) {
-            [InlineProbe]::ClickOutside($assistant.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y)
+            # Keep the primary button down through deactivation. A capture
+            # event after release must not mask a wrong physical button check.
+            [InlineProbe]::HoldClick($assistant.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y, 450)
+            Wait-InlineResult 'primary button dismissal during deactivation' {
+                Select-String -LiteralPath $trace -SimpleMatch 'DraftOutsidePress' -Quiet
+            } | Out-Null
         } else {
             [InlineProbe]::Move($assistant.Id, $fixture.Id, [InlineProbe]::WindowFromPoint($p), $p.X, $p.Y, $true)
         }

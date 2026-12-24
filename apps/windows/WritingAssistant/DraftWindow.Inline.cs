@@ -149,7 +149,7 @@ internal sealed partial class DraftWindow
             if (EmptyWriter && target?.Insertion?.Snapshot.IsChromeComposer == true)
                 CheckEmptyHandoff(target);
             if (!CanDismissOutside()) return;
-            if ((GetAsyncKeyState(1) & 0x8000) != 0)
+            if (WritingDot.PrimaryButtonDown)
             {
                 target?.Trace("DraftOutsidePress");
                 EndSession();
@@ -550,5 +550,4 @@ internal sealed partial class DraftWindow
     private struct FrameMargins { public int Left, Right, Top, Bottom; }
     [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(nint window, ref FrameMargins margins);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint window, int attribute, ref uint value, int length);
-    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
 }

@@ -188,7 +188,8 @@ internal sealed class WritingDot : Forms.Form
         SchedulePointerCheck();
     }
 
-    private static bool Pressed => GetAsyncKeyState(Forms.SystemInformation.MouseButtonsSwapped ? 2 : 1) < 0;
+    // GetAsyncKeyState reports physical buttons, even with swapped mouse settings.
+    internal static bool PrimaryButtonDown => GetAsyncKeyState(Forms.SystemInformation.MouseButtonsSwapped ? 2 : 1) < 0;
 
     // Focus invalidation can arrive before the island's PointerPressed handler.
     // Keep this hit target in place for the matching release, without retaining
@@ -197,7 +198,7 @@ internal sealed class WritingDot : Forms.Form
     {
         if (IsDisposed || !Visible) return;
         int version = ++visibilityVersion;
-        if (Pressed && PointerOverMarker())
+        if (PrimaryButtonDown && PointerOverMarker())
         {
             await WaitForReleaseAsync();
             if (IsDisposed || version != visibilityVersion) return;
@@ -208,9 +209,9 @@ internal sealed class WritingDot : Forms.Form
 
     internal async Task<bool> WaitForReleaseAsync()
     {
-        if (!Pressed) return true; // Keyboard, automation, or an already completed click.
+        if (!PrimaryButtonDown) return true; // Keyboard, automation, or an already completed click.
         long start = Environment.TickCount64;
-        while (Pressed)
+        while (PrimaryButtonDown)
         {
             if (IsDisposed || Environment.TickCount64 - start > 2000) return false;
             await Task.Delay(12);
