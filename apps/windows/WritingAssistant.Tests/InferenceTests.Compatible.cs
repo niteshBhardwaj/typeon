@@ -131,6 +131,44 @@ public sealed partial class InferenceTests
         Assert.AreEqual("policy_changed", (await late).Failure);
     }
 
+    [TestMethod]
+    public async Task PopupModelUsesOnlyItsOwnKeyAndLeavesTheDefaultIntact()
+    {
+        using var directory = new TemporaryProfile();
+        int sends = 0;
+        using var http = new HttpClient(new ResponsesHandler(async (message, token) =>
+        {
+            sends++;
+            Assert.AreEqual("other.test", message.RequestUri!.Host);
+            Assert.AreEqual("second", message.Headers.Authorization!.Parameter);
+            using var json = JsonDocument.Parse(await message.Content!.ReadAsStringAsync(token));
+            Assert.AreEqual("alt/model", json.RootElement.GetProperty("model").GetString());
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] {
+                new { message = new { content = "We were ready." } } } }) };
+        }));
+        var connection = new ChatGptConnection(directory.Path, http, TimeProvider.System);
+        var store = connection.Compatible;
+        await store.SaveAndUse(null, GroqUrl, GroqModel, "first", default);
+        var primary = store.Active!;
+        await store.AddModel(primary.Id, GroqUrl, "another/model", "", default);
+        Assert.AreEqual(primary, store.Active);
+        await store.SaveAndUse(null, "https://other.test/chat/completions", "alt/model", "second", default);
+        var other = store.Active!;
+        await store.SetDefault(primary.Id, null, null, default);
+        var policy = new InferenceContentPolicy(SensitiveData.None, default, () => true) { PopupEndpoint = other };
+        var input = Request("Proofread only.", "correct") with { Passage = "We was ready." };
+        Assert.AreEqual("alt/model", (await connection.Preview(other.Id, input, policy, default)).Model);
+        Assert.AreEqual(primary, store.Active);
+        await store.Remove(other.Id, default);
+        Assert.AreEqual("policy_changed", (await connection.Preview(other.Id, input, policy, default)).Failure);
+        Assert.AreEqual(1, sends);
+        await store.SetDefault(null, "account", "chosen-model", default);
+        await store.Load(default);
+        Assert.IsNull(store.Active);
+        Assert.AreEqual("chosen-model", store.DefaultChatModel("account"));
+        Assert.IsNull(store.DefaultChatModel("different-account"));
+    }
+
     private sealed class TemporaryProfile : IDisposable
     {
         public string Path { get; } = Directory.CreateTempSubdirectory("TypeOn-api-").FullName;

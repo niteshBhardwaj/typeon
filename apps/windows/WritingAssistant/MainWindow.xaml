@@ -587,6 +587,15 @@
                     </StackPanel>
                     <TextBlock x:Name="PausedWriterStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
+                <Border Style="{StaticResource WorkspaceCardStyle}" x:Name="DefaultAiCard" Visibility="Collapsed">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Default AI model" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                        <TextBlock Text="Choose one default for personal AI requests. Changing models in a popup only affects that popup." Style="{StaticResource SupportingTextStyle}" TextWrapping="Wrap" />
+                        <StackPanel x:Name="DefaultAiList" />
+                        <Button x:Name="LoadAiModels" Content="Show ChatGPT models" Click="ListAiModels" />
+                        <TextBlock x:Name="DefaultAiStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                </Border>
                 <Border Style="{StaticResource WorkspaceCardStyle}">
                     <StackPanel Spacing="12">
                         <Grid ColumnSpacing="10" ColumnDefinitions="Auto,*">
@@ -619,6 +628,7 @@
                         <TextBlock Text="Use an OpenAI-compatible HTTPS endpoint you trust. Save and use routes personal AI requests there instead of ChatGPT. Your provider may store text and charge for usage. Keys are encrypted for your Windows account." TextWrapping="Wrap" Style="{StaticResource SupportingTextStyle}" />
                         <local:ActionRow>
                             <Button x:Name="ApiSave" Content="Save and use" Click="ChangeApi" Style="{StaticResource PagePrimaryButtonStyle}" />
+                            <Button x:Name="ApiAddModel" Content="Save as another model" Click="ChangeApi" Visibility="Collapsed" />
                             <Button x:Name="ApiTest" Content="Test connection" Click="ChangeApi" />
                             <Button x:Name="ApiDisable" Content="Stop using API" Click="ChangeApi" />
                             <Button x:Name="ApiRemove" Content="Remove connection" Click="ChangeApi" />

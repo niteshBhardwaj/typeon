@@ -55,6 +55,8 @@ internal sealed partial class SelectionToolsWindow
         AutomationProperties.SetItemStatus(fixes, showingFixes ? "Selected" : "");
         extras.Visibility = Display(more);
         tonePanel.Visibility = Display(!showingFixes && !more && selectedAction == SelectionAction.Tone);
+        aiModel.Visibility = Display(!more && context?.Choices is { Length: > 1 });
+        aiModel.IsEnabled = !applying && request is null;
         language.Visibility = Display(!showingFixes && !more && !needsConnection && selectedAction == SelectionAction.Translate);
         sourceLanguage.Visibility = Display(!more && !needsConnection && chooseSource);
         sourceLanguage.IsEnabled = !applying && request is null;

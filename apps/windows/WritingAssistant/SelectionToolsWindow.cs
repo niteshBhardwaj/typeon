@@ -21,7 +21,11 @@ namespace WritingAssistant;
 internal sealed record SelectionPreviewContext(RewriteSelection Source, bool UsesChatGpt, Func<bool> Permitted,
     Func<SelectionAction, WritingRequest, Action<string>?, CancellationToken, Task<WritingPreview>> Generate,
     Action<string> Trace, Func<bool> EditPermitted, Action RefreshEditor, Func<Task<WritingPreview>> CheckLocal,
-    Func<string, CancellationToken, Task<SelectionTone?>> AssessTone, string Provider = "ChatGPT");
+    Func<string, CancellationToken, Task<SelectionTone?>> AssessTone, string DefaultProvider = "ChatGPT",
+    AiChoice[]? Choices = null, Action<AiChoice>? SelectModel = null)
+{
+    public string Provider { get; set; } = DefaultProvider;
+}
 
 internal sealed partial class SelectionToolsWindow : Forms.Form
 {
@@ -50,6 +54,10 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
         AllowFocusOnInteraction = false, MaxHeight = 188, MinHeight = 50,
     }, "SelectionPreview", "Suggested text");
+    private readonly ComboBox aiModel = Identify(new ComboBox
+    {
+        HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 220,
+    }, "SelectionAiModel", "AI model for this selection");
     private readonly ComboBox language = Identify(new ComboBox
     {
         Header = "Translate into", PlaceholderText = "Choose a language",
@@ -182,12 +190,23 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         close.VerticalAlignment = VerticalAlignment.Top;
         top.Children.Add(close);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        foreach (var element in new FrameworkElement[] { top, extras, tonePanel, language, question, disclosure, status, sourceLanguage, changes, preview, pasteNotice, bottom })
+        foreach (var element in new FrameworkElement[] { top, extras, aiModel, tonePanel, language, question, disclosure, status, sourceLanguage, changes, preview, pasteNotice, bottom })
             body.Children.Add(element);
+        aiModel.SelectionChanged += (_, _) =>
+        {
+            if (context is not { Choices: { } choices } active || aiModel.SelectedIndex < 0 ||
+                aiModel.SelectedIndex >= choices.Length || request is not null || applying) return;
+            var choice = choices[aiModel.SelectedIndex];
+            active.SelectModel?.Invoke(choice);
+            active.Provider = choice.Endpoint?.Label ?? "ChatGPT";
+            UpdateProviderHints();
+            selectedTone = null;
+            if (!showingFixes) PrepareAction();
+        };
         timer.Tick += (_, _) => UpdateVisibility();
         island.Root.KeyDown += (_, args) =>
         {
-            if (args.Key != VirtualKey.Escape || applying || language.IsDropDownOpen || sourceLanguage.IsDropDownOpen) return;
+            if (args.Key != VirtualKey.Escape || applying || language.IsDropDownOpen || sourceLanguage.IsDropDownOpen || aiModel.IsDropDownOpen) return;
             args.Handled = true;
             CloseDropdown();
         };
@@ -302,6 +321,31 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
     private bool CardHasFocus => IsHandleCreated && NativeEditHost.IsReviewForeground(Handle);
     private bool RestoringEditor => restoringAt != 0 && Stopwatch.GetElapsedTime(restoringAt) < TimeSpan.FromMilliseconds(900);
+    private void UpdateProviderHints()
+    {
+        // A tab can start a request on the first click. Describe its actual
+        // destination before the user chooses it, including on keyboard focus.
+        foreach (var (tab, button) in tabButtons)
+        {
+            var action = tab.Action;
+            if (!LocalWriting.Supports(action) && action != SelectionAction.Custom)
+                continue;
+            string hint = context switch
+            {
+                null => "Select editable text to use writing tools.",
+                { UsesChatGpt: true } when action == SelectionAction.Custom =>
+                    $"Send this selection and the {tab.Name} instructions to {context.Provider} for a preview.",
+                _ when action == SelectionAction.Custom => "Connect an AI provider to use this custom tab.",
+                { UsesChatGpt: true } => $"Send this selection to {context.Provider} for a preview.",
+                _ when action == SelectionAction.Shorten => "Preview shorter wording on this device.",
+                _ when action == SelectionAction.Proofread => "Check spelling, grammar and punctuation on this device.",
+                _ => "Preview corrections and clarity suggestions on this device.",
+            };
+            AutomationProperties.SetHelpText(button, hint);
+            ToolTipService.SetToolTip(button, hint);
+        }
+    }
+
     private void PrepareAction()
     {
         if (context is null)
@@ -432,6 +476,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             anchor is not { } live || live.Field != current.Field || live.Revision != current.Revision ||
             GetForegroundWindow() != current.Field.Window.Handle || captured?.Permitted() == false)
             return;
+        aiModel.ItemsSource = captured?.Choices?.Select(c => c.Label).ToArray();
+        aiModel.SelectedIndex = captured?.Choices is { Length: > 0 } ? 0 : -1;
         context = captured;
         // The marker can predate the verified passage or a browser selection update.
         if (captured is not null && toneEnabled)
@@ -441,27 +487,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             StartToneFeedback();
         }
         expanded = true;
-        // A tab can start a request on the first click. Describe its actual
-        // destination before the user chooses it, including on keyboard focus.
-        foreach (var (tab, button) in tabButtons)
-        {
-            var action = tab.Action;
-            if (!LocalWriting.Supports(action) && action != SelectionAction.Custom)
-                continue;
-            string hint = context switch
-            {
-                null => "Select editable text to use writing tools.",
-                { UsesChatGpt: true } when action == SelectionAction.Custom =>
-                    $"Send this selection and the {tab.Name} instructions to {context.Provider} for a preview.",
-                _ when action == SelectionAction.Custom => "Connect an AI provider to use this custom tab.",
-                { UsesChatGpt: true } => $"Send this selection to {context.Provider} for a preview.",
-                _ when action == SelectionAction.Shorten => "Preview shorter wording on this device.",
-                _ when action == SelectionAction.Proofread => "Check spelling, grammar and punctuation on this device.",
-                _ => "Preview corrections and clarity suggestions on this device.",
-            };
-            AutomationProperties.SetHelpText(button, hint);
-            ToolTipService.SetToolTip(button, hint);
-        }
+        UpdateProviderHints();
         if (context is { } active)
         {
             watch = active.Source.Watch(() =>
@@ -822,7 +848,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         }
         if (Visible)
         {
-            if (GetAsyncKeyState(0x1b) != 0 && !language.IsDropDownOpen && !sourceLanguage.IsDropDownOpen)
+            if (GetAsyncKeyState(0x1b) != 0 && !language.IsDropDownOpen && !sourceLanguage.IsDropDownOpen && !aiModel.IsDropDownOpen)
                 CloseDropdown();
             if (trace is { } report && expanded && Visible)
             {

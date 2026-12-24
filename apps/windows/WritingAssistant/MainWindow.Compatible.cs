@@ -69,6 +69,7 @@ public sealed partial class MainWindow
 
     private void UpdateApiControls()
     {
+        UpdateDefaultChoices();
         bool edit = apiReady && !apiBusy;
         var active = chatGpt.Compatible.Active;
         ApiActive.Text = !ChatGptAllowed ? "Personal AI is restricted by your organization." :
@@ -76,6 +77,8 @@ public sealed partial class MainWindow
         ApiProfiles.IsEnabled = edit;
         ApiSave.IsEnabled = ApiTest.IsEnabled = ApiUrl.IsEnabled = ApiModel.IsEnabled =
             ApiKey.IsEnabled = edit && ChatGptAllowed && !chatGptBusy;
+        ApiAddModel.Visibility = SelectedApi is null ? Visibility.Collapsed : Visibility.Visible;
+        ApiAddModel.IsEnabled = ApiSave.IsEnabled;
         ApiRemove.IsEnabled = edit && SelectedApi is not null;
         ApiDisable.IsEnabled = edit && active is not null;
     }
@@ -106,13 +109,17 @@ public sealed partial class MainWindow
                         failure == "invalid_response" ? "Expected a complete Chat Completions text response." : RewriteWindow.Explain(failure);
                     return;
                 }
-                await store.SaveAndUse(id, url, model, ApiKey.Password.Trim(), token);
+                if (action == ApiAddModel)
+                    await store.AddModel(id!, url, model, ApiKey.Password.Trim(), token);
+                else
+                    await store.SaveAndUse(id, url, model, ApiKey.Password.Trim(), token);
             }
             if (token.IsCancellationRequested) return;
             PopulateApi();
+            DefaultAiStatus.Text = "";
             InvalidateInference();
             if (PreferencesPage.Visibility == Visibility.Visible) _ = RefreshWritingModels();
-            ApiStatus.Text = action == ApiRemove ? "Connection removed." : action == ApiDisable
+            ApiStatus.Text = action == ApiAddModel ? "Model added. Your default is unchanged." : action == ApiRemove ? "Connection removed." : action == ApiDisable
                 ? "Custom API disabled." : $"Now using {AiLabel} for personal AI requests.";
         }
         catch (OperationCanceledException) { ApiStatus.Text = "Connection change cancelled."; }

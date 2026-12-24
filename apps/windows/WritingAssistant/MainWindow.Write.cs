@@ -430,16 +430,23 @@ public sealed partial class MainWindow
                 return await inference.Preview(account, key, input, token);
             }));
         }
-        if (ChatGptForCorrection is { } id)
+        if (ChatGptForCorrection is { } primary)
         {
-            var send = ChatGptSender(id);
-            providers.Add(new(AiLabel, (input, token) => Current() && ChatGptForCorrection == id
-                ? send(input, token) : Task.FromResult(new InferenceAttempt(null, "policy_changed")), id,
-                (input, token, progress) => Current() && ChatGptForCorrection == id
-                    ? ChatGptSender(id, onDelta: progress)(input, token)
-                    : Task.FromResult(new InferenceAttempt(null, "policy_changed"))));
+            foreach (var choice in AiChoices())
+            {
+                var send = ChatGptSender(choice.Id, choice: choice);
+                providers.Add(new(choice.Label, (input, token) => Current() && CanUseChoice(choice)
+                    ? send(input, token) : Task.FromResult(new InferenceAttempt(null, "policy_changed")), primary,
+                    (input, token, progress) => Current() && CanUseChoice(choice)
+                        ? ChatGptSender(choice.Id, onDelta: progress, choice: choice)(input, token)
+                        : Task.FromResult(new InferenceAttempt(null, "policy_changed"))));
+            }
+            if (providers.Count > 1 && providers[0].PlanAccountId is null)
+            {
+                providers.Add(providers[0]);
+                providers.RemoveAt(0);
+            }
         }
-        if (providers.Count > 1 && AiEndpoint.IsCustom(ChatGptForCorrection)) providers.Reverse();
         return providers;
     }
 }

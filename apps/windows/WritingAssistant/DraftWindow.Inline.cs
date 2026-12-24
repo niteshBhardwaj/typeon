@@ -218,7 +218,7 @@ internal sealed partial class DraftWindow
         else if (suggestions.Children[2] is Button third) third.Visibility = Display(third.Tag is not null);
         options.Visibility = Display(showTools && !reviewing && connected);
         context.Visibility = Display(showTools && !reviewing);
-        provider.Visibility = Display(showTools && providers.Count > 1);
+        provider.Visibility = Display(providers.Count > 1 && (showTools || idle && !reviewing));
         variants.Visibility = Display(showTools && result);
         bool paste = result && insert.Visibility == Visibility.Visible && target?.Insertion?.Paste == true;
         if (!applying)

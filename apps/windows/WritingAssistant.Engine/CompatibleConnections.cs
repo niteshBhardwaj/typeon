@@ -23,7 +23,18 @@ public sealed class CompatibleConnections
         public required string Key { get; init; }
     }
 
-    private sealed record State(Entry[] Entries, string? Active);
+    private sealed record State(Entry[] Entries, string? Active, string? ChatAccount = null, string? ChatModel = null);
+    public string? DefaultChatModel(string id) => state is { Active: null } current && current.ChatAccount == id ? current.ChatModel : null;
+
+    public Task SetDefault(string? id, string? account, string? model, CancellationToken token) =>
+        Change(current =>
+        {
+            if (id is not null && !current.Entries.Any(e => e.Endpoint.Id == id))
+                throw new ArgumentException("Select a saved model.");
+            if (model is not null && (id is not null || account is null || !ChatGptConnection.IsModelId(model)))
+                throw new ArgumentException("Choose an available ChatGPT model.");
+            return new(current.Entries, id, account, model);
+        }, token);
     private readonly string path;
     private readonly HttpClient http;
     private volatile State state = new([], null);
@@ -97,9 +108,19 @@ public sealed class CompatibleConnections
             return new(entries, entry.Endpoint.Id);
         }, token);
 
+    public Task AddModel(string id, string url, string model, string key, CancellationToken token) =>
+        Change(current =>
+        {
+            var entry = Resolve(id, url, model, key);
+            if (current.Entries.Length >= 24) throw new ArgumentException("Remove an unused connection before adding another.");
+            if (current.Entries.Any(e => e.Endpoint.Url == url && e.Endpoint.Model == model))
+                throw new ArgumentException("Enter a different model ID to add another model.");
+            return current with { Entries = [.. current.Entries, entry] };
+        }, token);
+
     public Task Disable(CancellationToken token) => Change(current => current with { Active = null }, token);
     public Task Remove(string id, CancellationToken token) => Change(current =>
-        new(current.Entries.Where(e => e.Endpoint.Id != id).ToArray(), current.Active == id ? null : current.Active), token);
+        current with { Entries = current.Entries.Where(e => e.Endpoint.Id != id).ToArray(), Active = current.Active == id ? null : current.Active }, token);
 
     private async Task Change(Func<State, State> change, CancellationToken token)
     {
@@ -132,10 +153,10 @@ public sealed class CompatibleConnections
     }
 
     internal async Task<(string? Text, string? Failure, string? Model)> Complete(string id, string instructions,
-        string content, CancellationToken token)
+        string content, CancellationToken token, AiEndpoint? selected = null)
     {
         var snapshot = state;
-        var entry = snapshot.Entries.FirstOrDefault(e => e.Endpoint.Id == id && id == snapshot.Active);
+        var entry = snapshot.Entries.FirstOrDefault(e => e.Endpoint.Id == id && (id == snapshot.Active || ReferenceEquals(e.Endpoint, selected)));
         if (entry is null) return (null, "policy_changed", null);
         var result = await Send(entry, instructions, content, token).ConfigureAwait(false);
         return ReferenceEquals(snapshot, state) ? result : (null, "policy_changed", null);

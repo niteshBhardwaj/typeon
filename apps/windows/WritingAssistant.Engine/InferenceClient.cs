@@ -13,7 +13,10 @@ public sealed record InferenceAttempt(InferencePreview? Preview, string? Failure
     public string? Model { get; init; }
 }
 
-public sealed record InferenceContentPolicy(SensitiveData Redact, CancellationToken Revoked, Func<bool> IsCurrent);
+public sealed record InferenceContentPolicy(SensitiveData Redact, CancellationToken Revoked, Func<bool> IsCurrent)
+{
+    public AiEndpoint? PopupEndpoint { get; init; }
+}
 
 public sealed record SamplePreview(InferenceAttempt Remote, AnalysisResult? Local);
 

@@ -57,7 +57,7 @@ public sealed partial class MainWindow
             {
                 var planPolicy = policy with { IsCurrent = Current };
                 return await chat.Send((request, cancellation) =>
-                    chatGpt.Preview(planId, request, planPolicy, cancellation, preferredModel: writingModels.Chat),
+                    chatGpt.Preview(planId, request, planPolicy, cancellation, preferredModel: chatGpt.Compatible.DefaultChatModel(planId) ?? writingModels.Chat),
                     locale, instruction, run.Token);
             }
 

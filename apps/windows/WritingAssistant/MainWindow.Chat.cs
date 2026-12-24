@@ -134,7 +134,7 @@ public sealed partial class MainWindow
         var policy = GetInferencePolicy();
         return chatGpt.Preview(clientId, request, policy with
         { IsCurrent = () => policy.IsCurrent() && !chatGptBusy && ChatGptForChat == clientId }, token,
-            preferredModel: writingModels.Chat);
+            preferredModel: chatGpt.Compatible.DefaultChatModel(clientId) ?? writingModels.Chat);
     }) : null;
 
     private string? ShareableChatPassage(RewriteSelection source)

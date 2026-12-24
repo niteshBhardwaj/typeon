@@ -91,14 +91,17 @@ public sealed partial class MainWindow
             return null;
 
         var prefs = writingSnapshot.Preferences;
-        var clientId = ChatGptForCorrection;
+        var initialId = ChatGptForCorrection;
+        var choices = initialId is null ? Array.Empty<AiChoice>() : AiChoices();
+        AiChoice? choice = choices.FirstOrDefault();
+        var clientId = initialId;
         int generation = accountGeneration;
         string locale = prefs.LanguageMode is "auto" or "en" ? prefs.Locale : prefs.LanguageMode;
         ulong revision = (ulong)snapshot.Revision;
         Task<SelectionTone?>? toneAnalysis = null;
         bool Permitted() => generation == accountGeneration && CanInspectTarget(target) &&
             AllowsFeature(ManagedFeature.Ai | ManagedFeature.Rewrite) &&
-            (clientId is null || clientId == ChatGptForCorrection);
+            (initialId is null || initialId == ChatGptForCorrection && choice is not null && CanUseChoice(choice));
 
         Task<SelectionTone?> DetectTone()
         {
@@ -114,7 +117,7 @@ public sealed partial class MainWindow
             if (!CanShareWritingSelection(source)) return WritingPreview.Failed("sensitive_passage");
             if (action == SelectionAction.Ask)
             {
-                var plan = CreateChatPlan();
+                var plan = choice is null ? CreateChatPlan() : new ChatWindow.Plan(choice.Id, ChatGptSender(choice.Id, choice: choice));
                 if (clientId is null || plan?.AccountId != clientId) return WritingPreview.Failed("chatgpt_sign_in");
                 if (source.Passage.Length > DesktopChat.PassageLimit) return WritingPreview.Failed("selection_too_long");
                 if (string.IsNullOrWhiteSpace(options.Instruction)) return WritingPreview.Failed("invalid_request");
@@ -146,12 +149,12 @@ public sealed partial class MainWindow
             {
                 if (SelectionTabs.StreamsPreview(action))
                 {
-                    var policy = ChatGptCorrectionPolicy(clientId);
-                    string? model = options.TargetLocale is null ? writingModels.Rewrite : writingModels.Translation;
+                    var policy = ChatGptCorrectionPolicy(clientId, choice);
+                    string? model = choice?.Model ?? (options.TargetLocale is null ? writingModels.Rewrite : writingModels.Translation);
                     return await Task.Run(() => chatGpt.PreviewSelection(clientId, source.Passage, revision, locale,
                         prefs.Options.PersonalWords, options, policy, token, reportDraft, preferredModel: model), token);
                 }
-                var send = ChatGptSender(clientId, preferLuna: true);
+                var send = ChatGptSender(clientId, preferLuna: true, choice: choice);
                 return await Task.Run(() => MultilingualWriting.Preview(source.Passage, revision, locale,
                     prefs.Options.PersonalWords, options, send, token), token);
             }
@@ -173,6 +176,10 @@ public sealed partial class MainWindow
             }, CheckLocal, (candidate, cancel) =>
                 prefs.Options.Tone && Permitted() && candidate.Length <= SelectionTone.ReadLimit
                     ? Task.Run(() => CheckSelectionTone(candidate, snapshot, prefs), cancel)
-                    : Task.FromResult<SelectionTone?>(null), AiLabel);
+                    : Task.FromResult<SelectionTone?>(null), AiLabel, choices, selected =>
+            {
+                choice = selected;
+                clientId = selected.Id;
+            });
     }
 }

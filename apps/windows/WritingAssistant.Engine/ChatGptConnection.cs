@@ -179,7 +179,7 @@ public sealed class ChatGptConnection
             {
                 run.Token.ThrowIfCancellationRequested();
                 if (!policy.IsCurrent()) return (null, "policy_changed", null);
-                var reply = await Compatible.Complete(clientId, request.Instructions, request.Content, run.Token).ConfigureAwait(false);
+                var reply = await Compatible.Complete(clientId, request.Instructions, request.Content, run.Token, policy.PopupEndpoint).ConfigureAwait(false);
                 if (!policy.IsCurrent()) return (null, "policy_changed", null);
                 run.Token.ThrowIfCancellationRequested();
                 return reply;
@@ -282,6 +282,10 @@ public sealed class ChatGptConnection
             cached.AuthorizedUntil > now.AddMinutes(1);
     }
 
+    private sealed record Catalog(string Account, string[] Models);
+    private volatile Catalog? catalog;
+    public string[] KnownModels(string account) => catalog is { } data && data.Account == account ? [.. data.Models] : [];
+
     private async Task<string[]> FetchModels(ChatGptProfile profile, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, ModelEndpoint);
@@ -289,11 +293,13 @@ public sealed class ChatGptConnection
         using var response = await http.SendAsync(request, token).ConfigureAwait(false);
         CheckProviderStatus(response.StatusCode);
         using var json = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: token).ConfigureAwait(false);
-        return json is { RootElement.ValueKind: JsonValueKind.Object } &&
+        string[] result = json is { RootElement.ValueKind: JsonValueKind.Object } &&
             json.RootElement.TryGetProperty("models", out var models) && models.ValueKind == JsonValueKind.Array
             ? models.EnumerateArray().Where(item => ChatGptOAuth.Text(item, "visibility") == "list")
                 .Select(item => ChatGptOAuth.Text(item, "slug")).OfType<string>()
                 .Where(IsModelId).Distinct(StringComparer.Ordinal).ToArray() : [];
+        catalog = new(profile.ClientId, result);
+        return result;
     }
 
     internal static bool IsModelId(string? model) =>

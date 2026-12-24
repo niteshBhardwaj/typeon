@@ -26,22 +26,25 @@ public sealed partial class MainWindow
 
     private string? ChatGptForCorrection => !chatGptBusy && AllowsFeature(ManagedFeature.Rewrite) ? ChatGptForChat : null;
 
-    private Func<InferenceRequest, CancellationToken, Task<InferenceAttempt>> ChatGptSender(string clientId, bool preferLuna = false, Action<string>? onDelta = null)
+    private Func<InferenceRequest, CancellationToken, Task<InferenceAttempt>> ChatGptSender(string clientId, bool preferLuna = false, Action<string>? onDelta = null, AiChoice? choice = null)
     {
-        var policy = ChatGptCorrectionPolicy(clientId);
+        var policy = ChatGptCorrectionPolicy(clientId, choice);
+        string? model = choice is null ? chatGpt.Compatible.DefaultChatModel(clientId) : choice.Model;
         var models = writingModels;
-        return (request, token) => chatGpt.Preview(clientId, request, policy, token, preferLuna, request.Operation switch
+        return (request, token) => chatGpt.Preview(clientId, request, policy, token, preferLuna, model ?? request.Operation switch
         {
             "rewrite" or "correct" or "draft" => models.Rewrite,
             "translate" => models.Translation,
+            "chat" => models.Chat,
             _ => null,
         }, onDelta);
     }
 
-    private InferenceContentPolicy ChatGptCorrectionPolicy(string clientId)
+    private InferenceContentPolicy ChatGptCorrectionPolicy(string clientId, AiChoice? choice = null)
     {
         var policy = GetInferencePolicy();
-        return policy with { IsCurrent = () => policy.IsCurrent() && ChatGptForCorrection == clientId };
+        return policy with { PopupEndpoint = choice?.Endpoint,
+            IsCurrent = () => policy.IsCurrent() && (choice is null ? ChatGptForCorrection == clientId : CanUseChoice(choice)) };
     }
 
     private void PrepareChatGptWriting(string clientId)
