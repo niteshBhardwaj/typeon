@@ -37,7 +37,8 @@ internal sealed class WritingAgentWindow : LauncherToolWindow
     private TypeOn.Inference.VoiceSelection? reviewedVoice;
     private CancellationTokenSource? pending;
     private long revision;
-    private int passage;
+    private AgentPassage[]? passages;
+    private AgentPassage? activePassage;
     private bool closed;
 
     internal static string Label(WritingAgent agent) => agent switch
@@ -100,8 +101,13 @@ internal sealed class WritingAgentWindow : LauncherToolWindow
         };
         editor.TextChanged += (_, _) =>
         {
+            passages = null;
             Invalidate();
             if (page.XamlRoot is not null) UpdateScope();
+        };
+        editor.SelectionChanged += (_, _) =>
+        {
+            if (!closed && page.IsLoaded) UpdateScope();
         };
         options.SelectionChanged += (_, _) =>
         {
@@ -177,23 +183,38 @@ internal sealed class WritingAgentWindow : LauncherToolWindow
 
     private AgentPassage? UpdateScope()
     {
-        AgentPassage[] ranges = WorkspaceWritingAgents.Passages(Draft(), agent);
-        passage = Math.Clamp(passage, 0, Math.Max(0, ranges.Length - 1));
-        previous.IsEnabled = passage > 0;
-        next.IsEnabled = passage + 1 < ranges.Length;
-        preview.IsEnabled = pending is null && ranges.Length > 0;
+        var ranges = passages ??= WorkspaceWritingAgents.Passages(Draft(), agent);
+        var selection = editor.Document.Selection;
+        int start = selection.StartPosition, end = selection.EndPosition;
+        // RichEdit and AgentPassage both use UTF-16 offsets. A blank line or
+        // multi-passage selection must not silently preview a previous passage.
+        int index = Array.FindIndex(ranges, item => start >= item.Start && end <= item.End);
+        AgentPassage? current = index < 0 ? null : ranges[index];
+        if (activePassage != current)
+        {
+            activePassage = current;
+            Invalidate();
+        }
+        previous.IsEnabled = ranges.Length > 0 && ranges[0].End < start;
+        next.IsEnabled = ranges.Length > 0 && ranges[^1].Start > end;
+        preview.IsEnabled = pending is null && current is not null;
         undo.IsEnabled = editor.Document.CanUndo();
         string unit = agent == WritingAgent.Resume ? "Entry" : "Paragraph";
-        scope.Text = ranges.Length == 0 ? $"No {unit.ToLowerInvariant()}" : $"{unit} {passage + 1} of {ranges.Length}";
-        return ranges.Length == 0 ? null : ranges[passage];
+        scope.Text = ranges.Length == 0 ? $"No {unit.ToLowerInvariant()}" :
+            index < 0 ? $"Select one {unit.ToLowerInvariant()} to preview." : $"{unit} {index + 1} of {ranges.Length}";
+        return current;
     }
 
     private void Move(int step)
     {
-        passage += step;
-        Invalidate();
-        if (UpdateScope() is { } range)
-            editor.Document.Selection.SetRange(range.Start, range.End);
+        var ranges = passages ??= WorkspaceWritingAgents.Passages(Draft(), agent);
+        var selection = editor.Document.Selection;
+        int start = selection.StartPosition, end = selection.EndPosition;
+        int index = step < 0 ? Array.FindLastIndex(ranges, item => item.End < start)
+            : Array.FindIndex(ranges, item => item.Start > end);
+        if (index < 0) return;
+        selection.SetRange(ranges[index].Start, ranges[index].End);
+        UpdateScope();
     }
 
     private void Invalidate()

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','WriterReflow','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection','SlowTheme','Writing','InlineCopy')][string]$Scenario,
+param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][ValidateSet('Labels','WriterReflow','TrayOutage','ReducedMotion','HighContrast','Chat','Guided','GuidedLarge','Correction','SharedSnippets','RestrictedChat','CustomSelection','SlowTheme','Writing','InlineCopy','DetachedAgent')][string]$Scenario,
     [switch]$CompactWriter)
 if ($CompactWriter -and $Scenario -ne 'Writing') { throw 'CompactWriter requires the isolated Writing scenario.' }
 
@@ -16,7 +16,35 @@ foreach ($file in 'TypeOn.Preferences.dll','WritingAssistant.Badge.dll','Writing
     Copy-Item -LiteralPath "$src/$file" -Destination "$folder/obj/ref"
 }
 
-if ($Scenario -eq 'InlineCopy') {
+if ($Scenario -eq 'DetachedAgent') {
+    # Exercise the real window without a workspace, tray, global hooks or provider.
+    $replace = 'App.xaml.cs'
+    $source = [IO.File]::ReadAllText("$code/$replace")
+    $marker = '            window = new MainWindow(profile, excludedApps, trace,'
+    if (!$source.Contains($marker)) { throw 'App startup changed.' }
+    $fixture = @'
+            if (arguments.Contains("--qa-draft-only") &&
+                Enum.TryParse<Engine.WritingAgent>(Environment.GetEnvironmentVariable("TYPEON_QA_AGENT"), out var agent))
+            {
+                var tool = new WritingAgentWindow(agent, () => true, null);
+                tool.Closed += (_, _) => ReleaseInstance();
+                tool.Activate();
+                return;
+            }
+'@
+    [IO.File]::WriteAllText("$folder/$replace", $source.Replace($marker, $fixture + "`r`n" + $marker))
+    $agentSource = [IO.File]::ReadAllText("$code/WritingAgentWindow.cs")
+    $marker = '        editor.Header = caption;'
+    if (!$agentSource.Contains($marker)) { throw 'Agent editor changed.' }
+    $seed = @'
+        editor.Document.SetText(TextSetOptions.None, agent == WritingAgent.Resume
+            ? "Role: First\rEmployer: Acme\r\rRole: Second\rEmployer: North"
+            : "First \U0001f4cc note.\rSecond note prior to noon.");
+        editor.Document.Selection.SetRange(0, 0);
+'@
+    [IO.File]::WriteAllText("$folder/WritingAgentWindow.cs", $agentSource.Replace($marker, $marker + "`r`n" + $seed))
+    $replace += ';WritingAgentWindow.cs'
+} elseif ($Scenario -eq 'InlineCopy') {
     $replace = 'WritingClipboard.cs'
     @'
 namespace WritingAssistant;
