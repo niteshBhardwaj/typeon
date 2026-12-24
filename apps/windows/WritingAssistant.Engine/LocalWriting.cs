@@ -47,17 +47,20 @@ public static class LocalWriting
 
         // A repaired word can expose a phrase such as "due to the fact that".
         // Check only phrases overlapping repairs, never spelling on its own output.
-        if (updated.Length <= PassageLimit && (action == SelectionAction.Improve || request.Preferences?.Grammar == true) &&
-            changes.Any(CanExposePhrase))
+        // Spelling can expose a duplicate that in turn hides a clarity phrase.
+        // Each pass maps only the preceding edits, in that version's offsets.
+        var previous = changes;
+        int followUps = action == SelectionAction.Improve ? 2 : request.Preferences?.Grammar == true ? 1 : 0;
+        for (int pass = 0; pass < followUps && updated.Length <= PassageLimit && previous.Any(CanExposePhrase); pass++)
         {
             var next = checker.Analyze(request with { Text = updated, Preferences = request.Preferences! with { Tone = false, Impact = false } });
-            var related = RelatedFixes(changes, next.Suggestions, action).ToArray();
-            if (related.Length > 0 && new DraftReview().Apply(updated, related) is { } final &&
-                !string.IsNullOrWhiteSpace(final) && final != passage)
-            {
-                updated = final;
-                changes = [.. changes, .. related];
-            }
+            var related = RelatedFixes(previous, next.Suggestions, action).ToArray();
+            if (related.Length == 0) break;
+            var final = new DraftReview().Apply(updated, related);
+            if (string.IsNullOrWhiteSpace(final) || final == passage || final == updated) break;
+            updated = final;
+            previous = related;
+            changes = [.. changes, .. related];
         }
 
         var explanation = string.Join(" ", changes.Select(c => c.Explanation).Distinct().Take(3));

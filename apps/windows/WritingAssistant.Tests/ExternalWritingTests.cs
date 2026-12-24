@@ -315,6 +315,19 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    [DataRow(SelectionAction.Improve, "😀 We left because it was late.\r\nUse the box now.", "7 fixes")]
+    [DataRow(SelectionAction.Proofread, "😀 We left due to the fact that it was late.\r\nUse the box at the present time.", "5 fixes")]
+    public void FixAllHandlesSpellingThenRepetitionThenClarity(SelectionAction action, string expected, string count)
+    {
+        const string input = "😀 We left due to teh the fact that it was late.\r\nUse teh box at the teh present time.";
+        var preview = LocalWriting.Preview(input, 7, English, action);
+        Assert.AreEqual(expected, preview.WholeSelection);
+        StringAssert.StartsWith(preview.LocalFixSummary!, count);
+        Assert.AreEqual(input, preview.Paragraphs.Single().Original);
+        Assert.IsNull(LocalWriting.Preview(expected, 8, English, action).WholeSelection);
+    }
+
+    [TestMethod]
     public void FollowUpRespectsGrammarPreferenceAndCountsEachFixOnce()
     {
         const string input = "Use teh teh box.";

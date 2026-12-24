@@ -21,11 +21,12 @@ try {
   const popup = ["fixes", "improve"].includes(process.env.TYPEON_RANGE_POPUP);
   const padding = process.env.TYPEON_RANGE_POPUP === "improve" ? " " : "";
   const suffix = padding ? "Keep this too." : "";
-  // Collapse the whole run, then catch the duplicate exposed by spelling.
-  const passage = (process.env.TYPEON_RANGE_POPUP === "fixes"
-    ? "We was ready. Use teh the the the box in order to go."
+  // The second spelling repair exposes a duplicate, then a clarity phrase.
+  const fixes = process.env.TYPEON_RANGE_POPUP === "fixes";
+  const passage = (fixes
+    ? "We was ready. Use teh the the the box at teh the present time."
     : "We was ready. Use teh box in order to go.") + padding;
-  const corrected = "We were ready. Use the box to go." + padding;
+  const corrected = fixes ? "We were ready. Use the box now." : "We were ready. Use the box to go." + padding;
   const text = prefix + (popup ? "Keep this. " + passage + suffix : "She sings beautifull. He sings beautifull.");
   await context.route("**/*", route => route.request().url() !== url ? route.abort() :
     route.fulfill({ contentType: "text/html; charset=utf-8", body:

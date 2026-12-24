@@ -29,8 +29,8 @@ if (replacement != "beautifully" || selected is not { } span || !HasSelection(sp
 $popup = $env:TYPEON_RANGE_POPUP -in 'fixes','improve'
 if ($popup) {
     if ($env:TYPEON_RANGE_SIMULATE -ne '1') { throw 'Use simulated confirmation for popup tests.' }
-    $padding = if ($env:TYPEON_RANGE_POPUP -eq 'improve') { ' ' } else { '' }
-    $stub = $stub.Replace('"beautifully"', ('"We were ready. Use the box to go.' + $padding + '"'))
+    $expected = if ($env:TYPEON_RANGE_POPUP -eq 'improve') { 'We were ready. Use the box to go. ' } else { 'We were ready. Use the box now.' }
+    $stub = $stub.Replace('"beautifully"', ('"' + $expected + '"'))
 }
 $prefix = $source.Substring(0,$start)
 if ($env:TYPEON_RANGE_DROP_AFTER_CONFIRM -eq '1') {
@@ -157,7 +157,7 @@ try {
                 Select-String -Path $trace -Pattern "Selection(LocalFixes|Improve)$outcome" -Quiet
             } | Out-Null
             $preview = Wait-InlineResult 'retained suggestion' { Find-OwnedElement $assistant 'Suggested text' -Edit }
-            if ($preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'We were ready. Use the box to go.') {
+            if ($preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $expected.TrimEnd()) {
                 throw 'Recovery changed the suggestion.'
             }
             Wait-InlineResult 'manual copy available' { Find-OwnedElement $assistant 'Copy' } | Out-Null
