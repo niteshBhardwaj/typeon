@@ -127,12 +127,15 @@ try {
             } | Out-Null
             if (!(Find-OwnedElement $assistant 'Cancel') -or (Find-OwnedElement $assistant 'Accept') -or
                 (Find-OwnedElement $assistant 'Copy') -or $value.Current.Value -cne $text) { throw 'Unsafe partial preview.' }
+            Wait-InlineResult "$action model label" {
+                Find-OwnedElement $assistant 'Model used Local stream fixture' -TextBlock
+            } | Out-Null
             Invoke-TestButton (Wait-InlineResult 'accept result' { Find-OwnedElement $assistant 'Accept' })
             $expected = if ($action -eq 'Tone') { 'Please deliver 12 units before Friday.' } else { 'Deliver 12 before Friday.' }
             Wait-InlineResult "$action applied" { $value.Current.Value -ceq $expected } | Out-Null
             [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
             if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Undo or isolation failed.' }
-            Write-Output "Passed $Theme $action streaming, action gating, acceptance and Undo."
+            Write-Output "Passed $Theme $action streaming, action gating, model label, acceptance and Undo."
         }
         return
     }

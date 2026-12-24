@@ -142,7 +142,8 @@ internal static class SelectionWriting
                 if (!unchanged && (candidate.Any(char.IsControl) ||
                     !translating && outputLocale == "en" && !SelectionTone.PreservesEnglishConstraints(
                         paragraph.Text, candidate, options.Tone is not null || options.Style == RewriteStyle.Shorter) ||
-                    ParagraphRewrite.Filter(paragraph.Text, [candidate], terms, protectEnglishNames).Length == 0))
+                    ParagraphRewrite.Filter(paragraph.Text, [candidate], terms, protectEnglishNames,
+                        koreanTranslation: translating && outputLocale == "ko").Length == 0))
                     return WritingPreview.Failed("details_changed");
                 if (!improving && !MultilingualWriting.MatchesOutput(candidate, Detect(candidate), outputLocale,
                     translating && !unchanged))

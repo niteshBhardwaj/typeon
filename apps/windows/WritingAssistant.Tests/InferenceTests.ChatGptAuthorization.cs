@@ -354,6 +354,20 @@ public sealed partial class InferenceTests
             Assert.AreEqual(editModel, proofreadDefault.Model);
 
             reportedSelectionModel = "fixture-edit-version";
+            foreach (var options in new[]
+            {
+                selectionOptions with { Style = RewriteStyle.Rephrase },
+                selectionOptions with { Tone = TonePreset.Friendly },
+                selectionOptions with { Style = RewriteStyle.Shorter },
+            })
+            {
+                int before = selectionRequests;
+                var preview = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"], options,
+                    policy, stop.Token, preferredModel: editModel);
+                Assert.AreEqual(before + 1, selectionRequests);
+                Assert.IsNotNull(preview.WholeSelection);
+                Assert.AreEqual(reportedSelectionModel, preview.Model);
+            }
             var customDefault = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"], customOptions,
                 policy, stop.Token, preferredModel: editModel);
             Assert.AreEqual(selectedImprove.WholeSelection, customDefault.WholeSelection);
@@ -368,7 +382,7 @@ public sealed partial class InferenceTests
                 policy, stop.Token, preferredModel: "fixture-hidden");
             Assert.AreEqual("chatgpt_model_unavailable", modelUnavailable.Failure);
             Assert.IsNull(modelUnavailable.Model);
-            Assert.AreEqual(9, selectionRequests);
+            Assert.AreEqual(12, selectionRequests);
 
             var chat = new DesktopChat();
             chat.Attach(new("Fixture editor", passage, 27));

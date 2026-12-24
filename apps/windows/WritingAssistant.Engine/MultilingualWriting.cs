@@ -100,7 +100,8 @@ public sealed class MultilingualWriting(InferenceClient inference)
                             usedModels.Add(model);
                         string outputLanguage = WritingLanguages.Base(options.TargetLocale ?? locale);
                         bool protectEnglishNames = options.TargetLocale is null && outputLanguage == "en";
-                        alternatives = ParagraphRewrite.Filter(original, response.Alternatives, protectedTerms, protectEnglishNames)
+                        alternatives = ParagraphRewrite.Filter(original, response.Alternatives, protectedTerms, protectEnglishNames,
+                                koreanTranslation: options.TargetLocale is not null && outputLanguage == "ko")
                             .Where(candidate =>
                             {
                                 if (protectEnglishNames && !proofreading && !SelectionTone.PreservesEnglishConstraints(

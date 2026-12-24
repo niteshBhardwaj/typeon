@@ -74,7 +74,7 @@ public sealed class ParagraphRewrite(InferenceClient inference)
     });
 
     internal static string[] Filter(string source, IEnumerable<string> alternatives,
-        IEnumerable<string>? protectedTerms = null, bool checkCapitalizedNames = true)
+        IEnumerable<string>? protectedTerms = null, bool checkCapitalizedNames = true, bool koreanTranslation = false)
     {
         string[] numbers = Numbers.Matches(source).Select(match => match.Value).ToArray();
         string[] names = checkCapitalizedNames ? ProtectedNames(source) : [];
@@ -86,11 +86,11 @@ public sealed class ParagraphRewrite(InferenceClient inference)
                 Numbers.Matches(text).Select(match => match.Value).SequenceEqual(numbers, StringComparer.Ordinal) &&
                 LinkValues(text).SequenceEqual(links, StringComparer.Ordinal) &&
                 NamesRemain(names, text, source) &&
-                terms.All(term => TermCount(text, term.Term) == term.Count))
+                terms.All(term => TermCount(text, term.Term, koreanTranslation) == term.Count))
             .Distinct(StringComparer.Ordinal).ToArray();
     }
 
-    internal static int TermCount(string text, string term)
+    internal static int TermCount(string text, string term, bool koreanTranslation = false)
     {
         if (string.IsNullOrEmpty(term)) return 0;
         // Literal dictionary entries need no per-word regex. Inspect complete
@@ -101,7 +101,7 @@ public sealed class ParagraphRewrite(InferenceClient inference)
             int start = text.IndexOf(term, offset, StringComparison.Ordinal);
             if (start < 0) break;
             int end = start + term.Length;
-            if (IsWordAt(start - 1) || IsWordAt(end))
+            if (IsWordAt(start - 1) || IsWordAt(end) && !(koreanTranslation && HasParticle(end)))
             {
                 offset = start + 1;
                 continue;
@@ -110,6 +110,19 @@ public sealed class ParagraphRewrite(InferenceClient inference)
             offset = end;
         }
         return count;
+
+        // Korean particles attach to a name without a space. Require the
+        // entire suffix to be a known particle and retain the literal name.
+        bool HasParticle(int index)
+        {
+            int limit = index;
+            while (limit < text.Length && limit - index < 3 && text[limit] is >= '가' and <= '힣')
+                limit++;
+            return !IsWordAt(limit) && text.AsSpan(index, limit - index) is
+                "은" or "는" or "이" or "가" or "을" or "를" or "의" or "에" or "에서" or
+                "에게" or "에게서" or "한테" or "께" or "께서" or "와" or "과" or "도" or
+                "만" or "로" or "으로" or "부터" or "까지" or "보다" or "처럼";
+        }
 
         bool IsWordAt(int index)
         {

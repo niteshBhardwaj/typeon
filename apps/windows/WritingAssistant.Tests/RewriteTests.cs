@@ -76,6 +76,15 @@ public sealed class RewriteTests
         Assert.AreEqual(count, ParagraphRewrite.TermCount(text, term));
 
     [TestMethod]
+    public void KoreanParticleHandlingIsLimitedToTranslationOutput()
+    {
+        const string text = "Mira에게서, Mira는 Mira_2 Mira에게2 Mira에게서도움 Mira에게\u0301";
+        Assert.AreEqual(0, ParagraphRewrite.TermCount(text, "Mira"));
+        Assert.AreEqual(2, ParagraphRewrite.TermCount(text, "Mira", koreanTranslation: true));
+        Assert.AreEqual(0, ParagraphRewrite.TermCount("Mira에게𐐀", "Mira", koreanTranslation: true));
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task MixedLanguageShorteningKeepsTermsInTheirOriginalParagraph(bool moveTerm)

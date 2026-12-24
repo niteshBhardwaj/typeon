@@ -292,6 +292,13 @@ public sealed partial class InferenceTests
 
     [TestMethod]
     [DataRow("Mira 12개", true)]
+    [DataRow("Mira에게 12개", true)]
+    [DataRow("Mira의 12개", true)]
+    [DataRow("Mira에게 13개", false)]
+    [DataRow("Mira에게 Mira의 12개", false)]
+    [DataRow("Mira에게서도움 12개", false)]
+    [DataRow("MiraPlus에게 12개", false)]
+    [DataRow("다른Mira에게 12개", false)]
     [DataRow("Mira 13개", false)]
     [DataRow("Mira 12 items", false)]
     public async Task KoreanTranslationRetainsNamesAndNumbers(string candidate, bool valid)
@@ -303,6 +310,11 @@ public sealed partial class InferenceTests
                 return Task.FromResult<(string?, string?)>((response, null));
             }, CancellationToken.None);
         Assert.AreEqual(valid ? candidate : null, result.WholeSelection);
+        var standalone = await MultilingualWriting.Preview("12 units for Mira.", 1, "en-US", ["Mira"],
+            new(RewriteStyle.Improve, null, "en-US", "ko", ""), (request, _) =>
+                Task.FromResult(new InferenceAttempt(new InferencePreview(request.SchemaVersion,
+                    request.ContextId, request.RequestId, request.Revision, [candidate]), null)), CancellationToken.None);
+        Assert.AreEqual(valid ? candidate : null, standalone.WholeSelection);
     }
 
     [TestMethod]
