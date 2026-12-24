@@ -1437,3 +1437,16 @@ Used exactly five approved requests through the f2b4d51 Release engine and saved
 Single engine runs in milliseconds to first callback and completion. Professional 2289/2627, Friendly 1564/1981 and Diplomatic 1881/2340 returned details_changed. The engine did not retain their wording or model identifiers. The exact rejection triggers and stylistic differences cannot be inferred. Direct 1529/1859 on gpt-6-luna kept the quantity, deadline and exclusion but removed the explicit waiting context. Ask 2852/4463 on gpt-6.3-astra captured all requirements and correctly identified that the recipient was asked to act but no named owner, exact date/time or delivery channel was provided. These are engine measurements, not UI timings or benchmarks.
 
 79bac97 added English per-paragraph preservation cues and a status retention instruction without relaxing validation. All 546 Windows tests passed including seven new offline cases with authored candidates or the Direct reply. Offline Release built cleanly and launcher check passed. The revised prompts have no live retest within this quota. Evidence in evidence/build/tone-ask-f2b4d51/live.log, tests.log and build.log.
+
+### December 24 — Live retest of 79bac97 tone prompts
+
+Exactly four approved synthetic inferences ran through the Release engine using the saved ChatGPT connection and rewrite model preferences. The local harness used SelectionWriting.Preview with ChatGptConnection.Complete to retain the full synthetic output before validation. No Ask request or retry. The input was the same report request as the previous run. Rust offered no local Diplomatic override. All four responses reported gpt-6-luna.
+
+| Preset | First draft callback (ms) | Complete (ms) | Accepted output |
+| --- | ---: | ---: | --- |
+| Professional | 2533 | 2948 | We are still awaiting the revised report. Please send it with all 12 charts by Friday. Do not include customer names. |
+| Friendly | 1521 | 1972 | We’re still waiting for the revised report. Please send it with all 12 charts by Friday, and don’t include customer names. |
+| Direct | 1345 | 1734 | The revised report is still outstanding. Please send it with all 12 charts by Friday. Do not include customer names. |
+| Diplomatic | 2220 | 2333 | We’re still awaiting the revised report. Please send it with all 12 charts by Friday. Do not include customer names. |
+
+All four preserved status, quantity, deadline and exclusion. The previous run accepted only Direct. One example per preset cannot establish a general success rate or isolate the effect of the prompt change. Style differentiation remains weak. Professional and Diplomatic differed only by the contraction. Direct remained courteous and did not lead with the action. The four outputs were independently analyzed offline with SelectionTone.Analyze. Each was labeled Friendly due to the courteous request cue in the Rust detector. This is separate from the popup's Original tone label which describes the source. Live service verification used engine calls, without exercising the popup. No quota remains from this authorization. Local evidence in evidence/build/tone-live-79bac97/live.log and evidence/build/tone-offline-79bac97/detection.log.
