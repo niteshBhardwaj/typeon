@@ -198,6 +198,8 @@ public sealed class ReviewEdit(FocusedParagraph snapshot, int start, int end, st
             return EditOutcome.Unavailable;
         if (!Allowed())
             return EditOutcome.Unconfirmed;
+        if (host is ComposerEdit composer)
+            return composer.ConfirmedText is not null ? EditOutcome.Applied : EditOutcome.Unconfirmed;
         string? actual = host.Read();
         if (snapshot.UsesComposerPaste)
             return ComposerEdit.ConfirmedPaste(current, (from, to), inserted, actual)

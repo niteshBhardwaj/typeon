@@ -97,7 +97,7 @@ public sealed class ExternalWritingTests
         int sends = 0, reads = 0;
         bool dispatched = false;
         uint restore = sequence;
-        ComposerEdit.DispatchOnce(4, () =>
+        string? confirmation = ComposerEdit.DispatchOnce(4, () =>
         {
             Assert.AreEqual(0u, restore);
             sends++;
@@ -118,6 +118,19 @@ public sealed class ExternalWritingTests
         Assert.AreEqual(expectedReads, reads);
         Assert.AreEqual(expectedDispatch, dispatched);
         Assert.AreEqual(expectedRestore ? sequence : 0u, restore);
+        Assert.AreEqual(scenario == "late" ? "She sings beautifull. He sings beautifully." : null, confirmation);
+    }
+
+    [TestMethod]
+    public void BlankComposerReturnsTheExactAcknowledgementUsedForClipboardRestore()
+    {
+        int reads = 0;
+        uint restore = 0;
+        string? confirmation = ComposerEdit.DispatchOnce(4, () => 4, _ => { }, sequence => restore = sequence,
+            42, "\uFFFC", (0, 0), "First\nSecond", () => ++reads == 1 ? "First\r\nSecond" : null, _ => { });
+        Assert.AreEqual(42u, restore);
+        Assert.AreEqual("First\r\nSecond", confirmation);
+        Assert.AreEqual(1, reads);
     }
 
     [TestMethod]

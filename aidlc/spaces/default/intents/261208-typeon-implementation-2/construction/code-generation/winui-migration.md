@@ -1295,3 +1295,9 @@ Two offline examples showed protected name rejection for Mira followed by Korean
 Expanded mock transport checks for Rephrase, Friendly and Shorten with a configured rewrite model and a different reported model version. Each sent one request to the fixture and surfaced the returned version. The simulated desktop Friendly and Shorten checks passed in both themes, including model accessibility labels, disabled actions during streaming, acceptance, field isolation and Undo. No Windows clipboard writes or live account requests.
 
 The offline Release build and launcher check passed, all 516 Windows tests passed and the normal tray app relaunched and responded. Evidence under evidence/build/feature-film/particle-*. Live provider routing, quota and latency, original Korean sample quality and hosted Flow clipboard dispatch and restoration remain unverified.
+
+### 2026-12-24 - One confirmation for browser paste and editor outcome
+
+Inspection found that both selection replacement and blank insertion requested an additional editor read after the paste worker had already confirmed the full expected text. They now reuse that exact observation after checking permission. A rejected or partial dispatch, a timeout, an unavailable field or unexpected text returns no confirmation. A later unrelated read cannot upgrade that result. No extra paste is sent. Added coverage for the returned text and a browser probe option that makes subsequent reads fail.
+
+All 517 Windows tests passed. The isolated Release application and the browser fixture with simulated provider loss compiled cleanly. The memory-only paste probe passed the format, contention, restoration and concurrent-copy checks. See evidence/build/feature-film/ack-once-*. The running tray process still holds the normal files. Normal Release deployment and the integrated browser check remain pending. The original live failure has not been reproduced. No clipboard writes or account requests.

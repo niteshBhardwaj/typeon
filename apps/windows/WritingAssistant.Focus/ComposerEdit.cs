@@ -12,6 +12,9 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
     private (int Start, int End)? selected;
     private uint? selectionSequence;
     internal bool Dispatched { get; private set; }
+    // Keep the exact read used to authorize clipboard restoration. A second
+    // cross-process read may observe a later edit or an unavailable provider.
+    internal string? ConfirmedText { get; private set; }
     internal string FailureHint { get; private set; } = "Check that the original editor is active.";
 
     internal static bool IsHost(string name) =>
@@ -188,7 +191,7 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         // Never type the replacement or send Enter into a message composer.
         Input[] paste = [new(0x11), new(0x56), new(0x56, 2), new(0x11, 2)];
         FailureHint = "Windows did not accept the paste shortcut.";
-        DispatchOnce((uint)paste.Length,
+        ConfirmedText = DispatchOnce((uint)paste.Length,
             () => SendInput((uint)paste.Length, paste, Marshal.SizeOf<Input>()),
             sent => Dispatched = sent, sequence => backup?.RestoreOnDispose(sequence), copiedSequence,
             snapshot.ComposerText, range, replacement, Read, Thread.Sleep);
@@ -196,7 +199,7 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
 
     // Zero events means no paste can be pending. A partial send is ambiguous.
     // Never resend input, and never restore over a newer clipboard sequence.
-    internal static void DispatchOnce(uint count, Func<uint> send, Action<bool> dispatched,
+    internal static string? DispatchOnce(uint count, Func<uint> send, Action<bool> dispatched,
         Action<uint> restore, uint sequence, string draft, (int Start, int End) range,
         string replacement, Func<string?> read, Action<int> wait, TimeProvider? clock = null)
     {
@@ -207,9 +210,9 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         {
             dispatched(false);
             restore(sequence);
-            return;
+            return null;
         }
-        if (sent != count) return;
+        if (sent != count) return null;
         // Each UI Automation read is cross-process. Limit elapsed polling
         // as well as attempts so a slow editor cannot multiply 24 timeouts.
         clock ??= TimeProvider.System;
@@ -219,12 +222,14 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
             // Fast UIA reads previously exhausted all 24 polls in 480 ms.
             // Keep common edits responsive and spread the rest across the budget.
             wait(i < 6 ? 20 : 48);
-            if (clock.GetElapsedTime(started).TotalSeconds >= 1) return;
+            if (clock.GetElapsedTime(started).TotalSeconds >= 1) return null;
             string? actual = read();
             if (actual == draft) continue;
-            if (ConfirmedPaste(draft, range, replacement, actual)) restore(sequence);
-            return;
+            if (!ConfirmedPaste(draft, range, replacement, actual)) return null;
+            restore(sequence);
+            return actual;
         }
+        return null;
     }
 
     internal static bool ConfirmedPaste(string draft, (int Start, int End) range, string replacement, string? actual)

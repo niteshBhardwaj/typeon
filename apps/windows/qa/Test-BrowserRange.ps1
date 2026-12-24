@@ -1,14 +1,15 @@
 param([Parameter(Mandatory)][ValidateSet('chrome','msedge')][string]$Browser,
-    [Parameter(Mandatory)][ValidatePattern('^TypeOn-range-[a-f0-9-]{36}$')][string]$Title)
+    [Parameter(Mandatory)][ValidatePattern('^TypeOn-range-[a-f0-9-]{36}$')][string]$Title,
+    [switch]$BuildOnly)
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot/Use-DesktopRuntime.ps1"
 . "$PSScriptRoot/ReviewProbe.ps1"
-if (Get-Process WritingAssistant -ErrorAction SilentlyContinue) { throw 'Quit TypeOn before the isolated check.' }
+if (!$BuildOnly -and (Get-Process WritingAssistant -ErrorAction SilentlyContinue)) { throw 'Quit TypeOn before the isolated check.' }
 $folder = (New-Item -ItemType Directory "$PSScriptRoot/../../../evidence/build/$Title").FullName
 $code = (Resolve-Path "$PSScriptRoot/../WritingAssistant").Path
 $source = [IO.File]::ReadAllText("$code.Focus/ComposerEdit.cs")
 $start = $source.IndexOf('FailureHint = "Check the selection and release any shortcut keys.";')
-$end = $source.IndexOf('internal static void DispatchOnce(')
+$end = $source.IndexOf('internal static string? DispatchOnce(')
 if ($start -lt 0 -or $end -le $start) { throw 'Composer boundary changed.' }
 # No clipboard or dispatch code in this copy. Only report a verified range.
 $stub = @'
@@ -19,7 +20,7 @@ if (replacement != "beautifully" || selected is not { } span || !HasSelection(sp
             Mark("confirmed.txt");
             return;
         }
-        DispatchOnce(4, () => { Mark("confirmed.txt"); return 4u; },
+        ConfirmedText = DispatchOnce(4, () => { Mark("confirmed.txt"); return 4u; },
             sent => Dispatched = sent, seq => { if (seq == 1) Mark("observed.txt"); }, 1,
             snapshot.ComposerText, span, replacement, Read, Thread.Sleep);
     }
@@ -32,6 +33,19 @@ if ($popup) {
     $stub = $stub.Replace('"beautifully"', ('"We were ready. Use the box to go.' + $padding + '"'))
 }
 $prefix = $source.Substring(0,$start)
+if ($env:TYPEON_RANGE_DROP_AFTER_CONFIRM -eq '1') {
+    $read = 'public string? Read() => Current()?.Read();'
+    if (!$prefix.Contains($read)) { throw 'Composer read boundary changed.' }
+    $prefix = $prefix.Replace($read, @'
+public string? Read()
+    {
+        if (!System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "observed.txt")))
+            return Current()?.Read();
+        System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "extra-read.txt"), "unexpected");
+        return null;
+    }
+'@)
+}
 if (!$prefix.Contains('selectionSequence = GetClipboardSequenceNumber();')) { throw 'Missing clipboard preflight.' }
 $prefix = $prefix.Replace('GetClipboardSequenceNumber()', 'FixtureSequence()')
 $sequenceStub = @'
@@ -76,6 +90,10 @@ if ($env:TYPEON_RANGE_SLOW_ACK -eq '1') {
 dotnet build "$code.Focus/WritingAssistant.Focus.csproj" -c Release --no-restore `
     "-p:CustomAfterMicrosoftCommonTargets=$folder/range.targets" "-p:IntermediateOutputPath=$folder/obj/" "-p:OutputPath=$folder/probe/" > "$folder/build.log"
 if ($LASTEXITCODE) { throw "Fixture build failed. See $folder/build.log" }
+if ($BuildOnly) {
+    Write-Output "Built range probe in $folder/probe without launching TypeOn."
+    return
+}
 Copy-Item -LiteralPath "$code/bin/Release/net10.0-windows10.0.19041.0/win-x64" -Destination "$folder/bin" -Recurse
 $dll = 'WritingAssistant.Focus.dll'
 Copy-Item -LiteralPath "$folder/probe/$dll" -Destination "$folder/bin/$dll" -Force
@@ -147,6 +165,7 @@ try {
                 @(Select-String -Path $trace -SimpleMatch 'SelectionAcceptRequested').Count -eq 1 -and
                 @(Select-String -Path $trace -SimpleMatch $eventName).Count -eq 1
         } | Out-Null
+        if (Test-Path "$folder/bin/extra-read.txt") { throw 'Editor was queried again after exact confirmation.' }
         Write-Output "PASS $Browser $env:TYPEON_RANGE_POPUP replacement accepted and confirmed"
         return
     }

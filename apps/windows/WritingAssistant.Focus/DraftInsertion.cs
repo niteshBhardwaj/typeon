@@ -86,7 +86,7 @@ public sealed class DraftInsertion
                     {
                         composer.Replace(value);
                         return composer.Dispatched;
-                    }, composer.Read);
+                    }, () => composer.ConfirmedText);
                 }
                 editor = NativeEditHost.ForDraft(Snapshot);
                 return Commit(text, () => editor.BlankDetails(() => Allowed) == (Multiline, Limit, tab),
