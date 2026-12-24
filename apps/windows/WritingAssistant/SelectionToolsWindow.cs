@@ -551,7 +551,12 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         SetResult(null, tone is not null ? $"Preparing {tone} wording…" : active.UsesChatGpt && tone != TonePreset.Diplomatic ? "Waiting for ChatGPT…" : "Preparing suggestion…");
         try
         {
-            if (!await ConfirmSelection(active) || !IsCurrent())
+            bool returnToQuestion = action == SelectionAction.Ask && CardHasFocus;
+            bool confirmed = await ConfirmSelection(active);
+            if (returnToQuestion && IsCurrent() && !more && Visible && anchor is { } sourceAnchor &&
+                GetForegroundWindow() == sourceAnchor.Field.Window.Handle)
+                FocusQuestion();
+            if (!confirmed || !IsCurrent())
             {
                 if (IsCurrent())
                 {

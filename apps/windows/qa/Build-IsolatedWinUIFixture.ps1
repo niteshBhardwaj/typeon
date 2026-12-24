@@ -302,6 +302,11 @@ value =>
     $ask = @'
             if (action == SelectionAction.Ask)
             {
+                if (options.Instruction == "Delayed question")
+                {
+                    await Task.Delay(1800, CancellationToken.None);
+                    return new WritingPreview([], "Obsolete answer.") { Model = "Late answer fixture" };
+                }
                 if (source.Passage != "Deliver 12 units before Friday." || options.Instruction != "How many units?")
                     return WritingPreview.Failed("invalid_request");
                 return new WritingPreview([], "12 units.") { Model = "Local answer fixture" };

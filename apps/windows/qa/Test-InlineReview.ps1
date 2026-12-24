@@ -171,10 +171,20 @@ try {
             $box = Find-OwnedElement $assistant 'Ask about this selection' -Edit
             if ($box -and $box.Current.HasKeyboardFocus) { $box }
         }
-        $question.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('How many units?')
-        # The question box owns focus, unlike the nonactivating rewrite toolbar.
-        $send = Wait-InlineResult 'Send' { Find-OwnedElement $assistant 'Send' }
-        $send.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        function Send-QuestionKey($key) {
+            $front = [Windows.Automation.AutomationElement]::FromHandle([InlineProbe]::GetForegroundWindow())
+            if ($front.Current.ProcessId -ne $assistant.Id -or !$question.Current.HasKeyboardFocus) {
+                throw 'Question lost focus. No input sent.'
+            }
+            [Windows.Forms.SendKeys]::SendWait($key)
+        }
+        $inputValue = $question.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $inputValue.SetValue('How many units?')
+        Wait-InlineResult 'Send' { Find-OwnedElement $assistant 'Send' } | Out-Null
+        Send-QuestionKey '+{ENTER}'
+        Wait-InlineResult 'multiline question' { $inputValue.Current.Value -match '[\r\n]' } | Out-Null
+        if (Select-String -LiteralPath $trace -SimpleMatch 'SelectionAskRequested' -Quiet) { throw 'Shift+Enter sent a question.' }
+        Send-QuestionKey '{ENTER}'
         Wait-InlineResult 'answer model' { Find-OwnedElement $assistant 'Model used Local answer fixture' -TextBlock } | Out-Null
         Save-SelectionImage (Find-OwnedElement $assistant 'Copy') 'ask'
         $answer = Find-OwnedElement $assistant 'Suggested text' -Edit
@@ -182,6 +192,53 @@ try {
             (Find-OwnedElement $assistant 'Accept') -or !(Find-OwnedElement $assistant 'Copy') -or
             $value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Unsafe or incorrect answer.' }
         Write-Output 'Passed Ask focus, question, selected context and copy-only answer.'
+        if (!$question.Current.HasKeyboardFocus) { throw 'Ask returned keyboard focus to the original editor.' }
+        $inputValue.SetValue('Delayed question')
+        $send = Wait-InlineResult 'Send after editing answer' { Find-OwnedElement $assistant 'Send' }
+        if (Find-OwnedElement $assistant 'Copy') { throw 'Editing left the previous answer available.' }
+        $send.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $cancel = Wait-InlineResult 'cancel delayed answer' {
+            if ($question.Current.HasKeyboardFocus -and
+                @(Select-String -LiteralPath $trace -SimpleMatch 'SelectionAskRequested').Count -eq 2) {
+                Find-OwnedElement $assistant 'Cancel'
+            }
+        }
+        $cancel.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Wait-InlineResult 'retry after cancel' { Find-OwnedElement $assistant 'Send' } | Out-Null
+        if ($inputValue.Current.Value -ne 'Delayed question') { throw 'Cancel lost the question.' }
+        $inputValue.SetValue('How many units?')
+        Wait-InlineResult 'ready to retry' { Find-OwnedElement $assistant 'Send' } | Out-Null
+        Send-QuestionKey '{ENTER}'
+        Wait-InlineResult 'retried answer' { Find-OwnedElement $assistant 'Model used Local answer fixture' -TextBlock } | Out-Null
+        Start-Sleep -Milliseconds 2100
+        $answer = Find-OwnedElement $assistant 'Suggested text' -Edit
+        if ($answer.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne '12 units.' -or
+            !$question.Current.HasKeyboardFocus -or $value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before -or
+            @(Select-String -LiteralPath $trace -SimpleMatch 'SelectionAskRequested').Count -ne 3) {
+            throw 'Unexpected late answer, focus change, duplicate request or editor change.'
+        }
+        Write-Output 'Passed Shift+Enter, Enter, retained question focus, cancel, retry and late answer rejection.'
+        $inputValue.SetValue('Delayed question')
+        Wait-InlineResult 'edit request enabled' { Find-OwnedElement $assistant 'Send' } | Out-Null
+        Send-QuestionKey '{ENTER}'
+        Wait-InlineResult 'fourth request in progress' {
+            $question.Current.HasKeyboardFocus -and
+                @(Select-String -LiteralPath $trace -SimpleMatch 'SelectionAskRequested').Count -eq 4
+        } | Out-Null
+        $inputValue.SetValue('An unsent follow-up')
+        Wait-InlineResult 'editing cancelled the pending request' { Find-OwnedElement $assistant 'Send' } | Out-Null
+        Start-Sleep -Milliseconds 2100
+        if ($inputValue.Current.Value -ne 'An unsent follow-up' -or (Find-OwnedElement $assistant 'Copy') -or
+            (Find-OwnedElement $assistant 'Suggested text' -Edit) -or
+            @(Select-String -LiteralPath $trace -SimpleMatch 'SelectionAskRequested').Count -ne 4) {
+            throw 'Edited question was sent or a stale answer was displayed.'
+        }
+        Send-QuestionKey '{ESC}'
+        Wait-InlineResult 'Escape restored editor focus' {
+            $field.Current.HasKeyboardFocus -and !(Find-OwnedElement $assistant 'Ask about this selection' -Edit)
+        } | Out-Null
+        if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Ask changed the editor.' }
+        Write-Output 'Passed editing during a delayed request, no implicit send, Escape and editor isolation.'
         return
     }
     if ($CheckSourceLanguage) {
