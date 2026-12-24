@@ -2,7 +2,7 @@ using TypeOn.Preferences;
 
 namespace WritingAssistant.Engine;
 
-public enum SelectionAction { Improve, Rephrase, Translate, Proofread, Shorten, Tone, Custom }
+public enum SelectionAction { Improve, Rephrase, Translate, Proofread, Shorten, Tone, Custom, Ask }
 
 public sealed record SelectionTab(SelectionAction Action, string Name, string? Prompt = null);
 

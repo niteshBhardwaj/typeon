@@ -25,6 +25,7 @@ internal sealed partial class SelectionToolsWindow
     {
         var tones = new ActionRow();
         tonePanel.Children.Add(toneSummary);
+        tonePanel.Children.Add(WorkspaceLayout.Note("Rewrite as"));
         tonePanel.Children.Add(tones);
         foreach (TonePreset preset in Enum.GetValues<TonePreset>())
         {
@@ -77,7 +78,7 @@ internal sealed partial class SelectionToolsWindow
                 findings.Any(finding => finding.Label == "Friendly") ? ToneEmoji.Friendly :
                 findings.Any(finding => finding.Label == "Professional") ? ToneEmoji.Professional :
                 findings.Any(finding => finding.Label == "Direct") ? ToneEmoji.Direct : ToneEmoji.Neutral;
-            ShowToneFeedback(emoji, "Detected tone · " + string.Join(" · ", findings.Select(finding => finding.Label)),
+            ShowToneFeedback(emoji, "Original tone · " + string.Join(" · ", findings.Select(finding => finding.Label)),
                 string.Join(Environment.NewLine, findings.Select(finding => $"{finding.Label} · {finding.Explanation}")));
             trace?.Invoke("SelectionToneDetected", live);
         }
@@ -103,10 +104,7 @@ internal sealed partial class SelectionToolsWindow
         launcher.Content = emoji is null || art is null ? new FontIcon { Glyph = "\uE70D", FontSize = 12 } :
             new Image { Source = art, Width = 18, Height = 18 };
         AutomationProperties.SetHelpText(launcher, label);
-        var caption = new StackPanel { Spacing = 5, Orientation = Orientation.Horizontal };
-        if (art is not null) caption.Children.Add(new Image { Source = art, Width = 17, Height = 17 });
-        caption.Children.Add(new TextBlock { Text = "Tone" });
-        ToneButton.Content = caption;
+        ToneButton.Content = "Tone";
         AutomationProperties.SetHelpText(ToneButton, details);
         ToolTipService.SetToolTip(ToneButton, new TextBlock { Text = details, MaxWidth = 280, TextWrapping = TextWrapping.Wrap });
         toneSummary.Text = label.Length == 0 ? details : label;

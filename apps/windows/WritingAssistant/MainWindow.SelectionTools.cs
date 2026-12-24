@@ -112,6 +112,21 @@ public sealed partial class MainWindow
         {
             if (!Permitted()) return WritingPreview.Failed("policy_changed");
             if (!CanShareWritingSelection(source)) return WritingPreview.Failed("sensitive_passage");
+            if (action == SelectionAction.Ask)
+            {
+                var plan = CreateChatPlan();
+                if (clientId is null || plan?.AccountId != clientId) return WritingPreview.Failed("chatgpt_sign_in");
+                if (source.Passage.Length > DesktopChat.PassageLimit) return WritingPreview.Failed("selection_too_long");
+                if (string.IsNullOrWhiteSpace(options.Instruction)) return WritingPreview.Failed("invalid_request");
+                var chat = new DesktopChat();
+                chat.Attach(new("Selection", source.Passage, revision));
+                var answer = await chat.Send(plan.Send, locale, options.Instruction, token);
+                token.ThrowIfCancellationRequested();
+                if (!Permitted() || !CanShareWritingSelection(source)) return WritingPreview.Failed("policy_changed");
+                return answer.Preview is { } reply
+                    ? new WritingPreview([], string.Join("\n\n", reply.Alternatives)) { Model = answer.Model }
+                    : WritingPreview.Failed(answer.Failure ?? "invalid_response");
+            }
             if (clientId is null && LocalWriting.Supports(action))
                 return await Task.Run(() => LocalWriting.Preview(source.Passage, revision, prefs, action), token);
             if (options.Tone == TonePreset.Diplomatic)

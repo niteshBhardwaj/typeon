@@ -44,6 +44,34 @@ public sealed class DraftCorrection
 
     private static (DraftChange[] Before, DraftChange[] After) Compare(string original, string replacement)
     {
+        var (before, after, sameBefore, sameAfter) = Align(original, replacement);
+        return (Merge(before, sameBefore), Merge(after, sameAfter));
+    }
+
+    public static IEnumerable<(string Removed, string Added, string Common)> Track(string original, string replacement)
+    {
+        var (before, after, sameBefore, sameAfter) = Align(original.ReplaceLineEndings("\n"), replacement.ReplaceLineEndings("\n"));
+        int left = 0, right = 0;
+        while (left < before.Length || right < after.Length)
+        {
+            int oldStart = left, newStart = right;
+            while (left < before.Length && !sameBefore[left]) left++;
+            while (right < after.Length && !sameAfter[right]) right++;
+            string removed = string.Concat(before[oldStart..left]);
+            string added = string.Concat(after[newStart..right]);
+            int commonStart = left;
+            while (left < before.Length && right < after.Length && sameBefore[left] && sameAfter[right])
+            {
+                left++;
+                right++;
+            }
+            if (left == oldStart && right == newStart) throw new InvalidOperationException("Inconsistent draft alignment.");
+            yield return (removed, added, string.Concat(before[commonStart..left]));
+        }
+    }
+
+    private static (string[], string[], bool[], bool[]) Align(string original, string replacement)
+    {
         string[] before = Tokenize(original);
         string[] after = Tokenize(replacement);
         var sameBefore = new bool[before.Length];
@@ -85,7 +113,7 @@ public sealed class DraftCorrection
             }
         }
 
-        return (Merge(before, sameBefore), Merge(after, sameAfter));
+        return (before, after, sameBefore, sameAfter);
     }
 
     private static string[] Tokenize(string text)

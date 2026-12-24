@@ -299,6 +299,17 @@ value =>
                 return new([new(1, source.Passage, "en-US", [text])], text) { Model = "Local stream fixture" };
             }
 '@
+    $ask = @'
+            if (action == SelectionAction.Ask)
+            {
+                if (source.Passage != "Deliver 12 units before Friday." || options.Instruction != "How many units?")
+                    return WritingPreview.Failed("invalid_request");
+                return new WritingPreview([], "12 units.") { Model = "Local answer fixture" };
+            }
+            if (options.Tone == TonePreset.Direct && source.Passage == "Deliver 12 units before Friday.")
+                return new WritingPreview([], "Deliver 12 units before Friday, please.") { Model = "Local direct fixture" };
+'@
+    $source = $source.Replace('if (action == SelectionAction.Ask)', $ask + [Environment]::NewLine + 'if (action == SelectionAction.Ask)')
     $source = $source.Replace('if (clientId is null && LocalWriting.Supports(action))',
         $batch + [Environment]::NewLine + 'if (clientId is null && LocalWriting.Supports(action))')
     if ($source.Contains('chatGpt.PreviewSelection(') -or !$source.Contains('new(source, true, Permitted, Generate,')) {

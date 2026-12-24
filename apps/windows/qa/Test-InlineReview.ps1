@@ -10,6 +10,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$CheckSourceLanguage,
     [switch]$CheckStreamActions,
     [switch]$CheckPriorityFixes,
+    [switch]$CaptureSelection,
     [switch]$CheckOfflineCustom,
     [ValidateSet('System','Dark','Light')][string]$Theme = 'System',
     [string]$EditorPath)
@@ -68,6 +69,28 @@ if ($CheckSnippet) {
 }
 $options = @('--qa-test-editor-only', ('"--preferences-dir=' + $folder + '\profile"'),
     ('"--exclusions-file=' + $folder + '\exclusions.json"'), ('"--focus-trace=' + $trace + '"'))
+function Save-SelectionImage($button, $name) {
+    if (!$CaptureSelection) { return }
+    Start-Sleep -Milliseconds 650
+    $bounds = $button.Current.BoundingRectangle
+    $point = New-Object InlineProbe+Point
+    $point.X = [int]($bounds.Left + 10)
+    $point.Y = [int]($bounds.Top + 10)
+    $rootWindow = [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($point),2)
+    $element = [Windows.Automation.AutomationElement]::FromHandle($rootWindow)
+    if ($element.Current.ProcessId -ne $assistant.Id) { throw 'Popup obscured.' }
+    $rect = $element.Current.BoundingRectangle
+    if (!('SelectionImage' -as [type])) { Add-Type 'using System; using System.Runtime.InteropServices; public static class SelectionImage { [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr w, IntPtr dc, uint flags); }' }
+    $image = New-Object Drawing.Bitmap ([int]$rect.Width),([int]$rect.Height)
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($image)
+        $dc = $graphics.GetHdc()
+        try { if (![SelectionImage]::PrintWindow($rootWindow,$dc,2)) { throw 'Capture failed.' } }
+        finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
+        $image.Save("$folder/$name.png",[Drawing.Imaging.ImageFormat]::Png)
+    } finally { $image.Dispose() }
+}
+
 $assistant = $fixture = $null
 $dpi = [InlineProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $cursor = New-Object InlineProbe+Point
@@ -102,6 +125,7 @@ try {
         [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $prefix.Length, $text.Length)
         Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
         $fix = Wait-InlineResult 'automatic local fixes' { Find-OwnedElement $assistant 'Fix all' }
+        Save-SelectionImage $fix 'selection'
         if ($value.Current.Value -cne $text) { throw 'Preview changed the original.' }
         Invoke-TestButton $fix
         Wait-InlineResult 'selected fixes applied' {
@@ -120,6 +144,8 @@ try {
             Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
             Invoke-TestButton (Wait-InlineResult $action { Find-OwnedElement $assistant $action })
             if ($action -eq 'Tone') {
+                Invoke-TestButton (Wait-InlineResult 'Direct' { Find-OwnedElement $assistant 'Direct' })
+                Wait-InlineResult 'direct result' { Find-OwnedElement $assistant 'Model used Local direct fixture' -TextBlock } | Out-Null
                 Invoke-TestButton (Wait-InlineResult 'Friendly' { Find-OwnedElement $assistant 'Friendly' })
             }
             Wait-InlineResult "$action first text" {
@@ -130,6 +156,7 @@ try {
             Wait-InlineResult "$action model label" {
                 Find-OwnedElement $assistant 'Model used Local stream fixture' -TextBlock
             } | Out-Null
+            if ($action -eq 'Tone') { Save-SelectionImage (Find-OwnedElement $assistant 'Accept') 'tone' }
             Invoke-TestButton (Wait-InlineResult 'accept result' { Find-OwnedElement $assistant 'Accept' })
             $expected = if ($action -eq 'Tone') { 'Please deliver 12 units before Friday.' } else { 'Deliver 12 before Friday.' }
             Wait-InlineResult "$action applied" { $value.Current.Value -ceq $expected } | Out-Null
@@ -137,6 +164,24 @@ try {
             if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Undo or isolation failed.' }
             Write-Output "Passed $Theme $action streaming, action gating, model label, acceptance and Undo."
         }
+        [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, 0, $text.Length)
+        Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+        Invoke-TestButton (Wait-InlineResult 'Ask' { Find-OwnedElement $assistant 'Ask' })
+        $question = Wait-InlineResult 'focused selection question' {
+            $box = Find-OwnedElement $assistant 'Ask about this selection' -Edit
+            if ($box -and $box.Current.HasKeyboardFocus) { $box }
+        }
+        $question.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('How many units?')
+        # The question box owns focus, unlike the nonactivating rewrite toolbar.
+        $send = Wait-InlineResult 'Send' { Find-OwnedElement $assistant 'Send' }
+        $send.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Wait-InlineResult 'answer model' { Find-OwnedElement $assistant 'Model used Local answer fixture' -TextBlock } | Out-Null
+        Save-SelectionImage (Find-OwnedElement $assistant 'Copy') 'ask'
+        $answer = Find-OwnedElement $assistant 'Suggested text' -Edit
+        if ($answer.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne '12 units.' -or
+            (Find-OwnedElement $assistant 'Accept') -or !(Find-OwnedElement $assistant 'Copy') -or
+            $value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Unsafe or incorrect answer.' }
+        Write-Output 'Passed Ask focus, question, selected context and copy-only answer.'
         return
     }
     if ($CheckSourceLanguage) {

@@ -7,6 +7,19 @@ namespace WritingAssistant.Tests;
 public sealed class DraftCorrectionTests
 {
     [TestMethod]
+    [DataRow("We was ready. Use teh the box at teh present time.", "We were ready. Use the box now.")]
+    [DataRow("One two three", "One new two three!")]
+    [DataRow("\U0001F600 Hello, hello again.", "\U0001F600 Hello again.")]
+    [DataRow("A", "")]
+    [DataRow("", "B")]
+    public void TrackedEditsReconstructBothSides(string original, string corrected)
+    {
+        var spans = DraftCorrection.Track(original, corrected).ToArray();
+        Assert.AreEqual(original, string.Concat(spans.Select(s => s.Removed + s.Common)));
+        Assert.AreEqual(corrected, string.Concat(spans.Select(s => s.Added + s.Common)));
+    }
+
+    [TestMethod]
     public void ComparesRepeatedWordsInContextAndKeepsTheRestOfTheDraft()
     {
         const string original = "This is an test. The files is ready.";

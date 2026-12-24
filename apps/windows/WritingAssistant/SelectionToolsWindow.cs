@@ -34,7 +34,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 40 };
     private readonly FloatingSurface island;
     private readonly Canvas canvas = new();
-    private readonly StackPanel body = new() { Spacing = 10, Padding = new Thickness(14) };
+    private readonly StackPanel body = new() { Spacing = 8, Padding = new Thickness(14) };
     private readonly Border surface = new() { Style = WorkspaceLayout.Style("FloatingCard") };
     private readonly ActionRow actions = new();
     private readonly ActionRow extras = new();
@@ -130,10 +130,11 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         fixes = MakeButton("Review fixes", ShowLocalFixes);
         close.Content = new FontIcon { Glyph = "\uE8BB", FontSize = 13 };
         ToolTipService.SetToolTip(close, "Close writing tools (Esc)");
-        foreach (var tab in SelectionTabs.Default)
+        foreach (var tab in SelectionTabs.Default.Append(askTab))
             actionButtons.Add(tab.Action, MakeButton(tab.Name, async () => await SelectTab(tab)));
 
         InitializeToneControls();
+        InitializeSelectionDetails();
         language.ItemsSource = WritingLanguages.Translation.Select(entry => entry.Label).ToArray();
         retrySource = MakeButton("Retry with this language", async () => await GeneratePreview());
         sourceLanguage.SelectionChanged += (_, _) =>
@@ -166,10 +167,21 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             StopRequest();
             SetResult(null, "Request cancelled.");
         });
-        foreach (var button in new[] { retrySource, copy, connect, cancel, accept }) footer.Children.Add(button);
+        foreach (var button in new[] { sendQuestion, retrySource, copy, connect, cancel, accept }) footer.Children.Add(button);
         footer.HorizontalAlignment = HorizontalAlignment.Right;
+        var bottom = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+        previewModel.VerticalAlignment = VerticalAlignment.Center;
+        bottom.Children.Add(previewModel);
+        Grid.SetColumn(footer, 1);
+        bottom.Children.Add(footer);
+        var top = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+        var navigation = new StackPanel { Spacing = 6, Children = { fixes, actions } };
+        top.Children.Add(navigation);
+        Grid.SetColumn(close, 1);
+        close.VerticalAlignment = VerticalAlignment.Top;
+        top.Children.Add(close);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        foreach (var element in new FrameworkElement[] { fixes, actions, extras, tonePanel, language, status, sourceLanguage, preview, previewModel, pasteNotice, footer })
+        foreach (var element in new FrameworkElement[] { top, extras, tonePanel, language, question, disclosure, status, sourceLanguage, changes, preview, pasteNotice, bottom })
             body.Children.Add(element);
         timer.Tick += (_, _) => UpdateVisibility();
         island.Root.KeyDown += (_, args) =>
@@ -203,12 +215,14 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         {
             var tab = tabs[i];
             var button = tab.Action == SelectionAction.Custom ?
-                MakeButton(tab.Name, async () => await SelectTab(tab)) : actionButtons[tab.Action];
+                MakeButton(tab.Name.Equals("Ask", StringComparison.OrdinalIgnoreCase) ? "Ask (custom)" : tab.Name,
+                    async () => await SelectTab(tab)) : actionButtons[tab.Action];
             (i < SelectionTabs.VisibleCount ? actions : extras).Children.Add(button);
             tabButtons.Add(tab, button);
         }
+        tabButtons.Add(askTab, actionButtons[SelectionAction.Ask]);
+        actions.Children.Add(tabButtons[askTab]);
         actions.Children.Add(moreButton);
-        actions.Children.Add(close);
         moreButton.Visibility = Display(extras.Children.Count > 0);
         SetTheme(dark);
     }
@@ -234,6 +248,13 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         if (switched && selectedAction == SelectionAction.Translate)
             language.SelectedIndex = -1;
         context?.Trace($"Selection{selectedAction}Selected");
+        if (IsAsk)
+        {
+            SetResult(null, context?.UsesChatGpt == true ? "" : "Connect ChatGPT to ask about your selection.",
+                connectRequired: context?.UsesChatGpt != true);
+            FocusQuestion();
+            return;
+        }
         PrepareAction();
         if (selectedAction != SelectionAction.Tone &&
             (selectedAction != SelectionAction.Translate || language.SelectedIndex >= 0))
@@ -411,6 +432,13 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             GetForegroundWindow() != current.Field.Window.Handle || captured?.Permitted() == false)
             return;
         context = captured;
+        // The marker can predate the verified passage or a browser selection update.
+        if (captured is not null && toneEnabled)
+        {
+            StopToneFeedback();
+            InitializeToneFeedback(true);
+            StartToneFeedback();
+        }
         expanded = true;
         // A tab can start a request on the first click. Describe its actual
         // destination before the user chooses it, including on keyboard focus.
@@ -473,7 +501,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         ResetSourceLanguage();
         language.SelectedIndex = -1;
         active.Trace("SelectionLocalFixesReady");
-        SetResult(text, "Review all fixes below. Only the selected text will change.", model: result.Model);
+        SetResult(text, "Removed text is struck through. Additions are underlined.", model: result.Model);
     }
 
     private void ResetSourceLanguage()
@@ -486,6 +514,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private async Task GeneratePreview()
     {
         if (context is not { } active || !active.Permitted() || applying ||
+            IsAsk && (!sendQuestion.IsEnabled || string.IsNullOrWhiteSpace(question.Text)) ||
             selectedAction == SelectionAction.Translate && language.SelectedIndex < 0 ||
             selectedAction == SelectionAction.Tone && selectedTone is null)
             return;
@@ -519,7 +548,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         IProgress<string>? progress = StreamingAction ? new Progress<string>(ShowDraft) : null;
         Microsoft.UI.Dispatching.DispatcherQueueTimer? feedback = null;
         string? completed = null;
-        SetResult(null, active.UsesChatGpt && tone != TonePreset.Diplomatic ? "Waiting for ChatGPT…" : "Preparing suggestion…");
+        SetResult(null, tone is not null ? $"Preparing {tone} wording…" : active.UsesChatGpt && tone != TonePreset.Diplomatic ? "Waiting for ChatGPT…" : "Preparing suggestion…");
         try
         {
             if (!await ConfirmSelection(active) || !IsCurrent())
@@ -556,7 +585,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 LayoutCard();
             };
             feedback.Start();
-            var result = await active.Generate(action, new(style, tab.Prompt, source, target, "") { Tone = tone },
+            var result = await active.Generate(action, new(style, action == SelectionAction.Ask ? question.Text.Trim() : tab.Prompt, source, target, "") { Tone = tone },
                 progress is null ? null : progress.Report, run.Token);
             if (!IsCurrent())
                 return;
@@ -580,6 +609,9 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 message = failure == "same_language" ? "Choose different source and target languages." :
                     "Choose the source language below, then retry. For mixed text, select one language at a time.";
             }
+            if (suggestion is not null && action == SelectionAction.Ask) message = "Answer";
+            if (tone is not null && suggestion is not null) message = $"{tone} preview";
+            if (tone is not null && noChange) message = $"No wording changes returned for {tone}.";
             SetResult(suggestion, message, noChange, result.Model, connectRequired: failure == "chatgpt_sign_in");
             completed = $"Selection{action}" + (noChange ? "NoChange" : suggestion is null ? "PreviewRejected" : "PreviewReady");
         }
@@ -628,7 +660,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             {
                 waitingForChunk = false;
                 preview.IsEnabled = false;
-                status.Text = "Preview in progress…";
+                status.Text = tone is null ? "Preview in progress…" : $"{tone} preview in progress…";
                 LayoutCard();
             }
             if (first)
@@ -656,7 +688,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
     private async Task AcceptPreview()
     {
-        if (awaitingManualCheck || context is not { } active || replacement is not { } text || !active.Source.CanReplace(text) ||
+        if (IsAsk || awaitingManualCheck || context is not { } active || replacement is not { } text || !active.Source.CanReplace(text) ||
             request is not null || applying || !active.Permitted())
             return;
         string operation = showingFixes ? "LocalFixes" : selectedAction.ToString();
@@ -712,12 +744,13 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private void SetResult(string? text, string message, bool success = false, string? model = null, bool connectRequired = false)
     {
         replacement = text;
+        RenderChanges(text);
         receivingText = false;
         preview.IsEnabled = true;
         preview.Text = (text ?? "").ReplaceLineEndings(Environment.NewLine);
         status.Text = message;
         positive = success;
-        previewModel.Text = model ?? "";
+        previewModel.Text = model == "Local Rust engine" ? "On device" : model ?? "";
         AutomationProperties.SetName(previewModel, model is null ? "" : $"Model used {model}");
         needsConnection = connectRequired;
         LayoutCard();
@@ -752,6 +785,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         pointerInsideCard = false;
         restoringAt = 0;
         context = null;
+        question.Text = "";
+        tracked.Inlines.Clear();
         localFixes = null;
         showingFixes = actionChosen = false;
         awaitingManualCheck = false;

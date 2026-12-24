@@ -154,6 +154,11 @@ public sealed class RewriteTests
     [TestMethod]
     [DataRow("Could you check this for me?", "Friendly")]
     [DataRow("Thanks so much!", "Appreciative")]
+    [DataRow("I really appreciate your help.", "Appreciative")]
+    [DataRow("I would like to request an update.", "Professional")]
+    [DataRow("Happy to help with the report.", "Friendly")]
+    [DataRow("This is urgent and cannot wait.", "Urgent")]
+    [DataRow("Deliver the report before Friday.", "Direct")]
     [DataRow("The meeting starts tomorrow.", "Neutral")]
     [DataRow("The updated report", null)]
     public void SelectionToneShowsOrdinaryLanguageAndAbstainsOnFragments(string text, string? label)

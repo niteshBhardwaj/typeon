@@ -20,7 +20,8 @@ internal sealed partial class SelectionToolsWindow
     {
         dark = isDark;
         island.SetTheme(dark);
-        foreach (var button in new[] { launcher, accept, connect })
+        if (replacement is not null) RenderChanges(replacement);
+        foreach (var button in new[] { launcher, accept, connect, sendQuestion })
             button.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
         HighlightTabs();
     }
@@ -40,7 +41,7 @@ internal sealed partial class SelectionToolsWindow
         }
         foreach (var (tone, button) in toneChoices)
         {
-            button.Style = selectedTone == tone ? WorkspaceLayout.Style("PagePrimaryButtonStyle") : null;
+            button.Style = selectedTone == tone ? current : idle;
             AutomationProperties.SetItemStatus(button, selectedTone == tone ? "Selected" : "");
         }
     }
@@ -59,14 +60,21 @@ internal sealed partial class SelectionToolsWindow
         sourceLanguage.IsEnabled = !applying && request is null;
         status.Visibility = Display(!more && status.Text.Length > 0);
         status.Style = WorkspaceLayout.Style(positive ? "EyebrowStyle" : "SupportingTextStyle");
-        preview.Visibility = Display(!more && (receivingText || replacement is not null));
+        bool asking = IsAsk && !more;
+        question.Visibility = disclosure.Visibility = Display(asking);
+        sendQuestion.Visibility = Display(asking && !needsConnection && request is null && replacement is null);
+        sendQuestion.IsEnabled = asking && context?.UsesChatGpt == true && request is null && replacement is null &&
+            !string.IsNullOrWhiteSpace(question.Text) && !applying;
+        bool showChanges = tracked.Inlines.Count > 0;
+        changes.Visibility = Display(!more && showChanges);
+        preview.Visibility = Display(!more && !showChanges && (receivingText || replacement is not null));
         previewModel.Visibility = Display(!more && previewModel.Text.Length > 0);
         bool retry = chooseSource && !needsConnection && request is null && replacement is null && !positive;
         retrySource.Visibility = Display(retry);
         retrySource.IsEnabled = !applying && sourceLanguage.SelectedIndex >= 0;
-        footer.Visibility = Display(!more && (retry || request is not null || replacement is not null || needsConnection));
+        footer.Visibility = Display(!more && (asking || retry || request is not null || replacement is not null || needsConnection));
         bool paste = context?.Source.Snapshot.UsesComposerPaste == true;
-        bool canReplace = !awaitingManualCheck && replacement is not null && context?.Source.CanReplace(replacement) == true;
+        bool canReplace = !IsAsk && !awaitingManualCheck && replacement is not null && context?.Source.CanReplace(replacement) == true;
         pasteNotice.Text = awaitingManualCheck ? "Copy replaces clipboard contents. Check the field before pasting."
             : "Copy and replace may overwrite your clipboard.";
         pasteNotice.Visibility = Display(!more && replacement is not null && (awaitingManualCheck || paste && canReplace));

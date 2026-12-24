@@ -250,6 +250,9 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
                 "thank you",
                 "many thanks",
                 "i appreciate",
+                "i really appreciate",
+                "we really appreciate",
+                "much appreciated",
                 "we appreciate",
                 "i'm grateful",
                 "i’m grateful",
@@ -262,6 +265,11 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
                 "best regards",
                 "sincerely",
                 "i am writing to",
+                "i am writing regarding",
+                "we are pleased to inform",
+                "i would like to request",
+                "for your consideration",
+                "please be advised",
                 "please find attached",
             ]) || tokens.len() >= 2 && cue(&["dear"]);
             professional |= formal;
@@ -273,6 +281,11 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
                     "i hope you're doing well",
                     "i hope you’re doing well",
                     "have a great day",
+                    "hope you are well",
+                    "hope you’re doing well",
+                    "hope you're doing well",
+                    "happy to help",
+                    "great to hear from you",
                 ]);
 
             let command = request(utterance, &lower).is_some_and(|request| request.imperative)
@@ -287,6 +300,10 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
                         "update",
                         "let me know",
                         "make sure",
+                        "deliver",
+                        "review",
+                        "complete",
+                        "confirm",
                     ]);
             direct |= command;
             if ![
@@ -305,6 +322,9 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
                     "this can't wait",
                     "this can’t wait",
                     "we need this today",
+                    "we need this immediately",
+                    "this is urgent",
+                    "this is time sensitive",
                 ]) || (courteous || command)
                     && (tokens
                         .iter()
