@@ -169,6 +169,28 @@ public sealed class RewriteTests
     }
 
     [TestMethod]
+    [DataRow("We are still awaiting the revised report. Please send it with all 12 charts by Friday. Do not include customer names.", "Professional")]
+    [DataRow("We’re still waiting for the revised report. Please send it with all 12 charts by Friday, and don’t include customer names.", "Friendly")]
+    [DataRow("The revised report is still outstanding. Please send it with all 12 charts by Friday. Do not include customer names.", "Direct")]
+    [DataRow("We’re still awaiting the revised report. Please send it with all 12 charts by Friday. Do not include customer names.", "Professional")]
+    [DataRow("Would it be possible to review the draft together?", "Diplomatic")]
+    [DataRow("Please check the attached file.", "Neutral")]
+    [DataRow("The revised report remains outstanding. Submit it with all 12 charts by Friday. Do not include customer names.", "Direct")]
+    [DataRow("We’re still waiting for the revised report. Could you send it with all 12 charts by Friday? Please don’t include customer names.", "Friendly")]
+    [DataRow("Send the revised report with all 12 charts by Friday; it is still outstanding. Do not include customer names.", "Direct")]
+    [DataRow("Could you send the revised report with all 12 charts by Friday? We are still waiting for it, and please do not include customer names.", "Friendly")]
+    [DataRow("Would you be able to send the agenda by Monday?", "Diplomatic")]
+    [DataRow("We would like to request the final agenda by Monday.", "Professional")]
+    public void EvaluatesWordingIndependentlyOfRequestedTone(string text, string expected)
+    {
+        var prefs = new WritingPreferences("en-US", new(true, true, true, []));
+        var analysis = SelectionTone.Analyze(text, 9, prefs);
+        Assert.AreEqual(expected, analysis.Findings.Single().Label);
+        Assert.AreEqual($"Diplomatic preview · Detected: {expected}",
+            SelectionTone.PreviewLabel(TonePreset.Diplomatic, analysis));
+    }
+
+    [TestMethod]
     public void SelectedToneUsesTheRustFixOnlyForTheCompleteRequest()
     {
         const string passage = "Send the 12 revised invoices by 3 p.m. today!";

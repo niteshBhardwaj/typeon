@@ -1450,3 +1450,20 @@ Exactly four approved synthetic inferences ran through the Release engine using 
 | Diplomatic | 2220 | 2333 | We’re still awaiting the revised report. Please send it with all 12 charts by Friday. Do not include customer names. |
 
 All four preserved status, quantity, deadline and exclusion. The previous run accepted only Direct. One example per preset cannot establish a general success rate or isolate the effect of the prompt change. Style differentiation remains weak. Professional and Diplomatic differed only by the contraction. Direct remained courteous and did not lead with the action. The four outputs were independently analyzed offline with SelectionTone.Analyze. Each was labeled Friendly due to the courteous request cue in the Rust detector. This is separate from the popup's Original tone label which describes the source. Live service verification used engine calls, without exercising the popup. No quota remains from this authorization. Local evidence in evidence/build/tone-live-79bac97/live.log and evidence/build/tone-offline-79bac97/detection.log.
+
+### 2026-12-24 — Independent tone review
+
+Rust now combines request structure, business register, conversational cues and surrounding status sentences. A polite opener alone no longer implies Friendly. Replaying the prior four replies produced Professional, Friendly, Direct and Professional in preset order. The selection popup scores validated rewrite text locally on a background task and shows the requested preset and detected result separately. It retains the original tone and ignores superseded results. The detector uses English heuristics with a 2,000-character limit.
+
+Four approved synthetic gpt-6-luna calls used the same report request through the Release engine. All retained status, all 12 charts, by Friday and exclusion of customer names. Each passed validation.
+
+| Requested | Detected | First text / total ms | Wording |
+| --- | --- | --- | --- |
+| Professional | Direct | 3910 / 4293 | Formal status followed by a bare Submit command |
+| Friendly | Friendly | 1555 / 2029 | Contractions and a personal question |
+| Direct | Direct | 1256 / 1640 | Action first, status second |
+| Diplomatic | Friendly | 1553 / 2052 | Could you request with a polite qualifier |
+
+The Professional and Diplomatic instructions were further revised after this sample to favor formal declarative requests and indirect phrasing respectively. No additional quota used. Their final live behavior remains unverified. One sample per preset cannot establish accuracy or latency distributions.
+
+Release build clean, 558 Windows and 53 checker library tests passed. Isolated light and dark popup checks passed with simulated streaming, deliberate tone mismatch, acceptance, Undo, Ask, cancellation and stale response rejection. Release launcher reported current and app responded after relaunch. Local evidence under evidence/build/tone-evaluation, tone-evaluation-live/live.log and tone-evaluation-replay/replay.log.

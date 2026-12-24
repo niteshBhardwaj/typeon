@@ -51,12 +51,21 @@ public sealed record SelectionTone(ToneFinding[] Findings, string? DiplomaticRew
         "Rewrite only the selected wording to change its tone. Preserve the meaning, roles, obligations, negation, conditions, " +
         "deadlines including before/by/after, names, numbers and links. " + (preset switch
         {
-            TonePreset.Professional => "Use a polished, professional tone with plain language. Use complete sentences and avoid slang.",
-            TonePreset.Friendly => "Use warm, natural wording. Keep each request equally clear. Use conversational phrasing and natural contractions without inventing familiarity.",
-            TonePreset.Direct => "Lead with the main point. Use concise, direct wording without adding pressure. Remove filler and unnecessary hedging.",
-            TonePreset.Diplomatic => "Use tactful, respectful wording. Soften the delivery while keeping the request intact. Replace blame with neutral observations.",
+            TonePreset.Professional => "Use formal business correspondence. Lead with the purpose or status. Express requests in complete declarative sentences such as 'I would like to request …' using the original speaker and number. Avoid bare commands, contractions and casual greetings.",
+            TonePreset.Friendly => "Write as a warm peer. Use conversational vocabulary and natural contractions. Frame a request as a personal question where appropriate. Avoid bureaucratic wording, invented gratitude or new familiarity.",
+            TonePreset.Direct => "Lead with the requested action using an imperative verb, then give any necessary status or context. For statements lead with the conclusion. Use short sentences without greetings, hedging or added pressure.",
+            TonePreset.Diplomatic => "Use tactful, respectful wording. Describe unresolved issues without blame. Use an indirect construction such as 'Would you be able to …?' or 'It would be helpful …' for requests. Avoid casual 'Could you …?' and bare commands. Keep responsibility, firm requirements and deadlines intact.",
             _ => throw new ArgumentOutOfRangeException(nameof(preset)),
         });
+
+    public static string PreviewLabel(TonePreset requested, SelectionTone? analysis)
+    {
+        string heading = $"{requested} preview";
+        if (analysis is null) return heading;
+        var labels = analysis.Findings.Select(f => f.Label).Distinct().ToArray();
+        return labels.Length == 0 ? $"{heading} · No clear tone detected" :
+            $"{heading} · Detected: {string.Join(", ", labels)}";
+    }
 
     internal static string[] ProtectedPhrases(string text) =>
         EnglishConstraints.Matches(text).Concat(Conditions.Matches(text))

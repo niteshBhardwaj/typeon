@@ -170,6 +170,9 @@ public sealed partial class MainWindow
                 if (currentTarget?.Field != snapshot.Field) return;
                 underline?.Update(null);
                 focusMonitor.NotifyEditApplied();
-            }, CheckLocal);
+            }, CheckLocal, (candidate, cancel) =>
+                prefs.Options.Tone && Permitted() && candidate.Length <= SelectionTone.ReadLimit
+                    ? Task.Run(() => CheckSelectionTone(candidate, snapshot, prefs), cancel)
+                    : Task.FromResult<SelectionTone?>(null));
     }
 }

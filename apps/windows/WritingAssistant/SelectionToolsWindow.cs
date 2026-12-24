@@ -20,7 +20,8 @@ namespace WritingAssistant;
 
 internal sealed record SelectionPreviewContext(RewriteSelection Source, bool UsesChatGpt, Func<bool> Permitted,
     Func<SelectionAction, WritingRequest, Action<string>?, CancellationToken, Task<WritingPreview>> Generate,
-    Action<string> Trace, Func<bool> EditPermitted, Action RefreshEditor, Func<Task<WritingPreview>> CheckLocal);
+    Action<string> Trace, Func<bool> EditPermitted, Action RefreshEditor, Func<Task<WritingPreview>> CheckLocal,
+    Func<string, CancellationToken, Task<SelectionTone?>> AssessTone);
 
 internal sealed partial class SelectionToolsWindow : Forms.Form
 {
@@ -615,7 +616,12 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                     "Choose the source language below, then retry. For mixed text, select one language at a time.";
             }
             if (suggestion is not null && action == SelectionAction.Ask) message = "Answer";
-            if (tone is not null && suggestion is not null) message = $"{tone} preview";
+            if (tone is { } preset && suggestion is not null)
+            {
+                var assessment = await active.AssessTone(suggestion, run.Token);
+                if (!IsCurrent()) return;
+                message = SelectionTone.PreviewLabel(preset, assessment);
+            }
             if (tone is not null && noChange) message = $"No wording changes returned for {tone}.";
             SetResult(suggestion, message, noChange, result.Model, connectRequired: failure == "chatgpt_sign_in");
             completed = $"Selection{action}" + (noChange ? "NoChange" : suggestion is null ? "PreviewRejected" : "PreviewReady");

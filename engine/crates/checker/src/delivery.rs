@@ -225,6 +225,10 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
     }
     // Keep the narrow rewrite rules and use additional cues only for the selection's tone label.
     let mut feedback = check(text, true, false, ReviewScope::Selection);
+    let mut diplomatic = false;
+    let mut polite_request = false;
+    let mut conversational = false;
+    let mut firm_status = false;
     let (mut direct, mut urgent, mut appreciative, mut friendly, mut professional, mut neutral) =
         (false, false, false, false, false, false);
     for (_, line) in language::prose_lines(text) {
@@ -268,12 +272,70 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
                 "i am writing regarding",
                 "we are pleased to inform",
                 "i would like to request",
+                "we would like to request",
                 "for your consideration",
                 "please be advised",
                 "please find attached",
             ]) || tokens.len() >= 2 && cue(&["dear"]);
-            professional |= formal;
-            friendly |= courteous && tokens.len() >= 3 && !formal
+            professional |= formal
+                || cue(&[
+                    "we are awaiting",
+                    "we're awaiting",
+                    "we’re awaiting",
+                    "we are still awaiting",
+                    "we're still awaiting",
+                    "we’re still awaiting",
+                    "i am awaiting",
+                    "i am following up",
+                    "we are following up",
+                    "in accordance with",
+                    "as requested",
+                    "per our discussion",
+                ]);
+            // Courtesy by itself is common to every register. Look at how the
+            // request is framed and at the surrounding sentences as well.
+            let collaborative = cue(&[
+                "could we",
+                "would you be able to",
+                "would it be possible",
+                "would you mind",
+                "may i suggest",
+                "perhaps we could",
+                "it would help if",
+                "it would be helpful",
+                "i would appreciate it if",
+                "we would appreciate it if",
+            ]);
+            diplomatic |= collaborative && tokens.len() >= 4;
+            polite_request |= courteous && tokens.len() >= 3 && !formal;
+            conversational |= lower.split_whitespace().any(|word| {
+                matches!(
+                    word,
+                    "we're"
+                        | "we’re"
+                        | "i'm"
+                        | "i’m"
+                        | "let's"
+                        | "let’s"
+                        | "don't"
+                        | "don’t"
+                        | "you'll"
+                        | "you’ll"
+                )
+            });
+            firm_status |= [
+                " is still outstanding",
+                " remains outstanding",
+                " is overdue",
+                " is required",
+                " is due today",
+            ]
+            .iter()
+            .any(|phrase| lower.contains(phrase));
+            friendly |= !collaborative
+                && cue(&["could you", "can you", "would you"])
+                && utterance.ends_with('?')
+                && tokens.len() >= 4
                 || cue(&[
                     "hi",
                     "hey",
@@ -355,6 +417,8 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
         }
     }
 
+    friendly |= conversational && polite_request && !professional && !diplomatic && !urgent;
+    direct |= firm_status && polite_request && !diplomatic;
     for (detected, label, explanation) in [
         (direct, "Direct", "The wording gives a clear instruction."),
         (urgent, "Urgent", "The wording asks for prompt action."),
@@ -366,12 +430,17 @@ pub fn check_selection(text: &str, english: bool) -> Feedback {
         (
             friendly,
             "Friendly",
-            "The wording uses a greeting or a courteous request.",
+            "The wording uses a greeting, conversational phrasing or a personal request.",
         ),
         (
             professional,
             "Professional",
-            "The wording uses a formal opening or sign-off.",
+            "The wording uses formal correspondence or business language.",
+        ),
+        (
+            diplomatic,
+            "Diplomatic",
+            "The request uses indirect or collaborative phrasing.",
         ),
     ] {
         if detected && !feedback.tones.iter().any(|finding| finding.label == label) {

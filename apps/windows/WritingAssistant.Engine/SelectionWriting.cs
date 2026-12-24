@@ -26,7 +26,8 @@ internal static class SelectionWriting
             ? SelectionTone.Instruction(preset) + " Keep each paragraph in its original language. " +
                 "Keep every phrase in keepVerbatim in its original paragraph, in the same order and attached to the same action. " +
                 "Keep negative instructions explicit. Change tone through the surrounding wording. " +
-                "Retain status information even when making a request more concise. "
+                "Retain status information even when making a request more concise. " +
+                "Change sentence structure and register where possible. A contraction or the word 'please' alone is not a tone change. "
             : style switch
             {
                 RewriteStyle.Shorter => "Shorten each paragraph in its original language. Keep deadline phrases exactly as written. " +

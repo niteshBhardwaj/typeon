@@ -168,6 +168,9 @@ try {
             if ($action -eq 'Tone') {
                 Invoke-TestButton (Wait-InlineResult 'Direct' { Find-OwnedElement $assistant 'Direct' })
                 Wait-InlineResult 'direct result' { Find-OwnedElement $assistant 'Model used Local direct fixture' -TextBlock } | Out-Null
+                Wait-InlineResult 'independent direct assessment' {
+                    Find-OwnedElement $assistant ('Direct preview ' + [char]183 + ' Detected: Direct') -TextBlock
+                } | Out-Null
                 Invoke-TestButton (Wait-InlineResult 'Friendly' { Find-OwnedElement $assistant 'Friendly' })
             }
             Wait-InlineResult "$action first text" {
@@ -178,7 +181,13 @@ try {
             Wait-InlineResult "$action model label" {
                 Find-OwnedElement $assistant 'Model used Local stream fixture' -TextBlock
             } | Out-Null
-            if ($action -eq 'Tone') { Save-SelectionImage (Find-OwnedElement $assistant 'Accept') 'tone' }
+            if ($action -eq 'Tone') {
+                # The simulated provider only adds Please. Do not echo the target preset as the detected tone.
+                Wait-InlineResult 'neutral result despite requested friendly tone' {
+                    Find-OwnedElement $assistant ('Friendly preview ' + [char]183 + ' Detected: Neutral') -TextBlock
+                } | Out-Null
+                Save-SelectionImage (Find-OwnedElement $assistant 'Accept') 'tone'
+            }
             Invoke-TestButton (Wait-InlineResult 'accept result' { Find-OwnedElement $assistant 'Accept' })
             $expected = if ($action -eq 'Tone') { 'Please deliver 12 units before Friday.' } else { 'Deliver 12 before Friday.' }
             Wait-InlineResult "$action applied" { $value.Current.Value -ceq $expected } | Out-Null

@@ -76,7 +76,7 @@ internal sealed partial class SelectionToolsWindow
             var emoji = findings.Any(finding => finding.Label == "Urgent") ? ToneEmoji.Urgent :
                 findings.Any(finding => finding.Label == "Appreciative") ? ToneEmoji.Appreciative :
                 findings.Any(finding => finding.Label == "Friendly") ? ToneEmoji.Friendly :
-                findings.Any(finding => finding.Label == "Professional") ? ToneEmoji.Professional :
+                findings.Any(finding => finding.Label is "Professional" or "Diplomatic") ? ToneEmoji.Professional :
                 findings.Any(finding => finding.Label == "Direct") ? ToneEmoji.Direct : ToneEmoji.Neutral;
             ShowToneFeedback(emoji, "Original tone · " + string.Join(" · ", findings.Select(finding => finding.Label)),
                 string.Join(Environment.NewLine, findings.Select(finding => $"{finding.Label} · {finding.Explanation}")));
