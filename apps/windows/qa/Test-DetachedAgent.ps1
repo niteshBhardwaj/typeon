@@ -1,5 +1,6 @@
 param([Parameter(Mandatory)][string]$FixtureDirectory,
-      [Parameter(Mandatory)][string]$OutputDirectory)
+      [Parameter(Mandatory)][string]$OutputDirectory,
+      [ValidateSet('Preview','Accept')][string]$CheckVoiceRace)
 
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot/Use-DesktopRuntime.ps1"
@@ -11,10 +12,17 @@ if (!(Select-String -LiteralPath "$FixtureDirectory/App.xaml.cs" -SimpleMatch 'T
 }
 $folder = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
 $prior = $env:TYPEON_QA_AGENT
+$priorRace = $env:TYPEON_QA_VOICE_RACE
+$priorGate = $env:TYPEON_QA_VOICE_GATE
 try {
-    foreach ($kind in 'Humanizer','Paraphraser','ReaderReactions','Resume') {
+    $env:TYPEON_QA_VOICE_RACE = $CheckVoiceRace
+    $agents = @('Humanizer','Paraphraser')
+    if (!$CheckVoiceRace) { $agents += 'ReaderReactions','Resume' }
+    foreach ($kind in $agents) {
         $env:TYPEON_QA_AGENT = $kind
         $profileDir = (New-Item -ItemType Directory -Path "$folder/$kind").FullName
+        $gate = Join-Path $profileDir 'release-response'
+        $env:TYPEON_QA_VOICE_GATE = $gate
         $app = Start-Process $exe -WindowStyle Hidden -PassThru -ArgumentList @(
             '--qa-draft-only','--checking-off', ('"--preferences-dir=' + $profileDir + '"'))
         try {
@@ -47,6 +55,48 @@ try {
             $second.Select()
             Find-ReviewItemByName "$unit 2 of 2" 'TextBlock' | Out-Null
             $preview = Find-ReviewItemByName 'Preview' 'Button'
+            if ($CheckVoiceRace) {
+                $preview.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                $busy = $preview
+                if ($CheckVoiceRace -eq 'Accept') {
+                    $busy = Find-ReviewItemByName 'Accept' 'Button'
+                    $busy.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                }
+                $watch.Restart()
+                while ($busy.Current.IsEnabled -and $watch.ElapsedMilliseconds -lt 1500) {
+                    Start-Sleep -Milliseconds 30
+                }
+                if ($busy.Current.IsEnabled) { throw 'Delayed voice request did not start.' }
+                $text.DocumentRange.FindText('First', $false, $false).Select()
+                Find-ReviewItemByName 'Paragraph 1 of 2' 'TextBlock' | Out-Null
+                $watch.Restart()
+                while (!$preview.Current.IsEnabled -and $watch.ElapsedMilliseconds -lt 1000) {
+                    Start-Sleep -Milliseconds 30
+                }
+                if (!$preview.Current.IsEnabled) { throw "$kind still blocked by the cancelled preview." }
+                $preview.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                $accept = Find-ReviewItemByName 'Accept' 'Button'
+                [IO.File]::WriteAllText($gate, 'release')
+                $watch.Restart()
+                while (!(Test-Path "$gate.result")) {
+                    if ($watch.Elapsed.TotalSeconds -gt 4) { throw 'Delayed response missing.' }
+                    Start-Sleep -Milliseconds 50
+                }
+                if ([IO.File]::ReadAllText("$gate.result") -ne 'cancelled' -or $text.DocumentRange.GetText(-1) -cne $draft) {
+                    throw "$kind did not cancel the prior $CheckVoiceRace or modified the editor."
+                }
+                $accept.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                $expected = 'First revised note.' + $draft.Substring($draft.IndexOfAny([char[]]"`r`n"))
+                $watch.Restart()
+                while ($text.DocumentRange.GetText(-1) -cne $expected) {
+                    if ($watch.Elapsed.TotalSeconds -gt 4) { throw "$kind did not preserve the new preview." }
+                    Start-Sleep -Milliseconds 50
+                }
+                $desk.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+                if (!$app.WaitForExit(10000) -or $app.ExitCode) { throw "$kind failed to exit." }
+                Write-Output "PASS $kind immediate retry and late $CheckVoiceRace response isolation."
+                continue
+            }
             $preview.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             $dismiss = Find-ReviewItemByName 'Dismiss' 'Button'
             $text.DocumentRange.FindText('First', $false, $false).Select()
@@ -99,4 +149,6 @@ try {
     }
 } finally {
     $env:TYPEON_QA_AGENT = $prior
+    $env:TYPEON_QA_VOICE_RACE = $priorRace
+    $env:TYPEON_QA_VOICE_GATE = $priorGate
 }

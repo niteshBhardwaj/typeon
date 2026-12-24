@@ -220,9 +220,18 @@ internal sealed class WritingAgentWindow : LauncherToolWindow
     private void Invalidate()
     {
         revision++;
-        pending?.Cancel();
+        // Release the controls immediately. A provider may ignore cancellation
+        // and finish after the next paragraph has started another request.
+        var cancelled = pending;
+        pending = null;
         ClearReview();
         feedback.Text = "";
+        if (cancelled is not null)
+        {
+            alternatives.IsEnabled = true;
+            preview.IsEnabled = activePassage is not null;
+            cancelled.Cancel();
+        }
     }
 
     private void ClearReview()
@@ -283,8 +292,11 @@ internal sealed class WritingAgentWindow : LauncherToolWindow
         catch (OperationCanceledException) when (run.IsCancellationRequested) { }
         finally
         {
-            pending = null;
-            if (!closed) UpdateScope();
+            if (ReferenceEquals(pending, run))
+            {
+                pending = null;
+                if (!closed) UpdateScope();
+            }
         }
     }
 
@@ -325,9 +337,9 @@ internal sealed class WritingAgentWindow : LauncherToolWindow
             catch (OperationCanceledException) when (run.IsCancellationRequested) { return; }
             finally
             {
-                pending = null;
-                if (!closed)
+                if (ReferenceEquals(pending, run) && !closed)
                 {
+                    pending = null;
                     alternatives.IsEnabled = true;
                     UpdateScope();
                 }

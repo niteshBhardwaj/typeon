@@ -17,7 +17,7 @@ foreach ($file in 'TypeOn.Preferences.dll','WritingAssistant.Badge.dll','Writing
 }
 
 if ($Scenario -eq 'DetachedAgent') {
-    # Exercise the real window without a workspace, tray, global hooks or provider.
+    # Exercise the real window without a workspace, tray, global hooks or network.
     $replace = 'App.xaml.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")
     $marker = '            window = new MainWindow(profile, excludedApps, trace,'
@@ -26,7 +26,34 @@ if ($Scenario -eq 'DetachedAgent') {
             if (arguments.Contains("--qa-draft-only") &&
                 Enum.TryParse<Engine.WritingAgent>(Environment.GetEnvironmentVariable("TYPEON_QA_AGENT"), out var agent))
             {
-                var tool = new WritingAgentWindow(agent, () => true, null);
+                WorkspaceVoice? voice = null;
+                var race = Environment.GetEnvironmentVariable("TYPEON_QA_VOICE_RACE");
+                if (race is "Preview" or "Accept")
+                {
+                    var selected = new TypeOn.Inference.VoiceSelection(Guid.NewGuid(), TypeOn.Inference.VoiceAudience.Message);
+                    var gate = Environment.GetEnvironmentVariable("TYPEON_QA_VOICE_GATE")!;
+                    async Task DelayedReply(CancellationToken token)
+                    {
+                        // Wait for the newer preview, ignoring cancellation until released.
+                        for (int i = 0; i < 400 && !File.Exists(gate); i++) await Task.Delay(50);
+                        File.WriteAllText(gate + ".result", token.IsCancellationRequested ? "cancelled" : "active");
+                    }
+                    int validations = 0;
+                    voice = new WorkspaceVoice(async (text, _, _, token) =>
+                    {
+                        if (text.StartsWith("Second", StringComparison.Ordinal))
+                        {
+                            if (race == "Preview") await DelayedReply(token);
+                            return new(["Second revised note."], Voice: selected);
+                        }
+                        return new(["First revised note."], Voice: selected);
+                    }, async (_, token) =>
+                    {
+                        if (race == "Accept" && ++validations == 1) await DelayedReply(token);
+                        return true;
+                    });
+                }
+                var tool = new WritingAgentWindow(agent, () => true, voice);
                 tool.Closed += (_, _) => ReleaseInstance();
                 tool.Activate();
                 return;
@@ -42,6 +69,7 @@ if ($Scenario -eq 'DetachedAgent') {
             : "First \U0001f4cc note.\rSecond note prior to noon.");
         editor.Document.Selection.SetRange(0, 0);
 '@
+    $agentSource = $agentSource.Replace('options.SelectedIndex = 0;', 'options.SelectedIndex = voice is null ? 0 : 2;')
     [IO.File]::WriteAllText("$folder/WritingAgentWindow.cs", $agentSource.Replace($marker, $marker + "`r`n" + $seed))
     $replace += ';WritingAgentWindow.cs'
 } elseif ($Scenario -eq 'InlineCopy') {
