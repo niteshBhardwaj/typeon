@@ -18,19 +18,24 @@ public static class LocalWriting
         if (!ReviewText.IsValid(passage))
             return WritingPreview.Failed("invalid_request");
 
-        AnalysisResult result;
         try
         {
             using var checker = new CheckerClient();
-            result = checker.Analyze(new(CheckerClient.SupportedSchemaVersion, "local", "preview", revision,
-                preferences.Locale, passage, 1, preferences.Options, preferences.LanguageMode));
+            var request = new AnalysisRequest(CheckerClient.SupportedSchemaVersion, "local", "preview", revision,
+                preferences.Locale, passage, 1, preferences.Options, preferences.LanguageMode);
+            return BuildPreview(checker, request, action);
         }
         catch (Exception error) when (error is InvalidOperationException or InvalidDataException or DllNotFoundException or
             EntryPointNotFoundException or BadImageFormatException or NotSupportedException or System.Text.Json.JsonException)
         {
             return WritingPreview.Failed("local_checker_unavailable");
         }
-        var changes = result.Suggestions.Where(s => action switch
+    }
+
+    private static WritingPreview BuildPreview(CheckerClient checker, AnalysisRequest request, SelectionAction action)
+    {
+        string passage = request.Text;
+        var changes = checker.Analyze(request).Suggestions.Where(s => action switch
         {
             SelectionAction.Proofread => s.Category is "grammar" or "spelling" or "punctuation",
             SelectionAction.Shorten => s.Category == "clarity" && s.Replacements[0].Length < s.Original.Length,
@@ -38,14 +43,50 @@ public static class LocalWriting
         }).ToArray();
         string? updated = new DraftReview().Apply(passage, changes);
         if (updated == passage || string.IsNullOrWhiteSpace(updated))
-            return new([new(1, passage, preferences.Locale, [], "no_improvement")]) { Model = "Local Rust engine" };
+            return new([new(1, passage, request.Locale, [], "no_improvement")]) { Model = "Local Rust engine" };
+
+        // One spelling repair can expose a phrase that wasn't present in the
+        // original (e.g. "teh the"). Never re-run spelling on its own output.
+        if (updated.Length <= PassageLimit && (action == SelectionAction.Improve || request.Preferences?.Grammar == true) &&
+            changes.Any(c => c.Category == "spelling"))
+        {
+            var next = checker.Analyze(request with { Text = updated, Preferences = request.Preferences! with { Tone = false, Impact = false } });
+            var related = RelatedFixes(changes, next.Suggestions, action).ToArray();
+            if (related.Length > 0 && new DraftReview().Apply(updated, related) is { } final &&
+                !string.IsNullOrWhiteSpace(final) && final != passage)
+            {
+                updated = final;
+                changes = [.. changes, .. related];
+            }
+        }
 
         var explanation = string.Join(" ", changes.Select(c => c.Explanation).Distinct().Take(3));
         string categories = string.Join(", ", changes.Select(c => c.Category).Distinct());
-        return new([new(1, passage, preferences.Locale, [updated], Explanation: explanation)], updated)
+        return new([new(1, passage, request.Locale, [updated], Explanation: explanation)], updated)
             {
                 Model = "Local Rust engine",
                 LocalFixSummary = $"{changes.Length} {(changes.Length == 1 ? "fix" : "fixes")} · {categories}"
             };
+    }
+
+    private static IEnumerable<Suggestion> RelatedFixes(Suggestion[] edits, Suggestion[] candidates, SelectionAction action)
+    {
+        // Both checker responses are ordered and disjoint. Map the repaired
+        // words to their new UTF-16 offsets, accounting for every prior edit.
+        int delta = 0, index = 0;
+        foreach (var edit in edits)
+        {
+            int start = edit.Start + delta;
+            int end = start + edit.Replacements[0].Length;
+            delta = end - edit.End;
+            if (edit.Category != "spelling" || start == end) continue;
+            while (index < candidates.Length && candidates[index].End <= start) index++;
+            if (index == candidates.Length) yield break;
+            var candidate = candidates[index];
+            if (candidate.Start > start || candidate.End < end || candidate.Original.Length == end - start) continue;
+            if (candidate.Category == "grammar" || action == SelectionAction.Improve && candidate.Category == "clarity")
+                yield return candidate;
+            index++;
+        }
     }
 }

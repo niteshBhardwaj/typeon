@@ -97,7 +97,7 @@ try {
     } | Out-Null
     if ($CheckPriorityFixes) {
         $prefix = [char]::ConvertFromUtf32(0x1f600) + ' Keep teh. '
-        $text = $prefix + 'We was ready. Use teh box in order to go.'
+        $text = $prefix + 'We was ready. Use teh the box at teh present time.'
         $value.SetValue($text)
         [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $prefix.Length, $text.Length)
         Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
@@ -105,7 +105,7 @@ try {
         if ($value.Current.Value -cne $text) { throw 'Preview changed the original.' }
         Invoke-TestButton $fix
         Wait-InlineResult 'selected fixes applied' {
-            $value.Current.Value -ceq ($prefix + 'We were ready. Use the box to go.')
+            $value.Current.Value -ceq ($prefix + 'We were ready. Use the box now.')
         } | Out-Null
         [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
         if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Undo or isolation failed.' }

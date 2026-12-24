@@ -285,6 +285,36 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    [DataRow(SelectionAction.Improve, "Use teh the box.", "Use the box.")]
+    [DataRow(SelectionAction.Proofread, "Use the teh box.", "Use the box.")]
+    [DataRow(SelectionAction.Improve, "We left due to teh fact that it was late.", "We left because it was late.")]
+    [DataRow(SelectionAction.Proofread, "We left due to teh fact that it was late.", "We left due to the fact that it was late.")]
+    [DataRow(SelectionAction.Improve, "😀 We was ready.\r\nUse teh the box at teh present time.", "😀 We were ready.\r\nUse the box now.")]
+    public void LocalFixesResolveIssuesExposedBySpelling(SelectionAction action, string text, string expected)
+    {
+        var result = LocalWriting.Preview(text, 1, English, action);
+        Assert.AreEqual(expected, result.WholeSelection);
+        Assert.AreEqual(text, result.Paragraphs.Single().Original);
+        Assert.IsNull(LocalWriting.Preview(expected, 2, English, action).WholeSelection);
+    }
+
+    [TestMethod]
+    public void FollowUpRespectsGrammarPreferenceAndCountsEachFixOnce()
+    {
+        const string input = "Use teh teh box.";
+        var disabled = English with { Options = English.Options with { Grammar = false } };
+        foreach (var action in new[] { SelectionAction.Proofread, SelectionAction.Improve })
+        {
+            var preview = LocalWriting.Preview(input, 1, English, action);
+            Assert.AreEqual("Use the box.", preview.WholeSelection);
+            Assert.AreEqual("3 fixes · spelling, grammar", preview.LocalFixSummary);
+            var spellingOnly = LocalWriting.Preview(input, 2, disabled, action);
+            Assert.AreEqual("Use the the box.", spellingOnly.WholeSelection);
+            Assert.AreEqual("2 fixes · spelling", spellingOnly.LocalFixSummary);
+        }
+    }
+
+    [TestMethod]
     public void LocalPreviewPreservesLineBreaksAndUnicode()
     {
         const string text = "😀 We was ready.\r\n\r\nUse teh box in order to go.";
