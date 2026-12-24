@@ -2,9 +2,13 @@
 
 14 December 2026. Inventory taken before UI changes, starting from fe66247. See [the redesign log](redesign.md) for earlier evidence. This is the work queue. A check here means implementation and the stated local checks are complete. Host and release checks stay separate.
 
-## Remaining verification as of 17 December
+## Desktop status on 24 December
 
-The dated entries below preserve prior results. Use this list for follow-up.
+Selection corrections appear first. Improve, Fix all and recovery passed local Chrome and Edge tests using simulated providers and direct input. Clipboard ownership and restoration passed in memory. Actual Windows paste, restoration and one Undo on hosted Flow remain unverified for this build. Keep the clipboard untouched and AI tests local. Live response times and independent review of the original Korean translation remain outside this run.
+
+The current self-contained build passed local upgrade and rollback with a disposable profile. Clean-PC testing, public signing, machine-wide installation, physical device and reader checks, and authorized hosted services remain separate. See the dated verification entries at the end for evidence.
+
+## Verification backlog recorded on 17 December (historical)
 
 1. Capture live Firefox checker activation, replacement, Undo and exclusion through the real permission prompt with the original extension. The packaged popup passed with pre-granted loopback access in a test copy, including recovery from a missing checker. Chrome and Edge passed denial, retry, correction, Undo and revocation.
 2. Google blocked the bound Docs script. Hosted Docs needs an approved test environment. Word Online needs separate authorization. Desktop Word passed repeated selection, formatting, tracking, Undo, locked controls and fields. Annotation ownership, newer protection APIs and managed sensitivity policies still need compatible environments.
@@ -1319,3 +1323,9 @@ The offline Release build and launcher check passed, all 517 Windows tests passe
 Extended the opt-in trace analyzer with -IncludeEditor for opening, automatic corrections and replacement outcomes. The original preview-only output remains the default. Fixed a file lock when validation rejected a trace. Synthetic privacy, compatibility, retry, dropped event and timestamp tests passed. Existing local QA traces yielded 338 samples across 80 files, with no field IDs or passage text in the exported rows.
 
 Across the six most recent disposable browser runs, opening took 48.13 to 74.23 ms and automatic fixes were ready another 11.57 to 28.59 ms later. Four successful simulated replacements took 566.45 to 620.65 ms including the artificial 180 ms input delay. Two deliberately withheld changes reported unconfirmed after 1330.69 and 1390.61 ms. See evidence/build/feature-film/selection-stages.csv. These are event timings, not physical rendering or live model latency. No production binaries changed. Live clipboard restoration, hosted model response times and original Korean translation quality remain unverified.
+
+### 2026-12-24 - Offline deployment and draft recovery
+
+Published self-contained win-x64 build 82ab254 offline. Installed 3f72ea1 in a disposable directory, upgraded to 82ab254, uninstalled and reinstalled 3f72ea1, then removed the test installation. All eight deployment checks passed with temporary test signing. Independently matched all seven product hashes at each of the three stages to the source packages. The original draft identity, exact text, saved appearance and both versions survived recovery. The app-local Rust checker loaded in all three sessions. The updated and recovered tray processes passed reopening, registration and clean Quit. The normal tray app stayed running.
+
+All six missing or substituted native file cases were rejected. The synthetic suite passed 36 checks each on Windows PowerShell 5.1 and PowerShell 7.6.11, including 22 expected rejections per runtime. Verified the offline kit against all 613 app files and 283 editor files, parsed 12 scripts under Windows PowerShell and confirmed a read-only mapping with networking and clipboard redirection disabled. Windows Sandbox was unavailable, so the guest run is still pending. No real clipboard operations or remote AI requests. Local evidence is under evidence/build/release-261224 in upgrade/verification.json, upgrade.log, synthetic, damaged.log and smoke/Kit.
