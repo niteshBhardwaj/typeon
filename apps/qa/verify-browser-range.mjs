@@ -2,7 +2,7 @@
 import { chromium } from "playwright-core";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
@@ -18,12 +18,14 @@ try {
   const title = "TypeOn-range-" + randomUUID();
   const url = "https://flow.google.com/create";
   const prefix = process.env.TYPEON_RANGE_EMOJI === "1" ? "🎤 " : "";
-  const popup = ["fixes", "improve"].includes(process.env.TYPEON_RANGE_POPUP);
+  const ask = process.env.TYPEON_RANGE_POPUP === "ask";
+  const staleAsk = ask && process.env.TYPEON_RANGE_ASK_CHANGED === "1";
+  const popup = ask || ["fixes", "improve"].includes(process.env.TYPEON_RANGE_POPUP);
   const padding = process.env.TYPEON_RANGE_POPUP === "improve" ? " " : "";
-  const suffix = padding ? "Keep this too." : "";
+  const suffix = ask ? " Keep this too." : padding ? "Keep this too." : "";
   // The second spelling repair exposes a duplicate, then a clarity phrase.
   const fixes = process.env.TYPEON_RANGE_POPUP === "fixes";
-  const passage = (fixes
+  const passage = ask ? "Deliver 12 units before Friday." : (fixes
     ? "We was ready. Use teh the the the box at teh the present time."
     : "We was ready. Use teh box in order to go.") + padding;
   const corrected = fixes ? "We were ready. Use the box now." : "We were ready. Use the box to go." + padding;
@@ -44,7 +46,7 @@ try {
   }
   const blocked = ["zero", "changed"].includes(process.env.TYPEON_RANGE_BLOCK) ||
     (popup && process.env.TYPEON_RANGE_BLOCK === "unconfirmed");
-  const simulate = !blocked && process.env.TYPEON_RANGE_SIMULATE === "1";
+  const simulate = !ask && !blocked && process.env.TYPEON_RANGE_SIMULATE === "1";
   const readRange = () => page.evaluate(() => {
     const range = getSelection().getRangeAt(0);
     return [range.startOffset, range.endOffset, range.toString()];
@@ -63,7 +65,21 @@ try {
     child.stdout.pipe(process.stdout);
     child.stderr.pipe(process.stderr);
   });
-  try {
+  async function verifyRange() {
+    if (staleAsk) {
+      const ready = new URL("ask-ready.txt", marker);
+      while (!finished && !existsSync(ready)) await delay(20);
+      if (finished) throw await result || Error("Ask did not reach the pre-send check");
+      await page.locator("div").evaluate(field => {
+        field.firstChild.replaceData(field.textContent.indexOf("12 units"), 2, "24");
+      });
+      writeFileSync(new URL("ask-changed.txt", marker), "changed", { flag: "wx" });
+      assert.ifError(await result);
+      assert.equal(await page.locator("div").textContent(), text.replace("12 units", "24 units"));
+      assert.equal(await page.locator("input").inputValue(), "untouched");
+      console.log("PASS", channel, "Ask rejected changed source before sending");
+      return;
+    }
     if (simulate) {
       while (!finished && !existsSync(marker)) await delay(15);
       if (finished) throw await result || Error("Missing range marker");
@@ -87,11 +103,17 @@ try {
       assert.equal(await page.locator("div").textContent(), text);
       assert.equal(await page.locator("input").inputValue(), "untouched");
       console.log("PASS", channel, "delayed browser edit and one Undo, no clipboard dispatch");
+    } else if (ask) {
+      assert.ok(await page.evaluate(() => document.hasFocus() && document.activeElement === document.querySelector("div")));
+      console.log("PASS", channel, "Ask preserved exact selection, focus, editor and neighboring input");
     } else if (blocked) {
       console.log("PASS", channel, "original range, editor and neighboring input unchanged");
     } else {
       console.log("PASS", channel, "second occurrence selected, no edit");
     }
+  }
+  try {
+    await verifyRange();
   } finally {
     // Let the disposable process check the clipboard sequence and clean up even on assertion failure.
     await result;

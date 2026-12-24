@@ -26,7 +26,8 @@ if (replacement != "beautifully" || selected is not { } span || !HasSelection(sp
     }
 
 '@
-$popup = $env:TYPEON_RANGE_POPUP -in 'fixes','improve'
+$ask = $env:TYPEON_RANGE_POPUP -eq 'ask'
+$popup = $env:TYPEON_RANGE_POPUP -in 'fixes','improve','ask'
 if ($popup) {
     if ($env:TYPEON_RANGE_SIMULATE -ne '1') { throw 'Use simulated confirmation for popup tests.' }
     $expected = if ($env:TYPEON_RANGE_POPUP -eq 'improve') { 'We were ready. Use the box to go. ' } else { 'We were ready. Use the box now.' }
@@ -114,6 +115,18 @@ if (![Text.Encoding]::Unicode.GetString($bytes).Contains('confirmed.txt') -and
     ![Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1).Contains('confirmed.txt')) {
     throw 'Range-only assembly missing.'
 }
+if ($ask) {
+    if (!$env:TYPEON_RANGE_ASK_FIXTURE -or $env:TYPEON_RANGE_COPY_FIXTURE -or $env:TYPEON_RANGE_BLOCK) {
+        throw 'Ask requires only the isolated CustomSelection fixture.'
+    }
+    $app = "$folder/bin/WritingAssistant.dll"
+    Copy-Item -LiteralPath "$env:TYPEON_RANGE_ASK_FIXTURE/WritingAssistant.dll" -Destination $app -Force
+    $bytes = [IO.File]::ReadAllBytes($app)
+    if (![Text.Encoding]::Unicode.GetString($bytes).Contains('Local answer fixture') -and
+        ![Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1).Contains('Local answer fixture')) {
+        throw 'Missing local Ask provider.'
+    }
+}
 $testCopy = ![string]::IsNullOrWhiteSpace($env:TYPEON_RANGE_COPY_FIXTURE)
 if ($testCopy) {
     $app = "$folder/bin/WritingAssistant.dll"
@@ -144,6 +157,39 @@ try {
     $startupSeconds = if ($env:TYPEON_RANGE_PAYLOAD) { 25 } else { 8 }
     if ($popup) {
         Invoke-TestButton (Wait-InlineResult 'writing tools' { Find-OwnedElement $assistant 'Open writing tools for selection' } $startupSeconds)
+        if ($ask) {
+            Invoke-TestButton (Wait-InlineResult 'Ask' { Find-OwnedElement $assistant 'Ask' })
+            $question = Wait-InlineResult 'focused question' {
+                $box = Find-OwnedElement $assistant 'Ask about this selection' -Edit
+                if ($box -and $box.Current.HasKeyboardFocus) { $box }
+            }
+            $question.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('How many units?')
+            $send = Wait-InlineResult 'Send' { Find-OwnedElement $assistant 'Send' }
+            if ($env:TYPEON_RANGE_ASK_CHANGED -eq '1') {
+                Set-Content -LiteralPath "$folder/bin/ask-ready.txt" -Value 'ready'
+                Wait-InlineResult 'synthetic source edit' { Test-Path "$folder/bin/ask-changed.txt" } | Out-Null
+                $send.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                Wait-InlineResult 'stale selection rejected' {
+                    Select-String -Path $trace -SimpleMatch 'SelectionAskSelectionChanged' -Quiet
+                } | Out-Null
+                if ((Select-String -Path $trace -SimpleMatch 'SelectionAskRequested' -Quiet) -or
+                    (Find-OwnedElement $assistant 'Copy')) { throw 'Stale Ask was sent or published.' }
+                return
+            }
+            $send.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Wait-InlineResult 'synthetic answer' { Find-OwnedElement $assistant 'Model used Local answer fixture' -TextBlock } | Out-Null
+            $answer = Find-OwnedElement $assistant 'Suggested text' -Edit
+            if ($answer.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne '12 units.' -or
+                !$question.Current.HasKeyboardFocus -or !(Find-OwnedElement $assistant 'Copy') -or
+                (Find-OwnedElement $assistant 'Copy and replace') -or (Find-OwnedElement $assistant 'Accept')) {
+                throw 'Expected a focused question and copy-only answer.'
+            }
+            $close = Find-OwnedElement $assistant 'Close writing tools'
+            $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Wait-InlineResult 'browser focus restored' { [InlineProbe]::GetForegroundWindow() -eq $fixture.MainWindowHandle } | Out-Null
+            Write-Output "PASS $Browser Ask used only the selected passage and returned a copy-only answer"
+            return
+        }
         $button = Wait-InlineResult 'priority fixes' { Find-OwnedElement $assistant 'Copy and replace all' }
         if ($env:TYPEON_RANGE_POPUP -eq 'improve') {
             Invoke-TestButton (Wait-InlineResult 'Improve' { Find-OwnedElement $assistant 'Improve' })

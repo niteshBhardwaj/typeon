@@ -547,6 +547,14 @@ The disposable focus assembly supplies a stable synthetic sequence for normal ra
 
 Blocked runs check that Copy instead is available and warns about replacing clipboard contents. By default the probe never invokes Copy. For a retry test, build the InlineCopy scenario with Build-IsolatedWinUIFixture.ps1 and set TYPEON_RANGE_COPY_FIXTURE to its absolute bin directory. The probe verifies the fixture marker in the copied desktop assembly before launching. This fixture replaces WritingClipboard with a local file counter that accepts only the chosen alternative “beautifully” marked private, fails the first attempt and succeeds on retry. Keep the normal tray app closed during these tests.
 
+### Ask in disposable browser editors
+
+Build the CustomSelection fixture with Build-IsolatedWinUIFixture.ps1 and close the regular tray app. In a fresh PowerShell session, set TYPEON_RANGE_ASK_FIXTURE to the absolute path of the fixture's bin directory. Set TYPEON_RANGE_POPUP to ask, TYPEON_RANGE_SIMULATE to 1 and TYPEON_RANGE_EMOJI to 1. Run `node apps/qa/verify-browser-range.mjs` once with TYPEON_BROWSER set to msedge and once with chrome.
+
+The synthetic provider accepts only the expected question and selected sentence. The check verifies that Ask returns a copy-only answer, then closes the popup and verifies the exact original range, editor focus, neighboring input and clipboard sequence. The page is intercepted locally. No hosted site, live model or Windows paste is involved.
+
+Repeat with TYPEON_RANGE_ASK_CHANGED set to 1. The test changes the selected quantity after the question is ready and before Send. It requires an explicit stale-selection rejection, zero requests, no answer, and preservation of the edited page. Unset the variable after this scenario.
+
 ### Friendly and Shorten streaming
 
 Build the isolated CustomSelection fixture and run Test-InlineReview.ps1 with -CustomFixture pointing to its WritingAssistant.exe, -CheckStreamActions, a fresh -OutputDirectory and -Theme Light or Dark. The disposable provider returns partial text and waits 1.8 seconds before completing. The check requires Cancel while streaming, no usable Accept or Copy until completion, an exact edit, one Undo and an unchanged neighboring field. Run Measure-SelectionLatency.ps1 on the resulting focus.tsv to inspect UI timing. The mock transport tests separately exercise request count, model preference, paragraph structure and final validation.
