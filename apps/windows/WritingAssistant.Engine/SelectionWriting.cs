@@ -23,7 +23,10 @@ internal static class SelectionWriting
             ? $"Translate each paragraph from its listed locale into {destination}. " +
                 "Keep dates and deadline boundaries equivalent in the translation. "
             : tone is { } preset
-            ? SelectionTone.Instruction(preset) + " Keep each paragraph in its original language. "
+            ? SelectionTone.Instruction(preset) + " Keep each paragraph in its original language. " +
+                "Keep every phrase in keepVerbatim in its original paragraph, in the same order and attached to the same action. " +
+                "Keep negative instructions explicit. Change tone through the surrounding wording. " +
+                "Retain status information even when making a request more concise. "
             : style switch
             {
                 RewriteStyle.Shorter => "Shorten each paragraph in its original language. Keep deadline phrases exactly as written. " +
@@ -90,6 +93,16 @@ internal static class SelectionWriting
         var terms = MultilingualWriting.MatchingTerms(selection, glossary.Concat(personalWords), token);
         string content = custom
             ? JsonSerializer.Serialize(new { paragraphs, termsToKeep = terms, customInstruction = options.Instruction }, Json)
+            : options.Tone is not null
+            ? JsonSerializer.Serialize(new
+            {
+                paragraphs = paragraphs.Select(p => new
+                {
+                    p.Number, p.Locale, p.Text,
+                    keepVerbatim = WritingLanguages.Base(p.Locale) == "en" ? SelectionTone.ProtectedPhrases(p.Text) : []
+                }),
+                termsToKeep = terms
+            }, Json)
             : JsonSerializer.Serialize(new { paragraphs, termsToKeep = terms }, Json);
         var draft = reportDraft is null ? null : new SelectionDraft(selection, spans, reportDraft);
         // A transport can retain its callback after cancellation or completion.

@@ -58,6 +58,10 @@ public sealed record SelectionTone(ToneFinding[] Findings, string? DiplomaticRew
             _ => throw new ArgumentOutOfRangeException(nameof(preset)),
         });
 
+    internal static string[] ProtectedPhrases(string text) =>
+        EnglishConstraints.Matches(text).Concat(Conditions.Matches(text))
+            .OrderBy(match => match.Index).Select(match => match.Value.Trim()).ToArray();
+
     internal static bool PreservesEnglishConstraints(string original, string candidate, bool keepConditions = true) =>
         EnglishConstraints.Matches(original).Select(Normalize).SequenceEqual(
             EnglishConstraints.Matches(candidate).Select(Normalize), StringComparer.OrdinalIgnoreCase) &&

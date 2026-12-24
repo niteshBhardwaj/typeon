@@ -375,6 +375,35 @@ public sealed partial class InferenceTests
     }
 
     [TestMethod]
+    [DataRow(TonePreset.Professional, "We are awaiting the revised report. Please send it with all 12 charts by Friday. Do not include customer names.", true)]
+    [DataRow(TonePreset.Friendly, "We're still waiting for the revised report. Could you send it with all 12 charts by Friday? Please do not include customer names.", true)]
+    [DataRow(TonePreset.Direct, "Please send the revised report with all 12 charts by Friday. Do not include customer names.", true)]
+    [DataRow(TonePreset.Diplomatic, "We have yet to receive the revised report. Would you please send it with all 12 charts by Friday? Please do not include customer names.", true)]
+    [DataRow(TonePreset.Friendly, "Please send the revised report with all 12 charts by Friday. Include customer names.", false)]
+    [DataRow(TonePreset.Professional, "Please send the revised report with all 12 charts after Friday. Do not include customer names.", false)]
+    [DataRow(TonePreset.Direct, "Please send the revised report with all 13 charts by Friday. Do not include customer names.", false)]
+    public async Task ToneRequestsExposeConstraintsAndCheckTheReply(TonePreset preset, string candidate, bool accepted)
+    {
+        const string source = "We are still waiting for the revised report. Please send it with all 12 charts by Friday. Do not include customer names.";
+        var result = await SelectionWriting.Preview(source, 1, "en-US", [],
+            new(RewriteStyle.Improve, null, "en-US", null, "") { Tone = preset },
+            (prompt, content, _, _) =>
+            {
+                StringAssert.Contains(prompt, "keepVerbatim");
+                StringAssert.Contains(prompt, SelectionTone.Instruction(preset));
+                using var body = JsonDocument.Parse(content);
+                var paragraph = body.RootElement.GetProperty("paragraphs")[0];
+                Assert.AreEqual(source, paragraph.GetProperty("text").GetString());
+                CollectionAssert.AreEqual(new[] { "by Friday", "Do not" },
+                    paragraph.GetProperty("keepVerbatim").EnumerateArray().Select(p => p.GetString()).ToArray());
+                var response = JsonSerializer.Serialize(new { paragraphs = new[] { new { number = 1, text = candidate } } });
+                return Task.FromResult<(string?, string?)>((response, null));
+            }, CancellationToken.None);
+        Assert.AreEqual(accepted ? candidate : null, result.WholeSelection);
+        Assert.AreEqual(accepted ? null : "details_changed", result.Failure);
+    }
+
+    [TestMethod]
     [DataRow("Please deliver 12 units before Friday.", true)]
     [DataRow("Please deliver 12 units after Friday.", false)]
     [DataRow("Please deliver 13 units before Friday.", false)]
