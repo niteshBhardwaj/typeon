@@ -100,7 +100,10 @@ public sealed class MultilingualWriting(InferenceClient inference)
                             usedModels.Add(model);
                         string outputLanguage = WritingLanguages.Base(options.TargetLocale ?? locale);
                         bool protectEnglishNames = options.TargetLocale is null && outputLanguage == "en";
-                        alternatives = ParagraphRewrite.Filter(original, response.Alternatives, protectedTerms, protectEnglishNames,
+                        var candidates = protectEnglishNames && options.Tone == TonePreset.Professional
+                            ? response.Alternatives.Select(text => SelectionTone.AlignRequestSpeaker(original, text))
+                            : response.Alternatives;
+                        alternatives = ParagraphRewrite.Filter(original, candidates, protectedTerms, protectEnglishNames,
                                 koreanTranslation: options.TargetLocale is not null && outputLanguage == "ko")
                             .Where(candidate =>
                             {

@@ -10,6 +10,26 @@ namespace WritingAssistant.Tests;
 public sealed class RewriteTests
 {
     [TestMethod]
+    [DataRow("Please send it before Monday.", "It would be helpful if you could send it before Monday.", true)]
+    [DataRow("Please send it before Monday.", "It would be helpful if you could send it after Monday.", false)]
+    [DataRow("Please send it.", "It would be helpful if you could send it if approved.", false)]
+    [DataRow("Send it if approved.", "It would be helpful if you could send it if approved.", true)]
+    [DataRow("Send it if approved.", "It would be helpful if you could send it.", false)]
+    [DataRow("Please send it.", "It would be helpful if approval arrived.", false)]
+    [DataRow("Please send it.", "Please send it only if you could verify it.", false)]
+    public void PoliteRequestsStillProtectRealConditions(string source, string draft, bool expected) =>
+        Assert.AreEqual(expected, SelectionTone.PreservesEnglishConstraints(source, draft));
+
+    [TestMethod]
+    [DataRow("We need the report.", "I would like to request it.", "We would like to request it.")]
+    [DataRow("I need the report.", "We would like to request it.", "I would like to request it.")]
+    [DataRow("We agreed I should write.", "I would like to request it.", "I would like to request it.")]
+    [DataRow("We agreed.", "I will send it.", "I will send it.")]
+    [DataRow("We agreed.", "“I would like to request it.”", "“I would like to request it.”")]
+    public void AlignsOnlyUnambiguousFormalRequestSpeakers(string source, string draft, string expected) =>
+        Assert.AreEqual(expected, SelectionTone.AlignRequestSpeaker(source, draft));
+
+    [TestMethod]
     [DataRow("\r\n")]
     [DataRow("\n")]
     [DataRow("\u2029")]

@@ -1467,3 +1467,11 @@ Four approved synthetic gpt-6-luna calls used the same report request through th
 The Professional and Diplomatic instructions were further revised after this sample to favor formal declarative requests and indirect phrasing respectively. No additional quota used. Their final live behavior remains unverified. One sample per preset cannot establish accuracy or latency distributions.
 
 Release build clean, 558 Windows and 53 checker library tests passed. Isolated light and dark popup checks passed with simulated streaming, deliberate tone mismatch, acceptance, Undo, Ask, cancellation and stale response rejection. Release launcher reported current and app responded after relaunch. Local evidence under evidence/build/tone-evaluation, tone-evaluation-live/live.log and tone-evaluation-replay/replay.log.
+
+### 2026-12-24 — Professional and Diplomatic live follow-up
+
+Four approved synthetic gpt-6-luna requests through the Release engine at 2c83681 used the report and agenda examples. Independent Rust detection matched both presets on both examples. First text / total milliseconds were 2427 / 3013 and 1480 / 2005 for the report, 1236 / 1641 and 1510 / 2050 for the agenda, in Professional then Diplomatic order. These are individual observations.
+
+Three previews initially passed validation. Review found the Professional report switched from We to I. The Diplomatic agenda was rejected because the polite opener "It would be helpful if you could" looked like a condition. The English Professional pipeline now aligns the specific request formula with an unambiguous original I or We before validation. The condition matcher recognizes the polite opener and continues checking nested conditions and deadlines. Mixed voices and quoted speakers are excluded from automatic speaker adjustment.
+
+The rebuilt Release engine replayed all four saved responses locally. All four passed with the expected wording and independent labels. Build clean, 572 Windows tests passed, launcher current and Release process responsive. No further service calls or popup interaction during replay. Evidence in evidence/build/tone-evaluation-2c83681/live.log and evidence/build/tone-evaluation-2c83681-replay/replay.log. This small English sample cannot establish general accuracy.

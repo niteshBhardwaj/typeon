@@ -67,15 +67,40 @@ public sealed record SelectionTone(ToneFinding[] Findings, string? DiplomaticRew
             $"{heading} · Detected: {string.Join(", ", labels)}";
     }
 
+    // A polite request opener is not a prerequisite. Skip only its "if" so
+    // later conditions in the same sentence are still independently checked.
+    private static readonly Regex PoliteOpener = new(
+        @"((?:^|(?<=[.!?]))\s*it would be helpful )if(?= you could\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static MatchCollection ConditionPhrases(string text) =>
+        Conditions.Matches(PoliteOpener.Replace(text, "$1  "));
+
+    private static readonly Regex PersonalRequest = new(
+        @"(^|(?<=[.!?])\s+)(I|We)(?= would like to request\b)", RegexOptions.CultureInvariant);
+
+    internal static string AlignRequestSpeaker(string source, string candidate)
+    {
+        // Correct only a generated request formula with one unambiguous
+        // first-person narrator. Leave reported speech and mixed voices alone.
+        if (source.IndexOfAny(['"', '“', '”']) >= 0 || candidate.IndexOfAny(['"', '“', '”']) >= 0)
+            return candidate;
+        bool plural = source.StartsWith("We ", StringComparison.Ordinal);
+        if (!plural && !source.StartsWith("I ", StringComparison.Ordinal)) return candidate;
+        if (Regex.IsMatch(source, plural ? @"\b(I|me|my|mine)\b" : @"\b(we|our|us|ours)\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return candidate;
+        return PersonalRequest.Replace(candidate, plural ? "$1We" : "$1I");
+    }
+
     internal static string[] ProtectedPhrases(string text) =>
-        EnglishConstraints.Matches(text).Concat(Conditions.Matches(text))
+        EnglishConstraints.Matches(text).Concat(ConditionPhrases(text))
             .OrderBy(match => match.Index).Select(match => match.Value.Trim()).ToArray();
 
     internal static bool PreservesEnglishConstraints(string original, string candidate, bool keepConditions = true) =>
         EnglishConstraints.Matches(original).Select(Normalize).SequenceEqual(
             EnglishConstraints.Matches(candidate).Select(Normalize), StringComparer.OrdinalIgnoreCase) &&
-        (!keepConditions || Conditions.Matches(original).Select(m => m.Value.Trim()).SequenceEqual(
-            Conditions.Matches(candidate).Select(m => m.Value.Trim()), StringComparer.OrdinalIgnoreCase));
+        (!keepConditions || ConditionPhrases(original).Select(m => m.Value.Trim()).SequenceEqual(
+            ConditionPhrases(candidate).Select(m => m.Value.Trim()), StringComparer.OrdinalIgnoreCase));
 
     private static string Normalize(Match match)
     {

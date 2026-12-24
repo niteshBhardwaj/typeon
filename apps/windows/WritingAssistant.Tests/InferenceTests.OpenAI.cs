@@ -11,6 +11,21 @@ namespace WritingAssistant.Tests;
 public sealed partial class InferenceTests
 {
     [TestMethod]
+    [DataRow(TonePreset.Professional, "We are still waiting for the revised report. Please send it with all 12 charts by Friday. Do not include customer names.",
+        "The revised report remains outstanding. I would like to request that you send it with all 12 charts by Friday. Do not include customer names.")]
+    [DataRow(TonePreset.Diplomatic, "I noticed two errors in the agenda. Please correct them before Monday and send me the updated version.",
+        "It would be helpful if you could correct the two errors I noticed in the agenda before Monday and send me the updated version.")]
+    public async Task TonePreviewPreservesSpeakerAndRecognizesIndirectRequests(TonePreset tone, string source, string draft)
+    {
+        var response = JsonSerializer.Serialize(new { paragraphs = new[] { new { number = 1, text = draft } } });
+        var result = await SelectionWriting.Preview(source, 1, "en-US", [],
+            new WritingRequest(RewriteStyle.Improve, null, "en-US", null, "") { Tone = tone },
+            (_, _, _, _) => Task.FromResult<(string?, string?)>((response, null)), CancellationToken.None);
+        Assert.IsNull(result.Failure);
+        Assert.AreEqual(draft.Replace("I would like", "We would like"), result.WholeSelection);
+    }
+
+    [TestMethod]
     [DataRow("text/event-stream")]
     [DataRow("text/plain")]
     [DataRow(null)]

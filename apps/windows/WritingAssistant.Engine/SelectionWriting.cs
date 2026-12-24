@@ -150,8 +150,10 @@ internal static class SelectionWriting
                     return WritingPreview.Failed("invalid_response");
 
                 string candidate = untrimmed.Trim();
-                bool unchanged = candidate == paragraph.Text;
                 string outputLocale = WritingLanguages.Base(options.TargetLocale ?? paragraph.Locale);
+                if (options.Tone == TonePreset.Professional && outputLocale == "en")
+                    candidate = SelectionTone.AlignRequestSpeaker(paragraph.Text, candidate);
+                bool unchanged = candidate == paragraph.Text;
                 bool protectEnglishNames = !translating && (improving || outputLocale == "en");
                 if (!unchanged && (candidate.Any(char.IsControl) ||
                     !translating && outputLocale == "en" && !SelectionTone.PreservesEnglishConstraints(
