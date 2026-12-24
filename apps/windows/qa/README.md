@@ -550,3 +550,9 @@ Blocked runs check that Copy instead is available and warns about replacing clip
 ### Friendly and Shorten streaming
 
 Build the isolated CustomSelection fixture and run Test-InlineReview.ps1 with -CustomFixture pointing to its WritingAssistant.exe, -CheckStreamActions, a fresh -OutputDirectory and -Theme Light or Dark. The disposable provider returns partial text and waits 1.8 seconds before completing. The check requires Cancel while streaming, no usable Accept or Copy until completion, an exact edit, one Undo and an unchanged neighboring field. Run Measure-SelectionLatency.ps1 on the resulting focus.tsv to inspect UI timing. The mock transport tests separately exercise request count, model preference, paragraph structure and final validation.
+
+### Selection popup corrections
+
+Run Test-InlineReview.ps1 with -CheckPriorityFixes, a fresh -OutputDirectory and -Theme Light or Dark. The synthetic native editor checks the automatic combined preview, a primary-button click, selected text only, an unchanged neighbor and one Undo. ReviewProbe respects the Windows primary mouse button setting.
+
+For the browser probe above, set TYPEON_RANGE_SIMULATE=1, TYPEON_RANGE_EMOJI=1 and TYPEON_RANGE_POPUP to fixes or improve. Leave TYPEON_RANGE_BLOCK and TYPEON_RANGE_COPY_FIXTURE unset. The first mode accepts the automatic fixes. The second explicitly switches to Improve before choosing Copy and replace. Both require a single request, a verified selected passage, exact replacement and a matching desktop confirmation. The isolated probe substitutes direct browser input for Windows paste. It never verifies system clipboard restoration.

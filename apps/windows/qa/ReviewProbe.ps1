@@ -190,6 +190,9 @@ public static class InlineProbe {
         if (!Owned(window, editor)) throw new InvalidOperationException("The editor window changed.");
         if (GetForegroundWindow() != window) SetForegroundWindow(window);
     }
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    // SendInput uses physical buttons. Respect SM_SWAPBUTTON for primary clicks.
+    static uint PrimaryDown() { return GetSystemMetrics(23) != 0 ? 8u : 2u; }
     public static void Move(int editor, int target, IntPtr control, int x, int y, bool click) {
         var p = new Point { X=x, Y=y };
         if (!Owned(GetForegroundWindow(), editor) || !Owned(control, target) || WindowFromPoint(p) != control ||
@@ -199,8 +202,8 @@ public static class InlineProbe {
             !Owned(control, target) || !Owned(GetForegroundWindow(), editor))
             throw new InvalidOperationException("The test target changed before the click.");
         var pair = new Input[2];
-        pair[0].Mouse.Flags = 2;
-        pair[1].Mouse.Flags = 4;
+        pair[0].Mouse.Flags = PrimaryDown();
+        pair[1].Mouse.Flags = pair[0].Mouse.Flags << 1;
         if (SendInput(2, pair, Marshal.SizeOf(typeof(Input))) != 2)
             throw new InvalidOperationException("The popup click was not delivered.");
     }
@@ -211,17 +214,18 @@ public static class InlineProbe {
         if (milliseconds < 1 || milliseconds > 1500) throw new ArgumentOutOfRangeException("milliseconds");
         Move(editor, target, control, x, y, false);
         Point current;
-        if (GetAsyncKeyState(1) < 0 || !Owned(GetForegroundWindow(), editor) ||
+        if (GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0 || !Owned(GetForegroundWindow(), editor) ||
             !GetCursorPos(out current) || current.X != x || current.Y != y ||
             WindowFromPoint(current) != control || !Owned(control, target))
             throw new InvalidOperationException("Outside target changed.");
         var mouse = new Input[1];
-        mouse[0].Mouse.Flags = 2;
+        uint down = PrimaryDown();
+        mouse[0].Mouse.Flags = down;
         if (SendInput(1, mouse, Marshal.SizeOf(typeof(Input))) != 1)
             throw new InvalidOperationException("Unable to press the editor.");
         try { System.Threading.Thread.Sleep(milliseconds); }
         finally {
-            mouse[0].Mouse.Flags = 4;
+            mouse[0].Mouse.Flags = down << 1;
             if (SendInput(1, mouse, Marshal.SizeOf(typeof(Input))) != 1)
                 throw new InvalidOperationException("Unable to release the editor.");
         }
@@ -255,7 +259,8 @@ public static class InlineProbe {
             WindowFromPoint(p) != hit || !Owned(GetForegroundWindow(), editor))
             throw new InvalidOperationException("Launcher or focus moved.");
         var mouse = new Input[1];
-        mouse[0].Mouse.Flags = 2;
+        uint down = PrimaryDown();
+        mouse[0].Mouse.Flags = down;
         if (SendInput(1, mouse, Marshal.SizeOf(typeof(Input))) != 1)
             throw new InvalidOperationException("Unable to press launcher.");
         try {
@@ -269,7 +274,7 @@ public static class InlineProbe {
                 !Owned(GetForegroundWindow(), editor))
                 throw new InvalidOperationException("The pointer or editor changed during the drag.");
         } finally {
-            mouse[0].Mouse.Flags = 4;
+            mouse[0].Mouse.Flags = down << 1;
             if (SendInput(1, mouse, Marshal.SizeOf(typeof(Input))) != 1)
                 throw new InvalidOperationException("Unable to release launcher.");
         }

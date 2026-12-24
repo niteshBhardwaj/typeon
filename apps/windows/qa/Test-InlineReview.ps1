@@ -9,6 +9,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
     [string]$CustomFixture,
     [switch]$CheckSourceLanguage,
     [switch]$CheckStreamActions,
+    [switch]$CheckPriorityFixes,
     [switch]$CheckOfflineCustom,
     [ValidateSet('System','Dark','Light')][string]$Theme = 'System',
     [string]$EditorPath)
@@ -94,6 +95,23 @@ try {
     Wait-InlineResult 'the test editor owning keyboard focus' {
         $fixture.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow() -and $field.Current.HasKeyboardFocus
     } | Out-Null
+    if ($CheckPriorityFixes) {
+        $prefix = [char]::ConvertFromUtf32(0x1f600) + ' Keep teh. '
+        $text = $prefix + 'We was ready. Use teh box in order to go.'
+        $value.SetValue($text)
+        [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $prefix.Length, $text.Length)
+        Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+        $fix = Wait-InlineResult 'automatic local fixes' { Find-OwnedElement $assistant 'Fix all' }
+        if ($value.Current.Value -cne $text) { throw 'Preview changed the original.' }
+        Invoke-TestButton $fix
+        Wait-InlineResult 'selected fixes applied' {
+            $value.Current.Value -ceq ($prefix + 'We were ready. Use the box to go.')
+        } | Out-Null
+        [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
+        if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Undo or isolation failed.' }
+        Write-Output "Passed $Theme priority preview, selected fixes only, neighbor and Undo."
+        return
+    }
     if ($CheckStreamActions) {
         $text = 'Deliver 12 units before Friday.'
         $value.SetValue($text)

@@ -144,12 +144,17 @@ public sealed partial class MainWindow
         }
 
         trace?.Review("SelectionDropdownOpened", snapshot);
+        Task<WritingPreview> CheckLocal() =>
+            Permitted() && CanShareWritingSelection(source)
+                ? Task.Run(() => LocalWriting.Preview(source.Passage, revision, prefs, SelectionAction.Improve))
+                : Task.FromResult(WritingPreview.Failed("sensitive_passage"));
+
         return new(source, clientId is not null, Permitted, Generate, kind => trace?.Review(kind, snapshot),
             editPermitted, () =>
             {
                 if (currentTarget?.Field != snapshot.Field) return;
                 underline?.Update(null);
                 focusMonitor.NotifyEditApplied();
-            });
+            }, CheckLocal);
     }
 }

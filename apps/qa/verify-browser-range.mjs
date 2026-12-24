@@ -18,7 +18,10 @@ try {
   const title = "TypeOn-range-" + randomUUID();
   const url = "https://flow.google.com/create";
   const prefix = process.env.TYPEON_RANGE_EMOJI === "1" ? "🎤 " : "";
-  const text = prefix + "She sings beautifull. He sings beautifull.";
+  const popup = ["fixes", "improve"].includes(process.env.TYPEON_RANGE_POPUP);
+  const passage = "We was ready. Use teh box in order to go.";
+  const corrected = "We were ready. Use the box to go.";
+  const text = prefix + (popup ? "Keep this. " + passage : "She sings beautifull. He sings beautifull.");
   await context.route("**/*", route => route.request().url() !== url ? route.abort() :
     route.fulfill({ contentType: "text/html; charset=utf-8", body:
       `<title>${title}</title><div role="textbox" aria-multiline="true" contenteditable="true"
@@ -26,6 +29,13 @@ try {
   await page.goto(url);
   await page.bringToFront();
   await page.locator("div").click();
+  if (popup) {
+    assert.equal(process.env.TYPEON_RANGE_SIMULATE, "1");
+    await page.locator("div").evaluate((field, count) => {
+      const node = field.firstChild;
+      getSelection().setBaseAndExtent(node, node.length - count, node, node.length);
+    }, passage.length);
+  }
   const blocked = ["zero", "changed"].includes(process.env.TYPEON_RANGE_BLOCK);
   const simulate = !blocked && process.env.TYPEON_RANGE_SIMULATE === "1";
   const readRange = () => page.evaluate(() => {
@@ -33,7 +43,8 @@ try {
     return [range.startOffset, range.endOffset, range.toString()];
   });
   const original = await readRange();
-  assert.equal(original[0], original[1]);
+  if (popup) assert.deepEqual(original, [text.length - passage.length, text.length, passage]);
+  else assert.equal(original[0], original[1]);
   const marker = new URL(`../../evidence/build/${title}/bin/confirmed.txt`, import.meta.url);
   let finished = false;
   const result = new Promise(resolve => {
@@ -56,14 +67,14 @@ try {
       assert.ifError(await result);
     }
     const selected = await readRange();
-    assert.deepEqual(selected, blocked ? original : [text.lastIndexOf("beautifull"), text.length - 1, "beautifull"]);
+    assert.deepEqual(selected, blocked || popup ? original : [text.lastIndexOf("beautifull"), text.length - 1, "beautifull"]);
     assert.equal(await page.locator("div").textContent(), text);
     assert.equal(await page.locator("input").inputValue(), "untouched");
     if (simulate) {
       assert.ok(await page.evaluate(() => document.hasFocus() && document.activeElement === document.querySelector("div")));
-      await page.keyboard.insertText("beautifully");
+      await page.keyboard.insertText(popup ? corrected : "beautifully");
       assert.ifError(await result);
-      assert.equal(await page.locator("div").textContent(), text.slice(0, selected[0]) + "beautifully.");
+      assert.equal(await page.locator("div").textContent(), text.slice(0, selected[0]) + (popup ? corrected : "beautifully."));
       await page.keyboard.press("Control+z");
       assert.equal(await page.locator("div").textContent(), text);
       assert.equal(await page.locator("input").inputValue(), "untouched");

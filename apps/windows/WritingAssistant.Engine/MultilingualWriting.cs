@@ -19,6 +19,7 @@ public sealed record WritingPreview(WritingParagraph[] Paragraphs, string? Whole
     VoiceSelection? Voice = null)
 {
     public string? Model { get; init; }
+    public string? LocalFixSummary { get; init; }
     public static WritingPreview Failed(string code) => new([], Failure: code);
 }
 

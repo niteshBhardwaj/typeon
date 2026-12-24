@@ -18,6 +18,22 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    public void ExistingBrowserSelectionDoesNotNeedAnEditorRangeWriter()
+    {
+        var span = (3, 13);
+        int preparations = 0;
+        bool Check((int, int)? actual, Func<bool> active) =>
+            ComposerEdit.ConfirmRange(span, span, active, () => actual,
+                () => { preparations++; return null; }, _ => Assert.Fail());
+        Assert.IsTrue(Check(span, () => true));
+        Assert.IsFalse(Check((4, 14), () => true));
+        Assert.IsFalse(Check(null, () => true));
+        int calls = 0;
+        Assert.IsFalse(Check(span, () => ++calls == 1));
+        Assert.AreEqual(0, preparations);
+    }
+
+    [TestMethod]
     public void SlowAutomationReadsStopPollingWithoutResending()
     {
         var clock = new EditorClock();
@@ -235,6 +251,12 @@ public sealed class ExternalWritingTests
     {
         const string text = "We was ready. Use teh box in order to go.";
         var result = LocalWriting.Preview(text, 5, English, action);
+        if (action == SelectionAction.Improve)
+        {
+            StringAssert.StartsWith(result.LocalFixSummary!, "3 fixes");
+            foreach (var category in new[] { "grammar", "spelling", "clarity" })
+                StringAssert.Contains(result.LocalFixSummary!, category);
+        }
         Assert.AreEqual(expected, result.WholeSelection);
         Assert.AreEqual(text, result.Paragraphs.Single().Original);
         Assert.AreEqual("Local Rust engine", result.Model);

@@ -20,7 +20,7 @@ namespace WritingAssistant;
 
 internal sealed record SelectionPreviewContext(RewriteSelection Source, bool UsesChatGpt, Func<bool> Permitted,
     Func<SelectionAction, WritingRequest, Action<string>?, CancellationToken, Task<WritingPreview>> Generate,
-    Action<string> Trace, Func<bool> EditPermitted, Action RefreshEditor);
+    Action<string> Trace, Func<bool> EditPermitted, Action RefreshEditor, Func<Task<WritingPreview>> CheckLocal);
 
 internal sealed partial class SelectionToolsWindow : Forms.Form
 {
@@ -66,6 +66,9 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private readonly TextBlock pasteNotice = Label("SelectionPasteNotice");
     private WritingSelectionAnchor? anchor;
     private SelectionPreviewContext? context;
+    private readonly Button fixes;
+    private WritingPreview? localFixes;
+    private bool showingFixes, actionChosen;
     private CancellationTokenSource? request;
     private ReviewEdit? edit;
     private IDisposable? watch;
@@ -123,6 +126,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 FloatingSurface.Focus(first);
         });
         close = MakeButton("Close writing tools", CloseDropdown);
+        fixes = MakeButton("Review fixes", ShowLocalFixes);
         close.Content = new FontIcon { Glyph = "\uE8BB", FontSize = 13 };
         ToolTipService.SetToolTip(close, "Close writing tools (Esc)");
         foreach (var tab in SelectionTabs.Default)
@@ -165,7 +169,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         foreach (var button in new[] { retrySource, copy, connect, cancel, accept }) footer.Children.Add(button);
         footer.HorizontalAlignment = HorizontalAlignment.Right;
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        foreach (var element in new FrameworkElement[] { actions, extras, tonePanel, language, status, sourceLanguage, preview, previewModel, pasteNotice, footer })
+        foreach (var element in new FrameworkElement[] { fixes, actions, extras, tonePanel, language, status, sourceLanguage, preview, previewModel, pasteNotice, footer })
             body.Children.Add(element);
         timer.Tick += (_, _) => UpdateVisibility();
         island.Root.KeyDown += (_, args) =>
@@ -214,7 +218,9 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         if (applying)
             return;
         more = false;
-        bool switched = tab != selectedTab;
+        actionChosen = true;
+        bool switched = showingFixes || tab != selectedTab;
+        showingFixes = false;
         if (!switched && (selectedAction == SelectionAction.Tone || request is not null || replacement is not null || positive))
         {
             LayoutCard();
@@ -443,6 +449,31 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         trace?.Invoke("SelectionCardVisible", current);
         if (keyboardOpening && context is not null)
             FocusActions();
+        if (captured is null) return;
+        var result = await captured.CheckLocal();
+        if (!ReferenceEquals(context, captured) || IsDisposed || !captured.Permitted() ||
+            result.WholeSelection is null || result.LocalFixSummary is null) return;
+        localFixes = result;
+        fixes.Content = new TextBlock { Text = result.LocalFixSummary, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetName(fixes, $"Review {result.LocalFixSummary}");
+        if (!actionChosen && !more && !applying && request is null)
+            ShowLocalFixes();
+        else
+            LayoutCard();
+    }
+
+    private void ShowLocalFixes()
+    {
+        if (applying || context is not { } active || !active.Permitted() ||
+            localFixes is not { WholeSelection: { } text } result) return;
+        StopRequest();
+        more = false;
+        showingFixes = true;
+        selectedTone = null;
+        ResetSourceLanguage();
+        language.SelectedIndex = -1;
+        active.Trace("SelectionLocalFixesReady");
+        SetResult(text, "Review all fixes below. Only the selected text will change.", model: result.Model);
     }
 
     private void ResetSourceLanguage()
@@ -628,7 +659,10 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         if (context is not { } active || replacement is not { } text || !active.Source.CanReplace(text) ||
             request is not null || applying || !active.Permitted())
             return;
+        string operation = showingFixes ? "LocalFixes" : selectedAction.ToString();
+        active.Trace("SelectionAcceptRequested");
         applying = true;
+        status.Text = "Checking the selection and applying changes…";
         string? failureHint = null;
         LayoutCard();
         EditOutcome outcome = EditOutcome.Stale;
@@ -641,7 +675,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 outcome = await pending.ApplyFromReviewAsync(active.EditPermitted);
                 failureHint = pending.ComposerFailureHint;
             }
-            active.Trace($"Selection{selectedAction}{outcome}");
+            active.Trace($"Selection{operation}{outcome}");
             if (outcome is EditOutcome.Applied or EditOutcome.Unconfirmed) active.RefreshEditor();
         }
         finally
@@ -712,6 +746,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         pointerInsideCard = false;
         restoringAt = 0;
         context = null;
+        localFixes = null;
+        showingFixes = actionChosen = false;
         replacement = null;
         receivingText = false;
         preview.Text = "";

@@ -103,6 +103,11 @@ internal sealed class ComposerEdit(FocusedParagraph snapshot, Func<bool>? permit
         clock ??= TimeProvider.System;
         long started = clock.GetTimestamp();
         bool Expired() => clock.GetElapsedTime(started).TotalSeconds >= 1;
+        // Some browser editors expose the current selection but cannot create
+        // an equivalent writable range. Never disturb an exact user selection.
+        // read validates the complete draft. Replace checks it again before paste.
+        if (original == target && target.Start < target.End)
+            return active() && read() == target && active() && !Expired();
         for (int request = 0; request < 2; request++)
         {
             if (Expired()) return false;

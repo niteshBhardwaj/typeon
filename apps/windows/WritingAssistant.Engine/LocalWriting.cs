@@ -41,7 +41,11 @@ public static class LocalWriting
             return new([new(1, passage, preferences.Locale, [], "no_improvement")]) { Model = "Local Rust engine" };
 
         var explanation = string.Join(" ", changes.Select(c => c.Explanation).Distinct().Take(3));
+        string categories = string.Join(", ", changes.Select(c => c.Category).Distinct());
         return new([new(1, passage, preferences.Locale, [updated], Explanation: explanation)], updated)
-            { Model = "Local Rust engine" };
+            {
+                Model = "Local Rust engine",
+                LocalFixSummary = $"{changes.Length} {(changes.Length == 1 ? "fix" : "fixes")} · {categories}"
+            };
     }
 }

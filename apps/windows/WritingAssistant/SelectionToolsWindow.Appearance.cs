@@ -32,7 +32,8 @@ internal sealed partial class SelectionToolsWindow
         var idle = WorkspaceLayout.Style("ShellActionStyle");
         foreach (var button in tabButtons.Values.Append(moreButton))
         {
-            bool selected = button == active || (more && button == tabButtons[selectedTab]);
+            bool selected = showingFixes ? more && button == moreButton :
+                button == active || (more && button == tabButtons[selectedTab]);
             button.Style = selected ? current : idle;
             button.MinHeight = 35;
             AutomationProperties.SetItemStatus(button, selected ? "Selected" : "");
@@ -47,9 +48,13 @@ internal sealed partial class SelectionToolsWindow
     private void UpdatePresentation()
     {
         HighlightTabs();
+        fixes.Visibility = Display(localFixes is not null);
+        fixes.IsEnabled = !applying;
+        fixes.Style = WorkspaceLayout.Style(showingFixes ? "ShellCurrentStyle" : "ShellActionStyle");
+        AutomationProperties.SetItemStatus(fixes, showingFixes ? "Selected" : "");
         extras.Visibility = Display(more);
-        tonePanel.Visibility = Display(!more && selectedAction == SelectionAction.Tone);
-        language.Visibility = Display(!more && !needsConnection && selectedAction == SelectionAction.Translate);
+        tonePanel.Visibility = Display(!showingFixes && !more && selectedAction == SelectionAction.Tone);
+        language.Visibility = Display(!showingFixes && !more && !needsConnection && selectedAction == SelectionAction.Translate);
         sourceLanguage.Visibility = Display(!more && !needsConnection && chooseSource);
         sourceLanguage.IsEnabled = !applying && request is null;
         status.Visibility = Display(!more && status.Text.Length > 0);
@@ -65,7 +70,8 @@ internal sealed partial class SelectionToolsWindow
         pasteNotice.Visibility = Display(!more && paste && canReplace);
         connect.Visibility = Display(needsConnection);
         accept.Visibility = Display(canReplace);
-        accept.Content = paste ? "Copy and replace" : "Accept";
+        accept.Content = showingFixes ? (paste ? "Copy and replace all" : "Fix all") :
+            paste ? "Copy and replace" : "Accept";
         AutomationProperties.SetName(accept, (string)accept.Content);
         bool busy = applying || request is not null;
         accept.IsEnabled = !busy && canReplace;

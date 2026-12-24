@@ -25,6 +25,11 @@ if (replacement != "beautifully" || selected is not { } span || !HasSelection(sp
     }
 
 '@
+$popup = $env:TYPEON_RANGE_POPUP -in 'fixes','improve'
+if ($popup) {
+    if ($env:TYPEON_RANGE_SIMULATE -ne '1' -or $env:TYPEON_RANGE_BLOCK -in 'zero','changed') { throw 'Use simulated confirmation for popup tests.' }
+    $stub = $stub.Replace('"beautifully"', '"We were ready. Use the box to go."')
+}
 $prefix = $source.Substring(0,$start)
 if (!$prefix.Contains('selectionSequence = GetClipboardSequenceNumber();')) { throw 'Missing clipboard preflight.' }
 $prefix = $prefix.Replace('GetClipboardSequenceNumber()', 'FixtureSequence()')
@@ -103,6 +108,23 @@ try {
     [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
     $assistant = Start-Process "$folder/bin/WritingAssistant.exe" -WindowStyle Hidden -PassThru -ArgumentList @(
         ('"--preferences-dir=' + $profile + '"'), ('"--focus-trace=' + $trace + '"'))
+    if ($popup) {
+        Invoke-TestButton (Wait-InlineResult 'writing tools' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+        $button = Wait-InlineResult 'priority fixes' { Find-OwnedElement $assistant 'Copy and replace all' }
+        if ($env:TYPEON_RANGE_POPUP -eq 'improve') {
+            Invoke-TestButton (Wait-InlineResult 'Improve' { Find-OwnedElement $assistant 'Improve' })
+            $button = Wait-InlineResult 'explicit preview' { Find-OwnedElement $assistant 'Copy and replace' }
+        }
+        Invoke-TestButton $button
+        $eventName = if ($env:TYPEON_RANGE_POPUP -eq 'improve') { 'SelectionImproveApplied' } else { 'SelectionLocalFixesApplied' }
+        Wait-InlineResult 'single confirmed replacement' {
+            (Test-Path "$folder/bin/observed.txt") -and
+                @(Select-String -Path $trace -SimpleMatch 'SelectionAcceptRequested').Count -eq 1 -and
+                @(Select-String -Path $trace -SimpleMatch $eventName).Count -eq 1
+        } | Out-Null
+        Write-Output "PASS $Browser $env:TYPEON_RANGE_POPUP replacement accepted and confirmed"
+        return
+    }
     $line = Wait-InlineResult 'browser spelling underline' {
         if (Test-Path $trace) { Get-Content $trace | Where-Object { $_ -match 'UnderlinePainted' } | Select-Object -Last 1 }
     }
