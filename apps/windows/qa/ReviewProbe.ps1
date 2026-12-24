@@ -320,14 +320,14 @@ public static class InlineProbe {
 }
 '@
 
-function Wait-InlineResult([string]$what, [scriptblock]$probe) {
+function Wait-InlineResult([string]$what, [scriptblock]$probe, [int]$timeoutSeconds = 8) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     do {
         if ($assistant.HasExited -or $fixture.HasExited) { throw "Window closed while waiting for $what." }
         $result = & $probe
         if ($result) { return $result }
         Start-Sleep -Milliseconds 80
-    } while ($watch.Elapsed.TotalSeconds -lt 8)
+    } while ($watch.Elapsed.TotalSeconds -lt $timeoutSeconds)
     throw "Timed out waiting for $what."
 }
 

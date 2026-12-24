@@ -94,7 +94,19 @@ if ($BuildOnly) {
     Write-Output "Built range probe in $folder/probe without launching TypeOn."
     return
 }
-Copy-Item -LiteralPath "$code/bin/Release/net10.0-windows10.0.19041.0/win-x64" -Destination "$folder/bin" -Recurse
+$sourceApp = "$code/bin/Release/net10.0-windows10.0.19041.0/win-x64"
+if ($env:TYPEON_RANGE_PAYLOAD) {
+    $sourceApp = (Resolve-Path -LiteralPath $env:TYPEON_RANGE_PAYLOAD).Path
+    foreach ($file in 'WritingAssistant.exe','WritingAssistant.Focus.dll','writing_engine.dll','coreclr.dll') {
+        if (!(Test-Path -LiteralPath (Join-Path $sourceApp $file) -PathType Leaf)) {
+            throw "Expected a self-contained range test payload. Missing $file."
+        }
+    }
+    if ($folder.StartsWith($sourceApp.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Keep the range probe outside its source payload.'
+    }
+}
+Copy-Item -LiteralPath $sourceApp -Destination "$folder/bin" -Recurse
 $dll = 'WritingAssistant.Focus.dll'
 Copy-Item -LiteralPath "$folder/probe/$dll" -Destination "$folder/bin/$dll" -Force
 $bytes = [IO.File]::ReadAllBytes("$folder/bin/$dll")
@@ -128,7 +140,10 @@ try {
     $assistant = Start-Process "$folder/bin/WritingAssistant.exe" -WindowStyle Hidden -PassThru -ArgumentList @(
         ('"--preferences-dir=' + $profile + '"'), ('"--focus-trace=' + $trace + '"'))
     if ($popup) {
-        Invoke-TestButton (Wait-InlineResult 'writing tools' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+        # A fresh self-contained copy also starts its own runtime. Keep all
+        # post-launch interaction deadlines unchanged.
+        $startupSeconds = if ($env:TYPEON_RANGE_PAYLOAD) { 25 } else { 8 }
+        Invoke-TestButton (Wait-InlineResult 'writing tools' { Find-OwnedElement $assistant 'Open writing tools for selection' } $startupSeconds)
         $button = Wait-InlineResult 'priority fixes' { Find-OwnedElement $assistant 'Copy and replace all' }
         if ($env:TYPEON_RANGE_POPUP -eq 'improve') {
             Invoke-TestButton (Wait-InlineResult 'Improve' { Find-OwnedElement $assistant 'Improve' })
