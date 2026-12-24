@@ -38,7 +38,8 @@ try {
       getSelection().setBaseAndExtent(node, start, node, end);
     }, [text.indexOf(passage), text.length - suffix.length]);
   }
-  const blocked = ["zero", "changed"].includes(process.env.TYPEON_RANGE_BLOCK);
+  const blocked = ["zero", "changed"].includes(process.env.TYPEON_RANGE_BLOCK) ||
+    (popup && process.env.TYPEON_RANGE_BLOCK === "unconfirmed");
   const simulate = !blocked && process.env.TYPEON_RANGE_SIMULATE === "1";
   const readRange = () => page.evaluate(() => {
     const range = getSelection().getRangeAt(0);
@@ -83,7 +84,7 @@ try {
       assert.equal(await page.locator("input").inputValue(), "untouched");
       console.log("PASS", channel, "delayed browser edit and one Undo, no clipboard dispatch");
     } else if (blocked) {
-      console.log("PASS", channel, "original caret, editor and neighboring input unchanged");
+      console.log("PASS", channel, "original range, editor and neighboring input unchanged");
     } else {
       console.log("PASS", channel, "second occurrence selected, no edit");
     }

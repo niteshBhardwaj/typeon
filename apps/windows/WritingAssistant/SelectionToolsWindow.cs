@@ -69,6 +69,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private readonly Button fixes;
     private WritingPreview? localFixes;
     private bool showingFixes, actionChosen;
+    private bool awaitingManualCheck;
     private CancellationTokenSource? request;
     private ReviewEdit? edit;
     private IDisposable? watch;
@@ -134,7 +135,6 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
         InitializeToneControls();
         language.ItemsSource = WritingLanguages.Translation.Select(entry => entry.Label).ToArray();
-        pasteNotice.Text = "Copy and replace may overwrite your clipboard.";
         retrySource = MakeButton("Retry with this language", async () => await GeneratePreview());
         sourceLanguage.SelectionChanged += (_, _) =>
         {
@@ -656,7 +656,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
     private async Task AcceptPreview()
     {
-        if (context is not { } active || replacement is not { } text || !active.Source.CanReplace(text) ||
+        if (awaitingManualCheck || context is not { } active || replacement is not { } text || !active.Source.CanReplace(text) ||
             request is not null || applying || !active.Permitted())
             return;
         string operation = showingFixes ? "LocalFixes" : selectedAction.ToString();
@@ -685,21 +685,27 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         }
         if (!ReferenceEquals(active, context))
             return;
-        if (outcome == EditOutcome.Applied)
+        if (outcome == EditOutcome.Applied || !active.Permitted())
             Dismiss();
+        else if (outcome == EditOutcome.Unconfirmed)
+        {
+            // A dispatched edit can still arrive. Keep the user's preview but
+            // never issue a second edit from this selection, even after a tab switch.
+            awaitingManualCheck = true;
+            SetResult(text, "TypeOn couldn’t confirm the change. Select the text again to retry.",
+                model: previewModel.Text);
+        }
         else if (outcome == EditOutcome.Unavailable && active.Source.Snapshot.UsesComposerPaste)
             SetResult(text, $"No paste was sent. {failureHint ?? "Check the selection."} You can also use Copy.", model: previewModel.Text);
         else
-            SetResult(null, outcome == EditOutcome.Unconfirmed
-                ? "TypeOn couldn’t confirm the change. Check the draft."
-                : "The selection changed. Select the text again.");
+            SetResult(null, "The selection changed. Select the text again.");
     }
 
     private void CopyPreview()
     {
         if (context is not { } active || !active.Permitted() || request is not null || applying || replacement is not { } text)
             return;
-        SetResult(text, WritingClipboard.TryCopy(text) ? "Copied." : "The clipboard is unavailable. Try again.",
+        SetResult(text, WritingClipboard.TryCopy(text, privateContent: awaitingManualCheck) ? "Copied." : "The clipboard is unavailable. Try again.",
             model: previewModel.Text);
     }
 
@@ -748,6 +754,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         context = null;
         localFixes = null;
         showingFixes = actionChosen = false;
+        awaitingManualCheck = false;
         replacement = null;
         receivingText = false;
         preview.Text = "";

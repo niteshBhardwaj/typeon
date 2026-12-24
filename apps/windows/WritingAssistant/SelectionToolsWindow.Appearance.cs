@@ -66,8 +66,10 @@ internal sealed partial class SelectionToolsWindow
         retrySource.IsEnabled = !applying && sourceLanguage.SelectedIndex >= 0;
         footer.Visibility = Display(!more && (retry || request is not null || replacement is not null || needsConnection));
         bool paste = context?.Source.Snapshot.UsesComposerPaste == true;
-        bool canReplace = replacement is not null && context?.Source.CanReplace(replacement) == true;
-        pasteNotice.Visibility = Display(!more && paste && canReplace);
+        bool canReplace = !awaitingManualCheck && replacement is not null && context?.Source.CanReplace(replacement) == true;
+        pasteNotice.Text = awaitingManualCheck ? "Copy replaces clipboard contents. Check the field before pasting."
+            : "Copy and replace may overwrite your clipboard.";
+        pasteNotice.Visibility = Display(!more && replacement is not null && (awaitingManualCheck || paste && canReplace));
         connect.Visibility = Display(needsConnection);
         accept.Visibility = Display(canReplace);
         accept.Content = showingFixes ? (paste ? "Copy and replace all" : "Fix all") :

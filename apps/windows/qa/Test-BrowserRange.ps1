@@ -27,7 +27,7 @@ if (replacement != "beautifully" || selected is not { } span || !HasSelection(sp
 '@
 $popup = $env:TYPEON_RANGE_POPUP -in 'fixes','improve'
 if ($popup) {
-    if ($env:TYPEON_RANGE_SIMULATE -ne '1' -or $env:TYPEON_RANGE_BLOCK -in 'zero','changed') { throw 'Use simulated confirmation for popup tests.' }
+    if ($env:TYPEON_RANGE_SIMULATE -ne '1') { throw 'Use simulated confirmation for popup tests.' }
     $padding = if ($env:TYPEON_RANGE_POPUP -eq 'improve') { ' ' } else { '' }
     $stub = $stub.Replace('"beautifully"', ('"We were ready. Use the box to go.' + $padding + '"'))
 }
@@ -117,6 +117,30 @@ try {
             $button = Wait-InlineResult 'explicit preview' { Find-OwnedElement $assistant 'Copy and replace' }
         }
         Invoke-TestButton $button
+        if ($env:TYPEON_RANGE_BLOCK -in 'zero','changed','unconfirmed') {
+            $sent = $env:TYPEON_RANGE_BLOCK -eq 'unconfirmed'
+            $outcome = if ($sent) { 'Unconfirmed' } else { 'Unavailable' }
+            Wait-InlineResult 'refused or unconfirmed selection' {
+                Select-String -Path $trace -Pattern "Selection(LocalFixes|Improve)$outcome" -Quiet
+            } | Out-Null
+            $preview = Wait-InlineResult 'retained suggestion' { Find-OwnedElement $assistant 'Suggested text' -Edit }
+            if ($preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'We were ready. Use the box to go.') {
+                throw 'Recovery changed the suggestion.'
+            }
+            Wait-InlineResult 'manual copy available' { Find-OwnedElement $assistant 'Copy' } | Out-Null
+            if ($sent) {
+                Wait-InlineResult 'clipboard warning after uncertain edit' {
+                    Find-OwnedElement $assistant 'Copy replaces clipboard contents. Check the field before pasting.' -TextBlock
+                } | Out-Null
+            }
+            $retry = (Find-OwnedElement $assistant 'Copy and replace') -or (Find-OwnedElement $assistant 'Copy and replace all')
+            if ($retry -eq $sent -or (Test-Path "$folder/bin/confirmed.txt") -ne $sent -or
+                (Test-Path "$folder/bin/observed.txt") -or @(Select-String -Path $trace -SimpleMatch 'SelectionAcceptRequested').Count -ne 1) {
+                throw 'Unexpected dispatch, retry state or confirmation.'
+            }
+            Write-Output "PASS $Browser $outcome preserved the suggestion and gated retry"
+            return
+        }
         $eventName = if ($env:TYPEON_RANGE_POPUP -eq 'improve') { 'SelectionImproveApplied' } else { 'SelectionLocalFixesApplied' }
         Wait-InlineResult 'single confirmed replacement' {
             (Test-Path "$folder/bin/observed.txt") -and
