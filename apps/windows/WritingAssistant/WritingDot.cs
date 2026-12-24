@@ -37,6 +37,7 @@ internal sealed class WritingDot : Forms.Form
     {
         Text = AccessibleName = "Write with TypeOn";
         FormBorderStyle = Forms.FormBorderStyle.None;
+        Icon = TypeOnIcon.Large;
         ShowInTaskbar = false;
         StartPosition = Forms.FormStartPosition.Manual;
         AutoScaleMode = Forms.AutoScaleMode.None;

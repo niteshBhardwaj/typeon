@@ -78,6 +78,7 @@ internal sealed partial class ReviewWindow
         FormBorderStyle = taskbarForQa ? Forms.FormBorderStyle.FixedSingle : Forms.FormBorderStyle.None;
         StartPosition = Forms.FormStartPosition.Manual;
         AutoScaleMode = Forms.AutoScaleMode.None;
+        Icon = TypeOnIcon.Large;
         ShowInTaskbar = taskbarForQa;
         TopMost = true;
         MinimizeBox = MaximizeBox = false;

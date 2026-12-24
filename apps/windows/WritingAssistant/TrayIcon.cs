@@ -152,7 +152,7 @@ internal sealed class TrayIcon : IDisposable
         NotifyIconData data = IconData();
         data.Flags = NifMessage | NifIcon | NifTip | NifShowTip;
         data.Callback = CallbackMessage;
-        data.Icon = LoadIcon(0, 32512); // IDI_APPLICATION is a shared system icon.
+        data.Icon = TypeOnIcon.Small.Handle;
         // A taskbar broadcast can also arrive while the original icon still exists.
         uint first = IsRegistered ? NimModify : NimAdd;
         uint fallback = IsRegistered ? NimAdd : NimModify;
@@ -265,7 +265,8 @@ internal sealed class TrayIcon : IDisposable
         data.Flags = NifInfo;
         data.Info = message;
         data.InfoTitle = title;
-        data.InfoFlags = 1; // NIIF_INFO
+        data.InfoFlags = 0x04 | 0x20; // NIIF_USER | NIIF_LARGE_ICON
+        data.BalloonIcon = TypeOnIcon.Large.Handle;
         ShellNotifyIcon(NimModify, ref data);
     }
 
@@ -339,9 +340,6 @@ internal sealed class TrayIcon : IDisposable
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern uint RegisterWindowMessage(string message);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint LoadIcon(nint instance, nint resource);
 
     [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
     private static extern bool RegisterHotKey(nint hwnd, int id, uint modifiers, uint key);

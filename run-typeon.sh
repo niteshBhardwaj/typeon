@@ -40,7 +40,7 @@ check_inputs() {
     shift
     changed=$(find "$@" \( -name bin -o -name obj -o -name target \) -type d -prune -o \
         -type f \( -name '*.cs' -o -name '*.xaml' -o -name '*.csproj' -o -name '*.props' \
-        -o -name '*.targets' -o -name '*.manifest' -o -name '*.png' -o -name 'Export-ThemeResources.ps1' \
+        -o -name '*.targets' -o -name '*.manifest' -o -name '*.png' -o -name '*.ico' -o -name 'Export-ThemeResources.ps1' \
         -o -name '*.rs' -o -name 'Cargo.*' -o -name '*.tsv' -o -name '*.bin' \) \
         -newer "$output/$reference" -print -quit) || return 1
     if [[ -n "$changed" ]]; then

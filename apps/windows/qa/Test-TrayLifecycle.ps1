@@ -1,16 +1,40 @@
-param([Parameter(Mandatory)][string]$AppPath, [switch]$CheckOutage,
+param([Parameter(Mandatory)][string]$AppPath, [switch]$CheckOutage, [switch]$CheckIcons,
     [ValidateRange(1,500)][int]$Cycles = 1, [string]$ResourceLog,
     [ValidateRange(0,3600)][int]$IdleSeconds = 0)
 
 # Address only the disposable profile. Never broadcast or send global input.
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Use-DesktopRuntime.ps1')
-Add-Type -ReferencedAssemblies Accessibility -TypeDefinition @'
+Add-Type -ReferencedAssemblies Accessibility,System.Drawing -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
 using Accessibility;
 public static class TypeOnTrayProbe {
+    [StructLayout(LayoutKind.Sequential)]
+    struct Identifier { public uint size; public IntPtr window; public uint id; public Guid guid; }
+    [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref Identifier icon, out System.Drawing.Rectangle rect);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
+    public static void CheckIcons(IntPtr owner) {
+        var icon = new Identifier { size = (uint)Marshal.SizeOf(typeof(Identifier)), window = owner, id = 1 };
+        System.Drawing.Rectangle rect;
+        int hr = Shell_NotifyIconGetRect(ref icon, out rect);
+        if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+        Console.WriteLine("Explorer located the tray icon at {0},{1} (status {2}).", rect.X, rect.Y, hr);
+        for (int kind = 0; kind < 2; kind++) {
+            var handle = SendMessage(owner, 0x7f, (IntPtr)kind, IntPtr.Zero);
+            if (handle == IntPtr.Zero) throw new InvalidOperationException("Missing window icon.");
+            using (var image = System.Drawing.Icon.FromHandle(handle).ToBitmap()) {
+                int teal = 0;
+                for (int y = 0; y < image.Height; y++)
+                    for (int x = 0; x < image.Width; x++) {
+                        var p = image.GetPixel(x,y);
+                        if (p.A > 180 && p.G > p.R + 60 && p.B > p.R + 40) teal++;
+                    }
+                if (teal < image.Width * image.Height / 4) throw new InvalidOperationException("Missing TypeOn teal icon.");
+            }
+        }
+    }
     delegate bool EnumProc(IntPtr hwnd, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
@@ -153,12 +177,14 @@ try {
     }
     $main = [TypeOnTrayProbe]::Find($app.Id, 'TypeOn Writing Assistant', $false)
     if ($main -eq [IntPtr]::Zero) { throw 'The tray owner window is missing.' }
+    if ($CheckIcons) { [TypeOnTrayProbe]::CheckIcons($main) }
     $created = [TypeOnTrayProbe]::RegisterWindowMessage('TaskbarCreated')
     if (!$created) { throw 'Could not register the taskbar message.' }
     foreach ($attempt in 1,2) {
         $before = Get-EventCount TrayRegistered
         [TypeOnTrayProbe]::Post($app.Id, $main, $created, 0, 0)
         Wait-TrayCondition "registration after taskbar message $attempt" { (Get-EventCount TrayRegistered) -gt $before }
+        if ($CheckIcons) { [TypeOnTrayProbe]::CheckIcons($main) }
     }
     $samples = for ($cycle = 1; $cycle -le $Cycles; $cycle++) {
         $hidden = Get-EventCount DesktopHidden

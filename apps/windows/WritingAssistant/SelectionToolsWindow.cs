@@ -113,6 +113,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         AccessibleName = "TypeOn selection tools";
         FormBorderStyle = Forms.FormBorderStyle.None;
         StartPosition = Forms.FormStartPosition.Manual;
+        Icon = TypeOnIcon.Large;
         ShowInTaskbar = taskbarForQa;
         AutoScaleMode = Forms.AutoScaleMode.None;
         island = new FloatingSurface(this);

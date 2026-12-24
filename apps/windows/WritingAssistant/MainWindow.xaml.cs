@@ -60,6 +60,7 @@ public sealed partial class MainWindow : Window
         exclusionsLoaded = profile.ExclusionsLoaded;
         exclusions = profile.Exclusions;
         InitializeComponent();
+        TypeOnIcon.Apply(this);
         firstUseStatePath = profile.Welcome.Path;
         if (profile.Welcome.Error is { } welcomeError)
             trace?.Policy("FirstUseStateUnavailable", welcomeError);

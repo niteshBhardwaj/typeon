@@ -41,6 +41,7 @@ internal sealed partial class FloatingLauncher
             AccessibleDescription = "Click for writing tools. Drag to move along the right edge.";
             StartPosition = FormStartPosition.Manual;
             FormBorderStyle = FormBorderStyle.None;
+            Icon = TypeOnIcon.Large;
             ShowInTaskbar = taskbarForQa;
             TopMost = true;
             AutoScaleMode = AutoScaleMode.None;
