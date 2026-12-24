@@ -45,10 +45,10 @@ public static class LocalWriting
         if (updated == passage || string.IsNullOrWhiteSpace(updated))
             return new([new(1, passage, request.Locale, [], "no_improvement")]) { Model = "Local Rust engine" };
 
-        // One spelling repair can expose a phrase that wasn't present in the
-        // original (e.g. "teh the"). Never re-run spelling on its own output.
+        // A repaired word can expose a phrase such as "due to the fact that".
+        // Check only phrases overlapping repairs, never spelling on its own output.
         if (updated.Length <= PassageLimit && (action == SelectionAction.Improve || request.Preferences?.Grammar == true) &&
-            changes.Any(c => c.Category == "spelling"))
+            changes.Any(CanExposePhrase))
         {
             var next = checker.Analyze(request with { Text = updated, Preferences = request.Preferences! with { Tone = false, Impact = false } });
             var related = RelatedFixes(changes, next.Suggestions, action).ToArray();
@@ -69,6 +69,9 @@ public static class LocalWriting
             };
     }
 
+    private static bool CanExposePhrase(Suggestion edit) =>
+        edit.Category == "spelling" || edit.RuleId == "grammar.repeated-word";
+
     private static IEnumerable<Suggestion> RelatedFixes(Suggestion[] edits, Suggestion[] candidates, SelectionAction action)
     {
         // Both checker responses are ordered and disjoint. Map the repaired
@@ -79,7 +82,7 @@ public static class LocalWriting
             int start = edit.Start + delta;
             int end = start + edit.Replacements[0].Length;
             delta = end - edit.End;
-            if (edit.Category != "spelling" || start == end) continue;
+            if (!CanExposePhrase(edit) || start == end) continue;
             while (index < candidates.Length && candidates[index].End <= start) index++;
             if (index == candidates.Length) yield break;
             var candidate = candidates[index];

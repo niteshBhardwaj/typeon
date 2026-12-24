@@ -299,6 +299,9 @@ public sealed class ExternalWritingTests
 
     [TestMethod]
     [DataRow(SelectionAction.Improve, "Use teh the box.", "Use the box.")]
+    [DataRow(SelectionAction.Improve, "😀 We left due to the the the fact that it was late.", "😀 We left because it was late.")]
+    [DataRow(SelectionAction.Proofread, "We left due to the the fact that it was late.", "We left due to the fact that it was late.")]
+    [DataRow(SelectionAction.Improve, "Use a a a apple.\r\nUse teh teh the box.", "Use an apple.\r\nUse the box.")]
     [DataRow(SelectionAction.Proofread, "Use the teh box.", "Use the box.")]
     [DataRow(SelectionAction.Improve, "We left due to teh fact that it was late.", "We left because it was late.")]
     [DataRow(SelectionAction.Proofread, "We left due to teh fact that it was late.", "We left due to the fact that it was late.")]

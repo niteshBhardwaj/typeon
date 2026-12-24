@@ -21,9 +21,9 @@ try {
   const popup = ["fixes", "improve"].includes(process.env.TYPEON_RANGE_POPUP);
   const padding = process.env.TYPEON_RANGE_POPUP === "improve" ? " " : "";
   const suffix = padding ? "Keep this too." : "";
-  // The automatic preview must catch the repeated article exposed by spelling.
+  // Collapse the whole run, then catch the duplicate exposed by spelling.
   const passage = (process.env.TYPEON_RANGE_POPUP === "fixes"
-    ? "We was ready. Use teh the box in order to go."
+    ? "We was ready. Use teh the the the box in order to go."
     : "We was ready. Use teh box in order to go.") + padding;
   const corrected = "We were ready. Use the box to go." + padding;
   const text = prefix + (popup ? "Keep this. " + passage + suffix : "She sings beautifull. He sings beautifull.");

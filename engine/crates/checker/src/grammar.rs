@@ -310,6 +310,7 @@ pub fn check(
         }
 
         if left != right
+            && !prior.is_some_and(|word| word.lower == left)
             && let Some(correct) = article(left, second, dialect)
         {
             let sound = if correct == "a" { "consonant" } else { "vowel" };
@@ -324,17 +325,39 @@ pub fn check(
         }
 
         if left == right
+            && !prior.is_some_and(|word| word.lower == left)
             && matches!(
                 left,
                 "the" | "a" | "an" | "of" | "to" | "in" | "for" | "and" | "on" | "with"
             )
         {
+            // Emit one non-overlapping edit, including any article change
+            // required by the word after the run.
+            let mut end = second.end;
+            let mut correction = None;
+            for next in &words[index + 2..] {
+                if !horizontal(&text[end..next.start]) {
+                    break;
+                }
+                if next.lower != left {
+                    correction = article(left, next, dialect);
+                    break;
+                }
+                end = next.end;
+            }
             edits.push(Edit::one(
-                first.start..second.end,
+                first.start..end,
                 "grammar.repeated-word",
                 "grammar",
-                first.text.to_owned(),
-                "Remove the repeated function word.",
+                correction.map_or_else(
+                    || first.text.to_owned(),
+                    |word| preserve_case(first.text, word),
+                ),
+                if correction.is_some() {
+                    "Remove the repetition and match the article to the following sound."
+                } else {
+                    "Remove the repeated function word."
+                },
             ));
         }
 

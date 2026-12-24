@@ -1075,6 +1075,41 @@ mod tests {
     }
 
     #[test]
+    fn repeated_function_words_form_one_edit_per_run() {
+        let result = analyze(request(
+            "😀 The the the box. Use a a a apple.\r\nGo to to\tto to town.",
+        ))
+        .unwrap();
+        let changes: Vec<_> = result
+            .suggestions
+            .iter()
+            .map(|s| (s.original.as_str(), s.replacements[0].as_str()))
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                ("The the the", "The"),
+                ("a a a", "an"),
+                ("to to\tto to", "to")
+            ]
+        );
+    }
+
+    #[test]
+    fn repeated_function_words_respect_boundaries() {
+        let result = analyze(request(
+            "We had had enough. The\r\nthe box. Go to, to town.",
+        ))
+        .unwrap();
+        assert!(
+            result
+                .suggestions
+                .iter()
+                .all(|s| s.rule_id != "grammar.repeated-word")
+        );
+    }
+
+    #[test]
     fn repeated_matches_have_distinct_spans_and_ids() {
         let analysis = analyze(request("😀 We was ready. I was ready.\r\nWe was ready.")).unwrap();
         let matches: Vec<_> = analysis
