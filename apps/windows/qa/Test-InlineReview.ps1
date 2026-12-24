@@ -158,28 +158,49 @@ try {
         }
         return
     }
+    function Find-SelectionControl([string]$id) {
+        $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
+        $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+        foreach ($window in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner)) {
+            $match = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+            if ($match -and $match.Current.IsEnabled -and !$match.Current.IsOffscreen) { return $match }
+        }
+    }
     if ($CheckStreamActions) {
         $text = 'Deliver 12 units before Friday.'
         $value.SetValue($text)
         foreach ($action in 'Tone','Shorten') {
             [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, 0, $text.Length)
             Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+            $picker = Wait-InlineResult 'selection model picker' { Find-SelectionControl 'SelectionAiModel' }
+            $selection = $picker.GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern)
+            if ($selection.Current.GetSelection()[0].Current.Name -ne 'First test model') { throw 'Selection did not start on default model.' }
             Invoke-TestButton (Wait-InlineResult $action { Find-OwnedElement $assistant $action })
             if ($action -eq 'Tone') {
-                Invoke-TestButton (Wait-InlineResult 'Direct' { Find-OwnedElement $assistant 'Direct' })
-                Wait-InlineResult 'direct result' { Find-OwnedElement $assistant 'Model used Local direct fixture' -TextBlock } | Out-Null
+                $expand = $picker.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+                $expand.Expand()
+                $other = Wait-InlineResult 'second model' {
+                    $name = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Second test model')
+                    $picker.FindFirst([Windows.Automation.TreeScope]::Descendants, $name)
+                }
+                $other.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+                $expand.Collapse()
+                if ($selection.Current.GetSelection()[0].Current.Name -ne 'Second test model') { throw 'Selection override failed.' }
+                (Wait-InlineResult 'Direct' { Find-OwnedElement $assistant 'Direct' }).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                Wait-InlineResult 'direct result' { Find-OwnedElement $assistant 'Model used Second test model' -TextBlock } | Out-Null
                 Wait-InlineResult 'independent direct assessment' {
                     Find-OwnedElement $assistant ('Direct preview ' + [char]183 + ' Detected: Direct') -TextBlock
                 } | Out-Null
-                Invoke-TestButton (Wait-InlineResult 'Friendly' { Find-OwnedElement $assistant 'Friendly' })
+                (Wait-InlineResult 'Friendly' { Find-OwnedElement $assistant 'Friendly' }).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             }
             Wait-InlineResult "$action first text" {
                 Select-String -LiteralPath $trace -SimpleMatch "Selection${action}FirstText" -Quiet
             } | Out-Null
             if (!(Find-OwnedElement $assistant 'Cancel') -or (Find-OwnedElement $assistant 'Accept') -or
                 (Find-OwnedElement $assistant 'Copy') -or $value.Current.Value -cne $text) { throw 'Unsafe partial preview.' }
+            $expectedModel = if ($action -eq 'Tone') { 'Second test model' } else { 'First test model' }
             Wait-InlineResult "$action model label" {
-                Find-OwnedElement $assistant 'Model used Local stream fixture' -TextBlock
+                Find-OwnedElement $assistant "Model used $expectedModel" -TextBlock
             } | Out-Null
             if ($action -eq 'Tone') {
                 # The simulated provider only adds Please. Do not echo the target preset as the detected tone.
@@ -188,7 +209,10 @@ try {
                 } | Out-Null
                 Save-SelectionImage (Find-OwnedElement $assistant 'Accept') 'tone'
             }
-            Invoke-TestButton (Wait-InlineResult 'accept result' { Find-OwnedElement $assistant 'Accept' })
+            $accept = Wait-InlineResult 'accept result' { Find-OwnedElement $assistant 'Accept' }
+            # Choosing a model moves focus from the editor into the WinUI island.
+            if ($action -eq 'Tone') { $accept.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+            else { Invoke-TestButton $accept }
             $expected = if ($action -eq 'Tone') { 'Please deliver 12 units before Friday.' } else { 'Deliver 12 before Friday.' }
             Wait-InlineResult "$action applied" { $value.Current.Value -ceq $expected } | Out-Null
             [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
@@ -282,14 +306,6 @@ try {
         [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, 0, $text.Length)
         Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
         Invoke-TestButton (Wait-InlineResult 'Rephrase' { Find-OwnedElement $assistant 'Rephrase' })
-        function Find-SelectionControl([string]$id) {
-            $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
-            $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
-            foreach ($window in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner)) {
-                $match = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
-                if ($match -and $match.Current.IsEnabled -and !$match.Current.IsOffscreen) { return $match }
-            }
-        }
         $picker = Wait-InlineResult 'source language picker' { Find-SelectionControl 'SelectionSourceLanguage' }
         $picker.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
         $english = Wait-InlineResult 'US English' {

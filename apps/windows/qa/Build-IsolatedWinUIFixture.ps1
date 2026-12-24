@@ -289,6 +289,8 @@ value =>
 '@
     $source = $source.Substring(0,$start) + $local + [Environment]::NewLine + $source.Substring($end)
     $source = $source.Replace('new(source, clientId is not null, Permitted, Generate,', 'new(source, true, Permitted, Generate,')
+    $source = $source.Replace('var choices = initialId is null ? Array.Empty<AiChoice>() : AiChoices();',
+        'var choices = source.Passage == "Deliver 12 units before Friday." ? new AiChoice[] { new("first", "First test model", null, null), new("second", "Second test model", null, null) } : Array.Empty<AiChoice>();')
     $batch = @'
             if (source.Passage == "Deliver 12 units before Friday." && reportDraft is not null &&
                 (options.Tone == TonePreset.Friendly || options.Style == RewriteStyle.Shorter))
@@ -296,7 +298,7 @@ value =>
                 reportDraft("Deliver 12");
                 await Task.Delay(1800, token);
                 string text = options.Tone == TonePreset.Friendly ? "Please deliver 12 units before Friday." : "Deliver 12 before Friday.";
-                return new([new(1, source.Passage, "en-US", [text])], text) { Model = "Local stream fixture" };
+                return new([new(1, source.Passage, "en-US", [text])], text) { Model = choice?.Label };
             }
 '@
     $ask = @'
@@ -312,7 +314,7 @@ value =>
                 return new WritingPreview([], "12 units.") { Model = "Local answer fixture" };
             }
             if (options.Tone == TonePreset.Direct && source.Passage == "Deliver 12 units before Friday.")
-                return new WritingPreview([], "Deliver 12 units before Friday, please.") { Model = "Local direct fixture" };
+                return new WritingPreview([], "Deliver 12 units before Friday, please.") { Model = choice?.Label };
 '@
     $source = $source.Replace('if (action == SelectionAction.Ask)', $ask + [Environment]::NewLine + 'if (action == SelectionAction.Ask)')
     $source = $source.Replace('if (clientId is null && LocalWriting.Supports(action))',

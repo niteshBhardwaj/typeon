@@ -36,7 +36,8 @@ function Invoke-DesktopCheck([string]$Script, [string]$Options) {
 Write-Output "Windows $([Environment]::OSVersion.Version) x64, Windows PowerShell $($PSVersionTable.PSVersion)"
 $assembly = Join-Path $PSScriptRoot 'App/WritingAssistant.dll'
 Write-Output "Application SHA256 $((Get-FileHash -LiteralPath $assembly).Hash)"
-Invoke-DesktopCheck 'Test-TrayLifecycle.ps1' '-Cycles 2'
+Invoke-DesktopCheck 'Test-TrayLifecycle.ps1' '-Cycles 2 -CheckIcons'
+Invoke-DesktopCheck 'Test-CompatibleApi.ps1' ''
 Invoke-DesktopCheck 'Test-StartupProfile.ps1' ''
 Invoke-DesktopCheck 'Test-DraftReview.ps1' '-Theme Light -CheckReopen'
 Invoke-DesktopCheck 'Test-DraftReview.ps1' '-Theme Dark'
