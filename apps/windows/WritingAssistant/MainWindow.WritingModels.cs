@@ -29,6 +29,17 @@ public sealed partial class MainWindow
     private async Task RefreshWritingModels(bool force = false)
     {
         string? clientId = ChatGptForChat;
+        if (WritingAssistant.Engine.AiEndpoint.IsCustom(clientId))
+        {
+            ++modelRefresh;
+            catalogClient = null;
+            SaveWritingModelsButton.IsEnabled = RefreshWritingModelsButton.IsEnabled = false;
+            ChatModel.IsEnabled = RewriteModel.IsEnabled = TranslationModel.IsEnabled = false;
+            ChatModel.ItemsSource = RewriteModel.ItemsSource = TranslationModel.ItemsSource = null;
+            ConnectWritingModelsButton.Visibility = Visibility.Visible;
+            WritingModelsStatus.Text = $"Using {AiLabel} · {chatGpt.Compatible.Active?.Model}. Change the active model in Connections.";
+            return;
+        }
         if (!force && clientId is not null && clientId == catalogClient && SaveWritingModelsButton.IsEnabled)
             return;
 

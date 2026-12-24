@@ -173,6 +173,6 @@ public sealed partial class MainWindow
             }, CheckLocal, (candidate, cancel) =>
                 prefs.Options.Tone && Permitted() && candidate.Length <= SelectionTone.ReadLimit
                     ? Task.Run(() => CheckSelectionTone(candidate, snapshot, prefs), cancel)
-                    : Task.FromResult<SelectionTone?>(null));
+                    : Task.FromResult<SelectionTone?>(null), AiLabel);
     }
 }

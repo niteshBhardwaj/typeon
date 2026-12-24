@@ -143,9 +143,9 @@ try {
             $box = Wait-InlineResult 'offline question' { Find-OwnedElement $assistant 'Ask about this selection' -Edit }
             $inputValue = $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
             $inputValue.SetValue('What was corrected?')
-            $connect = Wait-InlineResult 'connection guidance' { Find-OwnedElement $assistant 'Connect ChatGPT' }
+            $connect = Wait-InlineResult 'connection guidance' { Find-OwnedElement $assistant 'Open Connections' }
             Wait-InlineResult 'offline question guidance' {
-                Find-OwnedElement $assistant 'Save your question before opening Connections. Sending requires a ChatGPT connection.' -TextBlock
+                Find-OwnedElement $assistant 'Save your question before opening Connections. Sending requires an AI connection.' -TextBlock
             } | Out-Null
             Save-SelectionImage $connect 'offline-ask'
             if (!$box.Current.HasKeyboardFocus -or $inputValue.Current.Value -ne 'What was corrected?' -or
@@ -593,16 +593,16 @@ try {
             if ($CheckOfflineCustom) {
                 Invoke-TestButton (Wait-InlineResult 'More actions' { Find-OwnedElement $assistant 'More' })
                 $custom = Wait-InlineResult 'custom action' { Find-OwnedElement $assistant 'Plain language' }
-                if ($custom.Current.HelpText -cne 'Connect ChatGPT to use this custom tab.') { throw 'Missing connection guidance.' }
+                if ($custom.Current.HelpText -cne 'Connect an AI provider to use this custom tab.') { throw 'Missing connection guidance.' }
                 Invoke-TestButton $custom
-                Wait-InlineResult 'custom connection prompt' { Find-OwnedElement $assistant 'Connect ChatGPT' } | Out-Null
+                Wait-InlineResult 'custom connection prompt' { Find-OwnedElement $assistant 'Open Connections' } | Out-Null
                 if ((Find-OwnedElement $assistant 'Accept') -or (Find-OwnedElement $assistant 'Copy') -or $value.Current.Value -cne $text) {
                     throw 'Disconnected custom action exposed an edit or changed text.'
                 }
                 Write-Output 'Passed disconnected custom action under More.'
             }
             Invoke-TestButton (Wait-InlineResult 'translation tab' { Find-OwnedElement $assistant 'Translate' })
-            Wait-InlineResult 'offline translation prompt' { Find-OwnedElement $assistant 'Connect ChatGPT' } | Out-Null
+            Wait-InlineResult 'offline translation prompt' { Find-OwnedElement $assistant 'Open Connections' } | Out-Null
             if ((Find-OwnedElement $assistant 'Accept') -or $value.Current.Value -cne $text) {
                 throw 'Offline translation offered an edit or changed the draft.'
             }

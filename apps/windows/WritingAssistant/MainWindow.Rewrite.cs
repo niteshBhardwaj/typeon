@@ -118,7 +118,7 @@ public sealed partial class MainWindow
         var account = profiles?.Active;
         string? chatGptId = ChatGptForCorrection;
         bool local = improve && chatGptId is null;
-        bool useChatGptForWriting = chatGptId is not null && account is null;
+        bool useChatGptForWriting = chatGptId is not null && (account is null || AiEndpoint.IsCustom(chatGptId));
 
         int request = Interlocked.Increment(ref rewriteCapture);
         var editPermitted = CaptureRewritePermission(target);
@@ -184,7 +184,7 @@ public sealed partial class MainWindow
             kind => trace?.Review(kind, snapshot),
             async (voice, token) => account is not null && await voiceClient.Read(account, ReadKey(account), token)
                 is { Enabled: true, Profile: { } saved } && saved.Revision == voice.Revision, account is not null, chatGptId is not null,
-            improve, useChatGptForWriting);
+            improve, useChatGptForWriting, AiLabel);
         rewriteWindow = window;
         rewriteTarget = target;
         window.Closed += (_, _) =>

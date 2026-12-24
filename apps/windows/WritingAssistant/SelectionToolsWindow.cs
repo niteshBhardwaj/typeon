@@ -21,7 +21,7 @@ namespace WritingAssistant;
 internal sealed record SelectionPreviewContext(RewriteSelection Source, bool UsesChatGpt, Func<bool> Permitted,
     Func<SelectionAction, WritingRequest, Action<string>?, CancellationToken, Task<WritingPreview>> Generate,
     Action<string> Trace, Func<bool> EditPermitted, Action RefreshEditor, Func<Task<WritingPreview>> CheckLocal,
-    Func<string, CancellationToken, Task<SelectionTone?>> AssessTone);
+    Func<string, CancellationToken, Task<SelectionTone?>> AssessTone, string Provider = "ChatGPT");
 
 internal sealed partial class SelectionToolsWindow : Forms.Form
 {
@@ -149,7 +149,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             context.Trace("SelectionLanguageSelected");
             await GeneratePreview();
         };
-        connect = MakeButton("Connect ChatGPT", () =>
+        connect = MakeButton("Open Connections", () =>
         {
             CloseDropdown();
             this.openConnections();
@@ -251,7 +251,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         context?.Trace($"Selection{selectedAction}Selected");
         if (IsAsk)
         {
-            SetResult(null, context?.UsesChatGpt == true ? "" : "Connect ChatGPT to ask about your selection.",
+            SetResult(null, context?.UsesChatGpt == true ? "" : "Connect an AI provider to ask about your selection.",
                 connectRequired: context?.UsesChatGpt != true);
             FocusQuestion();
             return;
@@ -311,10 +311,10 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         else if (!context.UsesChatGpt && LocalWriting.Supports(selectedAction))
             SetResult(null, "Preview corrections on this device.");
         else if (!context.UsesChatGpt)
-            SetResult(null, "Connect ChatGPT to rewrite or translate this selection.", connectRequired: true);
+            SetResult(null, "Connect an AI provider to rewrite or translate this selection.", connectRequired: true);
         else
             SetResult(null, selectedAction == SelectionAction.Translate ? "Choose a target language." :
-                "Select a tab to preview a rewrite with ChatGPT.");
+                $"Select a tab to preview a rewrite with {context?.Provider}.");
     }
     private bool StreamingAction => context?.UsesChatGpt == true && SelectionTabs.StreamsPreview(selectedAction);
 
@@ -452,9 +452,9 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             {
                 null => "Select editable text to use writing tools.",
                 { UsesChatGpt: true } when action == SelectionAction.Custom =>
-                    $"Send this selection and the {tab.Name} instructions to ChatGPT for a preview.",
-                _ when action == SelectionAction.Custom => "Connect ChatGPT to use this custom tab.",
-                { UsesChatGpt: true } => "Send this selection to ChatGPT for a preview.",
+                    $"Send this selection and the {tab.Name} instructions to {context.Provider} for a preview.",
+                _ when action == SelectionAction.Custom => "Connect an AI provider to use this custom tab.",
+                { UsesChatGpt: true } => $"Send this selection to {context.Provider} for a preview.",
                 _ when action == SelectionAction.Shorten => "Preview shorter wording on this device.",
                 _ when action == SelectionAction.Proofread => "Check spelling, grammar and punctuation on this device.",
                 _ => "Preview corrections and clarity suggestions on this device.",
@@ -521,7 +521,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             return;
         if (!active.UsesChatGpt && selectedTone != TonePreset.Diplomatic && !LocalWriting.Supports(selectedAction))
         {
-            SetResult(null, "Connect ChatGPT to rewrite or translate this selection.", connectRequired: true);
+            SetResult(null, "Connect an AI provider to rewrite or translate this selection.", connectRequired: true);
             return;
         }
         StopRequest();
@@ -549,7 +549,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         IProgress<string>? progress = StreamingAction ? new Progress<string>(ShowDraft) : null;
         Microsoft.UI.Dispatching.DispatcherQueueTimer? feedback = null;
         string? completed = null;
-        SetResult(null, tone is not null ? $"Preparing {tone} wording…" : active.UsesChatGpt && tone != TonePreset.Diplomatic ? "Waiting for ChatGPT…" : "Preparing suggestion…");
+        SetResult(null, tone is not null ? $"Preparing {tone} wording…" : active.UsesChatGpt && tone != TonePreset.Diplomatic ? $"Waiting for {active.Provider}…" : "Preparing suggestion…");
         try
         {
             bool returnToQuestion = action == SelectionAction.Ask && CardHasFocus;
@@ -623,7 +623,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 message = SelectionTone.PreviewLabel(preset, assessment);
             }
             if (tone is not null && noChange) message = $"No wording changes returned for {tone}.";
-            SetResult(suggestion, message, noChange, result.Model, connectRequired: failure == "chatgpt_sign_in");
+            SetResult(suggestion, message, noChange, result.Model, connectRequired: failure is "chatgpt_sign_in" or "api_key" or "api_model");
             completed = $"Selection{action}" + (noChange ? "NoChange" : suggestion is null ? "PreviewRejected" : "PreviewReady");
         }
         catch (OperationCanceledException) when (run.IsCancellationRequested) { }

@@ -61,7 +61,7 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
         feedback.Children.Add(status);
         page.Children.Add(WorkspaceLayout.Card(null, WorkspaceLayout.Note(planAccountId is null
                 ? "Your TypeOn writing service receives both fields when you submit."
-                : "ChatGPT receives both fields when you submit and uses your connected plan."),
+                : WritingAssistant.Engine.AiEndpoint.IsCustom(planAccountId) ? "Your selected API receives both fields when you submit." : "ChatGPT receives both fields when you submit and uses your connected plan."),
             source, criteria, feedback, result, copy));
         var scroll = WorkspaceLayout.Scroll(page);
         Content = scroll;
@@ -119,7 +119,7 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
         string text = source.Text.Trim();
         string instruction = $"{recipe.Instruction}\n\n{recipe.Criteria}\n{criteria.Text.Trim()}";
         ClearResult();
-        status.Text = PlanAccountId is null ? "Waiting for the writing service…" : "Waiting for ChatGPT…";
+        status.Text = PlanAccountId is null ? "Waiting for the writing service…" : WritingAssistant.Engine.AiEndpoint.IsCustom(PlanAccountId) ? "Waiting for API…" : "Waiting for ChatGPT…";
         Refresh();
         if (focusCancel) cancel.Focus(FocusState.Programmatic);
         try
@@ -140,6 +140,7 @@ internal sealed class GuidedWritingWindow : LauncherToolWindow
                     "sensitive_passage" => "Remove protected details from both fields and try again.",
                     "inference_not_allowed" or "chat_attachment_not_allowed" => "This account cannot send a passage to the writing service.",
                     "daily_limit" or "rate_limit" or "usage_limit" => "The writing service allowance was reached.",
+                    string api when api.StartsWith("api_", StringComparison.Ordinal) => RewriteWindow.Explain(api),
                     "chatgpt_limit" => "Your ChatGPT plan’s current usage limit was reached. Try again later.",
                     "chatgpt_sign_in" => "Open Connections to reconnect your ChatGPT plan.",
                     "chatgpt_no_model" => "Your ChatGPT plan did not offer a model. Check your connection and try again.",

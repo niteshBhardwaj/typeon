@@ -38,6 +38,7 @@ public sealed partial class MainWindow
         PreviewInference.IsEnabled = sampleReady && profiles?.Active is not null;
         bool connected = ChatGptForCorrection is not null;
         bool canConnectForProofreading = ChatGptAllowed && AllowsFeature(ManagedFeature.Rewrite);
+        PreviewChatGpt.Content = $"Proofread with {AiLabel}";
         PreviewChatGpt.Visibility = hasDraft && connected ? Visibility.Visible : Visibility.Collapsed;
         PreviewChatGpt.IsEnabled = sampleReady && connected;
         CancelInferenceButton.Visibility = inferenceRun is null ? Visibility.Collapsed : Visibility.Visible;
@@ -45,8 +46,8 @@ public sealed partial class MainWindow
             ? Visibility.Visible : Visibility.Collapsed;
         OnlineHint.Visibility = hasDraft ? Visibility.Visible : Visibility.Collapsed;
         OnlineHint.Text = sharedDraft is not null ? "Shared drafts use local proofreading." :
-            connected ? "ChatGPT receives this draft when you request a preview." :
-            canConnectForProofreading ? "Connect your ChatGPT plan for optional online proofreading." : "Online proofreading is restricted by your organization.";
+            connected ? $"{AiLabel} receives this draft when you request a preview." :
+            canConnectForProofreading ? "Connect an AI provider for optional online proofreading." : "Online proofreading is restricted by your organization.";
         OnlineResult.Visibility = string.IsNullOrEmpty(InferenceStatus.Text) ? Visibility.Collapsed : Visibility.Visible;
         UpdateChatGptControls();
     }
@@ -170,6 +171,7 @@ public sealed partial class MainWindow
                 {
                     "timeout" => "The writing service timed out.",
                     "daily_limit" or "rate_limit" or "usage_limit" => "The writing service allowance was reached.",
+                    string api when api.StartsWith("api_", StringComparison.Ordinal) => RewriteWindow.Explain(api),
                     "chatgpt_limit" => "ChatGPT usage limit reached. Review your plan in Manage ChatGPT usage.",
                     "chatgpt_sign_in" => "Reconnect your ChatGPT account to continue.",
                     "chatgpt_no_model" => "No correction model is available for this ChatGPT account.",

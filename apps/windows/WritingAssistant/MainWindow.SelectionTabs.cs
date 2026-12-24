@@ -55,7 +55,7 @@ public sealed partial class MainWindow
         SelectionTabPrompt.MaxLength = editable ? ParagraphRewrite.CustomLimit : 0;
         SelectionTabName.Text = tab?.Name ?? "";
         SelectionTabPrompt.Text = tab is null ? "" : editable ? tab.Prompt! : SelectionTabs.PromptFor(tab.Action).TrimEnd();
-        SelectionTabPromptHint.Text = editable ? "Custom tabs use your connected ChatGPT account." :
+        SelectionTabPromptHint.Text = editable ? "Custom tabs use your active AI connection." :
             tab?.Action == SelectionAction.Tone ? "Diplomatic uses the local rewrite when one is available." : "";
         SelectionTabPromptHint.Visibility = SelectionTabPromptHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         SelectionTabEditButtons.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;

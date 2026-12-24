@@ -152,7 +152,7 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         }
         if (account is null)
         {
-            status.Text = "Connect your ChatGPT plan to use chat.";
+            status.Text = "Connect an AI provider to use chat.";
             return;
         }
         checkingAccess = true;
@@ -219,7 +219,7 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         pending = turn;
         bool focusCancel = prompt.FocusState != FocusState.Unfocused || send.FocusState != FocusState.Unfocused;
         string message = prompt.Text.Trim();
-        status.Text = plan is null ? "Waiting for the writing service…" : "Waiting for ChatGPT…";
+        status.Text = plan is null ? "Waiting for the writing service…" : WritingAssistant.Engine.AiEndpoint.IsCustom(PlanAccountId) ? "Waiting for API…" : "Waiting for ChatGPT…";
         ShowState();
         if (focusCancel) cancel.Focus(FocusState.Programmatic);
         try
@@ -301,6 +301,7 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         "inference_not_allowed" => "Chat is unavailable for this account.",
         "chat_attachment_not_allowed" => "This account can send messages without attachments.",
         "daily_limit" or "rate_limit" or "usage_limit" => "The chat allowance was reached.",
+        string api when api.StartsWith("api_", StringComparison.Ordinal) => RewriteWindow.Explain(api),
         "chatgpt_limit" => "Your ChatGPT plan’s current chat limit was reached. Try again later.",
         "chatgpt_sign_in" => "Reconnect your ChatGPT plan and try again.",
         "chatgpt_no_model" => "Your connected ChatGPT plan has no model available for chat.",
@@ -324,7 +325,7 @@ internal sealed partial class ChatWindow : UserControl, IDisposable
         var exchange = new StackPanel { Spacing = 12 };
         responseNumber++;
         AddTurn(exchange, "You", message);
-        AddTurn(exchange, plan is null ? "TypeOn" : "ChatGPT", response);
+        AddTurn(exchange, plan is null ? "TypeOn" : WritingAssistant.Engine.AiEndpoint.IsCustom(PlanAccountId) ? "API" : "ChatGPT", response);
         transcript.Children.Add(exchange);
         history.Visibility = Visibility.Visible;
         emptyState.Visibility = Visibility.Collapsed;

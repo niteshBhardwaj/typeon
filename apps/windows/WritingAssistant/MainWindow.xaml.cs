@@ -166,7 +166,7 @@ public sealed partial class MainWindow : Window
         InitializePreferences(profile.Profiles);
         snippetLibrary = new(preferencesPath);
         InitializeManagedPolicy();
-        _ = LoadChatGptAccounts(preferenceLifetime.Token);
+        _ = LoadAiConnections(preferenceLifetime.Token);
         InitializeWorkspace(preferencesPath);
         InitializeFloatingLauncher(profile.Launcher);
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemAppearanceChanged;
@@ -356,6 +356,7 @@ public sealed partial class MainWindow : Window
 
     private void ClearSession()
     {
+        ApiKey.Password = "";
         if (quitting || preferenceLifetime.IsCancellationRequested) return;
         currentParagraph = null;
         previousSnippetParagraph = null;

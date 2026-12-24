@@ -58,13 +58,15 @@ internal sealed class RewriteWindow : LauncherToolWindow
     private bool closed;
     private bool stale;
     private bool applying;
+    private readonly string aiLabel;
 
     public RewriteWindow(RewriteSelection source, FocusedTarget target, string? preferredSource,
         Func<WritingRequest, CancellationToken, Task<WritingPreview>> generate,
         Func<bool> permitted, Func<bool> editPermitted, Action<string> trace, Func<VoiceSelection, CancellationToken, Task<bool>> verifyVoice,
         bool serviceAvailable, bool chatGptAvailable, bool improve = false,
-        bool chatGptForWriting = false)
+        bool chatGptForWriting = false, string aiLabel = "ChatGPT")
     {
+        this.aiLabel = aiLabel;
         (this.source, this.generate, this.permitted, this.trace) = (source, generate, permitted, trace);
         this.verifyVoice = verifyVoice;
         this.editPermitted = editPermitted;
@@ -72,13 +74,13 @@ internal sealed class RewriteWindow : LauncherToolWindow
         this.chatGptForWriting = chatGptForWriting;
         this.improve = improve;
         bool writingAvailable = serviceAvailable || chatGptForWriting;
-        string title = improve ? "Improve writing" : !writingAvailable ? "Proofread with ChatGPT" :
+        string title = improve ? "Improve writing" : !writingAvailable ? $"Proofread with {aiLabel}" :
             source.IsSelection ? "Rewrite selection" : "Rewrite paragraph";
         Title = improve ? "TypeOn Improve Writing" : "TypeOn Rewrite";
         panel.Children.Add(WorkspaceLayout.Heading(title));
         if (improve)
         {
-            submit.Content = chatGptAvailable ? "Improve with ChatGPT" : "Preview local fixes";
+            submit.Content = chatGptAvailable ? $"Improve with {aiLabel}" : "Preview local fixes";
             preview.Header = "Suggested rewrite";
             close.Content = "Dismiss";
         }
@@ -98,7 +100,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
         copyOnly.Visibility = watch is null ? Visibility.Visible : Visibility.Collapsed;
 
         var languages = WritingLanguages.Translation;
-        string proofreading = chatGptAvailable ? "Proofread with ChatGPT" : "Proofread only";
+        string proofreading = chatGptAvailable ? $"Proofread with {aiLabel}" : "Proofread only";
         operation.ItemsSource = writingAvailable ? new[] { "Rewrite", "Translate", proofreading } : new[] { proofreading };
         operation.Visibility = writingAvailable && !improve ? Visibility.Visible : Visibility.Collapsed;
         operation.SelectedIndex = 0;
@@ -224,7 +226,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
         pending = attempt;
         SetPreview(null);
         status.Text = IsLocalPreview ? "Checking on this device…" :
-            UsingChatGpt ? "Waiting for ChatGPT…" : "Waiting for the writing service…";
+            UsingChatGpt ? $"Waiting for {aiLabel}…" : "Waiting for the writing service…";
         Trace("Requested");
         try
         {
@@ -288,6 +290,10 @@ internal sealed class RewriteWindow : LauncherToolWindow
         "voice_passage" => "Personal Voice uses one paragraph at a time.",
         "timeout" => "The writing service timed out.",
         "rate_limit" or "daily_limit" or "usage_limit" or "context_limit" => "The writing service allowance was reached.",
+        "api_key" => "Check the API key and permissions in Connections.",
+        "api_model" => "Check the endpoint URL and model ID in Connections.",
+        "api_limit" => "API usage limit reached. Check your provider or try later.",
+        "api_unavailable" => "Could not reach the API. Check the URL and try again.",
         "chatgpt_limit" => "ChatGPT usage limit reached. Review your plan in Manage ChatGPT usage.",
         "chatgpt_sign_in" => "Reconnect your ChatGPT account to continue.",
         "chatgpt_no_model" => "No correction model is available for this ChatGPT account.",
@@ -357,10 +363,11 @@ internal sealed class RewriteWindow : LauncherToolWindow
     {
         bool usingChatGpt = UsingChatGpt;
         sendNotice.Text = IsLocalPreview ? "Check spelling, grammar, punctuation, clarity and word choice on this device. Review the changes before applying them." :
+            usingChatGpt && aiLabel != "ChatGPT" ? $"This sends the shown text and instructions to {aiLabel}." :
             improve ? $"Improve with ChatGPT sends only the {(source.IsSelection ? "selected text" : "paragraph")} shown above using your connected plan." :
             usingChatGpt ? "Generate sends the shown text to ChatGPT and uses your ChatGPT plan." :
             "Generate sends the shown text and its instructions to your account’s writing service.";
-        manageChatGpt.Visibility = usingChatGpt ? Visibility.Visible : Visibility.Collapsed;
+        manageChatGpt.Visibility = usingChatGpt && aiLabel == "ChatGPT" ? Visibility.Visible : Visibility.Collapsed;
         bool isCustom = !Translating && !Proofreading && style.SelectedIndex == (int)RewriteStyle.Custom;
         custom.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
         style.Visibility = improve || Translating || Proofreading ? Visibility.Collapsed : Visibility.Visible;

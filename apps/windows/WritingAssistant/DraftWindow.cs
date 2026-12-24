@@ -599,6 +599,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
                 {
                     "sensitive_passage" => "Remove sensitive details before sharing this text.",
                     "timeout" => "The request timed out. Try again or write manually.",
+                    string api when api.StartsWith("api_", StringComparison.Ordinal) => RewriteWindow.Explain(api),
                     "policy_changed" or "chatgpt_sign_in" => "Check your account and writing permissions.",
                     "chatgpt_limit" or "rate_limited" or "daily_limit" or "rate_limit" or "usage_limit"
                         when result.RetryAfter is { } wait && wait > TimeSpan.Zero =>

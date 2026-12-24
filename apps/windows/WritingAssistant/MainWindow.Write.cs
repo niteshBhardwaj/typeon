@@ -433,12 +433,13 @@ public sealed partial class MainWindow
         if (ChatGptForCorrection is { } id)
         {
             var send = ChatGptSender(id);
-            providers.Add(new("ChatGPT", (input, token) => Current() && ChatGptForCorrection == id
+            providers.Add(new(AiLabel, (input, token) => Current() && ChatGptForCorrection == id
                 ? send(input, token) : Task.FromResult(new InferenceAttempt(null, "policy_changed")), id,
                 (input, token, progress) => Current() && ChatGptForCorrection == id
                     ? ChatGptSender(id, onDelta: progress)(input, token)
                     : Task.FromResult(new InferenceAttempt(null, "policy_changed"))));
         }
+        if (providers.Count > 1 && AiEndpoint.IsCustom(ChatGptForCorrection)) providers.Reverse();
         return providers;
     }
 }

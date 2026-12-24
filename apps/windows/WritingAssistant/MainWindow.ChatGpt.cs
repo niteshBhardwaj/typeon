@@ -21,8 +21,8 @@ public sealed partial class MainWindow
 
     private bool ChatGptAllowed => Volatile.Read(ref workAccess).AllowsPersonalInference && AllowsFeature(ManagedFeature.Ai);
 
-    private string? ChatGptForChat => ChatGptAllowed && activeChatGpt is { CanUsePlan: true } account
-        ? account.Id : null;
+    private string? ChatGptForChat => !ChatGptAllowed || !apiReady ? null :
+        chatGpt.Compatible.Active?.Id ?? (activeChatGpt is { CanUsePlan: true } account ? account.Id : null);
 
     private string? ChatGptForCorrection => !chatGptBusy && AllowsFeature(ManagedFeature.Rewrite) ? ChatGptForChat : null;
 
@@ -46,6 +46,7 @@ public sealed partial class MainWindow
 
     private void PrepareChatGptWriting(string clientId)
     {
+        if (AiEndpoint.IsCustom(clientId)) return;
         var token = preferenceLifetime.Token;
         _ = Task.Run(() => chatGpt.PrepareLunaModel(clientId, token), token);
     }
@@ -68,7 +69,7 @@ public sealed partial class MainWindow
             chatGptLoaded = true;
             SetChatGptStatus(activeChatGpt switch
             {
-                { CanUsePlan: true } account => $"Using ChatGPT plan · {account.Email ?? "Connected"}",
+                { CanUsePlan: true } account => $"ChatGPT plan connected · {account.Email ?? "Connected"}",
                 { SignedIn: true } => "Connected. Authorize ChatGPT plan usage for chat and corrections.",
                 _ => "Connect your ChatGPT account to use your plan.",
             });
@@ -97,6 +98,7 @@ public sealed partial class MainWindow
             tool.Close();
         if (draftWindow?.PlanAccountId is { } writerId && (chatGptBusy || writerId != ChatGptForCorrection))
             draftWindow.Close();
+        UpdateApiControls();
         bool saved = chatGptAccounts.Length > 0;
         ChatGptAccounts.Visibility = AddChatGpt.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
         ChatGptAccounts.IsEnabled = !chatGptBusy;
@@ -117,7 +119,7 @@ public sealed partial class MainWindow
     {
         ChatGptStatus.Text = status;
         // The welcome page shows connection state without repeating the account address.
-        FirstUseChatGptStatus.Text = status.StartsWith("Using ChatGPT plan", StringComparison.Ordinal)
+        FirstUseChatGptStatus.Text = status.StartsWith("ChatGPT plan connected", StringComparison.Ordinal)
             ? "ChatGPT is connected." : status;
         FirstUseChatGptStatus.Visibility = Visibility.Visible;
     }

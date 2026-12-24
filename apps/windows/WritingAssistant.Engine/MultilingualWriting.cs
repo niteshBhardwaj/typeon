@@ -126,7 +126,7 @@ public sealed class MultilingualWriting(InferenceClient inference)
             if (parts.Length == 1 && alternatives.Length != 0)
                 alternatives = alternatives.Select(text => selection[..start] + text + selection[next..]).ToArray();
             results.Add(new(i + 1, original, locale, alternatives, failure));
-            if (failure is "daily_limit" or "rate_limit" or "chatgpt_limit" or "chatgpt_sign_in" or "chatgpt_luna_unavailable" or
+            if (failure is "api_key" or "api_model" or "api_limit" or "api_unavailable" or "daily_limit" or "rate_limit" or "chatgpt_limit" or "chatgpt_sign_in" or "chatgpt_luna_unavailable" or
                 "context_limit" or "policy_changed" or "sensitive_passage" or "forbidden")
             {
                 for (int skipped = i + 1; skipped < parts.Length; skipped++)

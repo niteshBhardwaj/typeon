@@ -64,10 +64,10 @@ internal sealed partial class SelectionToolsWindow
         question.Visibility = disclosure.Visibility = Display(asking);
         if (asking)
             disclosure.Text = needsConnection || context?.UsesChatGpt != true
-                ? "Save your question before opening Connections. Sending requires a ChatGPT connection."
+                ? "Save your question before opening Connections. Sending requires an AI connection."
                 : request is not null ? "Editing your question cancels the pending answer."
                 : replacement is not null ? "Edit the question to ask again about this selection."
-                : "ChatGPT receives your question and the selected text.\nEnter to send · Shift+Enter for a new line";
+                : $"{context.Provider} receives your question and the selected text.\nEnter to send · Shift+Enter for a new line";
         sendQuestion.Visibility = Display(asking && !needsConnection && request is null && replacement is null);
         sendQuestion.IsEnabled = asking && context?.UsesChatGpt == true && request is null && replacement is null &&
             !string.IsNullOrWhiteSpace(question.Text) && !applying;

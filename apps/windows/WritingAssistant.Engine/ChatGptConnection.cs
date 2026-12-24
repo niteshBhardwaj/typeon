@@ -29,6 +29,7 @@ public sealed class ChatGptConnection
     {
         Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 1024 * 1024,
     };
+    public CompatibleConnections Compatible { get; }
     private readonly string directory;
     private readonly HttpClient http;
     private readonly TimeProvider clock;
@@ -46,6 +47,7 @@ public sealed class ChatGptConnection
     {
         (this.directory, this.http, this.clock) = (Path.GetFullPath(directory), http, clock);
         oauth = new(http, clock);
+        Compatible = new(this.directory, http);
         this.trace = trace;
     }
 
@@ -173,6 +175,15 @@ public sealed class ChatGptConnection
             return (null, "sensitive_passage", null);
         try
         {
+            if (AiEndpoint.IsCustom(clientId))
+            {
+                run.Token.ThrowIfCancellationRequested();
+                if (!policy.IsCurrent()) return (null, "policy_changed", null);
+                var reply = await Compatible.Complete(clientId, request.Instructions, request.Content, run.Token).ConfigureAwait(false);
+                if (!policy.IsCurrent()) return (null, "policy_changed", null);
+                run.Token.ThrowIfCancellationRequested();
+                return reply;
+            }
             var profile = await GetActive(clientId, run.Token).ConfigureAwait(false);
             if (request.UseLuna) trace?.Invoke("Luna authorization ready");
             string model = await Model(profile, request.UseLuna, request.PreferredModel, run.Token).ConfigureAwait(false);

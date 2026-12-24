@@ -377,7 +377,7 @@ internal sealed partial class ChatWindow
         connectionBadge.BorderBrush = connected ? connectionStroke : stroke;
         connectionDot.Fill = connected ? connectionInk : secondary;
         connectionLabel.Foreground = connected ? connectionInk : secondary;
-        connectionLabel.Text = connected ? plan is null ? "TypeOn connected" : "ChatGPT connected" :
+        connectionLabel.Text = connected ? plan is null ? "TypeOn connected" : WritingAssistant.Engine.AiEndpoint.IsCustom(PlanAccountId) ? "Custom API connected" : "ChatGPT connected" :
             checkingAccess ? "Checking access…" : plan is null && account is null ? "Connect a service" : "Chat unavailable";
     }
 }

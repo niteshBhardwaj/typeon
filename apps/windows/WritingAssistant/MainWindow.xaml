@@ -610,6 +610,25 @@
                 </Border>
                 <Border Style="{StaticResource WorkspaceCardStyle}">
                     <StackPanel Spacing="12">
+                        <TextBlock Text="Groq and compatible APIs" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
+                        <TextBlock x:Name="ApiActive" Style="{StaticResource SupportingTextStyle}" TextWrapping="Wrap" />
+                        <ComboBox x:Name="ApiProfiles" Header="Connection" HorizontalAlignment="Stretch" SelectionChanged="PickApiProfile" />
+                        <TextBox x:Name="ApiUrl" Header="Chat Completions URL" MaxLength="1024" IsSpellCheckEnabled="False" BeforeTextChanging="ApiUrlChanged" />
+                        <TextBox x:Name="ApiModel" Header="Model ID" MaxLength="200" IsSpellCheckEnabled="False" />
+                        <PasswordBox x:Name="ApiKey" Header="API key" MaxLength="4096" PasswordRevealMode="Hidden" />
+                        <TextBlock Text="Use an OpenAI-compatible HTTPS endpoint you trust. Save and use routes personal AI requests there instead of ChatGPT. Your provider may store text and charge for usage. Keys are encrypted for your Windows account." TextWrapping="Wrap" Style="{StaticResource SupportingTextStyle}" />
+                        <local:ActionRow>
+                            <Button x:Name="ApiSave" Content="Save and use" Click="ChangeApi" Style="{StaticResource PagePrimaryButtonStyle}" />
+                            <Button x:Name="ApiTest" Content="Test connection" Click="ChangeApi" />
+                            <Button x:Name="ApiDisable" Content="Stop using API" Click="ChangeApi" />
+                            <Button x:Name="ApiRemove" Content="Remove connection" Click="ChangeApi" />
+                        </local:ActionRow>
+                        <TextBlock Text="Test sends a short sample only. Stopping the API returns to ChatGPT if connected." Style="{StaticResource SupportingTextStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="ApiStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource WorkspaceCardStyle}">
+                    <StackPanel Spacing="12">
                         <Grid ColumnSpacing="10" ColumnDefinitions="Auto,*">
                             <FontIcon Glyph="&#xE71B;" Style="{StaticResource SectionGlyphStyle}" />
                             <TextBlock Grid.Column="1" Text="TypeOn service" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
