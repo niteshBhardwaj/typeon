@@ -12,10 +12,14 @@ param([Parameter(Mandatory)][string]$OutputDirectory, [string]$AppPath, [string]
     [switch]$WindowLock,
     [ValidateSet('SwitchField','EditAndClear','SessionLock','RapidUnlock')][string]$DuringGeneration,
     [ValidateSet('Touch','Pen')][string]$Tap,
+    [switch]$ManualTap,
     [switch]$Rtl, [switch]$AtEdge,
     [ValidateRange(1,100)][int]$DeskInsertCycles = 1)
 # Exercise only the disposable desktop profile and the synthetic native editor.
 $ErrorActionPreference = 'Stop'
+if ($ManualTap -and (!$Tap -or !$VideoFlow -or $SimulatedProvider -or $InsertVideo)) {
+    throw 'Use -ManualTap with -Tap Touch or Pen and -VideoFlow in the offline test editor.'
+}
 if ($VideoEscape -and (!$VideoFlow -or !$SimulatedProvider -or $VideoReference -or $VideoIdeas -or $InsertVideo)) {
     throw 'Use -VideoEscape with -VideoFlow and the isolated -SimulatedProvider only.'
 }
@@ -321,7 +325,14 @@ try {
             Write-Output "PASS native caret offset error ($dx,$dy) pixels"
             if ($Tap) {
                 if (!$field.Current.HasKeyboardFocus -or (Get-Value $field) -ne '') { throw 'Expected the blank editor.' }
-                [InlineProbe]::TapMarker($fixture.Id, $assistant.Id, $dotHandle, $p, $Tap -eq 'Pen')
+                if ($ManualTap) {
+                    Write-Output "READY. Tap the TypeOn dot once with $Tap within 45 seconds. Do not type or select a suggestion."
+                    Wait-InlineResult 'manual marker activation' {
+                        Select-String -LiteralPath $trace -SimpleMatch 'WritingDotClicked' -Quiet
+                    } 45 | Out-Null
+                } else {
+                    [InlineProbe]::TapMarker($fixture.Id, $assistant.Id, $dotHandle, $p, $Tap -eq 'Pen')
+                }
             } else {
                 # Hover after the initial five attachment checks have elapsed.
                 if ($HoverOnly) { Start-Sleep -Milliseconds 900 }
@@ -405,6 +416,11 @@ try {
             if (@(Select-String -LiteralPath $trace -SimpleMatch $event).Count -ne 1) {
                 throw "Expected one $event for one $Tap contact."
             }
+        }
+        if ($ManualTap) {
+            if ((Get-Value $field) -ne '') { throw 'Manual activation changed the destination.' }
+            Write-Output "PASS one focused writer and unchanged field. Operator must confirm $Tap input."
+            return
         }
         Write-Output "PASS synthetic $Tap contact opened one writer without mouse hover"
     }

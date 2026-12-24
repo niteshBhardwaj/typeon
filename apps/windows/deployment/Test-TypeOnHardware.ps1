@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 param(
-    [Parameter(Mandatory)][ValidateSet('NVDA','JAWS','Displays','Idle')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('NVDA','JAWS','Displays','Idle','Touch','Pen')][string]$Check,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [ValidateRange(5,3600)][int]$Seconds = 300
 )
@@ -28,7 +28,22 @@ $shell = Join-Path $PSHOME 'powershell.exe'
 $previous = $env:TYPEON_QA_SELF_CONTAINED
 try {
     $env:TYPEON_QA_SELF_CONTAINED = '1'
-    if ($Check -eq 'Idle') {
+    if ($Check -in 'Touch','Pen') {
+        Add-Type 'using System.Runtime.InteropServices; public static class TypeOnDigitizer { [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index); }'
+        $bits = [TypeOnDigitizer]::GetSystemMetrics(94)
+        $mask = if ($Check -eq 'Touch') { 3 } else { 12 }
+        if (!($bits -band 128) -or !($bits -band $mask)) {
+            throw "Windows reports no ready $Check digitizer. Manual test not run."
+        }
+        & $shell -NoProfile -NonInteractive -File "$PSScriptRoot/Test-WriteWithTypeOn.ps1" -AppPath $app -EditorPath $editor -VideoFlow -Tap $Check -ManualTap -OutputDirectory "$folder/$Check" |
+            Tee-Object -FilePath "$folder/$Check.log"
+        if ($LASTEXITCODE) { throw "$Check marker check failed." }
+        if ((Read-Host "If you used a physical $Check contact, type $Check to confirm") -ne $Check) {
+            throw "Physical $Check input was not confirmed."
+        }
+        "Operator confirmed physical $Check contact at $([DateTimeOffset]::Now.ToString('o'))" |
+            Tee-Object -FilePath "$folder/$Check.log" -Append
+    } elseif ($Check -eq 'Idle') {
         foreach ($mode in 'Enabled','Paused','Excluded') {
             $options = @()
             if ($mode -eq 'Paused') { $options += '-Paused' }
