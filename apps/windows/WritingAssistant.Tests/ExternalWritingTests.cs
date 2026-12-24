@@ -240,6 +240,30 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    public void ComposerCannotResumeAfterTransientLossOfAccessAtConfirmation()
+    {
+        bool inactive = false;
+        int checks = 0;
+        bool success = ComposerEdit.ConfirmRange(null, (0, 12),
+            () => !inactive, () => (0, 12),
+            () => new(() => { }, () => { inactive = ++checks == 1; return true; }),
+            _ => inactive = false);
+        Assert.IsFalse(success);
+        Assert.AreEqual(1, checks);
+    }
+
+    [TestMethod]
+    public void ComposerDoesNotReclaimTheOriginalCaretAfterSeeingTheTarget()
+    {
+        int requests = 0, ticks = 0;
+        bool success = ComposerEdit.ConfirmRange((5, 5), (0, 12), () => true,
+            () => requests == 0 || ticks == 1 ? (5, 5) : (0, 12),
+            () => new(() => requests++, () => ticks >= 2), _ => ticks++);
+        Assert.IsFalse(success);
+        Assert.AreEqual(1, requests);
+    }
+
+    [TestMethod]
     public void ComposerNeverReselectsAfterFocusTextOrCaretChanges()
     {
         foreach (string change in new[] { "focus", "text", "caret", "selection", "unknown", "revoked", "timeout" })

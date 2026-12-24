@@ -138,8 +138,17 @@ internal sealed partial class ComposerEdit(FocusedParagraph snapshot, Func<bool>
                         return false;
                     observed = current;
                 }
-                if (current == target && range.IsSelected() && active())
-                    return !Expired();
+                // Once the target appears, returning to the saved caret is a
+                // selection change, not a delayed acknowledgement. Lost access
+                // during the provider check must also end this attempt.
+                if (observed == target && current != target) return false;
+                if (current == target)
+                {
+                    observed = target;
+                    bool confirmed = range.IsSelected();
+                    if (!active() || Expired()) return false;
+                    if (confirmed) return true;
+                }
                 // A later acknowledgement must not override an intervening
                 // user selection. Inline suggestions have no saved caret.
                 if (original is not null && current != original && current != target)
@@ -149,7 +158,7 @@ internal sealed partial class ComposerEdit(FocusedParagraph snapshot, Func<bool>
                 if (attempt + 1 < polls || original is { } point && point.Start == point.End && request == 0)
                     wait(original is null && attempt >= 6 ? 50 : 15);
             }
-            if (original is not { } caret || caret.Start != caret.End)
+            if (observed == target || original is not { } caret || caret.Start != caret.End)
                 return false;
         }
         return false;

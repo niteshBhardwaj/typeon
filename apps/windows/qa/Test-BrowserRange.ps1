@@ -139,10 +139,10 @@ try {
     [InlineProbe]::ActivateEditor($fixture.Id, $fixture.MainWindowHandle)
     $assistant = Start-Process "$folder/bin/WritingAssistant.exe" -WindowStyle Hidden -PassThru -ArgumentList @(
         ('"--preferences-dir=' + $profile + '"'), ('"--focus-trace=' + $trace + '"'))
+    # A fresh self-contained copy also starts its own runtime. Keep all
+    # post-launch interaction deadlines unchanged.
+    $startupSeconds = if ($env:TYPEON_RANGE_PAYLOAD) { 25 } else { 8 }
     if ($popup) {
-        # A fresh self-contained copy also starts its own runtime. Keep all
-        # post-launch interaction deadlines unchanged.
-        $startupSeconds = if ($env:TYPEON_RANGE_PAYLOAD) { 25 } else { 8 }
         Invoke-TestButton (Wait-InlineResult 'writing tools' { Find-OwnedElement $assistant 'Open writing tools for selection' } $startupSeconds)
         $button = Wait-InlineResult 'priority fixes' { Find-OwnedElement $assistant 'Copy and replace all' }
         if ($env:TYPEON_RANGE_POPUP -eq 'improve') {
@@ -186,7 +186,7 @@ try {
     }
     $line = Wait-InlineResult 'browser spelling underline' {
         if (Test-Path $trace) { Get-Content $trace | Where-Object { $_ -match 'UnderlinePainted' } | Select-Object -Last 1 }
-    }
+    } $startupSeconds
     $boxes = ($line -split "\t")[6] -split ';'
     if ($boxes.Count -ne 2) { throw 'Expected two distinct spelling underlines.' }
     $box = $boxes[1]
