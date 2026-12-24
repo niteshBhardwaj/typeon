@@ -10,6 +10,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$CheckSourceLanguage,
     [switch]$CheckStreamActions,
     [switch]$CheckPriorityFixes,
+    [switch]$CheckOfflineAsk,
     [switch]$CaptureSelection,
     [switch]$CheckOfflineCustom,
     [ValidateSet('System','Dark','Light')][string]$Theme = 'System',
@@ -17,6 +18,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
 
 # Windows PowerShell 5.1. Drive only a disposable TypeOn instance and its native test editor.
 $ErrorActionPreference = 'Stop'
+if ($CheckOfflineAsk -and (!$CheckPriorityFixes -or $CustomFixture)) { throw 'Offline Ask requires the local priority fixes scenario.' }
 if ($CheckStaleSnippet) { $CheckSnippet = $true }
 if ($CheckDisplayDrag -and ($CheckCorner -or $CheckSnippet -or $CustomFixture)) {
     throw 'Run display dragging with the full inline review scenario.'
@@ -134,6 +136,26 @@ try {
         [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
         if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Undo or isolation failed.' }
         Write-Output "Passed $Theme priority preview, selected fixes only, neighbor and Undo."
+        if ($CheckOfflineAsk) {
+            [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $prefix.Length, $text.Length)
+            Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+            Invoke-TestButton (Wait-InlineResult 'Ask' { Find-OwnedElement $assistant 'Ask' })
+            $box = Wait-InlineResult 'offline question' { Find-OwnedElement $assistant 'Ask about this selection' -Edit }
+            $inputValue = $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+            $inputValue.SetValue('What was corrected?')
+            $connect = Wait-InlineResult 'connection guidance' { Find-OwnedElement $assistant 'Connect ChatGPT' }
+            Wait-InlineResult 'offline question guidance' {
+                Find-OwnedElement $assistant 'Save your question before opening Connections. Sending requires a ChatGPT connection.' -TextBlock
+            } | Out-Null
+            Save-SelectionImage $connect 'offline-ask'
+            if (!$box.Current.HasKeyboardFocus -or $inputValue.Current.Value -ne 'What was corrected?' -or
+                (Find-OwnedElement $assistant 'Send') -or (Find-OwnedElement $assistant 'Accept') -or
+                (Find-OwnedElement $assistant 'Copy') -or (Select-String -LiteralPath $trace -SimpleMatch 'SelectionAskRequested' -Quiet) -or
+                $value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) {
+                throw 'Offline Ask lost input, exposed an unsafe action or changed the editor.'
+            }
+            Write-Output "Passed $Theme offline Ask input, connection guidance and unchanged editors."
+        }
         return
     }
     if ($CheckStreamActions) {

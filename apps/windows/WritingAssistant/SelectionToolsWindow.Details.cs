@@ -18,7 +18,7 @@ internal sealed partial class SelectionToolsWindow
         PlaceholderText = "Ask about this selection…", TextWrapping = TextWrapping.Wrap,
         AcceptsReturn = true, MaxHeight = 96, MaxLength = 1024
     }, "SelectionQuestion", "Ask about this selection");
-    private readonly TextBlock disclosure = WorkspaceLayout.Note("ChatGPT receives your question and the selected text.\nEnter to send · Shift+Enter for a new line");
+    private readonly TextBlock disclosure = WorkspaceLayout.Note("");
     private Button sendQuestion = null!;
     private readonly TextBlock tracked = new() { TextWrapping = TextWrapping.Wrap, FontSize = 16, IsTextSelectionEnabled = true };
     private readonly ScrollViewer changes = new() { MaxHeight = 188, Padding = new Thickness(4, 6, 4, 6) };

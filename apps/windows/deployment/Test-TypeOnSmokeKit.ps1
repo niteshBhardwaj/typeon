@@ -40,4 +40,13 @@ Invoke-DesktopCheck 'Test-TrayLifecycle.ps1' '-Cycles 2'
 Invoke-DesktopCheck 'Test-StartupProfile.ps1' ''
 Invoke-DesktopCheck 'Test-DraftReview.ps1' '-Theme Light -CheckReopen'
 Invoke-DesktopCheck 'Test-DraftReview.ps1' '-Theme Dark'
+if (Test-Path -LiteralPath "$PSScriptRoot/Editor") {
+    $editor = (Resolve-Path -LiteralPath "$PSScriptRoot/Editor/WritingAssistant.TestEditor.exe").Path
+    $results = Join-Path $env:TEMP ("TypeOn-selection-" + [guid]::NewGuid().ToString('N'))
+    Write-Output "Selection screenshots and traces in $results"
+    foreach ($theme in 'Light','Dark') {
+        $options = '-EditorPath "{0}" -OutputDirectory "{1}" -Theme {2} -CheckPriorityFixes -CaptureSelection -CheckOfflineAsk' -f $editor,(Join-Path $results $theme),$theme
+        Invoke-DesktopCheck 'Test-InlineReview.ps1' $options
+    }
+}
 Write-Output 'Passed isolated TypeOn desktop checks.'
