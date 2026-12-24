@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../WritingAssistant.Focus/PasteBackup.cs" Link="PasteBackup.cs" />
+    <Compile Include="../../WritingAssistant.Focus/ComposerEdit.Confirmation.cs" Link="ComposerEdit.Confirmation.cs" />
   </ItemGroup>
 </Project>

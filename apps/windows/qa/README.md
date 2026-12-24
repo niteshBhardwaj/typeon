@@ -501,7 +501,7 @@ Build-IsolatedWinUIFixture.ps1 -Scenario Writing -CompactWriter constrains the t
 
 ### Composer clipboard regression tests
 
-Run dotnet run --project apps/windows/qa/PasteProbe -c Release on Windows. This standalone probe links the production backup logic with an in-memory clipboard and uses real Windows global memory and OleDuplicateData. It does not link the system clipboard adapter. Test-ClipboardProbe.ps1 separately checks the QA snapshot and cleanup logic.
+Run dotnet run --project apps/windows/qa/PasteProbe -c Release on Windows. This standalone probe links the production backup, text verification and dispatch confirmation logic with an in-memory clipboard and uses real Windows global memory and OleDuplicateData. It does not link the system clipboard adapter or send keystrokes. Synthetic transactions check restoration of six formats, a newer copy, contention, failed and partial dispatch, the wrong occurrence, timeout and an unavailable editor. A separate check changes the sequence while retaining identical text. This does not verify WinRT publication or real Ctrl+V. Test-ClipboardProbe.ps1 separately checks the QA snapshot and cleanup logic.
 
 The probe registers HTML Format and Rich Text Format with Windows and resolves their names through production code. It checks byte preservation, format order, transient restore rejection, lookup failure, unavailable data and newer copies. Supported nonempty snapshots require Unicode text and can include ANSI, OEM, locale, HTML and RTF, up to 1 MiB per format. Arbitrary application formats and images remain outside this backup path. The clipboard data and ownership calls are simulated. This probe does not perform a real paste.
 

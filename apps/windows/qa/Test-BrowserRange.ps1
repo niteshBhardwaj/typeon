@@ -9,7 +9,7 @@ $folder = (New-Item -ItemType Directory "$PSScriptRoot/../../../evidence/build/$
 $code = (Resolve-Path "$PSScriptRoot/../WritingAssistant").Path
 $source = [IO.File]::ReadAllText("$code.Focus/ComposerEdit.cs")
 $start = $source.IndexOf('FailureHint = "Check the selection and release any shortcut keys.";')
-$end = $source.IndexOf('internal static string? DispatchOnce(')
+$end = $source.IndexOf('private static bool ModifiersReleased(')
 if ($start -lt 0 -or $end -le $start) { throw 'Composer boundary changed.' }
 # No clipboard or dispatch code in this copy. Only report a verified range.
 $stub = @'
