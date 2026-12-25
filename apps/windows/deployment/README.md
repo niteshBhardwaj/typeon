@@ -1,5 +1,7 @@
 # Deploy TypeOn on Windows
 
+Read the [production runbook](../../../aidlc/spaces/default/intents/261208-typeon-implementation-2/construction/code-generation/production-delivery.md) and [release gates](../../../aidlc/spaces/default/intents/261208-typeon-implementation-2/construction/code-generation/production-readiness.md) before distributing a build. Run [Test-TypeOnProduction.ps1](Test-TypeOnProduction.ps1) from a trusted checkout with PowerShell 7 on Windows x64. It inspects the candidate without installing it. Missing trust inputs fail the check. The example version numbers below are illustrative.
+
 Publish the self-contained x64 app. Sign the Windows release binaries before creating the manifest so that their final bytes are covered. Ship `Deploy-TypeOn.ps1` with `ReleaseManifest.ps1`, and authenticate both scripts through the distribution channel.
 
 ```powershell

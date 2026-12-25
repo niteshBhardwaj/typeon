@@ -1,0 +1,408 @@
+{
+  "date": "2026-12-25",
+  "decision": "HOLD",
+  "platform": "Windows x64",
+  "productCommit": "364b506d5c018d06bb0b3762b49388ddc9b098ad",
+  "browserTestCommit": "dbaf8518cfdb921fc25408ebef21111a4f84f7ff",
+  "buildMetadata": "1.0.0+364b506d5c018d06bb0b3762b49388ddc9b098ad",
+  "engineSha256": "33887693FE5CFCF92E5D0FC22424E0475EFBC33C2EB40DF1EEE885F52643DCD5",
+  "qaArchive": "465ac9c9ae52f8d1b782780213161d0dedf889c7abee898847ce340c9914d273  TypeOn-Offline-QA-364b506.zip",
+  "publishedFiles": 613,
+  "deploymentSteps": [
+    {
+      "Name": "Install published application",
+      "Exit": 0,
+      "SettingsPreserved": true,
+      "StageClean": true
+    },
+    {
+      "Name": "Verify signed initial installation",
+      "Exit": 0,
+      "SettingsPreserved": true,
+      "StageClean": true
+    },
+    {
+      "Name": "Upgrade published application",
+      "Exit": 0,
+      "SettingsPreserved": true,
+      "StageClean": true
+    },
+    {
+      "Name": "Verify signed upgrade",
+      "Exit": 0,
+      "SettingsPreserved": true,
+      "StageClean": true
+    },
+    {
+      "Name": "Uninstall before recovery",
+      "Exit": 0,
+      "SettingsPreserved": true,
+      "StageClean": true
+    },
+    {
+      "Name": "Install previous approved package",
+      "Exit": 0,
+      "SettingsPreserved": true,
+      "StageClean": true
+    },
+    {
+      "Name": "Verify recovered installation",
+      "Exit": 0,
+      "SettingsPreserved": true,
+      "StageClean": true
+    },
+    {
+      "Name": "Remove recovered application",
+      "Exit": 0,
+      "SettingsPreserved": true,
+      "StageClean": true
+    }
+  ],
+  "priorBuild": "1.0.0+ca80d1c87b61f22b730ad146b7b35c85ee39f684",
+  "currentLocalTests": {
+    "windowsPassed": 593,
+    "rustWorkspacePassed": 57,
+    "separateWasmParityCases": 1648,
+    "guardedNodePassed": 191
+  },
+  "scopeNotes": [
+    "Internal QA. Test signing only.",
+    "One development PC. No clean OS or machine-wide deployment result.",
+    "Simulated AI and browser paste. No live quota, hosted edits or real clipboard restoration.",
+    "Rehearsal excludes five symbols. No production identity has been provisioned for these checks."
+  ],
+  "artifactChecks": {
+    "unsigned": {
+      "schema": 1,
+      "checkedUtc": "2026-12-25T15:02:51.1839189Z",
+      "artifactChecksPassed": false,
+      "failedChecks": 11,
+      "checks": [
+        {
+          "check": "Desktop runtime and assets",
+          "passed": true,
+          "detail": "Required runtime files and XAML found."
+        },
+        {
+          "check": "Native imports",
+          "passed": true,
+          "detail": "Verified x64 checker imports: bcryptprimitives.dll, KERNEL32.dll, ntdll.dll, api-ms-win-core-synch-l1-2-0.dll Verified 69 native images, 1155 direct and 104 delayed imports."
+        },
+        {
+          "check": "Distribution contents",
+          "passed": false,
+          "detail": "Separate internal files before signing: TypeOn.Preferences.pdb, WritingAssistant.Badge.pdb, WritingAssistant.Engine.pdb, WritingAssistant.Focus.pdb, WritingAssistant.pdb"
+        },
+        {
+          "check": "Product identity",
+          "passed": true,
+          "detail": "1.0.0+364b506d5c018d06bb0b3762b49388ddc9b098ad"
+        },
+        {
+          "check": "Pinned release inventory",
+          "passed": false,
+          "detail": "Missing TypeOn.release.p7m."
+        },
+        {
+          "check": "Product signature / WritingAssistant.exe",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Engine.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Focus.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Badge.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / TypeOn.Preferences.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / writing_engine.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Deployment directory",
+          "passed": true,
+          "detail": "Exactly the two expected deployment scripts found."
+        },
+        {
+          "check": "Deployment signature / Deploy-TypeOn.ps1",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Deployment signature / ReleaseManifest.ps1",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        }
+      ]
+    },
+    "testsigned": {
+      "schema": 1,
+      "checkedUtc": "2026-12-25T15:02:55.8610233Z",
+      "artifactChecksPassed": false,
+      "failedChecks": 11,
+      "checks": [
+        {
+          "check": "Desktop runtime and assets",
+          "passed": true,
+          "detail": "Required runtime files and XAML found."
+        },
+        {
+          "check": "Native imports",
+          "passed": true,
+          "detail": "Verified x64 checker imports: bcryptprimitives.dll, KERNEL32.dll, ntdll.dll, api-ms-win-core-synch-l1-2-0.dll Verified 69 native images, 1155 direct and 104 delayed imports."
+        },
+        {
+          "check": "Distribution contents",
+          "passed": false,
+          "detail": "Separate internal files before signing: TypeOn.Preferences.pdb, WritingAssistant.Badge.pdb, WritingAssistant.Engine.pdb, WritingAssistant.Focus.pdb, WritingAssistant.pdb"
+        },
+        {
+          "check": "Product identity",
+          "passed": false,
+          "detail": "WritingAssistant.exe reports 1.0.0+364b506d5c018d06bb0b3762b49388ddc9b098ad. Expected 1.1.0+364b506d5c018d06bb0b3762b49388ddc9b098ad."
+        },
+        {
+          "check": "Pinned release inventory",
+          "passed": true,
+          "detail": "Pinned CMS manifest, version and file hashes verified."
+        },
+        {
+          "check": "Product signature / WritingAssistant.exe",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Engine.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Focus.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Badge.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / TypeOn.Preferences.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / writing_engine.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Deployment directory",
+          "passed": true,
+          "detail": "Exactly the two expected deployment scripts found."
+        },
+        {
+          "check": "Deployment signature / Deploy-TypeOn.ps1",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Deployment signature / ReleaseManifest.ps1",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        }
+      ]
+    },
+    "rehearsal": {
+      "schema": 1,
+      "checkedUtc": "2026-12-25T15:02:58.2295228Z",
+      "artifactChecksPassed": false,
+      "failedChecks": 10,
+      "checks": [
+        {
+          "check": "Desktop runtime and assets",
+          "passed": true,
+          "detail": "Required runtime files and XAML found."
+        },
+        {
+          "check": "Native imports",
+          "passed": true,
+          "detail": "Verified x64 checker imports: bcryptprimitives.dll, KERNEL32.dll, ntdll.dll, api-ms-win-core-synch-l1-2-0.dll Verified 69 native images, 1155 direct and 104 delayed imports."
+        },
+        {
+          "check": "Distribution contents",
+          "passed": true,
+          "detail": "No install marker, test editor, test scripts, debug symbols or known private key/profile file types found."
+        },
+        {
+          "check": "Product identity",
+          "passed": true,
+          "detail": "1.0.0+364b506d5c018d06bb0b3762b49388ddc9b098ad"
+        },
+        {
+          "check": "Pinned release inventory",
+          "passed": false,
+          "detail": "Missing TypeOn.release.p7m."
+        },
+        {
+          "check": "Product signature / WritingAssistant.exe",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Engine.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Focus.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Badge.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / TypeOn.Preferences.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / writing_engine.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Deployment directory",
+          "passed": true,
+          "detail": "Exactly the two expected deployment scripts found."
+        },
+        {
+          "check": "Deployment signature / Deploy-TypeOn.ps1",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Deployment signature / ReleaseManifest.ps1",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        }
+      ]
+    },
+    "extraScriptDirectoryFile": {
+      "schema": 1,
+      "checkedUtc": "2026-12-25T15:03:00.6594276Z",
+      "artifactChecksPassed": false,
+      "failedChecks": 11,
+      "checks": [
+        {
+          "check": "Desktop runtime and assets",
+          "passed": true,
+          "detail": "Required runtime files and XAML found."
+        },
+        {
+          "check": "Native imports",
+          "passed": true,
+          "detail": "Verified x64 checker imports: bcryptprimitives.dll, KERNEL32.dll, ntdll.dll, api-ms-win-core-synch-l1-2-0.dll Verified 69 native images, 1155 direct and 104 delayed imports."
+        },
+        {
+          "check": "Distribution contents",
+          "passed": true,
+          "detail": "No install marker, test editor, test scripts, debug symbols or known private key/profile file types found."
+        },
+        {
+          "check": "Product identity",
+          "passed": true,
+          "detail": "1.0.0+364b506d5c018d06bb0b3762b49388ddc9b098ad"
+        },
+        {
+          "check": "Pinned release inventory",
+          "passed": false,
+          "detail": "Missing TypeOn.release.p7m."
+        },
+        {
+          "check": "Product signature / WritingAssistant.exe",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Engine.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Focus.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / WritingAssistant.Badge.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / TypeOn.Preferences.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Product signature / writing_engine.dll",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Deployment directory",
+          "passed": false,
+          "detail": "Ship only Deploy-TypeOn.ps1 and ReleaseManifest.ps1 in the scripts directory."
+        },
+        {
+          "check": "Deployment signature / Deploy-TypeOn.ps1",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        },
+        {
+          "check": "Deployment signature / ReleaseManifest.ps1",
+          "passed": false,
+          "detail": "Expected a valid embedded Windows signature. Status NotSigned."
+        }
+      ]
+    }
+  }
+}

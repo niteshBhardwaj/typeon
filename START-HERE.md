@@ -1,5 +1,7 @@
 # TypeOn on Windows
 
+For customer delivery, start with the [release decision and open items](aidlc/spaces/default/intents/261208-typeon-implementation-2/construction/code-generation/production-readiness.md) and follow the [production runbook](aidlc/spaces/default/intents/261208-typeon-implementation-2/construction/code-generation/production-delivery.md). The offline QA kit is for testing only.
+
 For [isolated offline checks](apps/qa/README.md), use the local Node and PowerShell scripts. They exercise review behavior, checker responses and layout calculations without installing dependencies, launching the application or opening a server.
 
 ## Build and test the current checkout
