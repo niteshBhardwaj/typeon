@@ -1552,3 +1552,17 @@ All 581 Windows tests, 57 default Rust tests and the separately enabled release 
 
 Local evidence is in evidence/build/browser-scroll and evidence/build/portable-ca80d1c. The test archive TypeOn-Offline-QA-ca80d1c.zip has SHA256 0AE53D4ED3F5896938762ACB9F186010AFF418B1D4A035D5BA7D1D577301D18A.
 All eight deployment checks on 613 files passed from f492211 to ca80d1c and back. Exact text, both saved versions, appearance, Rust and tray operation survived rollback. Temporary installation removed. The normal Release launcher reported current and the app relaunched successfully.
+
+### December 25 — Translate language coverage and touchpad scrolling
+
+The reported failure is dismissal of just the language list during two-finger laptop scrolling. The previous tests exercised ordinary wheel ticks. The physical gesture has not been reproduced in automation. Kept the existing visual design. Both Translate entry points now share 50 alphabetized language and regional choices, up from 19. Explicit source selection covers the same choices. Switching between Rewrite and Translate preserves compatible source tags instead of reusing an index from a different list. Automatic detection and rewriting have separate, narrower coverage.
+
+The WinUI picker keeps scroll motion within its own list and disables list snapping. The selection card defers placement updates while browsing. An early attempt to activate the card broke browser selection confirmation. It was removed. Synthetic touch also exposed a race in which validation began before the transient list released focus. Translation now waits for the committed choice and list dismissal, then rechecks the original context and selection. No changes to the stale selection guard.
+
+Offline Release compiled with zero warnings and errors. All 582 Windows tests passed. Local fixtures exercised 98 directed cases covering every source and destination in both the standalone and selection translation paths. Synthetic replies test routing and protected details, not real translation quality. No hosted AI requests.
+
+With TYPEON_TEST_PICKER_PAN=1, light and dark editor runs plus disposable Chrome and Edge checks passed ordinary wheel, small vertical deltas, horizontal drift, decaying input, synthetic touchscreen pan, reopening and preview retention. One explicit Korean selection produced one local preview. Dark and Chrome also used TYPEON_TEST_PICKER_CLICK=1 to click the visible row. Browser page position, exact selection, focus and neighboring input were preserved. Explicit source recovery passed. The browser harness used local pages with paste disabled. Clipboard sequence readings were unavailable, so no independent clipboard verification is claimed. The laptop touchpad still needs direct confirmation.
+
+Local evidence is under evidence/build/translate-input in build.log, tests.log, pan3.log, pan-dark.log, edge3.log, chrome3.log and source.log.
+
+The wheel-only repeat and adjacent Tone, Shorten, model override, Undo and Ask cancellation regressions passed in wheel.log and stream.log. Run-TypeOn.cmd reported the normal Release build current and the launched application responded.

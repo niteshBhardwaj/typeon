@@ -57,35 +57,22 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         VerticalContentAlignment = VerticalAlignment.Top, BorderThickness = new Thickness(0),
         Padding = new Thickness(0), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
     }, "SelectionPreview", "Suggested text");
-    // WinUI cycles a focused, collapsed ComboBox on wheel input. Here a change can
-    // send a translation or switch its provider. Leave that wheel to the card.
-    private sealed class SelectionPicker : ComboBox
-    {
-        protected override void OnPointerWheelChanged(PointerRoutedEventArgs args)
-        {
-            if (IsDropDownOpen)
-                base.OnPointerWheelChanged(args);
-        }
-    }
-
     private readonly ComboBox aiModel = Identify(new SelectionPicker
     {
         HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 220, FontSize = 13, MaxWidth = 260,
     }, "SelectionAiModel", "AI model for this selection");
-    private readonly ComboBox language = Identify(new SelectionPicker
+    private readonly SelectionPicker language = Identify(new SelectionPicker
     {
         Header = "Translate into", PlaceholderText = "Choose a language",
         HorizontalAlignment = HorizontalAlignment.Stretch,
     }, "SelectionLanguage", "Translate into");
-    private readonly ComboBox sourceLanguage = Identify(new SelectionPicker
+    private readonly SelectionPicker sourceLanguage = Identify(new SelectionPicker
     {
         Header = "Source language", PlaceholderText = "Choose the language of your selection",
         HorizontalAlignment = HorizontalAlignment.Stretch,
     }, "SelectionSourceLanguage", "Source language");
     private bool chooseSource;
     private readonly Button retrySource;
-    private static readonly (string Tag, string Label)[] RewriteSources =
-        WritingLanguages.RewriteSources.Where(entry => WritingLanguages.CanRewrite(entry.Tag)).ToArray();
     private readonly TextBlock pasteNotice = Label("SelectionPasteNotice");
     private WritingSelectionAnchor? anchor;
     private SelectionPreviewContext? context;
@@ -154,6 +141,23 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
         InitializeToneControls();
         InitializeSelectionDetails();
+        foreach (var picker in new[] { language, sourceLanguage })
+        {
+            // Keep the editor active for pointer use. Taking foreground focus
+            // invalidates the captured selection in some browser editors.
+            picker.DropDownOpened += (_, _) => context?.Trace(picker.HasIsolatedScroll
+                ? "SelectionLanguageListOpened" : "SelectionLanguageListScrollUnavailable");
+            picker.DropDownClosed += (_, _) =>
+            {
+                context?.Trace("SelectionLanguageListClosed");
+                if (GetAsyncKeyState(0x1b) != 0) consumedEscape = true;
+                if (layoutPending && expanded && Visible)
+                    picker.DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (layoutPending && expanded && Visible && !IsDisposed) LayoutCard();
+                    });
+            };
+        }
         language.ItemsSource = WritingLanguages.Translation.Select(entry => entry.Label).ToArray();
         retrySource = MakeButton("Retry with this language", async () => await GeneratePreview());
         sourceLanguage.SelectionChanged += (_, _) =>
@@ -161,12 +165,31 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             if (!chooseSource || sourceLanguage.SelectedIndex < 0 || context is null || applying || request is not null) return;
             SetResult(null, "Review the source language, then retry.");
         };
-        language.SelectionChanged += async (_, _) =>
+        // SelectionChanged can run while WinUI's transient list still owns
+        // focus. Wait for dismissal before restoring and checking the editor.
+        int originalTarget = -1;
+        language.DropDownOpened += (_, _) => originalTarget = language.SelectedIndex;
+        language.DropDownClosed += (_, _) =>
+        {
+            if (language.SelectedIndex != originalTarget) TranslateChoice();
+        };
+        language.SelectionChanged += (_, _) =>
+        {
+            if (!language.Browsing) TranslateChoice();
+        };
+        void TranslateChoice()
         {
             if (language.SelectedIndex < 0 || selectedAction != SelectionAction.Translate || context is null || applying) return;
-            context.Trace("SelectionLanguageSelected");
-            await GeneratePreview();
-        };
+            var active = context;
+            int index = language.SelectedIndex;
+            language.DispatcherQueue.TryEnqueue(async () =>
+            {
+                if (!expanded || !ReferenceEquals(context, active) || selectedAction != SelectionAction.Translate ||
+                    language.Browsing || index != language.SelectedIndex || applying) return;
+                active.Trace("SelectionLanguageSelected");
+                await GeneratePreview();
+            });
+        }
         connect = MakeButton("Open Connections", () =>
         {
             CloseDropdown();
@@ -590,7 +613,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             _ => RewriteStyle.Improve,
         };
         string? target = action == SelectionAction.Translate ? WritingLanguages.Translation[language.SelectedIndex].Tag : null;
-        IReadOnlyList<(string Tag, string Label)> sources = target is null ? RewriteSources : WritingLanguages.Translation;
+        var sources = target is null ? WritingLanguages.RewriteSources : WritingLanguages.Translation;
         int index = sourceLanguage.SelectedIndex;
         string? source = chooseSource && index >= 0 && index < sources.Count
             ? sources[index].Tag : null;
@@ -845,6 +868,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             trace?.Invoke(expanded ? "SelectionCardHidden" : "SelectionArrowHidden", previous);
         dismissed = true;
         expanded = false;
+        layoutPending = false;
+        language.IsDropDownOpen = sourceLanguage.IsDropDownOpen = false;
         consumedEscape = false;
         moreMenu.Hide();
         StopToneFeedback();

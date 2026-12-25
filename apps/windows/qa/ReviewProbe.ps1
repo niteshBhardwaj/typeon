@@ -207,7 +207,29 @@ public static class InlineProbe {
         if (SendInput(2, pair, Marshal.SizeOf(typeof(Input))) != 2)
             throw new InvalidOperationException("The popup click was not delivered.");
     }
+    // Exercise Direct Manipulation as well as the wheel path. This injects
+    // touchscreen contact, not a hardware precision touchpad gesture.
+    public static void PanPicker(int editor, int assistant, int x, int from, int to) {
+        if (IntPtr.Size != 8) throw new PlatformNotSupportedException("Use x64 PowerShell.");
+        IntPtr device = CreateSyntheticPointerDevice(2, 1, 3);
+        if (device == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        try {
+            var frame = new PointerFrame { Type=2, PointerType=2, Id=1 };
+            for (int i=0; i<=19; ++i) {
+                frame.Location = new Point { X=x, Y=from+(to-from)*Math.Min(i,18)/18 };
+                IntPtr front = GetForegroundWindow();
+                if ((!Owned(front, editor) && !Owned(front, assistant)) || !Owned(WindowFromPoint(frame.Location), assistant))
+                    throw new InvalidOperationException("The test picker is covered or no longer active.");
+                frame.Flags = i == 19 ? 0x40000u : (i == 0 ? 0x10000u : 0x20000u) | 2u | 4u;
+                if (!InjectSyntheticPointerInput(device, ref frame, 1)) throw new System.ComponentModel.Win32Exception();
+                System.Threading.Thread.Sleep(i == 18 ? 140 : 15);
+            }
+        } finally { DestroySyntheticPointerDevice(device); }
+    }
     public static void ScrollPicker(int editor, int assistant, int x, int y, int delta) {
+        ScrollPicker(editor, assistant, x, y, delta, false);
+    }
+    public static void ScrollPicker(int editor, int assistant, int x, int y, int delta, bool horizontal) {
         var point = new Point { X=x, Y=y };
         var hit = WindowFromPoint(point);
         var foreground = GetForegroundWindow();
@@ -215,7 +237,7 @@ public static class InlineProbe {
             throw new InvalidOperationException("Test editor or popup lost focus.");
         Move(Owned(foreground, editor) ? editor : assistant, assistant, hit, x, y, false);
         var wheel = new Input[1];
-        wheel[0].Mouse.Flags = 0x0800;
+        wheel[0].Mouse.Flags = horizontal ? 0x1000u : 0x0800u;
         wheel[0].Mouse.Data = unchecked((uint)delta);
         if (SendInput(1, wheel, Marshal.SizeOf(typeof(Input))) != 1)
             throw new InvalidOperationException("Cannot scroll the picker.");
@@ -515,20 +537,77 @@ function Test-TranslationWheel($picker) {
         if ($visible[0].Current.Name -ne $first) { $moved = $true }
     }
     if (!$moved) { throw 'Wheel never scrolled the language list.' }
+    # Fine-grained vertical input with sideways drift and a decaying tail.
+    # This exercises wheel routing, not a physical precision touchpad.
+    foreach ($direction in -1,1) {
+        foreach ($tick in 1..36) {
+            if ($tick % 6 -eq 0) {
+                [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,$x,$y,($direction*5),$true)
+            }
+            [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,$x,$y,($direction*(37-$tick)))
+            Start-Sleep -Milliseconds 12
+        }
+        Start-Sleep -Milliseconds 400
+        if ($expand.Current.ExpandCollapseState -ne 'Expanded' -or
+            (Select-String -LiteralPath $trace -SimpleMatch 'SelectionLanguageListClosed' -Quiet)) {
+            throw 'Language list dismissed during fine-grained scrolling.'
+        }
+    }
+    if (!(Select-String -LiteralPath $trace -SimpleMatch 'SelectionLanguageListOpened' -Quiet)) {
+        throw 'The language list scroll viewer was not isolated.'
+    }
+    if ($env:TYPEON_TEST_PICKER_PAN -eq '1') {
+        $rows = @(VisibleLanguages)
+        $before = $rows[0].Current.Name
+        $top = $rows[1].Current.BoundingRectangle
+        [InlineProbe]::PanPicker($fixture.Id,$assistant.Id,$x,$y,[int]($top.Top+$top.Height/2))
+        Start-Sleep -Milliseconds 600
+        $rows = @(VisibleLanguages)
+        if ($expand.Current.ExpandCollapseState -ne 'Expanded' -or !$rows.Count -or $before -eq $rows[0].Current.Name -or
+            (Select-String -LiteralPath $trace -SimpleMatch 'SelectionLanguageListClosed' -Quiet)) {
+            throw 'Touch pan did not move the list while keeping it open.'
+        }
+        Write-Output 'Passed synthetic touch pan inside language list.'
+    }
     $expand.Collapse()
     Start-Sleep -Milliseconds 500
+    if ($expand.Current.ExpandCollapseState -ne 'Collapsed' -or !(Find-OwnedElement $assistant 'Translate')) {
+        throw 'Collapsing the language list closed the popup.'
+    }
     if (Select-String -LiteralPath $trace -SimpleMatch 'SelectionLanguageSelected' -Quiet) { throw 'Browsing the list triggered translation.' }
     [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,$pos.X,$pos.Y,-120)
     Start-Sleep -Milliseconds 500
     if (!(Find-OwnedElement $assistant 'Translate')) { throw 'Writing tools closed on wheel over closed selector.' }
     if (Select-String -LiteralPath $trace -SimpleMatch 'SelectionLanguageSelected' -Quiet) { throw 'Wheel input triggered translation.' }
     $expand.Expand()
+    Start-Sleep -Milliseconds 400
+    foreach ($attempt in 1..20) {
+        $rows = @(VisibleLanguages)
+        if (@($rows | ForEach-Object { $_.Current.Name }) -contains 'Korean') { break }
+        if (!$rows.Count) { throw 'Missing language choices.' }
+        $target = $rows[[int][math]::Floor($rows.Count/2)].Current.BoundingRectangle
+        [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,[int]($target.Left+30),[int]($target.Top+$target.Height/2),-120)
+        Start-Sleep -Milliseconds 220
+    }
     $choice = Wait-InlineResult 'Korean after reopening' {
         $picker.FindFirst([Windows.Automation.TreeScope]::Descendants,
             [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Korean'))
     }
-    $choice.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    $expand.Collapse()
+    if ($env:TYPEON_TEST_PICKER_CLICK -eq '1') {
+        $bounds = $choice.Current.BoundingRectangle
+        if ($choice.Current.IsOffscreen -or $bounds.IsEmpty) { throw 'Korean is not visible for selection.' }
+        $point = New-Object InlineProbe+Point
+        $point.X = [int]($bounds.Left+$bounds.Width/2)
+        $point.Y = [int]($bounds.Top+$bounds.Height/2)
+        $front = [Windows.Automation.AutomationElement]::FromHandle([InlineProbe]::GetForegroundWindow()).Current.ProcessId
+        if ($front -notin $assistant.Id,$fixture.Id) { throw 'Test picker lost focus.' }
+        [InlineProbe]::Move($front,$assistant.Id,[InlineProbe]::WindowFromPoint($point),$point.X,$point.Y,$true)
+        Wait-InlineResult 'language list dismissed on click' { $expand.Current.ExpandCollapseState -eq 'Collapsed' } | Out-Null
+        Write-Output 'Passed clicking Korean after scrolling.'
+    } else {
+        $choice.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $expand.Collapse()
+    }
     Wait-InlineResult 'completed simulated Korean preview' {
         if ((Select-String -LiteralPath $trace -SimpleMatch 'SelectionTranslatePreviewReady' -Quiet) -and
             (Find-OwnedElement $assistant 'Model used Local translation fixture' -TextBlock)) {

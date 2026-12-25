@@ -32,7 +32,31 @@ public sealed partial class InferenceTests
         string[] locales = WritingLanguages.Translation.Select(row => row.Tag).ToArray();
         CollectionAssert.AreEquivalent(locales, cases.Select(row => row.Source).Distinct().ToArray());
         CollectionAssert.AreEquivalent(locales, cases.Select(row => row.Target!).Distinct().ToArray());
-        await VerifyLanguageCases(cases);
+        // Each test account can hold at most 24 contexts, including recently revoked ones.
+        foreach (var batch in cases.Chunk(40))
+            await VerifyLanguageCases(batch);
+    }
+
+    [TestMethod]
+    public async Task SelectionTranslationRoutesEveryExplicitSourceAndDestination()
+    {
+        var labels = WritingLanguages.Translation.Select(entry => entry.Label).ToArray();
+        CollectionAssert.AllItemsAreUnique(labels);
+        CollectionAssert.AreEqual(labels.Order(StringComparer.Ordinal).ToArray(), labels);
+        Assert.IsTrue(WritingLanguages.RewriteSources.All(entry => WritingLanguages.CanRewrite(entry.Tag)));
+        foreach (var row in LanguageCases.Where(row => row.Operation == "translate"))
+        {
+            var result = await SelectionWriting.Preview(row.Input, 1, "en-US", ["Atlas Pro", "Mira"],
+                new(RewriteStyle.Improve, null, row.Source, row.Target, ""), (prompt, content, _, _) =>
+                {
+                    Assert.Contains($"{WritingLanguages.Label(row.Target!)} ({row.Target})", prompt);
+                    using var payload = JsonDocument.Parse(content);
+                    Assert.AreEqual(row.Source, payload.RootElement.GetProperty("paragraphs")[0].GetProperty("locale").GetString());
+                    var response = JsonSerializer.Serialize(new { paragraphs = new[] { new { number = 1, text = row.Expected } } });
+                    return Task.FromResult<(string?, string?)>((response, null));
+                }, CancellationToken.None);
+            Assert.AreEqual(row.Expected, result.WholeSelection, $"{row.Id} {result.Failure}");
+        }
     }
 
     private static async Task VerifyLanguageCases(LanguageCase[] cases)
@@ -62,6 +86,8 @@ public sealed partial class InferenceTests
             Assert.AreEqual(row.Operation, dispatch.Operation, row.Id);
             Assert.AreEqual(row.Source, dispatch.Locale, row.Id);
             Assert.AreEqual(row.Target, dispatch.TargetLocale, row.Id);
+            if (row.Target is { } destination)
+                Assert.Contains($"{WritingLanguages.Label(destination)} ({destination})", dispatch.Instruction);
             Assert.Contains("Atlas Pro", dispatch.Instruction);
             Assert.DoesNotContain("Unrelated glossary text", dispatch.Instruction);
             Console.WriteLine($"{row.Id} · {dispatch.Operation} · {row.Source} → {row.Target ?? row.Source} · passed");
@@ -79,7 +105,7 @@ public sealed partial class InferenceTests
             client.Preview(fixture.Account("writer"), fixture.Key("writer"), text, 3, "en-US", [], request, CancellationToken.None);
 
         Assert.AreEqual("source_uncertain", (await Run("Merci.", options)).Paragraphs.Single().Failure);
-        Assert.AreEqual("unsupported_language", (await Run("Merci.", options with { SourceLocale = "hi" })).Failure);
+        Assert.AreEqual("unsupported_language", (await Run("Merci.", options with { SourceLocale = "zz" })).Failure);
         Assert.AreEqual("same_language", (await Run("Merci.", options with { SourceLocale = "fr", TargetLocale = "fr" })).Paragraphs.Single().Failure);
         Assert.AreEqual("unsupported_rewrite_language", (await Run("この資料を確認してください。",
             options with { SourceLocale = "ja", TargetLocale = null })).Paragraphs.Single().Failure);

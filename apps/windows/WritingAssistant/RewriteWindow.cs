@@ -24,8 +24,8 @@ internal sealed class RewriteWindow : LauncherToolWindow
     private readonly CancellationTokenSource lifetime = new();
     private readonly StackPanel panel = WorkspaceLayout.ToolPage();
     private readonly ComboBox operation = new() { Header = "Writing action", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox sourceLanguage = new() { Header = "Source language", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox targetLanguage = new() { Header = "Translate into", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly SelectionPicker sourceLanguage = new() { Header = "Source language", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly SelectionPicker targetLanguage = new() { Header = "Translate into", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox glossary = new() { Header = "Keep terms unchanged, one per line",
         MaxLength = MultilingualWriting.GlossaryLimit, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 90 };
     private readonly ComboBox style = new() { Header = "Rewrite style", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -127,8 +127,9 @@ internal sealed class RewriteWindow : LauncherToolWindow
         style.SelectionChanged += (_, _) => InstructionChanged();
         operation.SelectionChanged += (_, _) =>
         {
-            string? previous = sourceLanguage.SelectedIndex is > 0 and var index && index <= WritingLanguages.RewriteSources.Count
-                ? WritingLanguages.RewriteSources[sourceLanguage.SelectedIndex - 1].Tag : null;
+            // The current index still refers to the previous operation.
+            string? previous = sourceLanguage.SelectedIndex is > 0 and var index && index <= sourceChoices.Count
+                ? sourceChoices[index - 1].Tag : null;
             SetSourceChoices(previous);
             InstructionChanged();
         };
@@ -145,7 +146,7 @@ internal sealed class RewriteWindow : LauncherToolWindow
         close.Click += (_, _) => Dismiss();
         panel.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, args) =>
         {
-            if (args.Key != Windows.System.VirtualKey.Escape || applying)
+            if (args.Handled || args.Key != Windows.System.VirtualKey.Escape || applying)
                 return;
             args.Handled = true;
             if (pending is not null)
@@ -197,12 +198,11 @@ internal sealed class RewriteWindow : LauncherToolWindow
 
     private bool Translating => !improve && operation.SelectedIndex == 1;
     private bool Proofreading => !improve && (!serviceAvailable && !chatGptForWriting || operation.SelectedIndex == 2);
-    private IReadOnlyList<(string Tag, string Label)> SourceChoices =>
-        Translating ? WritingLanguages.Translation : WritingLanguages.RewriteSources;
+    private IReadOnlyList<(string Tag, string Label)> sourceChoices = [];
 
     private void SetSourceChoices(string? preferred)
     {
-        var choices = SourceChoices;
+        var choices = sourceChoices = Translating ? WritingLanguages.Translation : WritingLanguages.RewriteSources;
         sourceLanguage.ItemsSource = new[] { "Detect automatically" }.Concat(choices.Select(language => language.Label)).ToArray();
         sourceLanguage.SelectedIndex = 1 + Array.FindIndex(choices.Select(language => language.Tag).ToArray(), tag => tag == preferred);
     }
@@ -212,8 +212,8 @@ internal sealed class RewriteWindow : LauncherToolWindow
 
     private WritingRequest CurrentRequest() => new(improve ? RewriteStyle.Improve : Proofreading ? RewriteStyle.Proofread : (RewriteStyle)style.SelectedIndex,
         !Translating && !Proofreading && style.SelectedIndex == (int)RewriteStyle.Custom ? custom.Text : null,
-        sourceLanguage.SelectedIndex > 0 && sourceLanguage.SelectedIndex <= SourceChoices.Count
-            ? SourceChoices[sourceLanguage.SelectedIndex - 1].Tag : null,
+        sourceLanguage.SelectedIndex > 0 && sourceLanguage.SelectedIndex <= sourceChoices.Count
+            ? sourceChoices[sourceLanguage.SelectedIndex - 1].Tag : null,
         Translating && targetLanguage.SelectedIndex >= 0 ? WritingLanguages.Translation[targetLanguage.SelectedIndex].Tag : null,
         PersonalVoice ? "" : glossary.Text);
 

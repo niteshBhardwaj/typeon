@@ -14,6 +14,7 @@ internal sealed partial class SelectionToolsWindow
 {
     private int scaleDpi = 96;
     private Rectangle card;
+    private bool layoutPending;
     private int Px(int dip) => (dip * scaleDpi + 48) / 96;
 
     internal void SetTheme(bool isDark)
@@ -127,6 +128,14 @@ internal sealed partial class SelectionToolsWindow
     {
         if (anchor is not { } selection || IsDisposed)
             return;
+        // Moving or resizing the XAML island can dismiss its open ComboBox.
+        // Coalesce anchor refreshes until the user finishes browsing.
+        if (expanded && Visible && (language.Browsing || sourceLanguage.Browsing))
+        {
+            layoutPending = true;
+            return;
+        }
+        layoutPending = false;
         var display = Screen.FromRectangle(selection.FirstLine);
         scaleDpi = DisplayDpi(display, selection.Field.Window.Handle);
         Rectangle work = display.WorkingArea;

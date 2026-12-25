@@ -6,22 +6,68 @@ public static class WritingLanguages
 
     public static IReadOnlyList<(string Tag, string Label)> Translation { get; } = Array.AsReadOnly(new[]
     {
-        ("zh-Hans", "Chinese (Simplified)"), ("nl", "Dutch"), ("en-GB", "English (United Kingdom)"),
-        ("en-US", "English (United States)"), ("fr", "French"), ("de", "German"), ("id", "Indonesian"),
-        ("it", "Italian"), ("ja", "Japanese"), ("ko", "Korean"), ("es", "Spanish"),
-        ("es-AR", "Spanish (Argentina)"), ("es-MX", "Spanish (Mexico)"), ("pl", "Polish"),
-        ("pt-PT", "Portuguese (Portugal)"), ("pt-BR", "Portuguese (Brazil)"), ("sv", "Swedish"),
-        ("tr", "Turkish"), ("uk", "Ukrainian"),
+        ("ar", "Arabic"),
+        ("bn", "Bengali"),
+        ("bg", "Bulgarian"),
+        ("zh-Hans", "Chinese (Simplified)"),
+        ("zh-Hant", "Chinese (Traditional)"),
+        ("hr", "Croatian"),
+        ("cs", "Czech"),
+        ("da", "Danish"),
+        ("nl", "Dutch"),
+        ("en-GB", "English (United Kingdom)"),
+        ("en-US", "English (United States)"),
+        ("fi", "Finnish"),
+        ("fr", "French"),
+        ("de", "German"),
+        ("el", "Greek"),
+        ("gu", "Gujarati"),
+        ("he", "Hebrew"),
+        ("hi", "Hindi"),
+        ("hu", "Hungarian"),
+        ("id", "Indonesian"),
+        ("it", "Italian"),
+        ("ja", "Japanese"),
+        ("kn", "Kannada"),
+        ("ko", "Korean"),
+        ("ms", "Malay"),
+        ("ml", "Malayalam"),
+        ("mr", "Marathi"),
+        ("ne", "Nepali"),
+        ("nb", "Norwegian Bokmål"),
+        ("fa", "Persian"),
+        ("pl", "Polish"),
+        ("pt-BR", "Portuguese (Brazil)"),
+        ("pt-PT", "Portuguese (Portugal)"),
+        ("pa", "Punjabi"),
+        ("ro", "Romanian"),
+        ("ru", "Russian"),
+        ("sk", "Slovak"),
+        ("es", "Spanish"),
+        ("es-AR", "Spanish (Argentina)"),
+        ("es-MX", "Spanish (Mexico)"),
+        ("sw", "Swahili"),
+        ("sv", "Swedish"),
+        ("tl", "Tagalog"),
+        ("ta", "Tamil"),
+        ("te", "Telugu"),
+        ("th", "Thai"),
+        ("tr", "Turkish"),
+        ("uk", "Ukrainian"),
+        ("ur", "Urdu"),
+        ("vi", "Vietnamese"),
     });
 
     public static bool CanTranslate(string? tag) => Translation.Any(language => language.Tag == tag);
     public static bool CanRewrite(string tag) => Base(tag) is "en" or "es" or "de" or "uk" or "fr" or "it" or "pt";
-    public static IReadOnlyList<(string Tag, string Label)> RewriteSources { get; } = Array.AsReadOnly(
+    private static IReadOnlyList<(string Tag, string Label)> KnownSources { get; } = Array.AsReadOnly(
         Translation.Concat(PreferenceDialects()).ToArray());
+    public static IReadOnlyList<(string Tag, string Label)> RewriteSources { get; } = Array.AsReadOnly(
+        KnownSources.Where(entry => CanRewrite(entry.Tag)).ToArray());
     public static bool CanChooseSource(string? tag, bool translating) =>
-        (translating ? Translation : RewriteSources).Any(language => language.Tag == tag);
-    public static string Base(string tag) => tag == "zh-Hans" ? tag : tag.Split('-', 2)[0];
-    public static string Label(string tag) => RewriteSources.FirstOrDefault(language => language.Tag == tag).Label ?? tag;
+        (translating ? Translation : KnownSources).Any(language => language.Tag == tag);
+    public static string Base(string tag) => tag is "zh-Hans" or "zh-Hant" ? tag : tag.Split('-', 2)[0];
+    public static string Label(string tag) => KnownSources.FirstOrDefault(language => language.Tag == tag).Label ?? tag;
 
     public static string? Resolve(string? detected, string preferred, bool translating = false) =>
         detected is null or "und" or "mixed" ? null :
