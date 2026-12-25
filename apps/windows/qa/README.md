@@ -547,7 +547,7 @@ The disposable focus assembly supplies a stable synthetic sequence for normal ra
 
 Blocked runs check that Copy instead is available and warns about replacing clipboard contents. By default the probe never invokes Copy. For a retry test, build the InlineCopy scenario with Build-IsolatedWinUIFixture.ps1 and set TYPEON_RANGE_COPY_FIXTURE to its absolute bin directory. The probe verifies the fixture marker in the copied desktop assembly before launching. This fixture replaces WritingClipboard with a local file counter that accepts only the chosen alternative “beautifully” marked private, fails the first attempt and succeeds on retry. Keep the normal tray app closed during these tests.
 
-### Ask and Translate in disposable browser editors
+### Ask, Translate and Rephrase in disposable browser editors
 
 Build the CustomSelection fixture with Build-IsolatedWinUIFixture.ps1 and close the regular tray app. In a fresh PowerShell session, set TYPEON_RANGE_ASK_FIXTURE to the absolute path of the fixture's bin directory. Set TYPEON_RANGE_POPUP to ask, TYPEON_RANGE_SIMULATE to 1 and TYPEON_RANGE_EMOJI to 1. Run `node apps/qa/verify-browser-range.mjs` once with TYPEON_BROWSER set to msedge and once with chrome.
 
@@ -556,6 +556,10 @@ The synthetic provider accepts only the expected question and selected sentence.
 Repeat with TYPEON_RANGE_ASK_CHANGED set to 1. The test changes the selected quantity after the question is ready and before Send. It requires an explicit stale-selection rejection, zero requests, no answer, and preservation of the edited page. Unset the variable after this scenario.
 
 For Translate, use the same isolated fixture and set TYPEON_RANGE_POPUP to translate. Run each browser separately. The local page is scrollable. The test checks that wheel input moves the open language list, leaves the closed picker unchanged and preserves the exact simulated Korean result when you reopen and scroll the list. It expects one translation request, unchanged text and selection, editor focus and the initial page scroll position. A zero clipboard sequence on both reads is inconclusive. The fixture cannot dispatch a paste.
+
+For Rephrase, set TYPEON_RANGE_POPUP to rephrase and keep the CustomSelection fixture, simulation and emoji settings above. The test chooses the second response, checks the exact browser selection, supplies the expected replacement via direct browser input after TypeOn confirms the range and checks one Undo. Run again with TYPEON_RANGE_BLOCK set to edited to change Friday to Monday at the same offsets before Replace. The stale preview must close or reject the edit without dispatching it. The changed and unconfirmed modes exercise a simulated clipboard sequence change and a missing editor acknowledgement. They must retain the selected alternative and guard repeat edits. Clear TYPEON_RANGE_BLOCK after these cases.
+
+For the native popup use Test-InlineReview.ps1 with -CheckRewriteOptions, -CustomFixture pointing to the CustomSelection executable, a new -OutputDirectory and -Theme Light or Dark. The test exercises a timeout with Show changes enabled, a successful Improve retry, a second Rephrase choice and cancellation with a late reply. Its Copy check requires the isolated in-memory substitute. It then replaces the selection and checks the original text and neighboring field after one Undo.
 
 For the native test editor use Test-InlineReview.ps1 with -CustomFixture pointing to the newly built executable, -CheckTranslationScroll and a new -OutputDirectory. Use -CheckMoreMenu separately for arrow keys, Home, End and two-step Escape. The latter also runs without a simulated provider in the offline desktop kit.
 
@@ -567,7 +571,7 @@ Build the isolated CustomSelection fixture and run Test-InlineReview.ps1 with -C
 
 Run Test-InlineReview.ps1 with -CheckPriorityFixes, a fresh -OutputDirectory and -Theme Light or Dark. The synthetic native editor checks the automatic combined preview, a primary-button click, selected text only, an unchanged neighbor and one Undo. ReviewProbe respects the Windows primary mouse button setting.
 
-For the browser probe above, set TYPEON_RANGE_SIMULATE=1, TYPEON_RANGE_EMOJI=1 and TYPEON_RANGE_POPUP to fixes or improve. Leave TYPEON_RANGE_BLOCK and TYPEON_RANGE_COPY_FIXTURE unset. The first mode accepts the automatic fixes. The second explicitly switches to Improve before choosing Copy and replace. Both require a single request, a verified selected passage, exact replacement and a matching desktop confirmation. The isolated probe substitutes direct browser input for Windows paste. It never verifies system clipboard restoration.
+For the browser probe above, set TYPEON_RANGE_SIMULATE=1, TYPEON_RANGE_EMOJI=1 and TYPEON_RANGE_POPUP to fixes or improve. Leave TYPEON_RANGE_BLOCK and TYPEON_RANGE_COPY_FIXTURE unset. The first mode accepts the automatic fixes. The second explicitly switches to Improve before choosing Replace. Both require a single request, a verified selected passage, exact replacement and a matching desktop confirmation. The isolated probe substitutes direct browser input for Windows paste. It never verifies system clipboard restoration.
 
 For selection recovery keep TYPEON_RANGE_SIMULATE=1 and use TYPEON_RANGE_POPUP=improve with TYPEON_RANGE_BLOCK=unconfirmed. The fixture reports dispatch and the browser withholds the edit. The popup must retain the exact preview, offer manual Copy, show the clipboard warning and remove replacement. With TYPEON_RANGE_POPUP=fixes and TYPEON_RANGE_BLOCK=zero or changed, the fixture refuses dispatch and retry must remain available. These cases never invoke Copy. Each requires the original range and both fields to stay unchanged.
 

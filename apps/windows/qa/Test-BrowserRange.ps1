@@ -28,10 +28,12 @@ if (replacement != "beautifully" || selected is not { } span || !HasSelection(sp
 '@
 $ask = $env:TYPEON_RANGE_POPUP -eq 'ask'
 $translate = $env:TYPEON_RANGE_POPUP -eq 'translate'
-$popup = $env:TYPEON_RANGE_POPUP -in 'fixes','improve','ask','translate'
+$rephrase = $env:TYPEON_RANGE_POPUP -eq 'rephrase'
+$popup = $env:TYPEON_RANGE_POPUP -in 'fixes','improve','ask','translate','rephrase'
 if ($popup) {
     if ($env:TYPEON_RANGE_SIMULATE -ne '1') { throw 'Use simulated confirmation for popup tests.' }
     $expected = if ($env:TYPEON_RANGE_POPUP -eq 'improve') { 'We were ready. Use the box to go. ' } else { 'We were ready. Use the box now.' }
+    if ($rephrase) { $expected = 'To keep the team informed, we need to set a launch date by Friday.' }
     $stub = $stub.Replace('"beautifully"', ('"' + $expected + '"'))
 }
 $prefix = $source.Substring(0,$start)
@@ -116,14 +118,14 @@ if (![Text.Encoding]::Unicode.GetString($bytes).Contains('confirmed.txt') -and
     ![Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1).Contains('confirmed.txt')) {
     throw 'Range-only assembly missing.'
 }
-if ($ask -or $translate) {
-    if (!$env:TYPEON_RANGE_ASK_FIXTURE -or $env:TYPEON_RANGE_COPY_FIXTURE -or $env:TYPEON_RANGE_BLOCK) {
-        throw 'Ask and Translate require the isolated CustomSelection fixture.'
+if ($ask -or $translate -or $rephrase) {
+    if (!$env:TYPEON_RANGE_ASK_FIXTURE -or $env:TYPEON_RANGE_COPY_FIXTURE -or (!$rephrase -and $env:TYPEON_RANGE_BLOCK)) {
+        throw 'Ask, Rephrase and Translate require the isolated CustomSelection fixture.'
     }
     $app = "$folder/bin/WritingAssistant.dll"
     Copy-Item -LiteralPath "$env:TYPEON_RANGE_ASK_FIXTURE/WritingAssistant.dll" -Destination $app -Force
     $bytes = [IO.File]::ReadAllBytes($app)
-    $marker = if ($translate) { 'Local translation fixture' } else { 'Local answer fixture' }
+    $marker = if ($rephrase) { 'FixtureSelectionCopy' } elseif ($translate) { 'Local translation fixture' } else { 'Local answer fixture' }
     if (![Text.Encoding]::Unicode.GetString($bytes).Contains($marker) -and
         ![Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1).Contains($marker)) {
         throw "Rebuild the isolated CustomSelection provider. Missing $marker."
@@ -202,7 +204,33 @@ try {
             Write-Output "PASS $Browser Ask used only the selected passage and returned a copy-only answer"
             return
         }
-        $button = Wait-InlineResult 'priority fixes' { Find-OwnedElement $assistant 'Apply fixes' }
+        if ($rephrase) {
+            Invoke-SelectionOption 'Rephrase'
+            $option = Wait-InlineResult 'second rephrase' { Find-SelectionControl 'SelectionVersion2' }
+            if ($option.Current.Name -cne $expected) { throw 'Unexpected second rephrase.' }
+            Invoke-TestButton $option
+            $selection = [Windows.Automation.SelectionItemPattern]::Pattern
+            Wait-InlineResult 'choice updated' { $option.GetCurrentPattern($selection).Current.IsSelected } | Out-Null
+            $button = Wait-InlineResult 'Replace selected version' { Find-OwnedElement $assistant 'Replace' }
+            if ($env:TYPEON_RANGE_BLOCK -eq 'edited') {
+                $invoke = $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+                Set-Content -LiteralPath "$folder/bin/rephrase-ready.txt" -Value 'ready'
+                Wait-InlineResult 'changed browser passage' { Test-Path "$folder/bin/rephrase-edited.txt" } | Out-Null
+                # The selection watcher may already have dismissed this preview.
+                try { $invoke.Invoke() } catch [Windows.Automation.ElementNotAvailableException] {}
+                Wait-InlineResult 'rejected stale rephrase' {
+                    Select-String -Path $trace -Pattern 'SelectionRephraseStale|SelectionCardHidden' -Quiet
+                } | Out-Null
+                if ((Test-Path "$folder/bin/confirmed.txt") -or
+                    (Select-String -Path $trace -Pattern 'SelectionRephrase(Applied|Unconfirmed)' -Quiet)) {
+                    throw 'Stale selection triggered dispatch.'
+                }
+                Write-Output "PASS $Browser refused stale Rephrase"
+                return
+            }
+        } else {
+            $button = Wait-InlineResult 'priority fixes' { Find-OwnedElement $assistant 'Apply fixes' }
+        }
         if ($env:TYPEON_RANGE_POPUP -eq 'improve') {
             Invoke-TestButton (Wait-InlineResult 'Improve' { Find-OwnedElement $assistant 'Improve' })
             $button = Wait-InlineResult 'explicit preview' { Find-OwnedElement $assistant 'Replace' }
@@ -212,11 +240,18 @@ try {
             $sent = $env:TYPEON_RANGE_BLOCK -eq 'unconfirmed'
             $outcome = if ($sent) { 'Unconfirmed' } else { 'Unavailable' }
             Wait-InlineResult 'refused or unconfirmed selection' {
-                Select-String -Path $trace -Pattern "Selection(LocalFixes|Improve)$outcome" -Quiet
+                Select-String -Path $trace -Pattern "Selection(LocalFixes|Improve|Rephrase)$outcome" -Quiet
             } | Out-Null
-            $preview = Wait-InlineResult 'retained suggestion' { Find-OwnedElement $assistant 'Suggested text' -Edit }
-            if ($preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $expected.TrimEnd()) {
-                throw 'Recovery changed the suggestion.'
+            if ($rephrase) {
+                $choice = Wait-InlineResult 'retained second choice' { Find-SelectionControl 'SelectionVersion2' }
+                if (!$choice.GetCurrentPattern($selection).Current.IsSelected -or $choice.Current.Name -cne $expected) {
+                    throw 'Recovery lost the selected rephrasing.'
+                }
+            } else {
+                $preview = Wait-InlineResult 'retained suggestion' { Find-OwnedElement $assistant 'Suggested text' -Edit }
+                if ($preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $expected.TrimEnd()) {
+                    throw 'Recovery changed the suggestion.'
+                }
             }
             Wait-InlineResult 'manual copy available' { Find-OwnedElement $assistant 'Copy' } | Out-Null
             if ($sent) {
@@ -232,7 +267,7 @@ try {
             Write-Output "PASS $Browser $outcome preserved the suggestion and gated retry"
             return
         }
-        $eventName = if ($env:TYPEON_RANGE_POPUP -eq 'improve') { 'SelectionImproveApplied' } else { 'SelectionLocalFixesApplied' }
+        $eventName = if ($rephrase) { 'SelectionRephraseApplied' } elseif ($env:TYPEON_RANGE_POPUP -eq 'improve') { 'SelectionImproveApplied' } else { 'SelectionLocalFixesApplied' }
         Wait-InlineResult 'single confirmed replacement' {
             (Test-Path "$folder/bin/observed.txt") -and
                 @(Select-String -Path $trace -SimpleMatch 'SelectionAcceptRequested').Count -eq 1 -and

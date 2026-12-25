@@ -21,15 +21,21 @@ try {
   const ask = process.env.TYPEON_RANGE_POPUP === "ask";
   const translate = process.env.TYPEON_RANGE_POPUP === "translate";
   const staleAsk = ask && process.env.TYPEON_RANGE_ASK_CHANGED === "1";
-  const popup = ask || translate || ["fixes", "improve"].includes(process.env.TYPEON_RANGE_POPUP);
+  const rephrase = process.env.TYPEON_RANGE_POPUP === "rephrase";
+  const staleRephrase = rephrase && process.env.TYPEON_RANGE_BLOCK === "edited";
+  const popup = ask || translate || rephrase || ["fixes", "improve"].includes(process.env.TYPEON_RANGE_POPUP);
   const padding = process.env.TYPEON_RANGE_POPUP === "improve" ? " " : "";
-  const suffix = ask || translate ? " Keep this too." : padding ? "Keep this too." : "";
+  const suffix = ask || translate || rephrase ? " Keep this too." : padding ? "Keep this too." : "";
   // The second spelling repair exposes a duplicate, then a clarity phrase.
   const fixes = process.env.TYPEON_RANGE_POPUP === "fixes";
-  const passage = ask || translate ? "Deliver 12 units before Friday." : (fixes
+  const passage = rephrase
+    ? "We need to make a decision about the launch date by Friday so we can let the team know."
+    : ask || translate ? "Deliver 12 units before Friday." : (fixes
     ? "We was ready. Use teh the the the box at teh the present time."
     : "We was ready. Use teh box in order to go.") + padding;
-  const corrected = fixes ? "We were ready. Use the box now." : "We were ready. Use the box to go." + padding;
+  const corrected = rephrase
+    ? "To keep the team informed, we need to set a launch date by Friday."
+    : fixes ? "We were ready. Use the box now." : "We were ready. Use the box to go." + padding;
   const text = prefix + (popup ? "Keep this. " + passage + suffix : "She sings beautifull. He sings beautifull.");
   await context.route("**/*", route => route.request().url() !== url ? route.abort() :
     route.fulfill({ contentType: "text/html; charset=utf-8", body:
@@ -68,6 +74,25 @@ try {
     child.stderr.pipe(process.stderr);
   });
   async function verifyRange() {
+    if (staleRephrase) {
+      const ready = new URL("rephrase-ready.txt", marker);
+      while (!finished && !existsSync(ready)) await delay(20);
+      if (finished) throw await result || Error("Rephrase did not reach the pre-replacement check");
+      // Keep the original offsets and selection length. Text must be checked too.
+      const edited = text.replace("Friday", "Monday");
+      await page.locator("div").evaluate((field, [start, end]) => {
+        const node = field.firstChild;
+        node.replaceData(node.data.indexOf("Friday"), 6, "Monday");
+        getSelection().setBaseAndExtent(node, start, node, end);
+      }, original.slice(0, 2));
+      writeFileSync(new URL("rephrase-edited.txt", marker), "edited", { flag: "wx" });
+      assert.ifError(await result);
+      assert.equal(await page.locator("div").textContent(), edited);
+      assert.equal(await page.locator("input").inputValue(), "untouched");
+      assert.equal(existsSync(marker), false);
+      console.log("PASS", channel, "Rephrase rejected a same-length source edit before replacement");
+      return;
+    }
     if (staleAsk) {
       const ready = new URL("ask-ready.txt", marker);
       while (!finished && !existsSync(ready)) await delay(20);
