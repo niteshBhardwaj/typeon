@@ -19,13 +19,14 @@ try {
   const url = "https://flow.google.com/create";
   const prefix = process.env.TYPEON_RANGE_EMOJI === "1" ? "🎤 " : "";
   const ask = process.env.TYPEON_RANGE_POPUP === "ask";
+  const translate = process.env.TYPEON_RANGE_POPUP === "translate";
   const staleAsk = ask && process.env.TYPEON_RANGE_ASK_CHANGED === "1";
-  const popup = ask || ["fixes", "improve"].includes(process.env.TYPEON_RANGE_POPUP);
+  const popup = ask || translate || ["fixes", "improve"].includes(process.env.TYPEON_RANGE_POPUP);
   const padding = process.env.TYPEON_RANGE_POPUP === "improve" ? " " : "";
-  const suffix = ask ? " Keep this too." : padding ? "Keep this too." : "";
+  const suffix = ask || translate ? " Keep this too." : padding ? "Keep this too." : "";
   // The second spelling repair exposes a duplicate, then a clarity phrase.
   const fixes = process.env.TYPEON_RANGE_POPUP === "fixes";
-  const passage = ask ? "Deliver 12 units before Friday." : (fixes
+  const passage = ask || translate ? "Deliver 12 units before Friday." : (fixes
     ? "We was ready. Use teh the the the box at teh the present time."
     : "We was ready. Use teh box in order to go.") + padding;
   const corrected = fixes ? "We were ready. Use the box now." : "We were ready. Use the box to go." + padding;
@@ -33,7 +34,7 @@ try {
   await context.route("**/*", route => route.request().url() !== url ? route.abort() :
     route.fulfill({ contentType: "text/html; charset=utf-8", body:
       `<title>${title}</title><div role="textbox" aria-multiline="true" contenteditable="true"
-        aria-label="Describe the video you want" style="margin:140px 70px;height:90px">${text}</div><input value="untouched">` }));
+        aria-label="Describe the video you want" style="margin:140px 70px;height:90px">${text}</div><input value="untouched">${translate ? '<section style="height:1800px"></section>' : ''}` }));
   await page.goto(url);
   await page.bringToFront();
   await page.locator("div").click();
@@ -46,7 +47,8 @@ try {
   }
   const blocked = ["zero", "changed"].includes(process.env.TYPEON_RANGE_BLOCK) ||
     (popup && process.env.TYPEON_RANGE_BLOCK === "unconfirmed");
-  const simulate = !ask && !blocked && process.env.TYPEON_RANGE_SIMULATE === "1";
+  const simulate = !ask && !translate && !blocked && process.env.TYPEON_RANGE_SIMULATE === "1";
+  const scrollPosition = await page.evaluate(() => window.scrollY);
   const readRange = () => page.evaluate(() => {
     const range = getSelection().getRangeAt(0);
     return [range.startOffset, range.endOffset, range.toString()];
@@ -103,6 +105,10 @@ try {
       assert.equal(await page.locator("div").textContent(), text);
       assert.equal(await page.locator("input").inputValue(), "untouched");
       console.log("PASS", channel, "delayed browser edit and one Undo, no clipboard dispatch");
+    } else if (translate) {
+      assert.equal(await page.evaluate(() => window.scrollY), scrollPosition);
+      assert.ok(await page.evaluate(() => document.hasFocus() && document.activeElement === document.querySelector("div")));
+      console.log("PASS", channel, "Translate preserved page position, selection, focus and both fields");
     } else if (ask) {
       assert.ok(await page.evaluate(() => document.hasFocus() && document.activeElement === document.querySelector("div")));
       console.log("PASS", channel, "Ask preserved exact selection, focus, editor and neighboring input");

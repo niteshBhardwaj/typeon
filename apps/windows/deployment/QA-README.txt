@@ -8,8 +8,8 @@ powershell.exe -NoProfile -File .\Test-TypeOnSmokeKit.ps1
 
 Save the console results. The kit checks shell icon registration and switches
 between two synthetic API models without contacting either provider.
-Both themes also exercise Fix all, Undo and offline
-Ask in the bundled test editor. The console prints the temporary folder
+Both themes also exercise Fix all, Undo, offline Ask and keyboard navigation
+in the More dropdown in the bundled test editor. The console prints the temporary folder
 containing popup screenshots and diagnostic traces from synthetic text.
 A pass on a development PC is not a clean-PC result.
 Optional interactive checks use a fresh output directory for each run.

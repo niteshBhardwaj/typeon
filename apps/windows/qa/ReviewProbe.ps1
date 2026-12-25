@@ -476,6 +476,85 @@ function Invoke-TestLauncher($launcher) {
     Invoke-TestButton $launcher
 }
 
+function Find-SelectionControl([string]$id) {
+    $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $assistant.Id)
+    $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+    foreach ($window in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $owner)) {
+        $match = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+        if ($match -and $match.Current.IsEnabled -and !$match.Current.IsOffscreen) { return $match }
+    }
+}
+
+function Test-TranslationWheel($picker) {
+    $expand = $picker.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $box = $picker.Current.BoundingRectangle
+    $pos = New-Object InlineProbe+Point
+    $pos.X = [int]($box.Right-20)
+    $pos.Y = [int]($box.Bottom-15)
+    [InlineProbe]::Move($fixture.Id,$assistant.Id,[InlineProbe]::WindowFromPoint($pos),$pos.X,$pos.Y,$true)
+    Start-Sleep -Milliseconds 500
+    $itemType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    function VisibleLanguages {
+        $picker.FindAll([Windows.Automation.TreeScope]::Descendants, $itemType) |
+            Where-Object { !$_.Current.IsOffscreen -and !$_.Current.BoundingRectangle.IsEmpty }
+    }
+    $items = @(VisibleLanguages)
+    if ($items.Count -lt 2) { throw 'Too few visible languages to scroll.' }
+    $first = $items[0].Current.Name
+    $moved = $false
+    $point = $items[$items.Count-2].Current.BoundingRectangle
+    $x = [int]($point.Left+$point.Width/2)
+    $y = [int]($point.Top+$point.Height/2)
+    foreach ($step in -120,-120,-120,120,120,120) {
+        [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,$x,$y,$step)
+        Start-Sleep -Milliseconds 350
+        if (!(Find-OwnedElement $assistant 'Translate')) { throw 'Writing tools closed on wheel.' }
+        if ($expand.Current.ExpandCollapseState -ne 'Expanded') { throw 'Language dropdown closed on wheel.' }
+        $visible = @(VisibleLanguages)
+        if (!$visible.Count) { throw 'Language list went blank.' }
+        if ($visible[0].Current.Name -ne $first) { $moved = $true }
+    }
+    if (!$moved) { throw 'Wheel never scrolled the language list.' }
+    $expand.Collapse()
+    Start-Sleep -Milliseconds 500
+    if (Select-String -LiteralPath $trace -SimpleMatch 'SelectionLanguageSelected' -Quiet) { throw 'Browsing the list triggered translation.' }
+    [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,$pos.X,$pos.Y,-120)
+    Start-Sleep -Milliseconds 500
+    if (!(Find-OwnedElement $assistant 'Translate')) { throw 'Writing tools closed on wheel over closed selector.' }
+    if (Select-String -LiteralPath $trace -SimpleMatch 'SelectionLanguageSelected' -Quiet) { throw 'Wheel input triggered translation.' }
+    $expand.Expand()
+    $choice = Wait-InlineResult 'Korean after reopening' {
+        $picker.FindFirst([Windows.Automation.TreeScope]::Descendants,
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Korean'))
+    }
+    $choice.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $expand.Collapse()
+    Wait-InlineResult 'completed simulated Korean preview' {
+        if ((Select-String -LiteralPath $trace -SimpleMatch 'SelectionTranslatePreviewReady' -Quiet) -and
+            (Find-OwnedElement $assistant 'Model used Local translation fixture' -TextBlock)) {
+            Find-OwnedElement $assistant 'Suggested text' -Edit
+        }
+    } | Out-Null
+    $expected = [regex]::Unescape('\uAE08\uC694\uC77C \uC804\uAE4C\uC9C0 12\uAC1C\uB97C \uBC30\uC1A1\uD574 \uC8FC\uC138\uC694.')
+    $expand.Expand()
+    Start-Sleep -Milliseconds 450
+    $rows = @(VisibleLanguages)
+    if ($rows.Count -lt 2) { throw 'Language picker did not reopen over the preview.' }
+    $target = $rows[1].Current.BoundingRectangle
+    foreach ($delta in 120,-120) {
+        [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,[int]($target.Left+25),[int]($target.Top+$target.Height/2),$delta)
+        Start-Sleep -Milliseconds 300
+        if ($expand.Current.ExpandCollapseState -ne 'Expanded') { throw 'Picker closed while browsing after translation.' }
+    }
+    $expand.Collapse()
+    Start-Sleep -Milliseconds 350
+    $answer = Find-OwnedElement $assistant 'Suggested text' -Edit
+    if (!$answer -or $answer.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $expected) {
+        throw 'Scrolling lost or changed the translation.'
+    }
+    if (@(Select-String -LiteralPath $trace -SimpleMatch 'SelectionTranslateRequested').Count -ne 1) { throw 'Duplicate translation.' }
+}
+
 function Wait-SelectionMenuButton([string]$label) {
     # The flyout publishes automation children before the slide-in finishes.
     # Wait for stable bounds before the normal ownership and hit-test checks.

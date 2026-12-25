@@ -27,7 +27,8 @@ if (replacement != "beautifully" || selected is not { } span || !HasSelection(sp
 
 '@
 $ask = $env:TYPEON_RANGE_POPUP -eq 'ask'
-$popup = $env:TYPEON_RANGE_POPUP -in 'fixes','improve','ask'
+$translate = $env:TYPEON_RANGE_POPUP -eq 'translate'
+$popup = $env:TYPEON_RANGE_POPUP -in 'fixes','improve','ask','translate'
 if ($popup) {
     if ($env:TYPEON_RANGE_SIMULATE -ne '1') { throw 'Use simulated confirmation for popup tests.' }
     $expected = if ($env:TYPEON_RANGE_POPUP -eq 'improve') { 'We were ready. Use the box to go. ' } else { 'We were ready. Use the box now.' }
@@ -115,16 +116,17 @@ if (![Text.Encoding]::Unicode.GetString($bytes).Contains('confirmed.txt') -and
     ![Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1).Contains('confirmed.txt')) {
     throw 'Range-only assembly missing.'
 }
-if ($ask) {
+if ($ask -or $translate) {
     if (!$env:TYPEON_RANGE_ASK_FIXTURE -or $env:TYPEON_RANGE_COPY_FIXTURE -or $env:TYPEON_RANGE_BLOCK) {
-        throw 'Ask requires only the isolated CustomSelection fixture.'
+        throw 'Ask and Translate require the isolated CustomSelection fixture.'
     }
     $app = "$folder/bin/WritingAssistant.dll"
     Copy-Item -LiteralPath "$env:TYPEON_RANGE_ASK_FIXTURE/WritingAssistant.dll" -Destination $app -Force
     $bytes = [IO.File]::ReadAllBytes($app)
-    if (![Text.Encoding]::Unicode.GetString($bytes).Contains('Local answer fixture') -and
-        ![Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1).Contains('Local answer fixture')) {
-        throw 'Missing local Ask provider.'
+    $marker = if ($translate) { 'Local translation fixture' } else { 'Local answer fixture' }
+    if (![Text.Encoding]::Unicode.GetString($bytes).Contains($marker) -and
+        ![Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1).Contains($marker)) {
+        throw "Rebuild the isolated CustomSelection provider. Missing $marker."
     }
 }
 $testCopy = ![string]::IsNullOrWhiteSpace($env:TYPEON_RANGE_COPY_FIXTURE)
@@ -157,6 +159,16 @@ try {
     $startupSeconds = if ($env:TYPEON_RANGE_PAYLOAD) { 25 } else { 8 }
     if ($popup) {
         Invoke-TestButton (Wait-InlineResult 'writing tools' { Find-OwnedElement $assistant 'Open writing tools for selection' } $startupSeconds)
+        if ($translate) {
+            Invoke-TestButton (Wait-InlineResult 'Translate' { Find-OwnedElement $assistant 'Translate' })
+            $picker = Wait-InlineResult 'target language' { Find-SelectionControl 'SelectionLanguage' }
+            Test-TranslationWheel $picker
+            $close = Wait-InlineResult 'close after scrolling' { Find-OwnedElement $assistant 'Close writing tools' }
+            $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Wait-InlineResult 'browser focus restored' { [InlineProbe]::GetForegroundWindow() -eq $fixture.MainWindowHandle } | Out-Null
+            Write-Output "PASS $Browser target list scrolled, no unsolicited action and one simulated translation"
+            return
+        }
         if ($ask) {
             Invoke-TestButton (Wait-InlineResult 'Ask' { Find-OwnedElement $assistant 'Ask' })
             $question = Wait-InlineResult 'focused question' {

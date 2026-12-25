@@ -292,6 +292,14 @@ value =>
     $source = $source.Replace('var choices = initialId is null ? Array.Empty<AiChoice>() : AiChoices();',
         'var choices = source.Passage == "Deliver 12 units before Friday." ? new AiChoice[] { new("first", "First test model", null, null), new("second", "Second test model", null, null) } : Array.Empty<AiChoice>();')
     $batch = @'
+            if (action == SelectionAction.Translate && source.Passage == "Deliver 12 units before Friday." &&
+                options.TargetLocale == "ko")
+            {
+                const string translation = "\uAE08\uC694\uC77C \uC804\uAE4C\uC9C0 12\uAC1C\uB97C \uBC30\uC1A1\uD574 \uC8FC\uC138\uC694.";
+                reportDraft?.Invoke(translation[..4]);
+                await Task.Delay(400, token);
+                return new WritingPreview([], translation) { Model = "Local translation fixture" };
+            }
             if (source.Passage == "Deliver 12 units before Friday." && reportDraft is not null &&
                 (options.Tone == TonePreset.Friendly || options.Style == RewriteStyle.Shorter))
             {

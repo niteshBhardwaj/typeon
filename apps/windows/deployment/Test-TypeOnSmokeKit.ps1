@@ -48,6 +48,8 @@ if (Test-Path -LiteralPath "$PSScriptRoot/Editor") {
     foreach ($theme in 'Light','Dark') {
         $options = '-EditorPath "{0}" -OutputDirectory "{1}" -Theme {2} -CheckPriorityFixes -CaptureSelection -CheckOfflineAsk' -f $editor,(Join-Path $results $theme),$theme
         Invoke-DesktopCheck 'Test-InlineReview.ps1' $options
+        $menu = '-EditorPath "{0}" -OutputDirectory "{1}" -Theme {2} -CheckMoreMenu -CaptureSelection' -f $editor,(Join-Path $results "More-$theme"),$theme
+        Invoke-DesktopCheck 'Test-InlineReview.ps1' $menu
     }
 }
 Write-Output 'Passed isolated TypeOn desktop checks.'
