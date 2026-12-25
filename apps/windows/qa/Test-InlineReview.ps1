@@ -9,6 +9,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
     [string]$CustomFixture,
     [switch]$CheckSourceLanguage,
     [switch]$CheckStreamActions,
+    [switch]$CheckTranslationScroll,
     [switch]$CheckPriorityFixes,
     [switch]$CheckOfflineAsk,
     [switch]$CaptureSelection,
@@ -42,6 +43,7 @@ $appPath = if ($AppPath) { (Resolve-Path -LiteralPath $AppPath).Path } else {
 }
 if ($CustomFixture -and $CheckOfflineCustom) { throw 'Run the offline and simulated provider scenarios separately.' }
 if ($CheckSourceLanguage -and !$CustomFixture) { throw 'Source recovery requires the isolated CustomSelection fixture.' }
+if ($CheckTranslationScroll -and !$CustomFixture) { throw 'Use the isolated CustomSelection fixture for translation.' }
 if ($CheckStreamActions -and (!$CustomFixture -or $CheckSourceLanguage)) { throw 'Run stream checks separately using CustomSelection.' }
 if ($CustomFixture) {
     $appPath = (Resolve-Path -LiteralPath $CustomFixture).Path
@@ -54,7 +56,9 @@ if ($CustomFixture) {
         @{ action=6; name='Plain language'; prompt='Use short sentences.' }
         @{ action=1; name='Rephrase' }
     ) | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
-    if ($CheckStreamActions) {
+    if ($CheckTranslationScroll) {
+        '[]' | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
+    } elseif ($CheckStreamActions) {
         @(@{ action=5; name='Tone' }, @{ action=4; name='Shorten' }) |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
     }
@@ -165,6 +169,65 @@ try {
             $match = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
             if ($match -and $match.Current.IsEnabled -and !$match.Current.IsOffscreen) { return $match }
         }
+    }
+    if ($CheckTranslationScroll) {
+        $text = 'Deliver 12 units before Friday.'
+        $value.SetValue($text)
+        [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, 0, $text.Length)
+        Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+        $more = Wait-InlineResult 'More' { Find-OwnedElement $assistant 'More' }
+        Save-SelectionImage $more 'initial'
+        Invoke-TestButton $more
+        Save-SelectionImage (Wait-InlineResult 'Shorten' { Find-OwnedElement $assistant 'Shorten' }) 'more'
+        Invoke-TestButton (Wait-InlineResult 'Translate' { Find-OwnedElement $assistant 'Translate' })
+        $picker = Wait-InlineResult 'language' { Find-SelectionControl 'SelectionLanguage' }
+        Save-SelectionImage $picker 'translate'
+        $expand = $picker.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+        $box = $picker.Current.BoundingRectangle
+        $pos = New-Object InlineProbe+Point
+        $pos.X = [int]($box.Right-20)
+        $pos.Y = [int]($box.Bottom-15)
+        [InlineProbe]::Move($fixture.Id,$assistant.Id,[InlineProbe]::WindowFromPoint($pos),$pos.X,$pos.Y,$true)
+        Start-Sleep -Milliseconds 500
+        $itemType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+        function VisibleLanguages {
+            $picker.FindAll([Windows.Automation.TreeScope]::Descendants, $itemType) |
+                Where-Object { !$_.Current.IsOffscreen -and !$_.Current.BoundingRectangle.IsEmpty }
+        }
+        $items = @(VisibleLanguages)
+        if ($items.Count -lt 2) { throw 'Too few visible languages to scroll.' }
+        $first = $items[0].Current.Name
+        $moved = $false
+        $point = $items[$items.Count-2].Current.BoundingRectangle
+        $x = [int]($point.Left+$point.Width/2)
+        $y = [int]($point.Top+$point.Height/2)
+        foreach ($step in -120,-120,-120,120,120,120) {
+            [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,$x,$y,$step)
+            Start-Sleep -Milliseconds 350
+            if (!(Find-OwnedElement $assistant 'Translate')) { throw 'Writing tools closed on wheel.' }
+            if ($expand.Current.ExpandCollapseState -ne 'Expanded') { throw 'Language dropdown closed on wheel.' }
+            $visible = @(VisibleLanguages)
+            if (!$visible.Count) { throw 'Language list went blank.' }
+            if ($visible[0].Current.Name -ne $first) { $moved = $true }
+        }
+        if (!$moved) { throw 'Wheel never scrolled the language list.' }
+        $expand.Collapse()
+        Start-Sleep -Milliseconds 500
+        if (Select-String -LiteralPath $trace -SimpleMatch 'SelectionLanguageSelected' -Quiet) { throw 'Browsing the list triggered translation.' }
+        [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,$pos.X,$pos.Y,-120)
+        Start-Sleep -Milliseconds 500
+        if (!(Find-OwnedElement $assistant 'Translate')) { throw 'Writing tools closed on wheel over closed selector.' }
+        if (Select-String -LiteralPath $trace -SimpleMatch 'SelectionLanguageSelected' -Quiet) { throw 'Wheel input triggered translation.' }
+        $expand.Expand()
+        $choice = Wait-InlineResult 'visible language after reopening' { @(VisibleLanguages)[1] }
+        $choice.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Wait-InlineResult 'deliberate language request' {
+            Select-String -LiteralPath $trace -SimpleMatch 'SelectionTranslateRequested' -Quiet
+        } | Out-Null
+        if (@(Select-String -LiteralPath $trace -SimpleMatch 'SelectionTranslateRequested').Count -ne 1) { throw 'Duplicate translation.' }
+        if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Scrolling edited a field.' }
+        Write-Output "Passed $Theme open and closed wheel, visible scrolling, explicit translation and unchanged editors."
+        return
     }
     if ($CheckStreamActions) {
         $text = 'Deliver 12 units before Friday.'

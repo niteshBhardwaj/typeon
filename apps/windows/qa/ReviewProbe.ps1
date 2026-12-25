@@ -207,6 +207,19 @@ public static class InlineProbe {
         if (SendInput(2, pair, Marshal.SizeOf(typeof(Input))) != 2)
             throw new InvalidOperationException("The popup click was not delivered.");
     }
+    public static void ScrollPicker(int editor, int assistant, int x, int y, int delta) {
+        var point = new Point { X=x, Y=y };
+        var hit = WindowFromPoint(point);
+        var foreground = GetForegroundWindow();
+        if (!Owned(foreground, editor) && !Owned(foreground, assistant))
+            throw new InvalidOperationException("Test editor or popup lost focus.");
+        Move(Owned(foreground, editor) ? editor : assistant, assistant, hit, x, y, false);
+        var wheel = new Input[1];
+        wheel[0].Mouse.Flags = 0x0800;
+        wheel[0].Mouse.Data = unchecked((uint)delta);
+        if (SendInput(1, wheel, Marshal.SizeOf(typeof(Input))) != 1)
+            throw new InvalidOperationException("Cannot scroll the picker.");
+    }
     public static void ClickOutside(int editor, int target, IntPtr control, int x, int y) {
         HoldClick(editor, target, control, x, y, 85);
     }

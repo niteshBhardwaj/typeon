@@ -1527,3 +1527,11 @@ Evidence under evidence/build/portable-f492211 including popup-Light, popup-Dark
 A separate design agent reviewed the earlier popup captures and produced a paired Tone and Ask concept. The WinUI implementation groups results on a tinted surface, moves the model picker beside the actions, suppresses redundant model labels while keeping automation metadata, and gives tracked changes more line spacing. Ask retains multiline editing and compact single-line input.
 
 Offline Release built without warnings and all 581 tests passed. Light and dark desktop checks passed for local priority fixes, selected range, neighbor isolation, Undo and offline Ask. The synthetic provider covered Tone, Shorten, Ask, model labels, keyboard input, cancel, retry and stale responses. No live provider, hosted paste or clipboard checks. Release relaunched and responding. Local evidence in evidence/build/popup-polish includes concept.png, final-light, final-dark, fixes-light and fixes-dark.
+
+### December 25 — Translate wheel input and More design review
+
+Captured the current Tone, More and Translate views with an isolated provider. More currently replaces the content with a horizontal action row. Compact and guided dropdown mockups are available in evidence/build/popup-approval/more-options.png and more-dark-options.png. No visual change to the app pending user approval.
+
+Reproduced a focused, closed language picker changing selection and starting a simulated translation on wheel input. Closed selection pickers now leave the wheel to the card and expanded lists retain native scrolling. The whole popup closing during scrolling was not reproduced in the synthetic Windows editor. Site-specific dismissal remains unverified.
+
+Test-InlineReview.ps1 -CheckTranslationScroll with the CustomSelection fixture passed in light and dark themes. Real wheel events moved the list, no implicit translation occurred, one explicit selection caused one request and both editors were unchanged. Model switching, source-language retry, streaming, Undo and Ask checks passed. All 581 tests passed. The initial concurrent build retried a busy test editor, then a separate offline Release build passed with zero warnings and zero errors. Run-TypeOn.cmd --check passed. No live service or clipboard use.

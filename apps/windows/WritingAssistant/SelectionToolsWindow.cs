@@ -58,16 +58,27 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         VerticalContentAlignment = VerticalAlignment.Top, BorderThickness = new Thickness(0),
         Padding = new Thickness(0), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
     }, "SelectionPreview", "Suggested text");
-    private readonly ComboBox aiModel = Identify(new ComboBox
+    // WinUI cycles a focused, collapsed ComboBox on wheel input. Here a change can
+    // send a translation or switch its provider. Leave that wheel to the card.
+    private sealed class SelectionPicker : ComboBox
+    {
+        protected override void OnPointerWheelChanged(PointerRoutedEventArgs args)
+        {
+            if (IsDropDownOpen)
+                base.OnPointerWheelChanged(args);
+        }
+    }
+
+    private readonly ComboBox aiModel = Identify(new SelectionPicker
     {
         HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 220, FontSize = 13, MaxWidth = 260,
     }, "SelectionAiModel", "AI model for this selection");
-    private readonly ComboBox language = Identify(new ComboBox
+    private readonly ComboBox language = Identify(new SelectionPicker
     {
         Header = "Translate into", PlaceholderText = "Choose a language",
         HorizontalAlignment = HorizontalAlignment.Stretch,
     }, "SelectionLanguage", "Translate into");
-    private readonly ComboBox sourceLanguage = Identify(new ComboBox
+    private readonly ComboBox sourceLanguage = Identify(new SelectionPicker
     {
         Header = "Source language", PlaceholderText = "Choose the language of your selection",
         HorizontalAlignment = HorizontalAlignment.Stretch,
