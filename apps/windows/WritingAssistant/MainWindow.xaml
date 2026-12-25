@@ -481,7 +481,7 @@
                             <FontIcon Glyph="&#xE8C1;" Style="{StaticResource SectionGlyphStyle}" />
                             <TextBlock Grid.Column="1" Text="Selection popup" Style="{StaticResource SectionHeadingStyle}" AutomationProperties.HeadingLevel="Level2" />
                         </Grid>
-                        <TextBlock Text="The first four tabs appear in the popup. The rest are under More."
+                        <TextBlock Text="The first three tabs appear in the popup. Find the rest and Ask under More."
                                    Style="{StaticResource SupportingTextStyle}" />
                         <ListView x:Name="SelectionTabList" MaxHeight="184" SelectionChanged="SelectionTabChanged"
                                   AutomationProperties.Name="Selection popup tabs in display order" />

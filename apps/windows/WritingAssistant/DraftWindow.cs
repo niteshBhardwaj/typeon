@@ -61,7 +61,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     private readonly StackPanel body = new() { Spacing = 12, Padding = new Thickness(18, 12, 18, 8) };
     private readonly ScrollViewer contentScroll;
     private readonly StackPanel input = new() { Spacing = 10 };
-    private readonly StackPanel suggestions = new() { Spacing = 4 };
+    private readonly Panel suggestions;
     private readonly StackPanel output = new() { Spacing = 10 };
     private readonly ComboBox context = Identify(new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch },
         "WritingContext", "Writing for");
@@ -121,6 +121,7 @@ internal sealed partial class DraftWindow : LauncherToolWindow
     internal DraftWindow(Func<PausedWriting?, bool> connections, Action<DraftWindow> ended, bool inline)
     {
         this.inline = inline;
+        suggestions = inline ? new ActionRow() : new StackPanel { Spacing = 4 };
         this.ended = ended;
         Title = "Write with TypeOn";
         var title = new Grid();

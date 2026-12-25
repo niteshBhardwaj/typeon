@@ -10,6 +10,7 @@ namespace WritingAssistant;
 internal sealed partial class SelectionToolsWindow
 {
     private readonly StackPanel tonePanel = new() { Spacing = 8 };
+    private readonly Image toneBadge = new() { Width = 18, Height = 18 };
     private readonly TextBlock toneSummary = WorkspaceLayout.Note("");
     private readonly Dictionary<TonePreset, Button> toneChoices = [];
     private readonly Dictionary<ToneEmoji, BitmapImage> toneArtwork = [];
@@ -24,7 +25,7 @@ internal sealed partial class SelectionToolsWindow
     private void InitializeToneControls()
     {
         var tones = new ActionRow();
-        tonePanel.Children.Add(toneSummary);
+        tonePanel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { toneBadge, toneSummary } });
         toneSummary.FontSize = 13;
         tonePanel.Children.Add(tones);
         foreach (TonePreset preset in Enum.GetValues<TonePreset>())
@@ -101,8 +102,8 @@ internal sealed partial class SelectionToolsWindow
     private void ShowToneFeedback(ToneEmoji? emoji, string label, string details)
     {
         var art = LoadToneArtwork(emoji ?? ToneEmoji.Speech);
-        launcher.Content = emoji is null || art is null ? new FontIcon { Glyph = "\uE70D", FontSize = 12 } :
-            new Image { Source = art, Width = 18, Height = 18 };
+        toneBadge.Source = art;
+        toneBadge.Visibility = FloatingSurface.Display(art is not null);
         AutomationProperties.SetHelpText(launcher, label);
         AutomationProperties.SetHelpText(ToneButton, details);
         ToolTipService.SetToolTip(ToneButton, new TextBlock { Text = details, MaxWidth = 280, TextWrapping = TextWrapping.Wrap });

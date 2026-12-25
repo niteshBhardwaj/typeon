@@ -160,7 +160,7 @@ try {
     if ($popup) {
         Invoke-TestButton (Wait-InlineResult 'writing tools' { Find-OwnedElement $assistant 'Open writing tools for selection' } $startupSeconds)
         if ($translate) {
-            Invoke-TestButton (Wait-InlineResult 'Translate' { Find-OwnedElement $assistant 'Translate' })
+            Invoke-SelectionOption 'Translate'
             $picker = Wait-InlineResult 'target language' { Find-SelectionControl 'SelectionLanguage' }
             Test-TranslationWheel $picker
             $close = Wait-InlineResult 'close after scrolling' { Find-OwnedElement $assistant 'Close writing tools' }
@@ -170,7 +170,7 @@ try {
             return
         }
         if ($ask) {
-            Invoke-TestButton (Wait-InlineResult 'Ask' { Find-OwnedElement $assistant 'Ask' })
+            Invoke-SelectionOption 'Ask'
             $question = Wait-InlineResult 'focused question' {
                 $box = Find-OwnedElement $assistant 'Ask about this selection' -Edit
                 if ($box -and $box.Current.HasKeyboardFocus) { $box }
@@ -202,10 +202,10 @@ try {
             Write-Output "PASS $Browser Ask used only the selected passage and returned a copy-only answer"
             return
         }
-        $button = Wait-InlineResult 'priority fixes' { Find-OwnedElement $assistant 'Copy and replace all' }
+        $button = Wait-InlineResult 'priority fixes' { Find-OwnedElement $assistant 'Apply fixes' }
         if ($env:TYPEON_RANGE_POPUP -eq 'improve') {
             Invoke-TestButton (Wait-InlineResult 'Improve' { Find-OwnedElement $assistant 'Improve' })
-            $button = Wait-InlineResult 'explicit preview' { Find-OwnedElement $assistant 'Copy and replace' }
+            $button = Wait-InlineResult 'explicit preview' { Find-OwnedElement $assistant 'Replace' }
         }
         Invoke-TestButton $button
         if ($env:TYPEON_RANGE_BLOCK -in 'zero','changed','unconfirmed') {
@@ -224,7 +224,7 @@ try {
                     Find-OwnedElement $assistant 'Copy replaces clipboard contents. Check the field before pasting.' -TextBlock
                 } | Out-Null
             }
-            $retry = (Find-OwnedElement $assistant 'Copy and replace') -or (Find-OwnedElement $assistant 'Copy and replace all')
+            $retry = (Find-OwnedElement $assistant 'Replace') -or (Find-OwnedElement $assistant 'Apply fixes')
             if ($retry -eq $sent -or (Test-Path "$folder/bin/confirmed.txt") -ne $sent -or
                 (Test-Path "$folder/bin/observed.txt") -or @(Select-String -Path $trace -SimpleMatch 'SelectionAcceptRequested').Count -ne 1) {
                 throw 'Unexpected dispatch, retry state or confirmation.'

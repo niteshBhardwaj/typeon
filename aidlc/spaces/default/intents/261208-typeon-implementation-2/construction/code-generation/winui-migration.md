@@ -1566,3 +1566,18 @@ With TYPEON_TEST_PICKER_PAN=1, light and dark editor runs plus disposable Chrome
 Local evidence is under evidence/build/translate-input in build.log, tests.log, pan3.log, pan-dark.log, edge3.log, chrome3.log and source.log.
 
 The wheel-only repeat and adjacent Tone, Shorten, model override, Undo and Ask cancellation regressions passed in wheel.log and stream.log. Run-TypeOn.cmd reported the normal Release build current and the launched application responded.
+
+
+### December 25 - Compact A selection, Improve and Rephrase
+
+Implemented the approved compact layout and the supplied Fix, Improve and Rephrase examples. The selection marker now opens on explicit activation and tolerates a brief refresh of the same selection. The toolbar keeps Fix and three configurable actions, followed by More and Close. Defaults are Improve, Rephrase and Tone. Existing saved order takes precedence. Ask, Translate and the other actions remain available. The empty writer wraps its starters and shows the submit affordance when connected.
+
+Fix counts original issues and opens first when available. Show changes reveals removals and additions for Fix and Improve. Improve reports the measured reduction in words when shorter, since alignment fragments do not reliably identify phrases or explain intent. A first-frame measurement fixes the clipped last line found in the launch-date capture. The model and clipboard notices remain visible when applicable.
+
+Rephrase requests two versions in one call. Each must pass the original paragraph and detail checks independently. A single usable result still works. Selecting a radio row changes only the version used by Copy and Replace. Try again is explicit for connected rewrites. Local fixes remain deterministic.
+
+The [Fix](compact-a/fix.png) and [comparison](compact-a/fix-changes.png) captures use the local engine. The [Improve](compact-a/improve.png), [changes](compact-a/improve-changes.png), [Rephrase](compact-a/rephrase.png), [second choice](compact-a/rephrase-second.png), [dark Improve](compact-a/improve-dark.png) and [dark Rephrase](compact-a/rephrase-dark.png) captures use WinUI with a disposable editor and simulated provider replies.
+
+Offline Release built with zero warnings and errors. All 591 Windows tests passed. The paired response tests cover one request, missing paragraphs, changed deadlines, duplicate and unchanged versions, fallback and strict Improve parsing. Both themes passed the Improve, diff, retry, Rephrase selection, second-version replacement, exact Undo and neighboring editor checks. The real Release app passed priority fixes, offline Ask and keyboard menu checks with disposable profiles. Other local checks included streaming, cancellation, language recovery and simulated scrolling through a Korean selection. Logs are under evidence/build/compact-a including optionsd, optionsd-dark, actual, actual-dark, actualsource, streamd, scrolld and scroll-darkd.
+
+No live provider calls, clipboard writes or hosted-site pastes were tested. Native editor replacement passed. Physical two-finger laptop scrolling and real provider phrasing still require verification.

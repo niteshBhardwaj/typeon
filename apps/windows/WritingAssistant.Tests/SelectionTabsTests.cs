@@ -8,6 +8,15 @@ namespace WritingAssistant.Tests;
 public sealed class SelectionTabsTests
 {
     [TestMethod]
+    public void CompactToolbarKeepsThreePrimaryActionsAndAllOtherCommands()
+    {
+        CollectionAssert.AreEqual(new[] { SelectionAction.Improve, SelectionAction.Rephrase, SelectionAction.Tone },
+            SelectionTabs.Default.Take(SelectionTabs.VisibleCount).Select(tab => tab.Action).ToArray());
+        CollectionAssert.AreEquivalent(new[] { SelectionAction.Translate, SelectionAction.Proofread, SelectionAction.Shorten },
+            SelectionTabs.Default.Skip(SelectionTabs.VisibleCount).Select(tab => tab.Action).ToArray());
+    }
+
+    [TestMethod]
     public void SavesTabOrderAndPromptsAndRestoresMissingBuiltInTabs()
     {
         string directory = Directory.CreateTempSubdirectory("typeon-selection-tabs-").FullName;

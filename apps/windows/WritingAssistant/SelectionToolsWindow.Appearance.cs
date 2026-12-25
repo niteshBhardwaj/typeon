@@ -14,6 +14,11 @@ internal sealed partial class SelectionToolsWindow
 {
     private int scaleDpi = 96;
     private Rectangle card;
+    private readonly Microsoft.UI.Xaml.Shapes.Polyline pointer = new()
+    {
+        IsHitTestVisible = false, StrokeThickness = 1, StrokeLineJoin = Microsoft.UI.Xaml.Media.PenLineJoin.Round
+    };
+    private System.Drawing.Point[]? pointerClip;
     private bool layoutPending;
     private int Px(int dip) => (dip * scaleDpi + 48) / 96;
 
@@ -55,20 +60,21 @@ internal sealed partial class SelectionToolsWindow
     private void UpdatePresentation()
     {
         HighlightTabs();
-        fixes.Visibility = Display(localFixes is not null);
+        fixes.Visibility = Display(context is not null);
         fixes.IsEnabled = !applying;
         fixes.Style = WorkspaceLayout.Style(showingFixes ? "SelectionActiveStyle" : "ShellActionStyle");
         AutomationProperties.SetItemStatus(fixes, showingFixes ? "Selected" : "");
         tonePanel.Visibility = Display(!showingFixes && selectedAction == SelectionAction.Tone);
-        aiModel.Visibility = Display(context?.Choices is { Length: > 1 });
+        shield.Visibility = Display(previewModel.Text == "On device");
+        aiModel.Visibility = Display(!showingFixes && context?.Choices is { Length: > 1 });
         aiModel.IsEnabled = !applying && request is null;
         language.Visibility = Display(!showingFixes && !needsConnection && selectedAction == SelectionAction.Translate);
         sourceLanguage.Visibility = Display(!needsConnection && chooseSource);
         sourceLanguage.IsEnabled = !applying && request is null;
         status.Visibility = Display(status.Text.Length > 0);
         bool result = receivingText || replacement is not null;
-        status.Style = WorkspaceLayout.Style(positive || result ? "EyebrowStyle" : "SupportingTextStyle");
-        status.FontSize = result ? 13 : 14;
+        status.Style = WorkspaceLayout.Style(!showingFixes && (positive || result) ? "EyebrowStyle" : "SupportingTextStyle");
+        status.FontSize = showingFixes || RewriteAction && result ? 15 : result ? 13 : 14;
         status.CharacterSpacing = 0;
         resultPanel.Visibility = Display(result || status.Text.Length > 0);
         bool asking = IsAsk;
@@ -82,9 +88,19 @@ internal sealed partial class SelectionToolsWindow
         sendQuestion.Visibility = Display(asking && !needsConnection && request is null && replacement is null);
         sendQuestion.IsEnabled = asking && context?.UsesChatGpt == true && request is null && replacement is null &&
             !string.IsNullOrWhiteSpace(question.Text) && !applying;
-        bool showChanges = tracked.Inlines.Count > 0;
+        bool comparable = tracked.Inlines.Count > 0 && replacement is not null;
+        comparison.Visibility = Display(comparable);
+        changeSwitch.IsEnabled = !applying;
+        bool showChanges = comparable && changeSwitch.IsOn;
         changes.Visibility = Display(showChanges);
-        preview.Visibility = Display(!showChanges && (receivingText || replacement is not null));
+        bool choosing = versions.Children.Count > 0 && replacement is not null;
+        versionList.Visibility = Display(choosing);
+        versionList.IsEnabled = !applying;
+        preview.Visibility = Display(!choosing && !showChanges && result);
+        summaryRow.Visibility = Display(changeSummary.Text.Length != 0 && replacement is not null);
+        retryRewrite.Visibility = Display(RewriteAction && context?.UsesChatGpt == true &&
+            !needsConnection && !awaitingManualCheck && request is null && (positive || replacement is not null));
+        retryRewrite.IsEnabled = !applying;
         bool sameModel = aiModel.Visibility == Visibility.Visible && context?.Choices is { } options &&
             aiModel.SelectedIndex >= 0 && aiModel.SelectedIndex < options.Length &&
             (options[aiModel.SelectedIndex].Model ?? options[aiModel.SelectedIndex].Label) == previewModel.Text;
@@ -101,15 +117,19 @@ internal sealed partial class SelectionToolsWindow
         pasteNotice.Visibility = Display(replacement is not null && (awaitingManualCheck || paste && canReplace));
         connect.Visibility = Display(needsConnection);
         accept.Visibility = Display(canReplace);
-        accept.Content = showingFixes ? (paste ? "Copy and replace all" : "Fix all") :
-            paste ? "Copy and replace" : "Accept";
-        AutomationProperties.SetName(accept, (string)accept.Content);
+        string label = showingFixes ? "Apply fixes" : RewriteAction ? "Replace" : paste ? "Copy and replace" : "Accept";
+        if (AutomationProperties.GetName(accept) != label || accept.Content is null)
+        {
+            accept.Content = showingFixes || RewriteAction ? Caption(label, trailing: "\uE751") : label;
+            AutomationProperties.SetName(accept, label);
+        }
+        AutomationProperties.SetHelpText(accept, paste ? "Paste the changes. This may replace your clipboard." : "");
         bool busy = applying || request is not null;
         accept.IsEnabled = !busy && canReplace;
-        AutomationProperties.SetHelpText(preview, !accept.IsEnabled ? "" : paste
+        AutomationProperties.SetHelpText(preview, !accept.IsEnabled ? "" : RewriteAction ? "Use Replace to apply this version." : showingFixes ? "Use Apply fixes to correct the selection." : paste
             ? "Choose Copy and replace to paste the suggestion over the selection."
             : "Click to apply this suggestion to the selected text.");
-        copy.Style = WorkspaceLayout.Style(IsAsk ? "PagePrimaryButtonStyle" : "SelectionChipStyle");
+        copy.Style = WorkspaceLayout.Style(IsAsk ? "PagePrimaryButtonStyle" : "SelectionCopyStyle");
         copy.MinWidth = 68;
         copy.Visibility = Display(replacement is not null);
         copy.IsEnabled = !busy;
@@ -135,6 +155,14 @@ internal sealed partial class SelectionToolsWindow
             layoutPending = true;
             return;
         }
+        if (expanded && Visible && moreMenu.IsOpen)
+        {
+            // A streaming result may finish while the user is browsing More.
+            // Publish its actions but keep the flyout anchor stationary.
+            UpdatePresentation();
+            layoutPending = true;
+            return;
+        }
         layoutPending = false;
         var display = Screen.FromRectangle(selection.FirstLine);
         scaleDpi = DisplayDpi(display, selection.Field.Window.Handle);
@@ -143,16 +171,44 @@ internal sealed partial class SelectionToolsWindow
         double scale = scaleDpi / 96d;
         Rectangle frame = arrow;
         card = Rectangle.Empty;
+        pointerClip = null;
+        pointer.Visibility = Visibility.Collapsed;
+        launcher.Visibility = Display(!expanded);
         surface.Visibility = Display(expanded);
         if (expanded)
         {
             UpdatePresentation();
-            int width = Math.Min(work.Width, Px(536));
-            body.Measure(new Windows.Foundation.Size(Math.Max(1, width / scale - 12), double.PositiveInfinity));
+            int width = Math.Min(work.Width, Px(512));
+            double contentWidth = Math.Max(1, width / scale - 12);
+            MeasurePreview(contentWidth);
+            body.Measure(new Windows.Foundation.Size(contentWidth, double.PositiveInfinity));
             int height = Math.Min(work.Height, Math.Min(Px(550), (int)Math.Ceiling((body.DesiredSize.Height + 6) * scale)));
             var bounds = FloatingPlacement.StableSelectionPanel(work, selection.Bounds, arrow,
-                selection.FirstLine.Left, new Size(width, height), Px(8));
-            frame = Rectangle.Union(arrow, bounds);
+                selection.Bounds.Left + (selection.Bounds.Width - width) / 2, new Size(width, height), Px(10));
+            // Point at the visible portion of the selection. When space is
+            // tight, omit the tip rather than covering the selected text.
+            bool below = bounds.Top >= selection.Bounds.Bottom + Px(7);
+            bool above = bounds.Bottom <= selection.Bounds.Top - Px(7);
+            int depth = below || above ? Px(7) : 0;
+            frame = Rectangle.FromLTRB(bounds.Left, bounds.Top - (below ? depth : 0),
+                bounds.Right, bounds.Bottom + (above ? depth : 0));
+            if (depth > 0 && bounds.Width > 2 * Px(26))
+            {
+                int x = Math.Clamp(selection.Bounds.Left + selection.Bounds.Width / 2 - bounds.Left,
+                    Px(26), bounds.Width - Px(26));
+                int y = below ? depth + 1 : bounds.Height - 1;
+                int tip = below ? 1 : frame.Height - 1;
+                pointer.Points = new Microsoft.UI.Xaml.Media.PointCollection
+                {
+                    new((x - Px(8)) / scale, y / scale), new(x / scale, tip / scale), new((x + Px(8)) / scale, y / scale)
+                };
+                pointer.Fill = surface.Background;
+                pointer.Stroke = surface.BorderBrush;
+                pointer.Width = frame.Width / scale;
+                pointer.Height = frame.Height / scale;
+                pointer.Visibility = Visibility.Visible;
+                pointerClip = [new(x - Px(10), y), new(x, below ? -1 : frame.Height + 1), new(x + Px(10), y)];
+            }
             card = Relative(bounds, frame.Location);
             Position(surface, card);
         }
@@ -176,14 +232,21 @@ internal sealed partial class SelectionToolsWindow
     private void SetShape(Rectangle arrow)
     {
         using var shape = new GraphicsPath(FillMode.Winding);
-        shape.AddEllipse(arrow);
+        if (card.IsEmpty) shape.AddEllipse(arrow);
         if (!card.IsEmpty)
         {
             using var body = Rounded(card, Px(13));
             shape.AddPath(body, connect: false);
         }
         var previous = Region;
-        Region = new Region(shape);
+        var region = new Region(shape);
+        if (pointerClip is not null)
+        {
+            using var tip = new GraphicsPath();
+            tip.AddPolygon(pointerClip);
+            region.Union(tip);
+        }
+        Region = region;
         previous?.Dispose();
     }
 

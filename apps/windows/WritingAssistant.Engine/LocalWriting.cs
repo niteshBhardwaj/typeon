@@ -49,6 +49,9 @@ public static class LocalWriting
         // Check only phrases overlapping repairs, never spelling on its own output.
         // Spelling can expose a duplicate that in turn hides a clarity phrase.
         // Each pass maps only the preceding edits, in that version's offsets.
+        // The compact button counts original issues. Follow-up edits only
+        // refine those same ranges and remain in the detailed summary.
+        int initialCount = changes.Length;
         var previous = changes;
         int followUps = action == SelectionAction.Improve ? 2 : request.Preferences?.Grammar == true ? 1 : 0;
         for (int pass = 0; pass < followUps && updated.Length <= PassageLimit && previous.Any(CanExposePhrase); pass++)
@@ -68,6 +71,7 @@ public static class LocalWriting
         return new([new(1, passage, request.Locale, [updated], Explanation: explanation)], updated)
             {
                 Model = "Local Rust engine",
+                LocalFixCount = initialCount,
                 LocalFixSummary = $"{changes.Length} {(changes.Length == 1 ? "fix" : "fixes")} · {categories}"
             };
     }

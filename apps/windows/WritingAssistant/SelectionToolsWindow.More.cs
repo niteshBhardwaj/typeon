@@ -51,6 +51,7 @@ internal sealed partial class SelectionToolsWindow
             // Escape can also reach the selection window's polling timer.
             if (GetAsyncKeyState(0x1b) != 0) consumedEscape = true;
             if (expanded) HighlightTabs();
+            if (layoutPending && expanded && Visible) LayoutCard();
         };
         extras.PreviewKeyDown += NavigateMore;
         return button;
@@ -60,6 +61,7 @@ internal sealed partial class SelectionToolsWindow
     {
         var (glyph, description) = tab.Action switch
         {
+            SelectionAction.Ask => ("\uE8BD", "Ask about the selection"),
             SelectionAction.Proofread => ("\uE930", "Fix spelling and grammar"),
             SelectionAction.Shorten => ("\uE8E4", "Say it in fewer words"),
             SelectionAction.Improve => ("\uE945", "Polish clarity and wording"),

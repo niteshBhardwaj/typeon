@@ -10,6 +10,7 @@ public sealed record WritingRequest(RewriteStyle Style, string? Instruction, str
     string? TargetLocale, string Glossary)
 {
     public TonePreset? Tone { get; init; }
+    public bool Retry { get; init; }
 }
 
 public sealed record WritingParagraph(int Number, string Original, string? SourceLocale, string[] Alternatives,
@@ -19,6 +20,9 @@ public sealed record WritingPreview(WritingParagraph[] Paragraphs, string? Whole
     VoiceSelection? Voice = null)
 {
     public string? Model { get; init; }
+    // A second validated, fully assembled selection, including original paragraph separators.
+    public string? AlternateSelection { get; init; }
+    public int LocalFixCount { get; init; }
     public string? LocalFixSummary { get; init; }
     public static WritingPreview Failed(string code) => new([], Failure: code);
 }

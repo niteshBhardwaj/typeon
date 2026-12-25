@@ -104,10 +104,24 @@
                 <Setter Property="BorderBrush" Value="{ThemeResource TypeOnStroke}" />
                 <Setter Property="BorderThickness" Value="1" />
             </Style>
-            <Style x:Key="SelectionResultStyle" TargetType="Border">
-                <Setter Property="Background" Value="{ThemeResource TypeOnCanvas}" />
+            <Style x:Key="SelectionSummaryGlyph" TargetType="FontIcon">
+                <Setter Property="Foreground" Value="{ThemeResource TypeOnBrand}" />
+            </Style>
+            <Style x:Key="SelectionOption" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource TypeOnSurface}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TypeOnStroke}" />
+                <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="10" />
-                <Setter Property="Padding" Value="13,10,13,12" />
+                <Setter Property="Padding" Value="10,7" />
+            </Style>
+            <Style x:Key="SelectionOptionChecked" TargetType="Border" BasedOn="{StaticResource SelectionOption}">
+                <Setter Property="Background" Value="{ThemeResource TypeOnInset}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TypeOnBrand}" />
+            </Style>
+            <Style x:Key="SelectionCopyStyle" TargetType="Button">
+                <Setter Property="Background" Value="{ThemeResource TypeOnSurface}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TypeOnEditorStroke}" />
+                <Setter Property="BorderThickness" Value="1" />
             </Style>
             <Style x:Key="SelectionChipStyle" TargetType="Button">
                 <Setter Property="Background" Value="{ThemeResource TypeOnCanvas}" />

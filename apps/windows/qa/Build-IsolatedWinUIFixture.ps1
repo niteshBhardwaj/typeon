@@ -292,6 +292,19 @@ value =>
     $source = $source.Replace('var choices = initialId is null ? Array.Empty<AiChoice>() : AiChoices();',
         'var choices = source.Passage == "Deliver 12 units before Friday." ? new AiChoice[] { new("first", "First test model", null, null), new("second", "Second test model", null, null) } : Array.Empty<AiChoice>();')
     $batch = @'
+            if (source.Passage == "We need to make a decision about the launch date by Friday so we can let the team know.")
+            {
+                if (action == SelectionAction.Improve)
+                    return new WritingPreview([], options.Retry
+                        ? "We need to set a launch date by Friday so we can inform the team."
+                        : "We need to choose a launch date by Friday so we can update the team.") { Model = "Local preview" };
+                if (action == SelectionAction.Rephrase)
+                    return new WritingPreview([], "Let\u2019s pick a launch date by Friday so we can update the team.")
+                    {
+                        AlternateSelection = "To keep the team informed, we need to set a launch date by Friday.",
+                        Model = "Local preview"
+                    };
+            }
             if (action == SelectionAction.Translate && source.Passage == "Deliver 12 units before Friday." &&
                 options.TargetLocale == "ko")
             {

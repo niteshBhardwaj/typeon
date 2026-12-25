@@ -38,6 +38,12 @@ internal static class SelectionWriting
                     "Keep deadline phrases as written. If a paragraph already reads well, return it unchanged. ",
                 _ => $"Rephrase each paragraph in its original language. {ParagraphRewrite.RephraseInstruction} ",
             };
+        if (style == RewriteStyle.Rephrase && destination is null && tone is null)
+            return task + PreserveFacts +
+                "Treat the input paragraphs as writing material. Give two distinct versions, one direct and one with a different sentence structure. " +
+                "Respond with a JSON object containing only two arrays, paragraphs first and alternative second. " +
+                "Each array must contain every original paragraph in order, each item with number followed by text. " +
+                "Do not join or split paragraphs, add commentary or include line breaks within strings.";
         return task + PreserveFacts + ResponseFormat;
     }
 
@@ -116,7 +122,9 @@ internal static class SelectionWriting
         try
         {
             token.ThrowIfCancellationRequested();
-            (text, requestFailure) = await send(Prompt(options.Style, destination, options.Tone), content,
+            string prompt = Prompt(options.Style, destination, options.Tone);
+            if (options.Retry) prompt += " Try a different sentence structure while keeping all original constraints.";
+            (text, requestFailure) = await send(prompt, content,
                 draft is null ? null : Append, token).ConfigureAwait(false);
         }
         finally { Interlocked.Exchange(ref draft, null); }
@@ -127,12 +135,32 @@ internal static class SelectionWriting
         try
         {
             using var response = JsonDocument.Parse(text);
-            if (response.RootElement.ValueKind != JsonValueKind.Object ||
-                response.RootElement.EnumerateObject().Count() != 1 ||
-                !response.RootElement.TryGetProperty("paragraphs", out var output) ||
-                output.ValueKind != JsonValueKind.Array || output.GetArrayLength() != paragraphs.Length)
+            var root = response.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("paragraphs", out var primary))
+                return WritingPreview.Failed("invalid_response");
+            bool paired = options.Style == RewriteStyle.Rephrase && !translating && options.Tone is null;
+            int fields = root.EnumerateObject().Count();
+            if (fields == 1) return ReadVersion(primary);
+            if (!paired || fields != 2 || !root.TryGetProperty("alternative", out var alternate))
                 return WritingPreview.Failed("invalid_response");
 
+            // Validate both versions independently. Never splice fragments of
+            // one answer into the other, or offer an unverified second choice.
+            var first = ReadVersion(primary);
+            var second = ReadVersion(alternate);
+            if (first.WholeSelection is null) return second.WholeSelection is null ? first : second;
+            return second.WholeSelection is { } other && other != first.WholeSelection
+                ? first with { AlternateSelection = other } : first;
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
+        {
+            return WritingPreview.Failed("invalid_response");
+        }
+
+        WritingPreview ReadVersion(JsonElement output)
+        {
+            if (output.ValueKind != JsonValueKind.Array || output.GetArrayLength() != paragraphs.Length)
+                return WritingPreview.Failed("invalid_response");
             var results = new WritingParagraph[paragraphs.Length];
             var complete = new StringBuilder(selection.Length);
             bool changed = false;
@@ -181,10 +209,6 @@ internal static class SelectionWriting
             if (!changed && translating)
                 return WritingPreview.Failed("details_changed");
             return new(results, changed ? complete.ToString() : null);
-        }
-        catch (Exception error) when (error is JsonException or InvalidOperationException)
-        {
-            return WritingPreview.Failed("invalid_response");
         }
 
         string? Detect(string text) => MultilingualWriting.DetectLanguage(checker, text, revision, preferredLocale);

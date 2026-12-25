@@ -404,7 +404,7 @@ function Invoke-TestButton($button) {
         if ($hitClass -in 'Microsoft.UI.Content.DesktopChildSiteBridge','Microsoft.UI.Content.PopupWindowSiteBridge' -and
             $element.Current.ProcessId -eq $assistant.Id) {
             $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
-                [Windows.Automation.ControlType]::Button)
+                $button.Current.ControlType)
             $atPoint = @($element.FindAll([Windows.Automation.TreeScope]::Descendants, $condition) |
                 Where-Object { !$_.Current.IsOffscreen -and $_.Current.BoundingRectangle.Contains($point.X,$point.Y) })
             if ($atPoint.Count -eq 1) { $element = $atPoint[0] }
@@ -530,7 +530,7 @@ function Test-TranslationWheel($picker) {
     foreach ($step in -120,-120,-120,120,120,120) {
         [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,$x,$y,$step)
         Start-Sleep -Milliseconds 350
-        if (!(Find-OwnedElement $assistant 'Translate')) { throw 'Writing tools closed on wheel.' }
+        if (!(Find-SelectionControl 'SelectionLanguage')) { throw 'Writing tools closed on wheel.' }
         if ($expand.Current.ExpandCollapseState -ne 'Expanded') { throw 'Language dropdown closed on wheel.' }
         $visible = @(VisibleLanguages)
         if (!$visible.Count) { throw 'Language list went blank.' }
@@ -571,13 +571,13 @@ function Test-TranslationWheel($picker) {
     }
     $expand.Collapse()
     Start-Sleep -Milliseconds 500
-    if ($expand.Current.ExpandCollapseState -ne 'Collapsed' -or !(Find-OwnedElement $assistant 'Translate')) {
+    if ($expand.Current.ExpandCollapseState -ne 'Collapsed' -or !(Find-SelectionControl 'SelectionLanguage')) {
         throw 'Collapsing the language list closed the popup.'
     }
     if (Select-String -LiteralPath $trace -SimpleMatch 'SelectionLanguageSelected' -Quiet) { throw 'Browsing the list triggered translation.' }
     [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,$pos.X,$pos.Y,-120)
     Start-Sleep -Milliseconds 500
-    if (!(Find-OwnedElement $assistant 'Translate')) { throw 'Writing tools closed on wheel over closed selector.' }
+    if (!(Find-SelectionControl 'SelectionLanguage')) { throw 'Writing tools closed on wheel over closed selector.' }
     if (Select-String -LiteralPath $trace -SimpleMatch 'SelectionLanguageSelected' -Quiet) { throw 'Wheel input triggered translation.' }
     $expand.Expand()
     Start-Sleep -Milliseconds 400
@@ -585,8 +585,10 @@ function Test-TranslationWheel($picker) {
         $rows = @(VisibleLanguages)
         if (@($rows | ForEach-Object { $_.Current.Name }) -contains 'Korean') { break }
         if (!$rows.Count) { throw 'Missing language choices.' }
+        # A reopened picker can retain the offset from the inertial pan.
+        $delta = if ($rows[0].Current.Name -gt 'Korean') { 120 } else { -120 }
         $target = $rows[[int][math]::Floor($rows.Count/2)].Current.BoundingRectangle
-        [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,[int]($target.Left+30),[int]($target.Top+$target.Height/2),-120)
+        [InlineProbe]::ScrollPicker($fixture.Id,$assistant.Id,[int]($target.Left+30),[int]($target.Top+$target.Height/2),$delta)
         Start-Sleep -Milliseconds 220
     }
     $choice = Wait-InlineResult 'Korean after reopening' {
@@ -645,6 +647,18 @@ function Wait-SelectionMenuButton([string]$label) {
             if (!$bounds.IsEmpty -and $item.Current.BoundingRectangle -eq $bounds) { $item }
         }
     }
+}
+
+function Invoke-SelectionOption([string]$name) {
+    $more = Wait-InlineResult 'selection toolbar' { Find-OwnedElement $assistant 'More' }
+    $button = Find-OwnedElement $assistant $name
+    if (!$button) {
+        Invoke-TestButton $more
+        # The reopened flyout resets its scroll offset after presenting.
+        Start-Sleep -Milliseconds 450
+        $button = Wait-SelectionMenuButton $name
+    }
+    Invoke-TestButton $button
 }
 
 function Invoke-LocalSelectionAction([ValidateSet('Improve','Proofread','Shorten')][string]$action) {

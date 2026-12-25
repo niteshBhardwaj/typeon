@@ -8,7 +8,7 @@ public sealed record SelectionTab(SelectionAction Action, string Name, string? P
 
 public static class SelectionTabs
 {
-    public const int VisibleCount = 4;
+    public const int VisibleCount = 3;
     public const int NameLimit = 24;
 
     public static bool StreamsPreview(SelectionAction action) => action is
@@ -17,9 +17,9 @@ public static class SelectionTabs
 
     public static IReadOnlyList<SelectionTab> Default { get; } = Array.AsReadOnly<SelectionTab>(
     [
-        new(SelectionAction.Tone, "Tone"),
         new(SelectionAction.Improve, "Improve"),
         new(SelectionAction.Rephrase, "Rephrase"),
+        new(SelectionAction.Tone, "Tone"),
         new(SelectionAction.Translate, "Translate"),
         new(SelectionAction.Proofread, "Proofread"),
         new(SelectionAction.Shorten, "Shorten"),

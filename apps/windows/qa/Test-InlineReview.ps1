@@ -9,6 +9,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
     [string]$CustomFixture,
     [switch]$CheckSourceLanguage,
     [switch]$CheckStreamActions,
+    [switch]$CheckRewriteOptions,
     [switch]$CheckTranslationScroll,
     [switch]$CheckMoreMenu,
     [switch]$CheckPriorityFixes,
@@ -43,6 +44,7 @@ $appPath = if ($AppPath) { (Resolve-Path -LiteralPath $AppPath).Path } else {
     "$root/WritingAssistant/$runtime/WritingAssistant.exe"
 }
 if ($CustomFixture -and $CheckOfflineCustom) { throw 'Run the offline and simulated provider scenarios separately.' }
+if ($CheckRewriteOptions -and !$CustomFixture) { throw 'Use the isolated CustomSelection fixture for preview options.' }
 if ($CheckSourceLanguage -and !$CustomFixture) { throw 'Source recovery requires the isolated CustomSelection fixture.' }
 if ($CheckTranslationScroll -and !$CustomFixture) { throw 'Use the isolated CustomSelection fixture for translation.' }
 if ($CheckStreamActions -and (!$CustomFixture -or $CheckSourceLanguage)) { throw 'Run stream checks separately using CustomSelection.' }
@@ -57,7 +59,7 @@ if ($CustomFixture) {
         @{ action=6; name='Plain language'; prompt='Use short sentences.' }
         @{ action=1; name='Rephrase' }
     ) | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
-    if ($CheckTranslationScroll) {
+    if ($CheckTranslationScroll -or $CheckRewriteOptions) {
         '[]' | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
     } elseif ($CheckStreamActions) {
         @(@{ action=5; name='Tone' }, @{ action=4; name='Shorten' }) |
@@ -145,16 +147,83 @@ try {
     Wait-InlineResult 'the test editor owning keyboard focus' {
         $fixture.MainWindowHandle -eq [InlineProbe]::GetForegroundWindow() -and $field.Current.HasKeyboardFocus
     } | Out-Null
+    if ($CheckRewriteOptions) {
+        $text = 'We need to make a decision about the launch date by Friday so we can let the team know.'
+        $value.SetValue($text)
+        [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, 0, $text.Length)
+        Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
+        Invoke-SelectionOption 'Improve'
+        function Wait-Rewrite($expected) {
+            Wait-InlineResult 'improvement preview' {
+                $p = Find-OwnedElement $assistant 'Suggested text' -Edit
+                $p -and $p.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $expected
+            } | Out-Null
+        }
+        Wait-Rewrite 'We need to choose a launch date by Friday so we can update the team.'
+        $replace = Wait-InlineResult 'Replace' { Find-OwnedElement $assistant 'Replace' }
+        Save-SelectionImage $replace 'improve'
+        $preview = Find-OwnedElement $assistant 'Suggested text' -Edit
+        if ($preview.Current.BoundingRectangle.Height -lt 42) { throw 'The wrapped Improve preview is clipped.' }
+        $switch = Find-SelectionControl 'SelectionShowChanges'
+        Invoke-TestButton $switch
+        Wait-InlineResult 'improvement diff' { Find-SelectionControl 'SelectionChanges' } | Out-Null
+        Save-SelectionImage $replace 'improve-changes'
+        Invoke-TestButton $switch
+        Invoke-TestButton (Wait-InlineResult 'new version' { Find-OwnedElement $assistant 'Try again' })
+        Wait-Rewrite 'We need to set a launch date by Friday so we can inform the team.'
+        Invoke-SelectionOption 'Rephrase'
+        $first = Wait-InlineResult 'first version' { Find-SelectionControl 'SelectionVersion1' }
+        $second = Wait-InlineResult 'second version' { Find-SelectionControl 'SelectionVersion2' }
+        $pattern = [Windows.Automation.SelectionItemPattern]::Pattern
+        if (!$first.GetCurrentPattern($pattern).Current.IsSelected -or $second.GetCurrentPattern($pattern).Current.IsSelected) {
+            throw 'Expected only the first rephrasing to start selected.'
+        }
+        Save-SelectionImage $second 'rephrase'
+        Invoke-TestButton $second
+        Wait-InlineResult 'second version chosen' {
+            $second.GetCurrentPattern($pattern).Current.IsSelected -and !$first.GetCurrentPattern($pattern).Current.IsSelected
+        } | Out-Null
+        Save-SelectionImage $second 'rephrase-second'
+        if ($value.Current.Value -cne $text) { throw 'A preview changed the editor.' }
+        $replace = Wait-InlineResult 'Replace chosen text' { Find-OwnedElement $assistant 'Replace' }
+        $replace.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Wait-InlineResult 'applied second option' {
+            $value.Current.Value -ceq 'To keep the team informed, we need to set a launch date by Friday.'
+        } | Out-Null
+        [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
+        if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Undo or isolation failed.' }
+        if (@(Select-String -LiteralPath $trace -SimpleMatch 'SelectionImproveRequested').Count -ne 2 -or
+            @(Select-String -LiteralPath $trace -SimpleMatch 'SelectionRephraseRequested').Count -ne 1) { throw 'Unexpected request count.' }
+        Write-Output "Passed $Theme Improve, diff, retry, Rephrase choice, Replace, Undo and editor isolation."
+        return
+    }
     if ($CheckPriorityFixes) {
         $prefix = [char]::ConvertFromUtf32(0x1f600) + ' Keep teh. '
         $text = $prefix + 'We was ready. Use teh the box at teh present time.'
         $value.SetValue($text)
         [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $prefix.Length, $text.Length)
         Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
-        $fix = Wait-InlineResult 'automatic local fixes' { Find-OwnedElement $assistant 'Fix all' }
+        $fix = Wait-InlineResult 'automatic local fixes' { Find-OwnedElement $assistant 'Apply fixes' }
+        $switch = Wait-InlineResult 'Show changes' { Find-SelectionControl 'SelectionShowChanges' }
+        $toggle = $switch.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        $clean = Find-OwnedElement $assistant 'Suggested text' -Edit
+        if ($toggle.Current.ToggleState -ne 'Off' -or !$clean -or
+            $clean.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'We were ready. Use the box now.') {
+            throw 'Expected a clean preview before comparison.'
+        }
         Save-SelectionImage $fix 'selection'
+        $toggle.Toggle()
+        Wait-InlineResult 'tracked fixes' {
+            $changes = Find-SelectionControl 'SelectionChanges'
+            $changes -and $changes.Current.Name -ceq "Original: $($text.Substring($prefix.Length)). Corrected: We were ready. Use the box now."
+        } | Out-Null
+        Save-SelectionImage $fix 'tracked'
+        $toggle.Toggle()
+        Wait-InlineResult 'back to clean preview' { Find-OwnedElement $assistant 'Suggested text' -Edit } | Out-Null
         if ($value.Current.Value -cne $text) { throw 'Preview changed the original.' }
-        Invoke-TestButton $fix
+        # UIA toggling the switch can put focus on the popup. Verify the
+        # command against its own automation element before applying.
+        $fix.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         Wait-InlineResult 'selected fixes applied' {
             $value.Current.Value -ceq ($prefix + 'We were ready. Use the box now.')
         } | Out-Null
@@ -164,7 +233,7 @@ try {
         if ($CheckOfflineAsk) {
             [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, $prefix.Length, $text.Length)
             Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
-            Invoke-TestButton (Wait-InlineResult 'Ask' { Find-OwnedElement $assistant 'Ask' })
+            Invoke-SelectionOption 'Ask'
             $box = Wait-InlineResult 'offline question' { Find-OwnedElement $assistant 'Ask about this selection' -Edit }
             $inputValue = $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
             $inputValue.SetValue('What was corrected?')
@@ -197,14 +266,16 @@ try {
             } | Out-Null
             [Windows.Forms.SendKeys]::SendWait($key)
         }
-        foreach ($label in 'Tone','Improve','Rephrase','Translate','Ask') { MenuKey $label '{TAB}' }
+        foreach ($label in 'Tone','Improve','Rephrase') { MenuKey $label '{TAB}' }
         MenuKey 'More' '{ENTER}'
         $custom = Wait-InlineResult 'custom menu action' { Find-OwnedElement $assistant 'Plain language' }
         Save-SelectionImage $custom 'custom-menu'
+        MenuKey 'Translate' '{DOWN}'
+        MenuKey 'Ask' '{DOWN}'
         MenuKey 'Proofread' '{DOWN}'
         MenuKey 'Shorten' '{END}'
         MenuKey 'Plain language' '{HOME}'
-        MenuKey 'Proofread' '{ESC}'
+        MenuKey 'Translate' '{ESC}'
         Wait-InlineResult 'menu closed' { !(Find-OwnedElement $assistant 'Shorten') } | Out-Null
         MenuKey 'More' '{ESC}'
         Wait-InlineResult 'editor restored' { $field.Current.HasKeyboardFocus } | Out-Null
@@ -218,6 +289,7 @@ try {
         [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, 0, $text.Length)
         Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
         $more = Wait-InlineResult 'More' { Find-OwnedElement $assistant 'More' }
+        Invoke-SelectionOption 'Tone'
         Save-SelectionImage $more 'initial'
         Invoke-TestButton $more
         $shorten = Wait-SelectionMenuButton 'Shorten'
@@ -247,7 +319,7 @@ try {
         }
         Invoke-TestButton $more
         Wait-InlineResult 'dismiss More' { !(Find-OwnedElement $assistant 'Shorten') } | Out-Null
-        Invoke-TestButton (Wait-InlineResult 'Translate' { Find-OwnedElement $assistant 'Translate' })
+        Invoke-SelectionOption 'Translate'
         $picker = Wait-InlineResult 'language' { Find-SelectionControl 'SelectionLanguage' }
         Save-SelectionImage $picker 'translate'
         Test-TranslationWheel $picker
@@ -311,7 +383,7 @@ try {
         }
         [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, 0, $text.Length)
         Invoke-TestButton (Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' })
-        Invoke-TestButton (Wait-InlineResult 'Ask' { Find-OwnedElement $assistant 'Ask' })
+        Invoke-SelectionOption 'Ask'
         $question = Wait-InlineResult 'focused selection question' {
             $box = Find-OwnedElement $assistant 'Ask about this selection' -Edit
             if ($box -and $box.Current.HasKeyboardFocus) { $box }
@@ -696,7 +768,7 @@ try {
         }
         if ($action -eq 'Improve') {
             # Automatic fixes take precedence over the default Tone tab.
-            Wait-InlineResult 'first automatic fixes' { Find-OwnedElement $assistant 'Fix all' } | Out-Null
+            Wait-InlineResult 'first automatic fixes' { Find-OwnedElement $assistant 'Apply fixes' } | Out-Null
             Invoke-TestButton (Wait-InlineResult 'tone tab' { Find-OwnedElement $assistant 'Tone' })
             Wait-InlineResult 'available tone presets' { Find-OwnedElement $assistant 'Diplomatic' } | Out-Null
             if ($CheckOfflineCustom) {
@@ -710,7 +782,7 @@ try {
                 }
                 Write-Output 'Passed disconnected custom action under More.'
             }
-            Invoke-TestButton (Wait-InlineResult 'translation tab' { Find-OwnedElement $assistant 'Translate' })
+            Invoke-SelectionOption 'Translate'
             Wait-InlineResult 'offline translation prompt' { Find-OwnedElement $assistant 'Open Connections' } | Out-Null
             if ((Find-OwnedElement $assistant 'Accept') -or $value.Current.Value -cne $text) {
                 throw 'Offline translation offered an edit or changed the draft.'
@@ -718,6 +790,10 @@ try {
             Write-Output 'Passed tone choices and offline translation prompt without editing or connecting.'
         }
         Invoke-LocalSelectionAction $action
+        if ($action -eq 'Proofread') {
+            $switch = Wait-InlineResult 'proofread comparison' { Find-SelectionControl 'SelectionShowChanges' }
+            $switch.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        }
         Wait-InlineResult "exact $action preview" {
             if ($action -eq 'Proofread') {
                 $changes = Find-SelectionControl 'SelectionChanges'
@@ -730,7 +806,10 @@ try {
             & "$PSScriptRoot/Test-ResponseCopy.ps1" -Floating -ButtonId Copy -Expected $expected -Failure 'The clipboard is unavailable. Try again.' -Success 'Copied.'
             if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw "$action Copy changed a draft." }
         }
-        Invoke-TestButton (Wait-InlineResult 'Accept selection' { Find-OwnedElement $assistant 'Accept' })
+        $label = if ($action -eq 'Improve') { 'Replace' } else { 'Accept' }
+        $apply = Wait-InlineResult 'Accept selection' { Find-OwnedElement $assistant $label }
+        if ($action -eq 'Proofread') { $apply.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+        else { Invoke-TestButton $apply }
         Wait-InlineResult 'updated selection only' { $value.Current.Value -ceq ($text.Substring(0, $start) + $expected) } | Out-Null
         [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
         if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Selection Undo or draft isolation failed.' }
@@ -752,13 +831,15 @@ try {
         throw 'The fixture lost focus before the selection shortcut.'
     }
     [Windows.Forms.SendKeys]::SendWait('^+{F9}')
-    Wait-InlineResult 'keyboard focus on Tone' {
-        $tone = Find-OwnedElement $assistant 'Tone'
+    $firstLabel = if ($CheckOfflineCustom) { 'Tone' } else { 'Improve' }
+    $secondLabel = if ($CheckOfflineCustom) { 'Improve' } else { 'Rephrase' }
+    Wait-InlineResult 'keyboard focus on first tab' {
+        $tone = Find-OwnedElement $assistant $firstLabel
         $tone -and $tone.Current.HasKeyboardFocus
     } | Out-Null
     [Windows.Forms.SendKeys]::SendWait('{TAB}')
-    Wait-InlineResult 'keyboard focus on Improve' {
-        $improve = Find-OwnedElement $assistant 'Improve'
+    Wait-InlineResult 'keyboard focus on second tab' {
+        $improve = Find-OwnedElement $assistant $secondLabel
         $improve -and $improve.Current.HasKeyboardFocus
     } | Out-Null
     [Windows.Forms.SendKeys]::SendWait('{ESC}')

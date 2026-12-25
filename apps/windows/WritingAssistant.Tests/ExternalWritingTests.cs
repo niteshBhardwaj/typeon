@@ -281,6 +281,16 @@ public sealed class ExternalWritingTests
     }
 
     [TestMethod]
+    public void CompactFixCountDoesNotDoubleCountOverlappingPasses()
+    {
+        var result = LocalWriting.Preview("We was ready. Use teh box at teh present time.", 5, English, SelectionAction.Improve);
+        Assert.AreEqual("We were ready. Use the box now.", result.WholeSelection);
+        Assert.AreEqual(3, result.LocalFixCount);
+        Assert.AreEqual(3, DraftCorrection.Track(result.Paragraphs.Single().Original, result.WholeSelection!)
+            .Count(span => span.Removed.Length > 0 || span.Added.Length > 0));
+    }
+
+    [TestMethod]
     [DataRow(SelectionAction.Improve, "We were ready. Use the box to go.")]
     [DataRow(SelectionAction.Proofread, "We were ready. Use the box in order to go.")]
     [DataRow(SelectionAction.Shorten, "We was ready. Use teh box to go.")]

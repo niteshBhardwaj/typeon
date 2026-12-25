@@ -39,8 +39,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 40 };
     private readonly FloatingSurface island;
     private readonly Canvas canvas = new();
-    private readonly StackPanel body = new() { Spacing = 10, Padding = new Thickness(15, 12, 15, 14) };
-    private readonly Border resultPanel = new() { Style = WorkspaceLayout.Style("SelectionResultStyle") };
+    private readonly StackPanel body = new() { Spacing = 12, Padding = new Thickness(15, 12, 15, 14) };
+    private readonly Border resultPanel = new();
     private readonly Border divider = new() { Height = 1, Style = WorkspaceLayout.Style("PopupDividerStyle") };
     private readonly Border surface = new() { Style = WorkspaceLayout.Style("FloatingCard") };
     private readonly ActionRow actions = new();
@@ -53,7 +53,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private readonly TextBox preview = Identify(new TextBox
     {
         IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
-        AllowFocusOnInteraction = false, MaxHeight = 188, MinHeight = 25, FontSize = 15,
+        AllowFocusOnInteraction = false, MaxHeight = 188, MinHeight = 25, FontSize = 17,
         VerticalContentAlignment = VerticalAlignment.Top, BorderThickness = new Thickness(0),
         Padding = new Thickness(0), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
     }, "SelectionPreview", "Suggested text");
@@ -120,12 +120,14 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         island.Root.Children.Add(canvas);
         surface.Child = WorkspaceLayout.Scroll(body);
         canvas.Children.Add(surface);
-        launcher = MakeButton("Open writing tools for selection", () => OpenActions("SelectionArrowClicked"));
-        launcher.Content = new FontIcon { Glyph = "\uE70D", FontSize = 12 };
+        canvas.Children.Add(pointer);
+        launcher = MakeButton("Open writing tools for selection", OpenMarker);
+        launcher.ClickMode = ClickMode.Press;
+        launcher.Content = new FontIcon { Glyph = "\uE73E", FontSize = 15 };
         launcher.MinHeight = launcher.MinWidth = 0;
         launcher.Padding = new Thickness(0);
         launcher.CornerRadius = new CornerRadius(20);
-        launcher.PointerEntered += (_, _) => OpenActions("SelectionArrowHovered");
+        ToolTipService.SetToolTip(launcher, "Review selection · Ctrl+Shift+F9");
         canvas.Children.Add(launcher);
 
         moreButton = CreateMoreButton();
@@ -198,17 +200,27 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         accept = MakeButton("Accept", async () => await AcceptPreview());
         preview.AddHandler(UIElement.TappedEvent, new TappedEventHandler(async (_, args) =>
         {
-            if (context?.Source.Snapshot.UsesComposerPaste == true || preview.SelectionLength != 0 ||
+            if (showingFixes || RewriteAction || context?.Source.Snapshot.UsesComposerPaste == true || preview.SelectionLength != 0 ||
                 accept.Visibility != Visibility.Visible || !accept.IsEnabled) return;
             args.Handled = true;
             await AcceptPreview();
         }), true);
+        retryRewrite = MakeButton("Try again", async () =>
+        {
+            if (RewriteAction && request is null && !awaitingManualCheck && context?.UsesChatGpt == true)
+                await GeneratePreview(retry: true);
+        });
+        retryRewrite.Content = Caption("Try again", leading: "\uE72C");
+        retryRewrite.Style = WorkspaceLayout.Style("ShellActionStyle");
+        retryRewrite.HorizontalAlignment = HorizontalAlignment.Left;
         copy = MakeButton("Copy", CopyPreview);
         cancel = MakeButton("Cancel", () =>
         {
             StopRequest();
             SetResult(null, "Request cancelled.");
         });
+        copy.Content = Caption("Copy", leading: "\uE8C8");
+        copy.MinHeight = accept.MinHeight = 36;
         foreach (var button in new[] { sendQuestion, retrySource, copy, connect, cancel, accept }) footer.Children.Add(button);
         footer.HorizontalAlignment = HorizontalAlignment.Right;
         var bottom = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
@@ -216,18 +228,26 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         bottom.ColumnSpacing = 8;
         previewModel.FontSize = 12;
         aiModel.HorizontalAlignment = HorizontalAlignment.Left;
-        var identity = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { aiModel, previewModel } };
+        var modelRow = new Grid { ColumnSpacing = 6, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() } };
+        modelRow.Children.Add(shield);
+        Grid.SetColumn(previewModel, 1);
+        modelRow.Children.Add(previewModel);
+        var identity = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { retryRewrite, aiModel, modelRow } };
         bottom.Children.Add(identity);
         Grid.SetColumn(footer, 1);
         bottom.Children.Add(footer);
         var top = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
-        var navigation = new StackPanel { Spacing = 6, Children = { fixes, actions } };
-        top.Children.Add(navigation);
+        top.Children.Add(actions);
         Grid.SetColumn(close, 1);
         close.VerticalAlignment = VerticalAlignment.Top;
         top.Children.Add(close);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        var results = new StackPanel { Spacing = 5, Children = { status, changes, preview } };
+        var heading = new Grid { ColumnSpacing = 6, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+        heading.Children.Add(status);
+        status.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(comparison, 1);
+        heading.Children.Add(comparison);
+        var results = new StackPanel { Spacing = 6, Children = { heading, changes, preview, versionList, summaryRow } };
         resultPanel.Child = results;
         foreach (var element in new FrameworkElement[] { top, divider, tonePanel, language, question, disclosure, resultPanel, sourceLanguage, pasteNotice, bottom })
             body.Children.Add(element);
@@ -245,6 +265,14 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         timer.Tick += (_, _) => UpdateVisibility();
         island.Root.KeyDown += (_, args) =>
         {
+            if (args.Key == VirtualKey.Enter && !args.Handled && (showingFixes || RewriteAction) && !applying &&
+                accept.IsEnabled && accept.Visibility == Visibility.Visible && (preview.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused ||
+                    versions.Children.OfType<Border>().Any(row => row.Child is RadioButton { FocusState: not Microsoft.UI.Xaml.FocusState.Unfocused })))
+            {
+                args.Handled = true;
+                _ = AcceptPreview();
+                return;
+            }
             if (args.Key != VirtualKey.Escape || applying || language.IsDropDownOpen || sourceLanguage.IsDropDownOpen || aiModel.IsDropDownOpen) return;
             args.Handled = true;
             HandleEscape();
@@ -268,6 +296,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         tabButtons.Clear();
         actions.Children.Clear();
         extras.Children.Clear();
+        actions.Children.Add(fixes);
         tabs = configured;
         selectedTab = tabs[0];
         for (int i = 0; i < tabs.Count; i++)
@@ -278,17 +307,22 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                     async () => await SelectTab(tab)) : actionButtons[tab.Action];
             if (i < SelectionTabs.VisibleCount)
             {
-                button.Content = AutomationProperties.GetName(button);
+                button.Content = tab.Action == SelectionAction.Tone
+                    ? Caption("Tone", trailing: "\uE70D") : AutomationProperties.GetName(button);
                 button.HorizontalAlignment = HorizontalAlignment.Left;
                 button.HorizontalContentAlignment = HorizontalAlignment.Center;
                 actions.Children.Add(button);
             }
             else
+            {
                 AddMoreAction(button, tab, i > SelectionTabs.VisibleCount && tabs[i - 1].Action != SelectionAction.Custom);
+                if (i == SelectionTabs.VisibleCount)
+                    AddMoreAction(actionButtons[SelectionAction.Ask], askTab, false);
+            }
             tabButtons.Add(tab, button);
         }
         tabButtons.Add(askTab, actionButtons[SelectionAction.Ask]);
-        actions.Children.Add(tabButtons[askTab]);
+        if (tabs.Count <= SelectionTabs.VisibleCount) AddMoreAction(tabButtons[askTab], askTab, false);
         actions.Children.Add(moreButton);
         moreButton.Visibility = Display(extras.Children.Count > 0);
         SetTheme(dark);
@@ -411,9 +445,41 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     }
     private bool StreamingAction => context?.UsesChatGpt == true && SelectionTabs.StreamsPreview(selectedAction);
 
+    private long markerRefresh;
+    private bool markerPressed;
+
+    private void OpenMarker()
+    {
+        markerPressed = true;
+        // A pointer press can synchronously invalidate the host snapshot.
+        // Let the focus monitor publish the refreshed range before capture.
+        launcher.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!markerPressed || markerRefresh != 0 || IsDisposed) return;
+            OpenActions("SelectionArrowClicked");
+        });
+    }
+
     internal void UpdateAnchor(WritingSelectionAnchor? next, bool toneEnabled = false)
     {
         selectionCheck++;
+        if (!expanded && Visible && !dismissed && anchor is { } marker &&
+            GetForegroundWindow() == marker.Field.Window.Handle)
+        {
+            if (next is null && (markerRefresh != 0 || Bounds.Contains(Forms.Cursor.Position)))
+            {
+                if (markerRefresh == 0) markerRefresh = Stopwatch.GetTimestamp();
+                return;
+            }
+            if (next is { } refreshed && refreshed.Field == marker.Field &&
+                refreshed.Bounds == marker.Bounds && refreshed.FirstLine == marker.FirstLine)
+            {
+                markerRefresh = 0;
+                anchor = refreshed;
+                if (markerPressed && opening is null) OpenActions("SelectionArrowClicked");
+                return;
+            }
+        }
         if (anchor == next)
             return;
         if (context is { } active && active.Permitted() && (CardHasFocus || RestoringEditor || applying))
@@ -521,6 +587,16 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         SelectionPreviewContext? captured;
         try { captured = await capture(current, pending.Token); }
         finally { if (ReferenceEquals(opening, pending)) opening = null; }
+        if (markerPressed && !pending.IsCancellationRequested && !IsDisposed && !dismissed && !expanded)
+        {
+            if (markerRefresh != 0) return;
+            if (anchor is { } updated && updated.Revision != current.Revision)
+            {
+                OpenActions("SelectionArrowClicked");
+                return;
+            }
+            markerPressed = false;
+        }
         if (pending.IsCancellationRequested || IsDisposed || dismissed ||
             anchor is not { } live || live.Field != current.Field || live.Revision != current.Revision ||
             GetForegroundWindow() != current.Field.Window.Handle || captured?.Permitted() == false)
@@ -549,18 +625,29 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         ResetSourceLanguage();
         selectedTone = null;
         language.SelectedIndex = -1;
+        fixes.Content = "Fix";
+        AutomationProperties.SetName(fixes, "Fix");
+        AutomationProperties.SetHelpText(fixes, "Check the selection on this device.");
+        ToolTipService.SetToolTip(fixes, "Check the selection on this device.");
         PrepareAction();
         trace?.Invoke("SelectionCardVisible", current);
         if (keyboardOpening && context is not null)
             FocusActions();
         if (captured is null) return;
         var result = await captured.CheckLocal();
-        if (!ReferenceEquals(context, captured) || IsDisposed || !captured.Permitted() ||
-            result.WholeSelection is null || result.LocalFixSummary is null) return;
+        if (!ReferenceEquals(context, captured) || IsDisposed || !captured.Permitted()) return;
+        if (result.WholeSelection is null || result.LocalFixSummary is null)
+        {
+            localCheckMessage = result.Failure is null ? "No local fixes found for this selection." : RewriteWindow.Explain(result.Failure);
+            if (showingFixes) ShowLocalFixes();
+            return;
+        }
         localFixes = result;
-        fixes.Content = new TextBlock { Text = result.LocalFixSummary, TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetName(fixes, $"Review {result.LocalFixSummary}");
-        if (!actionChosen && !moreMenu.IsOpen && !applying && request is null)
+        fixes.Content = Caption($"Fix {result.LocalFixCount}", leading: "\uE930");
+        ToolTipService.SetToolTip(fixes, result.LocalFixSummary);
+        AutomationProperties.SetName(fixes, $"Fix {result.LocalFixCount}");
+        AutomationProperties.SetHelpText(fixes, result.LocalFixSummary);
+        if ((!actionChosen || showingFixes) && !moreMenu.IsOpen && !applying && request is null)
             ShowLocalFixes();
         else
             LayoutCard();
@@ -568,16 +655,20 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
     private void ShowLocalFixes()
     {
-        if (applying || context is not { } active || !active.Permitted() ||
-            localFixes is not { WholeSelection: { } text } result) return;
+        if (applying || context is not { } active || !active.Permitted()) return;
+        actionChosen = true;
         StopRequest();
         moreMenu.Hide();
         showingFixes = true;
         selectedTone = null;
         ResetSourceLanguage();
         language.SelectedIndex = -1;
-        active.Trace("SelectionLocalFixesReady");
-        SetResult(text, "Suggested changes", model: result.Model);
+        if (localFixes?.WholeSelection is { } text)
+        {
+            active.Trace("SelectionLocalFixesReady");
+            SetResult(text, "Preview", model: localFixes.Model);
+        }
+        else SetResult(null, localCheckMessage, model: "Local Rust engine");
     }
 
     private void ResetSourceLanguage()
@@ -587,7 +678,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         sourceLanguage.ItemsSource = null;
     }
 
-    private async Task GeneratePreview()
+    private async Task GeneratePreview(bool retry = false)
     {
         if (context is not { } active || !active.Permitted() || applying ||
             IsAsk && (!sendQuestion.IsEnabled || string.IsNullOrWhiteSpace(question.Text)) ||
@@ -666,7 +757,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 LayoutCard();
             };
             feedback.Start();
-            var result = await active.Generate(action, new(style, action == SelectionAction.Ask ? question.Text.Trim() : tab.Prompt, source, target, "") { Tone = tone },
+            var result = await active.Generate(action, new(style, action == SelectionAction.Ask ? question.Text.Trim() : tab.Prompt, source, target, "") { Tone = tone, Retry = retry },
                 progress is null ? null : progress.Report, run.Token);
             if (!IsCurrent())
                 return;
@@ -698,6 +789,12 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 message = SelectionTone.PreviewLabel(preset, assessment);
             }
             if (tone is not null && noChange) message = $"No wording changes returned for {tone}.";
+            if (suggestion is not null && action == SelectionAction.Improve) message = "Improved text";
+            if (suggestion is not null && action == SelectionAction.Rephrase && result.AlternateSelection is { } second)
+            {
+                CreateOptions(suggestion, second);
+                message = "";
+            }
             SetResult(suggestion, message, noChange, result.Model, connectRequired: failure is "chatgpt_sign_in" or "api_key" or "api_model");
             completed = $"Selection{action}" + (noChange ? "NoChange" : suggestion is null ? "PreviewRejected" : "PreviewReady");
         }
@@ -829,13 +926,16 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
     private void SetResult(string? text, string message, bool success = false, string? model = null, bool connectRequired = false)
     {
+        if (text is null || showingFixes || selectedAction != SelectionAction.Rephrase)
+            versions.Children.Clear();
+        if (replacement != text) changeSwitch.IsOn = false;
         replacement = text;
         RenderChanges(text);
         receivingText = false;
         preview.IsEnabled = true;
         preview.Text = (text ?? "").ReplaceLineEndings(Environment.NewLine);
         status.Text = selectedAction == SelectionAction.Tone ? message.Replace(" preview · Detected:", " · Detected:") : message;
-        AutomationProperties.SetHelpText(status, showingFixes ? "Removed text is struck through. Additions are underlined." : "");
+        AutomationProperties.SetHelpText(status, showingFixes ? "Use Show changes to compare original and corrected text." : "");
         positive = success;
         previewModel.Text = model == "Local Rust engine" ? "On device" : model ?? "";
         AutomationProperties.SetName(previewModel, model is null ? "" : $"Model used {model}");
@@ -866,6 +966,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         selectionCheck++;
         if (Visible && anchor is { } previous)
             trace?.Invoke(expanded ? "SelectionCardHidden" : "SelectionArrowHidden", previous);
+        markerRefresh = 0;
+        markerPressed = false;
         dismissed = true;
         expanded = false;
         layoutPending = false;
@@ -879,10 +981,14 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         question.Text = "";
         tracked.Inlines.Clear();
         localFixes = null;
+        localCheckMessage = "Checking the selection…";
+        versions.Children.Clear();
+        changeSummary.Text = "";
         showingFixes = actionChosen = false;
         awaitingManualCheck = false;
         replacement = null;
         receivingText = false;
+        previewMeasure.Text = "";
         preview.Text = "";
         StopRequest();
         edit?.Revoke();
@@ -894,6 +1000,11 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
     private void UpdateVisibility()
     {
+        if (markerRefresh != 0 && Stopwatch.GetElapsedTime(markerRefresh) > TimeSpan.FromMilliseconds(300))
+        {
+            ResetAnchor(null, false);
+            return;
+        }
         if (anchor is not { } live || !(GetForegroundWindow() == live.Field.Window.Handle || CardHasFocus && expanded) ||
             context?.Permitted() == false)
         {

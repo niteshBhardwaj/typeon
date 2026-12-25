@@ -91,9 +91,9 @@ internal sealed partial class DraftWindow
             chip.Style = WorkspaceLayout.Style("PopupSuggestionStyle");
             chip.HorizontalAlignment = HorizontalAlignment.Left;
             chip.CornerRadius = new(12);
-            chip.Padding = new(12, 6, 12, 6);
+            chip.Padding = new(10, 5, 10, 5);
+            chip.FontSize = 13;
         }
-        suggestions.Spacing = 7;
         title.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         title.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         foreach (var item in new FrameworkElement[] { prompt, changes, busy, submit, revise, more, close, stop })
@@ -198,7 +198,7 @@ internal sealed partial class DraftWindow
         changes.IsReadOnly = !connected || !idle;
         changes.PlaceholderText = connected ? "Ask TypeOn to help me rewrite" : "Your draft";
         changes.IsTabStop = connected;
-        submit.Visibility = Display(!reviewing && connected && !empty && idle);
+        submit.Visibility = Display(!reviewing && connected && idle);
         revise.Visibility = Display(result && connected && changes.Text.Length > 0);
         close.Visibility = more.Visibility = Display(!running);
         more.IsEnabled = idle;
