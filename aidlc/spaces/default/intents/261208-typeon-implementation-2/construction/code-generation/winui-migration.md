@@ -1535,3 +1535,11 @@ Captured the current Tone, More and Translate views with an isolated provider. M
 Reproduced a focused, closed language picker changing selection and starting a simulated translation on wheel input. Closed selection pickers now leave the wheel to the card and expanded lists retain native scrolling. The whole popup closing during scrolling was not reproduced in the synthetic Windows editor. Site-specific dismissal remains unverified.
 
 Test-InlineReview.ps1 -CheckTranslationScroll with the CustomSelection fixture passed in light and dark themes. Real wheel events moved the list, no implicit translation occurred, one explicit selection caused one request and both editors were unchanged. Model switching, source-language retry, streaming, Undo and Ask checks passed. All 581 tests passed. The initial concurrent build retried a busy test editor, then a separate offline Release build passed with zero warnings and zero errors. Run-TypeOn.cmd --check passed. No live service or clipboard use.
+
+### December 25 — Approved More menu B
+
+Replaced the horizontal overflow row in selection tools with the approved guided WinUI flyout. Built-in actions have icons and short descriptions. Custom actions retain their configured names without displaying the saved prompts. The preview, footer and selection remain in place during browsing. The menu scrolls, follows the application theme and supports arrow keys, Home, End and Escape.
+
+The offline Release build passed without warnings or errors, all 581 automated tests passed, and the launcher confirmed a current build. Light and dark desktop runs covered the menu, keyboard focus restoration, a single simulated Shorten request completing behind the menu, and open and closed translation picker scrolling. The screen-edge Release runs checked the disconnected custom action, exact previews, replacement and one Undo for Improve, Proofread and Shorten. The checks now wait for the native flyout animation and verify Proofread using the accessible original and corrected text.
+
+Evidence in evidence/build/more-guided includes final-light and final-dark tone-menu.png, keyboard-dark/custom-menu.png, corner-light.log and corner-dark4.log. No hosted requests or clipboard tests. The earlier report of the entire popup closing on Translate scroll remains unconfirmed outside the synthetic editor.

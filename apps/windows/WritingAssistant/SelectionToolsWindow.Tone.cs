@@ -104,7 +104,6 @@ internal sealed partial class SelectionToolsWindow
         launcher.Content = emoji is null || art is null ? new FontIcon { Glyph = "\uE70D", FontSize = 12 } :
             new Image { Source = art, Width = 18, Height = 18 };
         AutomationProperties.SetHelpText(launcher, label);
-        ToneButton.Content = "Tone";
         AutomationProperties.SetHelpText(ToneButton, details);
         ToolTipService.SetToolTip(ToneButton, new TextBlock { Text = details, MaxWidth = 280, TextWrapping = TextWrapping.Wrap });
         toneSummary.Text = label.Length == 0 ? details : label;

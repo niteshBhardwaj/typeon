@@ -20,6 +20,7 @@ internal sealed partial class SelectionToolsWindow
     {
         dark = isDark;
         island.SetTheme(dark);
+        extras.RequestedTheme = island.Root.RequestedTheme;
         if (replacement is not null) RenderChanges(replacement);
         foreach (var button in new[] { launcher, accept, connect, sendQuestion })
             button.Style = WorkspaceLayout.Style("PagePrimaryButtonStyle");
@@ -28,16 +29,17 @@ internal sealed partial class SelectionToolsWindow
 
     private void HighlightTabs()
     {
-        var active = more || extras.Children.Contains(tabButtons[selectedTab]) ? moreButton : tabButtons[selectedTab];
+        var active = tabButtons[selectedTab];
         var current = WorkspaceLayout.Style("SelectionActiveStyle");
         var idle = WorkspaceLayout.Style("ShellActionStyle");
         foreach (var button in tabButtons.Values.Append(moreButton))
         {
-            bool selected = showingFixes ? more && button == moreButton :
-                button == active || (more && button == tabButtons[selectedTab]);
+            bool selected = button == moreButton
+                ? moreMenu.IsOpen || (!showingFixes && extras.Children.Contains(active))
+                : !showingFixes && button == active;
             button.Style = selected ? current : idle;
             button.MinHeight = 33;
-            button.Padding = new Thickness(9, 5, 9, 5);
+            button.Padding = extras.Children.Contains(button) ? new Thickness(11, 8, 11, 8) : new Thickness(9, 5, 9, 5);
             AutomationProperties.SetItemStatus(button, selected ? "Selected" : "");
         }
         foreach (var (tone, button) in toneChoices)
@@ -56,21 +58,19 @@ internal sealed partial class SelectionToolsWindow
         fixes.IsEnabled = !applying;
         fixes.Style = WorkspaceLayout.Style(showingFixes ? "SelectionActiveStyle" : "ShellActionStyle");
         AutomationProperties.SetItemStatus(fixes, showingFixes ? "Selected" : "");
-        extras.Visibility = Display(more);
-        tonePanel.Visibility = Display(!showingFixes && !more && selectedAction == SelectionAction.Tone);
-        aiModel.Visibility = Display(!more && context?.Choices is { Length: > 1 });
+        tonePanel.Visibility = Display(!showingFixes && selectedAction == SelectionAction.Tone);
+        aiModel.Visibility = Display(context?.Choices is { Length: > 1 });
         aiModel.IsEnabled = !applying && request is null;
-        language.Visibility = Display(!showingFixes && !more && !needsConnection && selectedAction == SelectionAction.Translate);
-        sourceLanguage.Visibility = Display(!more && !needsConnection && chooseSource);
+        language.Visibility = Display(!showingFixes && !needsConnection && selectedAction == SelectionAction.Translate);
+        sourceLanguage.Visibility = Display(!needsConnection && chooseSource);
         sourceLanguage.IsEnabled = !applying && request is null;
-        status.Visibility = Display(!more && status.Text.Length > 0);
+        status.Visibility = Display(status.Text.Length > 0);
         bool result = receivingText || replacement is not null;
         status.Style = WorkspaceLayout.Style(positive || result ? "EyebrowStyle" : "SupportingTextStyle");
         status.FontSize = result ? 13 : 14;
         status.CharacterSpacing = 0;
-        resultPanel.Visibility = Display(!more && (result || status.Text.Length > 0));
-        divider.Visibility = Display(!more);
-        bool asking = IsAsk && !more;
+        resultPanel.Visibility = Display(result || status.Text.Length > 0);
+        bool asking = IsAsk;
         question.Visibility = disclosure.Visibility = Display(asking);
         if (asking)
             disclosure.Text = needsConnection || context?.UsesChatGpt != true
@@ -82,22 +82,22 @@ internal sealed partial class SelectionToolsWindow
         sendQuestion.IsEnabled = asking && context?.UsesChatGpt == true && request is null && replacement is null &&
             !string.IsNullOrWhiteSpace(question.Text) && !applying;
         bool showChanges = tracked.Inlines.Count > 0;
-        changes.Visibility = Display(!more && showChanges);
-        preview.Visibility = Display(!more && !showChanges && (receivingText || replacement is not null));
+        changes.Visibility = Display(showChanges);
+        preview.Visibility = Display(!showChanges && (receivingText || replacement is not null));
         bool sameModel = aiModel.Visibility == Visibility.Visible && context?.Choices is { } options &&
             aiModel.SelectedIndex >= 0 && aiModel.SelectedIndex < options.Length &&
             (options[aiModel.SelectedIndex].Model ?? options[aiModel.SelectedIndex].Label) == previewModel.Text;
-        previewModel.Visibility = Display(!more && !sameModel && previewModel.Text.Length > 0);
+        previewModel.Visibility = Display(!sameModel && previewModel.Text.Length > 0);
         AutomationProperties.SetItemStatus(aiModel, sameModel ? $"Model used {previewModel.Text}" : "");
         bool retry = chooseSource && !needsConnection && request is null && replacement is null && !positive;
         retrySource.Visibility = Display(retry);
         retrySource.IsEnabled = !applying && sourceLanguage.SelectedIndex >= 0;
-        footer.Visibility = Display(!more && (asking || retry || request is not null || replacement is not null || needsConnection));
+        footer.Visibility = Display(asking || retry || request is not null || replacement is not null || needsConnection);
         bool paste = context?.Source.Snapshot.UsesComposerPaste == true;
         bool canReplace = !IsAsk && !awaitingManualCheck && replacement is not null && context?.Source.CanReplace(replacement) == true;
         pasteNotice.Text = awaitingManualCheck ? "Copy replaces clipboard contents. Check the field before pasting."
             : "Copy and replace may overwrite your clipboard.";
-        pasteNotice.Visibility = Display(!more && replacement is not null && (awaitingManualCheck || paste && canReplace));
+        pasteNotice.Visibility = Display(replacement is not null && (awaitingManualCheck || paste && canReplace));
         connect.Visibility = Display(needsConnection);
         accept.Visibility = Display(canReplace);
         accept.Content = showingFixes ? (paste ? "Copy and replace all" : "Fix all") :

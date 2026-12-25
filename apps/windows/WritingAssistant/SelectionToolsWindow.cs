@@ -44,7 +44,6 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private readonly Border divider = new() { Height = 1, Style = WorkspaceLayout.Style("PopupDividerStyle") };
     private readonly Border surface = new() { Style = WorkspaceLayout.Style("FloatingCard") };
     private readonly ActionRow actions = new();
-    private readonly ActionRow extras = new();
     private readonly ActionRow footer = new();
     private readonly Dictionary<SelectionAction, Button> actionButtons = [];
     private readonly Dictionary<SelectionTab, Button> tabButtons = [];
@@ -104,7 +103,6 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     private long changedAt;
     private long restoringAt;
     private bool expanded;
-    private bool more;
     private bool dismissed;
     private bool dark;
     private bool positive;
@@ -143,14 +141,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         launcher.PointerEntered += (_, _) => OpenActions("SelectionArrowHovered");
         canvas.Children.Add(launcher);
 
-        moreButton = MakeButton("More", () =>
-        {
-            more = !more;
-            context?.Trace(more ? "SelectionMoreOpened" : "SelectionMoreClosed");
-            LayoutCard();
-            if (more && CardHasFocus && extras.Children.FirstOrDefault() is Button first)
-                FloatingSurface.Focus(first);
-        });
+        moreButton = CreateMoreButton();
         close = MakeButton("Close writing tools", CloseDropdown);
         close.Style = WorkspaceLayout.Style("ShellActionStyle");
         close.Width = close.Height = 32;
@@ -215,7 +206,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         var results = new StackPanel { Spacing = 5, Children = { status, changes, preview } };
         resultPanel.Child = results;
-        foreach (var element in new FrameworkElement[] { top, extras, divider, tonePanel, language, question, disclosure, resultPanel, sourceLanguage, pasteNotice, bottom })
+        foreach (var element in new FrameworkElement[] { top, divider, tonePanel, language, question, disclosure, resultPanel, sourceLanguage, pasteNotice, bottom })
             body.Children.Add(element);
         aiModel.SelectionChanged += (_, _) =>
         {
@@ -233,7 +224,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         {
             if (args.Key != VirtualKey.Escape || applying || language.IsDropDownOpen || sourceLanguage.IsDropDownOpen || aiModel.IsDropDownOpen) return;
             args.Handled = true;
-            CloseDropdown();
+            HandleEscape();
         };
         SetTabs(initialTabs);
     }
@@ -262,7 +253,15 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             var button = tab.Action == SelectionAction.Custom ?
                 MakeButton(tab.Name.Equals("Ask", StringComparison.OrdinalIgnoreCase) ? "Ask (custom)" : tab.Name,
                     async () => await SelectTab(tab)) : actionButtons[tab.Action];
-            (i < SelectionTabs.VisibleCount ? actions : extras).Children.Add(button);
+            if (i < SelectionTabs.VisibleCount)
+            {
+                button.Content = AutomationProperties.GetName(button);
+                button.HorizontalAlignment = HorizontalAlignment.Left;
+                button.HorizontalContentAlignment = HorizontalAlignment.Center;
+                actions.Children.Add(button);
+            }
+            else
+                AddMoreAction(button, tab, i > SelectionTabs.VisibleCount && tabs[i - 1].Action != SelectionAction.Custom);
             tabButtons.Add(tab, button);
         }
         tabButtons.Add(askTab, actionButtons[SelectionAction.Ask]);
@@ -276,7 +275,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     {
         if (applying)
             return;
-        more = false;
+        moreMenu.Hide();
         actionChosen = true;
         bool switched = showingFixes || tab != selectedTab;
         showingFixes = false;
@@ -538,7 +537,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         localFixes = result;
         fixes.Content = new TextBlock { Text = result.LocalFixSummary, TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetName(fixes, $"Review {result.LocalFixSummary}");
-        if (!actionChosen && !more && !applying && request is null)
+        if (!actionChosen && !moreMenu.IsOpen && !applying && request is null)
             ShowLocalFixes();
         else
             LayoutCard();
@@ -549,7 +548,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         if (applying || context is not { } active || !active.Permitted() ||
             localFixes is not { WholeSelection: { } text } result) return;
         StopRequest();
-        more = false;
+        moreMenu.Hide();
         showingFixes = true;
         selectedTone = null;
         ResetSourceLanguage();
@@ -607,7 +606,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         {
             bool returnToQuestion = action == SelectionAction.Ask && CardHasFocus;
             bool confirmed = await ConfirmSelection(active);
-            if (returnToQuestion && IsCurrent() && !more && Visible && anchor is { } sourceAnchor &&
+            if (returnToQuestion && IsCurrent() && !moreMenu.IsOpen && Visible && anchor is { } sourceAnchor &&
                 GetForegroundWindow() == sourceAnchor.Field.Window.Handle)
                 FocusQuestion();
             if (!confirmed || !IsCurrent())
@@ -714,7 +713,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
 
         void ShowDraft(string text)
         {
-            if (!Visible || more || !IsCurrent() || replacement is not null)
+            if (!Visible || !IsCurrent() || replacement is not null)
                 return;
             bool first = !receivingText;
             lastChunk = Stopwatch.GetTimestamp();
@@ -845,7 +844,9 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         if (Visible && anchor is { } previous)
             trace?.Invoke(expanded ? "SelectionCardHidden" : "SelectionArrowHidden", previous);
         dismissed = true;
-        expanded = more = false;
+        expanded = false;
+        consumedEscape = false;
+        moreMenu.Hide();
         StopToneFeedback();
         pointerInsideCard = false;
         restoringAt = 0;
@@ -876,8 +877,10 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         }
         if (Visible)
         {
-            if (GetAsyncKeyState(0x1b) != 0 && !language.IsDropDownOpen && !sourceLanguage.IsDropDownOpen && !aiModel.IsDropDownOpen)
-                CloseDropdown();
+            short escape = GetAsyncKeyState(0x1b);
+            if (escape != 0 && !language.IsDropDownOpen && !sourceLanguage.IsDropDownOpen && !aiModel.IsDropDownOpen)
+                HandleEscape();
+            if (escape >= 0) consumedEscape = false;
             if (trace is { } report && expanded && Visible)
             {
                 bool inside = card.Contains(PointToClient(Forms.Cursor.Position));

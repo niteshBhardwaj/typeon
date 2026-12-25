@@ -376,9 +376,10 @@ function Invoke-TestButton($button) {
         # WinUI children share one input site. Require the exact accessible
         # button at the click point, in addition to the process/foreground checks.
         $element = [Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($point.X,$point.Y))
-        # Some Windows builds stop hit testing at DesktopChildSiteBridge.
+        $hitClass = $element.Current.ClassName
+        # Some Windows builds stop hit testing at the island or flyout bridge.
         # Confirm the unique button containing this physical point in that site.
-        if ($element.Current.ClassName -eq 'Microsoft.UI.Content.DesktopChildSiteBridge' -and
+        if ($hitClass -in 'Microsoft.UI.Content.DesktopChildSiteBridge','Microsoft.UI.Content.PopupWindowSiteBridge' -and
             $element.Current.ProcessId -eq $assistant.Id) {
             $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
                 [Windows.Automation.ControlType]::Button)
@@ -392,7 +393,7 @@ function Invoke-TestButton($button) {
         }
         if (!$element -or ![Windows.Automation.Automation]::Compare($element,$button)) {
             $now = $button.Current.BoundingRectangle
-            throw "The WinUI action is covered. Expected $($button.Current.AutomationId) at $b, current bounds $now."
+            throw "The WinUI action is covered. Expected $($button.Current.AutomationId) at $b, current bounds $now. Hit $hitClass."
         }
     } elseif ($native -ne $hit -and [InlineProbe]::GetAncestor($hit,2) -ne $native) {
         throw 'The target window is covered.'
@@ -475,6 +476,19 @@ function Invoke-TestLauncher($launcher) {
     Invoke-TestButton $launcher
 }
 
+function Wait-SelectionMenuButton([string]$label) {
+    # The flyout publishes automation children before the slide-in finishes.
+    # Wait for stable bounds before the normal ownership and hit-test checks.
+    Wait-InlineResult "settled $label menu item" {
+        $item = Find-OwnedElement $assistant $label
+        if ($item) {
+            $bounds = $item.Current.BoundingRectangle
+            Start-Sleep -Milliseconds 120
+            if (!$bounds.IsEmpty -and $item.Current.BoundingRectangle -eq $bounds) { $item }
+        }
+    }
+}
+
 function Invoke-LocalSelectionAction([ValidateSet('Improve','Proofread','Shorten')][string]$action) {
     $help = switch ($action) {
         'Improve' { 'Preview corrections and clarity suggestions on this device.' }
@@ -482,8 +496,11 @@ function Invoke-LocalSelectionAction([ValidateSet('Improve','Proofread','Shorten
         'Shorten' { 'Preview shorter wording on this device.' }
     }
     $more = Wait-InlineResult 'selection menu' { Find-OwnedElement $assistant 'More' }
-    if (!(Find-OwnedElement $assistant $action)) { Invoke-TestButton $more }
-    $button = Wait-InlineResult $action { Find-OwnedElement $assistant $action }
+    $button = Find-OwnedElement $assistant $action
+    if (!$button) {
+        Invoke-TestButton $more
+        $button = Wait-SelectionMenuButton $action
+    }
     if ($button.Current.HelpText -cne $help) { throw "The $action tab did not confirm offline mode." }
     Invoke-TestButton $button
 }

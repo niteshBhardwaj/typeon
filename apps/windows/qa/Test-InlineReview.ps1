@@ -10,6 +10,7 @@ param([Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$CheckSourceLanguage,
     [switch]$CheckStreamActions,
     [switch]$CheckTranslationScroll,
+    [switch]$CheckMoreMenu,
     [switch]$CheckPriorityFixes,
     [switch]$CheckOfflineAsk,
     [switch]$CaptureSelection,
@@ -62,7 +63,8 @@ if ($CustomFixture) {
         @(@{ action=5; name='Tone' }, @{ action=4; name='Shorten' }) |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
     }
-} elseif ($CheckOfflineCustom) {
+}
+if ($CheckOfflineCustom -or $CheckMoreMenu) {
     $tabs = @(5,0,1,2,3,4 | ForEach-Object { @{ action=$_; name='Built-in' } })
     $tabs += @{ action=6; name='Plain language'; prompt='Use short sentences.' }
     $tabs | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'selection-tabs.json') -Encoding ascii
@@ -75,7 +77,7 @@ if ($CheckSnippet) {
 }
 $options = @('--qa-test-editor-only', ('"--preferences-dir=' + $folder + '\profile"'),
     ('"--exclusions-file=' + $folder + '\exclusions.json"'), ('"--focus-trace=' + $trace + '"'))
-function Save-SelectionImage($button, $name) {
+function Save-SelectionImage($button, $name, [switch]$IncludeMenu) {
     if (!$CaptureSelection) { return }
     Start-Sleep -Milliseconds 650
     $bounds = $button.Current.BoundingRectangle
@@ -88,13 +90,26 @@ function Save-SelectionImage($button, $name) {
     $rect = $element.Current.BoundingRectangle
     if (!('SelectionImage' -as [type])) { Add-Type 'using System; using System.Runtime.InteropServices; public static class SelectionImage { [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr w, IntPtr dc, uint flags); }' }
     $image = New-Object Drawing.Bitmap ([int]$rect.Width),([int]$rect.Height)
+    $graphics = $null
     try {
         $graphics = [Drawing.Graphics]::FromImage($image)
-        $dc = $graphics.GetHdc()
-        try { if (![SelectionImage]::PrintWindow($rootWindow,$dc,2)) { throw 'Capture failed.' } }
-        finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
+        if ($IncludeMenu) {
+            # A WinUI flyout has its own HWND. Only capture inside the test editor.
+            $editor = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
+            if (!$editor.Current.BoundingRectangle.Contains($rect) -or !(Find-OwnedElement $assistant 'Shorten')) {
+                throw 'Menu is outside the test editor.'
+            }
+            $graphics.CopyFromScreen([int]$rect.Left,[int]$rect.Top,0,0,$image.Size)
+        } else {
+            $dc = $graphics.GetHdc()
+            try { if (![SelectionImage]::PrintWindow($rootWindow,$dc,2)) { throw 'Capture failed.' } }
+            finally { $graphics.ReleaseHdc($dc) }
+        }
         $image.Save("$folder/$name.png",[Drawing.Imaging.ImageFormat]::Png)
-    } finally { $image.Dispose() }
+    } finally {
+        if ($graphics) { $graphics.Dispose() }
+        $image.Dispose()
+    }
 }
 
 $assistant = $fixture = $null
@@ -113,6 +128,12 @@ try {
     $fixture = Start-Process -FilePath $EditorPath -ArgumentList $editorArgs -PassThru
     $field = Wait-InlineResult 'Draft A' { Find-OwnedElement $fixture 'Draft A' }
     $other = Wait-InlineResult 'Draft B' { Find-OwnedElement $fixture 'Draft B' }
+    if ($CaptureSelection -and $CheckTranslationScroll) {
+        $fixture.Refresh()
+        $editor = [Windows.Automation.AutomationElement]::FromHandle($fixture.MainWindowHandle)
+        $editor.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState(
+            [Windows.Automation.WindowVisualState]::Maximized)
+    }
     $value = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
     $neighbor = $other.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
     $before = $neighbor.Current.Value
@@ -170,6 +191,35 @@ try {
             if ($match -and $match.Current.IsEnabled -and !$match.Current.IsOffscreen) { return $match }
         }
     }
+    if ($CheckMoreMenu) {
+        $text = 'Deliver 12 units before Friday.'
+        $value.SetValue($text)
+        [InlineProbe]::Select($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle, 0, $text.Length)
+        Wait-InlineResult 'selection arrow' { Find-OwnedElement $assistant 'Open writing tools for selection' } | Out-Null
+        if (!$field.Current.HasKeyboardFocus) { throw 'Editor lost focus.' }
+        [Windows.Forms.SendKeys]::SendWait('^+{F9}')
+        function MenuKey($name, $key) {
+            Wait-InlineResult "focus on $name" {
+                $item = Find-OwnedElement $assistant $name
+                $item -and $item.Current.HasKeyboardFocus
+            } | Out-Null
+            [Windows.Forms.SendKeys]::SendWait($key)
+        }
+        foreach ($label in 'Tone','Improve','Rephrase','Translate','Ask') { MenuKey $label '{TAB}' }
+        MenuKey 'More' '{ENTER}'
+        $custom = Wait-InlineResult 'custom menu action' { Find-OwnedElement $assistant 'Plain language' }
+        Save-SelectionImage $custom 'custom-menu'
+        MenuKey 'Proofread' '{DOWN}'
+        MenuKey 'Shorten' '{END}'
+        MenuKey 'Plain language' '{HOME}'
+        MenuKey 'Proofread' '{ESC}'
+        Wait-InlineResult 'menu closed' { !(Find-OwnedElement $assistant 'Shorten') } | Out-Null
+        MenuKey 'More' '{ESC}'
+        Wait-InlineResult 'editor restored' { $field.Current.HasKeyboardFocus } | Out-Null
+        if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Menu edited a field.' }
+        Write-Output "Passed $Theme custom menu, arrow navigation, Home, End, Escape and focus restoration."
+        return
+    }
     if ($CheckTranslationScroll) {
         $text = 'Deliver 12 units before Friday.'
         $value.SetValue($text)
@@ -178,7 +228,33 @@ try {
         $more = Wait-InlineResult 'More' { Find-OwnedElement $assistant 'More' }
         Save-SelectionImage $more 'initial'
         Invoke-TestButton $more
-        Save-SelectionImage (Wait-InlineResult 'Shorten' { Find-OwnedElement $assistant 'Shorten' }) 'more'
+        $shorten = Wait-SelectionMenuButton 'Shorten'
+        Save-SelectionImage $shorten 'more'
+        $proof = (Find-OwnedElement $assistant 'Proofread').Current.BoundingRectangle
+        if ($shorten.Current.BoundingRectangle.Top -lt $proof.Bottom -or !(Find-OwnedElement $assistant 'Diplomatic')) {
+            throw 'More did not open vertically above the existing tone view.'
+        }
+        if ($CaptureSelection) {
+            $item = $shorten.Current.BoundingRectangle
+            $hover = New-Object InlineProbe+Point
+            $hover.X = [int]($item.Left+$item.Width/2)
+            $hover.Y = [int]($item.Top+$item.Height/2)
+            [InlineProbe]::Hover($fixture.Id,$assistant.Id,[InlineProbe]::WindowFromPoint($hover),$hover.X,$hover.Y)
+            Save-SelectionImage $more 'tone-menu' -IncludeMenu
+        }
+        Invoke-TestButton $shorten
+        Wait-InlineResult 'Shorten from the menu' {
+            Select-String -LiteralPath $trace -SimpleMatch 'SelectionShortenFirstText' -Quiet
+        } | Out-Null
+        Invoke-TestButton $more
+        Wait-InlineResult 'More during streaming' { Find-OwnedElement $assistant 'Proofread' } | Out-Null
+        Wait-InlineResult 'preview completed beneath More' { Find-OwnedElement $assistant 'Accept' } | Out-Null
+        if (!(Find-OwnedElement $assistant 'Proofread') -or
+            @(Select-String -LiteralPath $trace -SimpleMatch 'SelectionShortenRequested').Count -ne 1) {
+            throw 'Streaming dismissed More or duplicated the request.'
+        }
+        Invoke-TestButton $more
+        Wait-InlineResult 'dismiss More' { !(Find-OwnedElement $assistant 'Shorten') } | Out-Null
         Invoke-TestButton (Wait-InlineResult 'Translate' { Find-OwnedElement $assistant 'Translate' })
         $picker = Wait-InlineResult 'language' { Find-SelectionControl 'SelectionLanguage' }
         Save-SelectionImage $picker 'translate'
@@ -643,7 +719,8 @@ try {
         $arrowBounds = $arrow.Current.BoundingRectangle
         Invoke-TestButton $arrow
         if ($action -eq 'Improve' -and $Theme -ne 'System' -and ![Windows.Forms.SystemInformation]::HighContrast) {
-            $first = Wait-InlineResult 'themed toolbar' { Find-OwnedElement $assistant 'Improve' }
+            $first = Wait-InlineResult 'themed toolbar' { Find-OwnedElement $assistant 'Tone' }
+            Save-SelectionImage $first 'toolbar'
             $expectedSurface = if ($Theme -eq 'Dark') { 0x2b211b } else { 0xffffff }
             Wait-InlineResult "$Theme selection surface" {
                 $rect = $first.Current.BoundingRectangle
@@ -651,7 +728,8 @@ try {
                 $point.X = $rect.Left + $rect.Width / 2
                 $point.Y = $rect.Top + $rect.Height / 2
                 $windowHandle = [InlineProbe]::GetAncestor([InlineProbe]::WindowFromPoint($point),2)
-                $point.Y = $rect.Top - [math]::Round(7 * [InlineProbe]::GetDpiForWindow($windowHandle) / 96)
+                # Sample the left gutter. Above the tabs is the tinted local fixes button.
+                $point.X = $rect.Left - [math]::Round(8 * [InlineProbe]::GetDpiForWindow($windowHandle) / 96)
                 [InlineProbe]::MarkerPainted($assistant.Id, $point, $expectedSurface)
             } | Out-Null
             Write-Output "Passed $Theme selection toolbar surface."
@@ -673,7 +751,7 @@ try {
             Wait-InlineResult 'available tone presets' { Find-OwnedElement $assistant 'Diplomatic' } | Out-Null
             if ($CheckOfflineCustom) {
                 Invoke-TestButton (Wait-InlineResult 'More actions' { Find-OwnedElement $assistant 'More' })
-                $custom = Wait-InlineResult 'custom action' { Find-OwnedElement $assistant 'Plain language' }
+                $custom = Wait-SelectionMenuButton 'Plain language'
                 if ($custom.Current.HelpText -cne 'Connect an AI provider to use this custom tab.') { throw 'Missing connection guidance.' }
                 Invoke-TestButton $custom
                 Wait-InlineResult 'custom connection prompt' { Find-OwnedElement $assistant 'Open Connections' } | Out-Null
@@ -691,6 +769,10 @@ try {
         }
         Invoke-LocalSelectionAction $action
         Wait-InlineResult "exact $action preview" {
+            if ($action -eq 'Proofread') {
+                $changes = Find-SelectionControl 'SelectionChanges'
+                return $changes -and $changes.Current.Name -ceq "Original: $($text.Substring($start)). Corrected: $expected"
+            }
             $preview = Find-OwnedElement $assistant 'Suggested text' -Edit
             if ($preview) { $preview.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $expected }
         } | Out-Null
