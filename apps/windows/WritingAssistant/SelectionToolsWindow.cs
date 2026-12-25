@@ -216,8 +216,10 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         copy = MakeButton("Copy", CopyPreview);
         cancel = MakeButton("Cancel", () =>
         {
+            var previous = retryPreview;
             StopRequest();
-            SetResult(null, "Request cancelled.");
+            if (!RestoreRetry(previous, "Retry cancelled."))
+                SetResult(null, "Request cancelled.");
         });
         copy.Content = Caption("Copy", leading: "\uE8C8");
         copy.MinHeight = accept.MinHeight = 36;
@@ -715,7 +717,10 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         IProgress<string>? progress = StreamingAction ? new Progress<string>(ShowDraft) : null;
         Microsoft.UI.Dispatching.DispatcherQueueTimer? feedback = null;
         string? completed = null;
-        SetResult(null, tone is not null ? $"Preparing {tone} wording…" : active.UsesChatGpt && tone != TonePreset.Diplomatic ? $"Waiting for {active.Provider}…" : "Preparing suggestion…");
+        if (retry && RewriteAction && replacement is { } prior)
+            retryPreview = new(prior, previewModel.Text, changeSwitch.IsOn);
+        SetResult(null, tone is not null ? $"Preparing {tone} wording…" : active.UsesChatGpt && tone != TonePreset.Diplomatic
+            ? $"Waiting for {active.Provider}…" : "Preparing suggestion…", keepVersions: retryPreview is not null);
         try
         {
             bool returnToQuestion = action == SelectionAction.Ask && CardHasFocus;
@@ -781,6 +786,13 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
                 message = failure == "same_language" ? "Choose different source and target languages." :
                     "Choose the source language below, then retry. For mixed text, select one language at a time.";
             }
+            if (suggestion is null && (noChange || failure is "timeout" or "invalid_response" or "details_changed" or
+                "rate_limit" or "chatgpt_limit" or "api_limit" or "chatgpt_unavailable" or "api_unavailable" or "unavailable") &&
+                RestoreRetry(retryPreview, message))
+            {
+                completed = $"Selection{action}" + (noChange ? "NoChange" : "PreviewRejected");
+                return;
+            }
             if (suggestion is not null && action == SelectionAction.Ask) message = "Answer";
             if (tone is { } preset && suggestion is not null)
             {
@@ -790,10 +802,14 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             }
             if (tone is not null && noChange) message = $"No wording changes returned for {tone}.";
             if (suggestion is not null && action == SelectionAction.Improve) message = "Improved text";
-            if (suggestion is not null && action == SelectionAction.Rephrase && result.AlternateSelection is { } second)
+            if (suggestion is not null && action == SelectionAction.Rephrase)
             {
-                CreateOptions(suggestion, second);
-                message = "";
+                if (result.AlternateSelection is { } second)
+                {
+                    CreateOptions(suggestion, second);
+                    message = "";
+                }
+                else versions.Children.Clear();
             }
             SetResult(suggestion, message, noChange, result.Model, connectRequired: failure is "chatgpt_sign_in" or "api_key" or "api_model");
             completed = $"Selection{action}" + (noChange ? "NoChange" : suggestion is null ? "PreviewRejected" : "PreviewReady");
@@ -804,7 +820,8 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
         {
             if (IsCurrent())
             {
-                SetResult(null, "Couldn’t prepare a preview. Select the option again to retry.");
+                if (!RestoreRetry(retryPreview, "Couldn’t prepare a preview."))
+                    SetResult(null, "Couldn’t prepare a preview. Select the option again to retry.");
                 active.Trace($"Selection{action}PreviewFailed{error.GetType().Name}");
             }
         }
@@ -814,6 +831,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             if (ReferenceEquals(request, run))
             {
                 request = null;
+                retryPreview = null;
                 if (!active.Permitted())
                     Dismiss();
                 else
@@ -924,9 +942,11 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
             model: previewModel.Text);
     }
 
-    private void SetResult(string? text, string message, bool success = false, string? model = null, bool connectRequired = false)
+    private void SetResult(string? text, string message, bool success = false, string? model = null,
+        bool connectRequired = false, bool keepVersions = false)
     {
-        if (text is null || showingFixes || selectedAction != SelectionAction.Rephrase)
+        // During a retry keep the selected radio row mounted but hidden.
+        if (!keepVersions && (text is null || showingFixes || selectedAction != SelectionAction.Rephrase))
             versions.Children.Clear();
         if (replacement != text) changeSwitch.IsOn = false;
         replacement = text;
@@ -947,6 +967,7 @@ internal sealed partial class SelectionToolsWindow : Forms.Form
     {
         var pending = request;
         request = null;
+        retryPreview = null;
         pending?.Cancel();
     }
 

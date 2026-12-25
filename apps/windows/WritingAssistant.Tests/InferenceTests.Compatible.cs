@@ -132,6 +132,44 @@ public sealed partial class InferenceTests
     }
 
     [TestMethod]
+    public async Task CompatibleRetryUsesOnlyTheSourceAndReturnsBothVersions()
+    {
+        using var directory = new TemporaryProfile();
+        int calls = 0;
+        using var http = new HttpClient(new ResponsesHandler(async (request, token) =>
+        {
+            calls++;
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var messages = body.RootElement.GetProperty("messages");
+            Assert.AreEqual(2, messages.GetArrayLength());
+            string instruction = messages[0].GetProperty("content").GetString()!;
+            Assert.Contains("alternative second", instruction);
+            Assert.Contains("Try a different sentence structure", instruction);
+            string user = messages[1].GetProperty("content").GetString()!;
+            using var input = JsonDocument.Parse(user);
+            Assert.AreEqual(Launch, input.RootElement.GetProperty("paragraphs")[0].GetProperty("text").GetString());
+            Assert.DoesNotContain(Direct, user);
+            Assert.DoesNotContain(Reordered, user);
+            var content = JsonSerializer.Serialize(new
+            {
+                paragraphs = new[] { new { number = 1, text = Direct } },
+                alternative = new[] { new { number = 1, text = Reordered } }
+            });
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] {
+                new { finish_reason = "stop", message = new { content } } } }) };
+        }));
+        var connection = new ChatGptConnection(directory.Path, http, TimeProvider.System);
+        await connection.Compatible.SaveAndUse(null, GroqUrl, GroqModel, "synthetic", default);
+        var result = await connection.PreviewSelection(connection.Compatible.Active!.Id, Launch, 1, "en-US", [],
+            new WritingRequest(RewriteStyle.Rephrase, null, "en-US", null, "") { Retry = true },
+            new InferenceContentPolicy(SensitiveData.None, default, () => true), default);
+        Assert.AreEqual(1, calls);
+        Assert.AreEqual(GroqModel, result.Model);
+        Assert.AreEqual(Direct, result.WholeSelection);
+        Assert.AreEqual(Reordered, result.AlternateSelection);
+    }
+
+    [TestMethod]
     public async Task PopupModelUsesOnlyItsOwnKeyAndLeavesTheDefaultIntact()
     {
         using var directory = new TemporaryProfile();

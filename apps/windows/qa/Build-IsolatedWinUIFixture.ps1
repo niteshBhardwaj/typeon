@@ -291,9 +291,18 @@ value =>
     $source = $source.Replace('new(source, clientId is not null, Permitted, Generate,', 'new(source, true, Permitted, Generate,')
     $source = $source.Replace('var choices = initialId is null ? Array.Empty<AiChoice>() : AiChoices();',
         'var choices = source.Passage == "Deliver 12 units before Friday." ? new AiChoice[] { new("first", "First test model", null, null), new("second", "Second test model", null, null) } : Array.Empty<AiChoice>();')
+    $source = $source.Replace('async Task<WritingPreview> Generate(', 'int improveRetries = 0; async Task<WritingPreview> Generate(')
     $batch = @'
             if (source.Passage == "We need to make a decision about the launch date by Friday so we can let the team know.")
             {
+                if (action == SelectionAction.Improve && options.Retry && ++improveRetries == 1)
+                    return WritingPreview.Failed("timeout");
+                if (action == SelectionAction.Rephrase && options.Retry)
+                {
+                    reportDraft?.Invoke("Partial retry text");
+                    await Task.Delay(2200, CancellationToken.None);
+                    return new WritingPreview([], "Obsolete retry text.") { Model = "Late result" };
+                }
                 if (action == SelectionAction.Improve)
                     return new WritingPreview([], options.Retry
                         ? "We need to set a launch date by Friday so we can inform the team."
@@ -344,6 +353,18 @@ value =>
         throw 'Unexpected selection provider in custom fixture.'
     }
     [IO.File]::WriteAllText("$folder/$replace", $source)
+
+    # Test the actual Copy handler without accessing the Windows clipboard.
+    # The unique control ID is present only when the sink was replaced.
+    $card = [IO.File]::ReadAllText("$code/SelectionToolsWindow.cs")
+    $sink = 'WritingClipboard.TryCopy(text, privateContent: awaitingManualCheck)'
+    $copyButton = 'copy = MakeButton("Copy", CopyPreview);'
+    if (!$card.Contains($sink) -or !$card.Contains($copyButton)) { throw 'Selection copy boundary changed.' }
+    $card = $card.Replace($sink, 'text == "To keep the team informed, we need to set a launch date by Friday."')
+    if ($card.Contains('WritingClipboard.')) { throw 'Unexpected clipboard call in selection fixture.' }
+    $card = $card.Replace($copyButton, $copyButton + ' AutomationProperties.SetAutomationId(copy, "FixtureSelectionCopy");')
+    [IO.File]::WriteAllText("$folder/SelectionToolsWindow.cs", $card)
+    $replace += ';SelectionToolsWindow.cs'
 } elseif ($Scenario -eq 'RestrictedChat') {
     $replace = 'ChatWindow.cs'
     $source = [IO.File]::ReadAllText("$code/$replace")

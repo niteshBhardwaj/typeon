@@ -10,6 +10,21 @@ internal sealed partial class SelectionToolsWindow
     private string localCheckMessage = "Checking the selection…";
     private bool RewriteAction => !showingFixes && selectedAction is SelectionAction.Improve or SelectionAction.Rephrase;
     private readonly Button retryRewrite;
+    private sealed record RetryPreview(string Text, string Model, bool ShowChanges);
+    private RetryPreview? retryPreview;
+
+    private bool RestoreRetry(RetryPreview? previous, string reason)
+    {
+        if (previous is null || !RewriteAction || context?.Permitted() != true || awaitingManualCheck)
+            return false;
+
+        // Only restore validated content. The streaming TextBox may already
+        // contain part of the failed reply. Replacement rechecks the selection.
+        SetResult(previous.Text, $"{reason} Showing the previous version.", model: previous.Model);
+        changeSwitch.IsOn = previous.ShowChanges;
+        return true;
+    }
+
     private readonly Grid summaryRow = new()
     {
         ColumnSpacing = 8,

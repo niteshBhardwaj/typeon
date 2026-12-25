@@ -73,6 +73,22 @@ public sealed partial class InferenceTests
     }
 
     [TestMethod]
+    public async Task UnpairedSurrogateInOneVersionCannotDiscardTheOther()
+    {
+        string valid = JsonSerializer.Serialize(new[] { new { number = 1, text = Direct } });
+        const string broken = """[{"number":1,"text":"\uD800"}]""";
+        foreach (var (first, other) in new[] { (valid, broken), (broken, valid) })
+        {
+            string response = $$"""{"paragraphs":{{first}},"alternative":{{other}}}""";
+            var result = await SelectionWriting.Preview(Launch, 1, "en-US", [],
+                new WritingRequest(RewriteStyle.Rephrase, null, "en-US", null, ""),
+                (_, _, _, _) => Task.FromResult<(string?, string?)>((response, null)), CancellationToken.None);
+            Assert.AreEqual(Direct, result.WholeSelection);
+            Assert.IsNull(result.AlternateSelection);
+        }
+    }
+
+    [TestMethod]
     public async Task ImproveRejectsUnexpectedAdditionalResults()
     {
         var result = await TwoVersions(Launch, [Direct], [Reordered], RewriteStyle.Improve);

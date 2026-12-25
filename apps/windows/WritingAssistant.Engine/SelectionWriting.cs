@@ -173,10 +173,16 @@ internal static class SelectionWriting
                 if (part.ValueKind != JsonValueKind.Object || part.EnumerateObject().Count() != 2 ||
                     !part.TryGetProperty("number", out var number) ||
                     number.ValueKind != JsonValueKind.Number || !number.TryGetInt32(out int actual) || actual != paragraph.Number ||
-                    !part.TryGetProperty("text", out var wording) || wording.ValueKind != JsonValueKind.String ||
-                    wording.GetString() is not { Length: > 0 and <= 4096 } untrimmed)
+                    !part.TryGetProperty("text", out var wording) || wording.ValueKind != JsonValueKind.String)
                     return WritingPreview.Failed("invalid_response");
 
+                // JsonDocument defers decoding escaped surrogates until GetString.
+                // Reject just this version if its text contains an unpaired one.
+                string? untrimmed;
+                try { untrimmed = wording.GetString(); }
+                catch (InvalidOperationException) { return WritingPreview.Failed("invalid_response"); }
+                if (untrimmed is not { Length: > 0 and <= 4096 })
+                    return WritingPreview.Failed("invalid_response");
                 string candidate = untrimmed.Trim();
                 string outputLocale = WritingLanguages.Base(options.TargetLocale ?? paragraph.Locale);
                 if (options.Tone == TonePreset.Professional && outputLocale == "en")

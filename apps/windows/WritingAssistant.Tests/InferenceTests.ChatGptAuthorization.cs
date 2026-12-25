@@ -148,7 +148,16 @@ public sealed partial class InferenceTests
                     Assert.Contains("Revise each paragraph according to customInstruction", systemInstruction!);
                     Assert.Contains("Preserve who does what", systemInstruction!);
                 }
-                bool frenchSelection = systemInstruction!.StartsWith("Translate", StringComparison.Ordinal);
+                if (systemInstruction!.StartsWith("Rephrase", StringComparison.Ordinal))
+                {
+                    Assert.Contains("alternative second", systemInstruction);
+                    return Response("completed", "output_text", JsonSerializer.Serialize(new
+                    {
+                        paragraphs = new[] { new { number = 1, text = reworded }, new { number = 2, text = secondRewrite } },
+                        alternative = new[] { new { number = 1, text = passage }, new { number = 2, text = secondRewrite } }
+                    }), """{"paragraphs":[{"number":1,"text":"Mira will""", reportedSelectionModel);
+                }
+                bool frenchSelection = systemInstruction.StartsWith("Translate", StringComparison.Ordinal);
                 bool shortening = systemInstruction.StartsWith("Shorten", StringComparison.Ordinal);
                 return Response("completed", "output_text", JsonSerializer.Serialize(new
                 {
@@ -255,6 +264,8 @@ public sealed partial class InferenceTests
             var selectedRephrase = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"],
                 selectionOptions with { Style = RewriteStyle.Rephrase }, policy, stop.Token);
             Assert.AreEqual(selectedImprove.WholeSelection, selectedRephrase.WholeSelection);
+            Assert.AreEqual($"\t- {passage}\r\n\r\n  2. {secondRewrite}\n", selectedRephrase.AlternateSelection);
+            Assert.IsNull(selectedImprove.AlternateSelection);
             var selectedTranslation = await restarted.PreviewSelection(id, selection, 1, "en-US", ["Leo"],
                 selectionOptions with { TargetLocale = "fr" }, policy, stop.Token);
             Assert.AreEqual($"\t- {french}\r\n\r\n  2. {secondFrench}\n", selectedTranslation.WholeSelection);

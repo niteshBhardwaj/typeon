@@ -168,7 +168,15 @@ try {
         Invoke-TestButton $switch
         Wait-InlineResult 'improvement diff' { Find-SelectionControl 'SelectionChanges' } | Out-Null
         Save-SelectionImage $replace 'improve-changes'
+        Invoke-TestButton (Wait-InlineResult 'failed retry' { Find-OwnedElement $assistant 'Try again' })
+        Wait-InlineResult 'timeout after retry' {
+            Select-String -LiteralPath $trace -SimpleMatch 'SelectionImprovePreviewRejected' -Quiet
+        } | Out-Null
+        if (!(Find-SelectionControl 'SelectionChanges') -or !(Find-OwnedElement $assistant 'Replace')) {
+            throw 'Failed retry lost the prior Improve comparison or its action.'
+        }
         Invoke-TestButton $switch
+        Wait-Rewrite 'We need to choose a launch date by Friday so we can update the team.'
         Invoke-TestButton (Wait-InlineResult 'new version' { Find-OwnedElement $assistant 'Try again' })
         Wait-Rewrite 'We need to set a launch date by Friday so we can inform the team.'
         Invoke-SelectionOption 'Rephrase'
@@ -184,7 +192,30 @@ try {
             $second.GetCurrentPattern($pattern).Current.IsSelected -and !$first.GetCurrentPattern($pattern).Current.IsSelected
         } | Out-Null
         Save-SelectionImage $second 'rephrase-second'
-        if ($value.Current.Value -cne $text) { throw 'A preview changed the editor.' }
+        Invoke-TestButton (Wait-InlineResult 'retry rephrasing' { Find-OwnedElement $assistant 'Try again' })
+        $cancelRetry = Wait-InlineResult 'cancel retry' { Find-OwnedElement $assistant 'Cancel' }
+        if ((Find-OwnedElement $assistant 'Replace') -or (Find-OwnedElement $assistant 'Copy')) {
+            throw 'Incomplete retry offered an edit.'
+        }
+        Invoke-TestButton $cancelRetry
+        Wait-InlineResult 'restored second choice' {
+            $option = Find-SelectionControl 'SelectionVersion2'
+            $option -and $option.GetCurrentPattern($pattern).Current.IsSelected
+        } | Out-Null
+        Start-Sleep -Milliseconds 2400
+        $second = Find-SelectionControl 'SelectionVersion2'
+        if (!$second -or !$second.GetCurrentPattern($pattern).Current.IsSelected) { throw 'Late retry overwrote the selected version.' }
+        Write-Output 'Passed retry timeout, retained comparison, cancelled retry, late reply and selected version recovery.'
+        # Only the isolated fixture exposes this ID. Never invoke the normal Copy button.
+        $simulatedCopy = Wait-InlineResult 'offline copy sink' { Find-SelectionControl 'FixtureSelectionCopy' }
+        $simulatedCopy.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Wait-InlineResult 'selected version received by simulated Copy' {
+            Find-OwnedElement $assistant 'Copied.' -TextBlock
+        } | Out-Null
+        if ($value.Current.Value -cne $text -or !$second.GetCurrentPattern($pattern).Current.IsSelected) {
+            throw 'Simulated Copy changed the editor or selected option.'
+        }
+        Write-Output 'Passed Copy of the recovered second version with an in-memory sink.'
         $replace = Wait-InlineResult 'Replace chosen text' { Find-OwnedElement $assistant 'Replace' }
         $replace.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         Wait-InlineResult 'applied second option' {
@@ -192,8 +223,8 @@ try {
         } | Out-Null
         [InlineProbe]::Undo($fixture.Id, [IntPtr]$field.Current.NativeWindowHandle)
         if ($value.Current.Value -cne $text -or $neighbor.Current.Value -cne $before) { throw 'Undo or isolation failed.' }
-        if (@(Select-String -LiteralPath $trace -SimpleMatch 'SelectionImproveRequested').Count -ne 2 -or
-            @(Select-String -LiteralPath $trace -SimpleMatch 'SelectionRephraseRequested').Count -ne 1) { throw 'Unexpected request count.' }
+        if (@(Select-String -LiteralPath $trace -SimpleMatch 'SelectionImproveRequested').Count -ne 3 -or
+            @(Select-String -LiteralPath $trace -SimpleMatch 'SelectionRephraseRequested').Count -ne 2) { throw 'Unexpected request count.' }
         Write-Output "Passed $Theme Improve, diff, retry, Rephrase choice, Replace, Undo and editor isolation."
         return
     }
